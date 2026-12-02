@@ -1,10 +1,11 @@
+import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
 import ClaudeAccountMenu from "@/components/home/ClaudeAccountMenu";
 
 const LINKS = [
   { href: "#how", label: "How it works" },
   { href: "#examples", label: "Examples" },
-  { href: "#start", label: "Your projects" },
+  { href: "/projects", label: "Your projects" },
 ];
 
 export default function FloatingNav() {
@@ -14,13 +15,13 @@ export default function FloatingNav() {
         <BrandMark />
         <div className="hidden items-center gap-1 lg:flex">
           {LINKS.map((link) => (
-            <a
+            <Link
               key={link.href}
               href={link.href}
               className="whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium text-muted transition hover:bg-accent-soft hover:text-accent-ink"
             >
               {link.label}
-            </a>
+            </Link>
           ))}
         </div>
         <div className="flex items-center gap-1">

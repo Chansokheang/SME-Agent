@@ -1,19 +1,29 @@
 "use client";
 
-import { Plus, X } from "@phosphor-icons/react";
+import { BookmarkSimple, Plus, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { AGENT_COLORS, AGENT_ICONS, AGENT_TEMPLATES, type AgentView, type CustomAgent } from "./agents";
+import { loadLibrary, type SavedAgent } from "./library";
 
 /** Adds an agent to the team: start from a template or describe your own. */
 export default function NewAgentDialog({
   agents,
   onClose,
   onCreate,
+  onPick,
+  mode = "team",
 }: {
+  /** "library": a new agent for the library (no place on a team, no picks from the library). */
+  /** "project": a new bot placed straight on this project's canvas. */
+  mode?: "team" | "library" | "project";
   agents: AgentView[];
   onClose: () => void;
   onCreate: (agent: Omit<CustomAgent, "id">) => void;
+  /** Adds a saved agent from the library, with its settings, after the chosen agent. */
+  onPick?: (saved: SavedAgent, after: string) => void;
 }) {
+  const [library, setLibrary] = useState<SavedAgent[]>([]);
+  useEffect(() => setLibrary(loadLibrary()), []);
   const [draft, setDraft] = useState<Omit<CustomAgent, "id">>({
     name: "",
     does: "",
@@ -32,7 +42,7 @@ export default function NewAgentDialog({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label="Add an agent">
+    <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label="Add a bot">
       <button type="button" className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" style={{ animation: "overlay-in 160ms ease-out" }} onClick={onClose} aria-label="Close" />
       <form
         onSubmit={(e) => {
@@ -47,15 +57,60 @@ export default function NewAgentDialog({
             <Mark size={22} weight="fill" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-xl font-bold tracking-tight">Add an agent</h2>
-            <p className="text-sm text-muted">It joins the team at the place you choose.</p>
+            <h2 className="font-display text-xl font-bold tracking-tight">{mode === "team" ? "Add a bot" : "New bot"}</h2>
+            <p className="text-sm text-muted">
+              {mode === "library"
+                ? "Define it once, then add it to any project's team."
+                : mode === "project"
+                  ? "It goes on this project's canvas. Save it to Bots later to reuse it."
+                  : "It joins the team at the place you choose."}
+            </p>
           </div>
           <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2" aria-label="Close">
             <X size={16} weight="bold" />
           </button>
         </div>
 
-        <p className="mb-2 mt-5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Start from</p>
+        {mode === "team" && onPick && library.length > 0 && (
+          <>
+            <p className="mb-2 mt-5 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+              <BookmarkSimple size={12} weight="bold" /> From your bots
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {library.map((saved) => {
+                const Icon = AGENT_ICONS[saved.icon] ?? AGENT_ICONS.sparkle;
+                return (
+                  <button
+                    key={saved.id}
+                    type="button"
+                    onClick={() => onPick(saved, draft.after)}
+                    className="flex items-center gap-3 rounded-2xl border border-line px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-18px_rgba(14,27,44,0.5)]"
+                    style={{ ["--c" as string]: saved.color }}
+                  >
+                    <span
+                      className="grid size-10 shrink-0 place-items-center rounded-full bg-surface"
+                      style={{ boxShadow: `0 0 0 3px ${saved.color}, 0 6px 16px -6px ${saved.color}`, color: saved.color }}
+                    >
+                      <Icon size={17} weight="duotone" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold">{saved.name}</span>
+                      <span className="block truncate text-xs text-muted">
+                        {saved.does}
+                        {saved.from ? ` · from ${saved.from}` : ""}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-xs text-faint">Joins after the bot chosen in &ldquo;Runs after&rdquo; below, with its saved settings.</p>
+          </>
+        )}
+
+        <p className="mb-2 mt-5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+          {mode === "team" && onPick && library.length > 0 ? "Or start from" : "Start from"}
+        </p>
         <div className="flex flex-wrap gap-2">
           {AGENT_TEMPLATES.map((t) => {
             const Icon = AGENT_ICONS[t.icon];
@@ -85,7 +140,7 @@ export default function NewAgentDialog({
               className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-accent"
             />
           </label>
-          <label className="block">
+          <label className={mode === "team" ? "block" : "hidden"}>
             <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Runs after</span>
             <select
               value={draft.after}
@@ -150,14 +205,14 @@ export default function NewAgentDialog({
         </div>
 
         <div className="mt-6 flex items-center justify-between gap-3">
-          <p className="text-xs text-faint">A preview: the new agent shows on the team but doesn&apos;t run yet.</p>
+          <p className="text-xs text-faint">A preview: the new bot shows on the team but doesn&apos;t run yet.</p>
           <button
             type="submit"
             disabled={!ready}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-40"
             style={{ background: draft.color }}
           >
-            <Plus size={14} weight="bold" /> Add to team
+            <Plus size={14} weight="bold" /> {mode === "library" ? "Create bot" : "Add to team"}
           </button>
         </div>
       </form>

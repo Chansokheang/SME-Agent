@@ -2,10 +2,12 @@ import asyncio
 import hashlib
 import json
 import mimetypes
+import os
 import re
 from dataclasses import asdict
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -20,7 +22,7 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import access, api_server, build_team, chat_files, claude_accounts, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
+from . import access, api_server, build_team, chat_files, claude_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
 from .db import ApiServer, ClaudeAccount, DatabaseConnection, Deployment, GitHubConnection, Message, Project, Run, SourceDatabase, StageState, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
@@ -54,8 +56,13 @@ mimetypes.add_type("model/gltf-binary", ".glb")  # the owner's 3D model, loaded 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    errors.setup_logging()
+    errors.catch_background_errors(asyncio.get_running_loop())
     init_db()
     settings.workspaces_dir.mkdir(parents=True, exist_ok=True)
+    with Session(engine) as session:  # projects kept in a folder the owner picked on this computer
+        for project in session.exec(select(Project).where(Project.folder != None)):  # noqa: E711
+            workspace.set_folder(project.id, project.folder)
     threading.Thread(target=workspace.purge_removed, daemon=True).start()  # leftovers of removed projects
     # Runs live in memory; anything still "running" was cut off by a restart.
     with Session(engine) as session:
@@ -84,6 +91,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Gagesite API", lifespan=lifespan)
 app.include_router(access.router)
+# Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
+app.add_middleware(errors.CatchAll)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -697,6 +706,8 @@ class CreateProject(BaseModel):
     # For a website: how it's built, chosen up front ("unsure": Gagesite recommends after the plan).
     setup: Literal["unsure", "all_in_one", "api_service", "static_external"] = "unsure"
     api_language: Literal["typescript", "python"] = "typescript"
+    # Gagesite on your own computer (local folders on): the folder on this PC the project's files go in.
+    folder: str | None = None
 
 
 START_JSON = "docs/00-start.json"
@@ -904,10 +915,12 @@ def delete_project(project_id: str, session: Session = Depends(get_session)):
         raise HTTPException(409, "Rows are still being added to the database. Wait until that finishes.")
 
     site_runner.previews.stop(project_id)
+    # A folder the owner picked on their computer is theirs: it stays, with every file in it.
+    own_folder = workspace.has_own_folder(project_id)
     # Move the folder aside first: if Windows still has a file open, nothing has changed yet.
     folder = workspace.workspace_path(project_id)
     trash = workspace.removed_path(project_id)
-    if folder.exists():
+    if folder.exists() and not own_folder:
         for attempt in range(5):
             try:
                 folder.rename(trash)
@@ -922,9 +935,73 @@ def delete_project(project_id: str, session: Session = Depends(get_session)):
             session.delete(row)
     session.delete(session.get(Project, project_id))
     session.commit()
+    workspace.set_folder(project_id, None)
     # node_modules can hold tens of thousands of files: delete in the background.
     threading.Thread(target=workspace.purge_removed, daemon=True).start()
     return {"ok": True}
+
+
+# ---------- folders on this computer (Gagesite running locally) ----------
+
+@app.get("/api/local")
+def local_info(name: str = ""):
+    """Whether projects can live in folders on this computer, and the folder suggested for a new one."""
+    if not settings.local_folders:
+        return {"local_folders": False, "projects_root": None, "suggested": None}
+    return {"local_folders": True, "projects_root": str(settings.projects_root),
+            "suggested": str(workspace.suggest_folder(name.strip() or "project"))}
+
+
+def require_local() -> None:
+    if not settings.local_folders:
+        raise HTTPException(403, "This works only when Gagesite runs on your own computer.")
+
+
+@app.post("/api/local/pick-folder")
+def pick_folder():
+    """Opens this computer's folder picker and returns the folder chosen (None when cancelled)."""
+    require_local()
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except ImportError:
+        raise HTTPException(501, "This computer's folder picker isn't available. Type the folder's path instead.")
+    try:
+        root = tkinter.Tk()
+    except tkinter.TclError:
+        raise HTTPException(501, "This computer's folder picker couldn't open. Type the folder's path instead.")
+    try:
+        root.withdraw()
+        root.attributes("-topmost", True)
+        start = settings.projects_root if settings.projects_root.exists() else Path.home()
+        chosen = filedialog.askdirectory(parent=root, initialdir=str(start), title="Pick the project's folder",
+                                         mustexist=False)
+    except tkinter.TclError:
+        raise HTTPException(501, "This computer's folder picker couldn't open. Type the folder's path instead.")
+    finally:
+        try:
+            root.destroy()
+        except tkinter.TclError:
+            pass
+    return {"folder": str(Path(chosen)) if chosen else None}
+
+
+@app.post("/api/projects/{project_id}/open-folder")
+def open_folder(project_id: str, session: Session = Depends(get_session)):
+    """Shows the project's folder in this computer's file explorer."""
+    require_local()
+    get_project(session, project_id)
+    folder = workspace.workspace_path(project_id)
+    if not folder.exists():
+        raise HTTPException(404, "The project's folder isn't there any more.")
+    try:
+        if sys.platform == "win32":
+            os.startfile(folder)  # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+    except OSError:
+        raise HTTPException(500, f"Couldn't open the file explorer. The project is in {folder}")
+    return {"ok": True, "folder": str(folder)}
 
 
 @app.post("/api/projects")
@@ -932,7 +1009,15 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
     name = body.name.strip()
     if not name:
         raise HTTPException(400, "Project name is required")
-    project = Project(name=name)
+    folder = None
+    if body.folder:
+        if not settings.local_folders:
+            raise HTTPException(400, "Picking a folder works only when Gagesite runs on your own computer.")
+        try:
+            folder = workspace.check_folder(body.folder)
+        except workspace.FolderError as e:
+            raise HTTPException(400, str(e))
+    project = Project(name=name, folder=str(folder) if folder else None)
     session.add(project)
     for stage in STAGES:
         session.add(StageState(
@@ -941,7 +1026,15 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
             status="active" if stage.order == 1 else "locked",
         ))
     session.commit()
-    workspace.create_workspace(project.id)
+    try:
+        workspace.create_workspace(project.id, folder)
+    except OSError as e:
+        workspace.set_folder(project.id, None)
+        for row in session.exec(select(StageState).where(StageState.project_id == project.id)).all():
+            session.delete(row)
+        session.delete(project)
+        session.commit()
+        raise HTTPException(400, f"Gagesite couldn't write to that folder: {e.strerror or e}")
     start = {"kind": body.kind, "setup": "landing" if body.kind == "landing" else body.setup,
              "api_language": body.api_language, "created_at": utcnow().isoformat()}
     path = workspace.workspace_path(project.id) / START_JSON

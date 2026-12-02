@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowCounterClockwise, SealCheck } from "@phosphor-icons/react";
+import { useSearchParams } from "next/navigation";
 
 /** Pinned to the bottom of a stage's output panel: where the step stands, and the one action that moves it on. */
 export default function ApprovalBar({
@@ -33,6 +34,8 @@ export default function ApprovalBar({
   /** Replaces the default status text (a stage that knows exactly what is still required). */
   message?: React.ReactNode;
 }) {
+  // Inside the team view the Gagesite lead asks for approval, so the step only says where it stands.
+  const embedded = useSearchParams().get("embed") === "1";
   if (approved) {
     return (
       <div className="flex items-center justify-between gap-3 border-t border-line bg-accent-soft px-6 py-4">
@@ -62,7 +65,11 @@ export default function ApprovalBar({
   return (
     <div className="flex items-center justify-between gap-4 border-t border-line bg-surface px-6 py-4">
       <p className="text-sm text-muted">
-        {message ? (
+        {embedded && ready ? (
+          <>
+            <span className="font-semibold text-ink">Ready.</span> It reported to the Gagesite lead, who asks for your approval.
+          </>
+        ) : message ? (
           message
         ) : ready ? (
           <>
@@ -74,6 +81,7 @@ export default function ApprovalBar({
           draftHint
         )}
       </p>
+      {embedded ? null : (
       <button
         onClick={onApprove}
         disabled={busy || running || !ready}
@@ -82,6 +90,7 @@ export default function ApprovalBar({
         <SealCheck size={16} weight="bold" />
         {approveLabel}
       </button>
+      )}
     </div>
   );
 }

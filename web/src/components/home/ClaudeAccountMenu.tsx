@@ -9,7 +9,8 @@ import { api, type ClaudeAccounts } from "@/lib/api";
  * `claude setup-token`; with none picked, runs use this computer's own Claude Code login.
  * Switching is always the owner's choice: Gagesite never switches by itself.
  */
-export default function ClaudeAccountMenu() {
+export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "nav" | "sidebar" }) {
+  const inSidebar = placement === "sidebar";
   const [data, setData] = useState<ClaudeAccounts | null>(null);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -80,18 +81,31 @@ export default function ClaudeAccountMenu() {
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Which Claude account Gagesite uses"
-        className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-muted transition hover:bg-accent-soft hover:text-accent-ink"
+        className={
+          inSidebar
+            ? "flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted transition hover:bg-surface-2 hover:text-ink"
+            : "flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-muted transition hover:bg-accent-soft hover:text-accent-ink"
+        }
       >
-        <UserCircle size={18} weight={active ? "fill" : "regular"} className={active ? "text-accent" : ""} />
-        <span className="hidden max-w-[9rem] truncate sm:inline">{data ? label : "Claude"}</span>
-        <CaretDown size={12} weight="bold" />
+        <UserCircle size={inSidebar ? 16 : 18} weight={active ? "fill" : "regular"} className={`shrink-0 ${active ? "text-accent" : ""}`} />
+        {inSidebar ? (
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block text-[11px] text-faint">Claude account</span>
+            <span className="block truncate font-medium text-ink">{data ? label : "Loading"}</span>
+          </span>
+        ) : (
+          <span className="hidden max-w-[9rem] truncate sm:inline">{data ? label : "Claude"}</span>
+        )}
+        <CaretDown size={12} weight="bold" className={inSidebar ? "-rotate-90" : ""} />
       </button>
 
       {open && (
         <div
           role="dialog"
           aria-label="Claude account"
-          className="absolute right-0 top-full z-40 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-4 text-left shadow-[0_24px_48px_-24px_rgba(14,42,87,0.4)]"
+          className={`absolute z-40 w-[22rem] max-w-[calc(100vw-2rem)] ${
+            inSidebar ? "bottom-0 left-full ml-2" : "right-0 top-full mt-2"
+          } rounded-2xl border border-line bg-surface p-4 text-left shadow-[0_24px_48px_-24px_rgba(14,42,87,0.4)]`}
         >
           <div className="flex items-start justify-between gap-3">
             <div>

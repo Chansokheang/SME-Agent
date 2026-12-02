@@ -58,6 +58,16 @@ export interface Project {
   created_at: string;
   /** The website's address while it is online; only in the project list. */
   live_url?: string | null;
+  /** The folder on this computer the project lives in, when Gagesite runs locally and one was picked. */
+  folder?: string | null;
+}
+
+/** Gagesite running on your own computer: projects can live in folders you pick on it. */
+export interface LocalInfo {
+  local_folders: boolean;
+  projects_root: string | null;
+  /** A free folder for a project with the name asked about. */
+  suggested: string | null;
 }
 
 export interface StageInfo {
@@ -901,13 +911,27 @@ function errorText(detail: unknown): string | undefined {
   return undefined;
 }
 
+/** The backend couldn't be reached at all (stopped, restarting, or the network is down). */
+export const OFFLINE_MESSAGE =
+  "Can't reach Gagesite right now. Check that it's running, then try again. Nothing you did was lost.";
+
+/** fetch, with a plain message instead of "Failed to fetch" when the backend can't be reached. */
+async function safeFetch(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError") throw e;
+    throw new Error(OFFLINE_MESSAGE);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // One content-type header whatever the caller passes (two differently written ones would be
   // merged into "application/json, application/json", which the server can't read as JSON).
   const headers = new Headers(init?.headers);
   if (!headers.has("content-type"))
     headers.set("content-type", "application/json");
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await safeFetch(`${API_URL}${path}`, {
     ...init,
     headers,
     cache: "no-store",
@@ -915,10 +939,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(
-      errorText(body.detail) ?? `Request failed (${response.status})`,
+      errorText(body.detail) ??
+        (response.status >= 500
+          ? `Something went wrong on Gagesite's side (${response.status}). Try again in a moment.`
+          : `Request failed (${response.status})`),
     );
   }
-  return response.json();
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new Error("Gagesite sent back an answer this page couldn't read. Try again.");
+  }
 }
 
 export interface PreviewInfo {
@@ -1310,11 +1341,16 @@ export const api = {
     name: string,
     kind: ProjectKind = "website",
     setup: StartSetup = "unsure",
+    folder?: string | null,
   ) =>
     request<Project>("/api/projects", {
       method: "POST",
-      body: JSON.stringify({ name, kind, setup }),
+      body: JSON.stringify({ name, kind, setup, folder: folder || null }),
     }),
+  localInfo: (name = "") => request<LocalInfo>(`/api/local?name=${encodeURIComponent(name)}`),
+  /** Opens this computer's folder picker; null when it was cancelled. */
+  pickFolder: () => request<{ folder: string | null }>("/api/local/pick-folder", { method: "POST" }),
+  openFolder: (id: string) => request<{ ok: boolean; folder: string }>(`/api/projects/${id}/open-folder`, { method: "POST" }),
   switchToLanding: (id: string) =>
     request<{ ok: boolean; next: string }>(`/api/projects/${id}/to-landing`, {
       method: "POST",
@@ -1358,7 +1394,7 @@ export const api = {
   uploadChatFile: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file, file.name || "screenshot.png");
-    const response = await fetch(`${API_URL}/api/projects/${id}/chat-files`, {
+    const response = await safeFetch(`${API_URL}/api/projects/${id}/chat-files`, {
       method: "POST",
       body,
     });
@@ -1396,7 +1432,7 @@ export const api = {
     const body = new FormData();
     body.append("item", item);
     files.forEach((file) => body.append("files", file));
-    const response = await fetch(
+    const response = await safeFetch(
       `${API_URL}/api/projects/${id}/stages/01-scope/content/${index}/files`,
       {
         method: "POST",
@@ -1437,7 +1473,7 @@ export const api = {
   uploadFile: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch(`${API_URL}/api/projects/${id}/uploads`, {
+    const response = await safeFetch(`${API_URL}/api/projects/${id}/uploads`, {
       method: "POST",
       body,
     });
@@ -1520,7 +1556,7 @@ export const api = {
   importUpload: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch(
+    const response = await safeFetch(
       `${API_URL}/api/projects/${id}/data/import/file`,
       { method: "POST", body },
     );
@@ -1608,7 +1644,7 @@ export const api = {
   uploadLandingVideo: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch(
+    const response = await safeFetch(
       `${API_URL}/api/projects/${id}/build/landing-video`,
       { method: "POST", body },
     );
@@ -1788,7 +1824,7 @@ export const api = {
   uploadSource: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
-    const response = await fetch(`${API_URL}/api/projects/${id}/sources`, {
+    const response = await safeFetch(`${API_URL}/api/projects/${id}/sources`, {
       method: "POST",
       body,
     });
@@ -1822,7 +1858,7 @@ export const api = {
     body.append("kind", kind);
     body.append("tag", tag);
     body.append("file", file);
-    const response = await fetch(
+    const response = await safeFetch(
       `${API_URL}/api/projects/${id}/design-kit/files`,
       { method: "POST", body },
     );

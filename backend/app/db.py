@@ -18,6 +18,8 @@ class Project(SQLModel, table=True):
     id: str = Field(default_factory=new_id, primary_key=True)
     name: str
     created_at: datetime = Field(default_factory=utcnow)
+    # A folder the owner picked on their own computer (local folders on). None = workspaces/<id>.
+    folder: str | None = None
 
 
 class StageState(SQLModel, table=True):

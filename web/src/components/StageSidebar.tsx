@@ -156,7 +156,7 @@ export default function StageSidebar({
             {collapsed ? <RailTip>Team view</RailTip> : <span className="whitespace-nowrap">Team view</span>}
           </Link>
           <Link
-            href="/#start"
+            href="/projects"
             aria-label={collapsed ? "All projects" : undefined}
             className="group/rail relative flex items-center justify-center gap-1.5 py-1.5 text-sm text-muted transition hover:text-ink"
           >
@@ -193,7 +193,7 @@ export function MobileStageBar({
   return (
     <div className="border-b border-line bg-surface lg:hidden">
       <div className="flex items-center justify-between px-4 pt-3">
-        <Link href="/#start" className="flex items-center gap-1.5 text-sm text-muted">
+        <Link href="/projects" className="flex items-center gap-1.5 text-sm text-muted">
           <ArrowLeft size={14} />
           Projects
         </Link>

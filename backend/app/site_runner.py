@@ -206,12 +206,26 @@ class PreviewManager:
         return self.info(project_id)
 
     def _pump(self, preview: Preview, stream) -> None:
+        # Keep reading whatever happens to the log file: an unread pipe would stall the website preview.
         log_path = workspace.workspace_path(preview.project_id) / PREVIEW_LOG_FILE
-        with open(log_path, "w", encoding="utf-8", errors="replace") as log:
+        try:
+            log = open(log_path, "w", encoding="utf-8", errors="replace")
+        except OSError:
+            log = None
+        try:
             for line in stream:
                 preview.log.append(line.rstrip())
-                log.write(line)
-                log.flush()
+                if log:
+                    try:
+                        log.write(line)
+                        log.flush()
+                    except OSError:
+                        log = None
+        except (OSError, ValueError):
+            pass  # the preview stopped and its output closed
+        finally:
+            if log:
+                log.close()
 
     def _ready(self, preview: Preview) -> None:
         preview.status = "running"

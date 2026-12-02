@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     # Platform-private files (combined stage prompts...). A Docker volume in production.
     data_dir: Path = REPO_ROOT / "data"
     workspaces_dir: Path = REPO_ROOT / "workspaces"
+    # Gagesite running on your own computer: each project can live in a folder you pick on this PC.
+    # Set LOCAL_FOLDERS=true only there, never on a server other people can reach.
+    local_folders: bool = False
+    # Where a new project's folder is suggested when local folders are on.
+    projects_root: Path = Path.home() / "Gagesite Projects"
     database_url: str = f"sqlite:///{(REPO_ROOT / 'data' / 'app.db').as_posix()}"
 
     # Path to the claude CLI; found on PATH when empty.

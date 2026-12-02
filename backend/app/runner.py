@@ -283,6 +283,12 @@ class RunManager:
                 self._slots.release()
         try:
             await on_finish(handle, result)
+        except Exception:
+            from . import errors
+
+            errors.log.exception("Saving the result of run %s failed", handle.run_id)
+            errors.mark_run_failed(handle.run_id, "Gagesite couldn't save this run's result. Please send your message again.")
+            result.is_error = True
         finally:
             handle.publish({"type": "done", "status": "failed" if result.is_error else "succeeded"})
             handle.finish()

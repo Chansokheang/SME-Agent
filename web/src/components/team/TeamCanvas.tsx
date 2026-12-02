@@ -1,0 +1,442 @@
+"use client";
+
+import {
+  ChatCircleDots,
+  GearSix,
+  PencilSimple,
+  Plus,
+  Sparkle,
+  TerminalWindow,
+  UsersThree,
+  X,
+} from "@phosphor-icons/react";
+import {
+  applyEdgeChanges,
+  applyNodeChanges,
+  Background,
+  BackgroundVariant,
+  BaseEdge,
+  type Connection,
+  Controls,
+  type Edge,
+  type EdgeChange,
+  type EdgeProps,
+  EdgeLabelRenderer,
+  getBezierPath,
+  Handle,
+  MarkerType,
+  type Node,
+  type NodeChange,
+  type NodeProps,
+  Panel,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import Logo from "@/components/Logo";
+import { type AgentView, type Canvas, joinNames, LEAD, shortDate, wouldLoop } from "./agents";
+import { OrbFace } from "./Orb";
+
+/** What can be dropped on the canvas: a bot of this project, or a saved bot from Bots. */
+export type DropItem = { kind: "bot"; key: string } | { kind: "saved"; id: string };
+export const DRAG_TYPE = "application/x-gagesite-bot";
+
+const CARD_W = 232;
+
+interface Ctx {
+  byKey: Record<string, AgentView>;
+  ready: Record<string, boolean>;
+  lead: { watching: number; needsYou: number; working: number };
+  open: (key: string, tab: "chat" | "settings") => void;
+  remove: (key: string) => void;
+  openLead: () => void;
+  cut: (from: string, to: string) => void;
+}
+const TeamCtx = createContext<Ctx | null>(null);
+
+/**
+ * The team as a canvas the owner lays out: the Gagesite lead, the bots they drag in, and the
+ * lines they draw. A line hands work on: a bot starts once every bot connected into it is done.
+ * Every bot reports to the lead, so those lines aren't drawn.
+ */
+export default function TeamCanvas(props: {
+  agents: AgentView[];
+  canvas: Canvas;
+  ready: Record<string, boolean>;
+  lead: Ctx["lead"];
+  banner?: React.ReactNode;
+  onMove: (positions: Record<string, { x: number; y: number }>) => void;
+  onConnect: (from: string, to: string) => void;
+  onDisconnect: (from: string, to: string) => void;
+  onRemove: (key: string) => void;
+  onOpen: (key: string, tab: "chat" | "settings") => void;
+  onLead: () => void;
+  onDropItem: (item: DropItem, at: { x: number; y: number }) => void;
+  onAdd: () => void;
+  onUsualTeam: () => void;
+}) {
+  return (
+    <ReactFlowProvider>
+      <Flow {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function Flow({
+  agents,
+  canvas,
+  ready,
+  lead,
+  banner,
+  onMove,
+  onConnect,
+  onDisconnect,
+  onRemove,
+  onOpen,
+  onLead,
+  onDropItem,
+  onAdd,
+  onUsualTeam,
+}: React.ComponentProps<typeof TeamCanvas>) {
+  const flow = useReactFlow();
+  const byKey = useMemo(() => Object.fromEntries(agents.map((a) => [a.stage.key, a])), [agents]);
+  const [nodes, setNodes] = useState<Node[]>([]);
+  const [edges, setEdges] = useState<Edge[]>([]);
+  const [over, setOver] = useState(false);
+  const empty = agents.length === 0;
+
+  // Nodes follow the saved layout, but keep what React Flow tracks (selection, a drag under way).
+  const layout = useMemo(
+    () =>
+      Object.entries(canvas.nodes)
+        .filter(([key]) => key === LEAD || byKey[key])
+        .map(([key, at]) => ({ key, at })),
+    [canvas.nodes, byKey],
+  );
+  useEffect(() => {
+    setNodes((prev) =>
+      layout.map(({ key, at }) => {
+        const was = prev.find((n) => n.id === key);
+        return {
+          id: key,
+          type: key === LEAD ? "lead" : "bot",
+          position: was?.dragging ? was.position : at,
+          selected: was?.selected,
+          deletable: key !== LEAD,
+          data: {},
+        };
+      }),
+    );
+  }, [layout]);
+
+  const count = layout.length;
+  const lastCount = useRef(count);
+  useEffect(() => {
+    const before = lastCount.current;
+    lastCount.current = count;
+    if (before === count || Math.abs(count - before) === 1) return;
+    const frame = requestAnimationFrame(() => flow.fitView({ padding: 0.25, maxZoom: 1, duration: 300 }));
+    return () => cancelAnimationFrame(frame);
+  }, [count, flow]);
+
+  useEffect(() => {
+    setEdges((prev) =>
+      canvas.edges
+        .filter((e) => (e.from === LEAD || byKey[e.from]) && byKey[e.to])
+        .map((e) => {
+          const id = `${e.from}->${e.to}`;
+          const source = e.from === LEAD ? null : byKey[e.from];
+          const target = byKey[e.to];
+          const color = source?.look.color ?? "#2266d4";
+          // Below it: bottom to top. Beside it: side to side.
+          const a = canvas.nodes[e.from];
+          const b = canvas.nodes[e.to];
+          const below = !a || !b || b.y - a.y > 140 || e.from === LEAD;
+          return {
+            id,
+            source: e.from,
+            target: e.to,
+            sourceHandle: below ? "out-bottom" : b.x >= a.x ? "out-right" : "out-left",
+            targetHandle: below ? "in-top" : b.x >= a.x ? "in-left" : "in-right",
+            type: "team",
+            selected: prev.find((x) => x.id === id)?.selected,
+            animated: target.state === "working" || source?.state === "working",
+            markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 },
+            data: { color, live: target.state === "working" || target.state === "your_turn" },
+          };
+        }),
+    );
+  }, [canvas.edges, canvas.nodes, byKey]);
+
+  const ctx: Ctx = { byKey, ready, lead, open: onOpen, remove: onRemove, openLead: onLead, cut: onDisconnect };
+
+  const valid = (c: Connection | Edge) =>
+    Boolean(c.source && c.target) &&
+    c.target !== LEAD &&
+    !canvas.edges.some((e) => e.from === c.source && e.to === c.target) &&
+    !wouldLoop(canvas.edges, c.source, c.target);
+
+  return (
+    <TeamCtx.Provider value={ctx}>
+      <div
+        className={`team-canvas team-motion relative h-full w-full transition-colors ${over ? "bg-accent-soft/40" : "bg-canvas"}`}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          setOver(true);
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as globalThis.Node) && setOver(false)}
+        onDrop={(e) => {
+          setOver(false);
+          const raw = e.dataTransfer.getData(DRAG_TYPE);
+          if (!raw) return;
+          e.preventDefault();
+          const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          onDropItem(JSON.parse(raw) as DropItem, { x: Math.round(at.x - CARD_W / 2), y: Math.round(at.y - 50) });
+        }}
+      >
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          edgeTypes={EDGE_TYPES}
+          onNodesChange={(changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns))}
+          onEdgesChange={(changes: EdgeChange[]) => setEdges((es) => applyEdgeChanges(changes.filter((c) => c.type !== "remove"), es))}
+          onNodeDragStop={(_, __, dragged) => onMove(Object.fromEntries(dragged.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }])))}
+          onNodesDelete={(gone) => gone.filter((n) => n.id !== LEAD).forEach((n) => onRemove(n.id))}
+          onEdgesDelete={(gone) => gone.forEach((e) => onDisconnect(e.source, e.target))}
+          onConnect={(c) => valid(c) && onConnect(c.source, c.target)}
+          isValidConnection={valid}
+          onNodeClick={(_, node) => (node.id === LEAD ? onLead() : onOpen(node.id, byKey[node.id]?.custom ? "settings" : "chat"))}
+          fitView
+          fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+          minZoom={0.3}
+          maxZoom={1.6}
+          defaultEdgeOptions={{ type: "team" }}
+          connectionLineStyle={{ stroke: "#2266d4", strokeWidth: 2, strokeDasharray: "6 4" }}
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.4} color="#c4d6ec" />
+          <Controls showInteractive={false} position="bottom-left" className="!rounded-lg !border !border-line !shadow-sm" />
+          {banner && <Panel position="top-center">{banner}</Panel>}
+          {empty ? (
+            <Panel position="bottom-center" className="!mb-10">
+              <div className="flex w-[min(1040px,calc(100vw-2rem))] flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-[0_16px_40px_-28px_rgba(14,27,44,0.45)] md:flex-nowrap">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
+                  <UsersThree size={18} weight="duotone" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">Put your team together</p>
+                  <p className="text-[13px] text-muted md:truncate" title="Add bots, then drag from the lead's dot to a bot to hand it work, or from one bot to the next.">
+                    Add bots, then drag from the lead&apos;s dot to a bot to hand it work, or from one bot to the next.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <button type="button" onClick={onAdd} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3.5 text-[13px] font-medium text-white hover:bg-accent-hover">
+                    <Plus size={14} weight="bold" /> Add bots
+                  </button>
+                  <button type="button" onClick={onUsualTeam} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-3.5 text-[13px] font-medium hover:bg-surface-2">
+                    <Sparkle size={14} /> Use the usual five
+                  </button>
+                </div>
+              </div>
+            </Panel>
+          ) : (
+            <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] text-muted backdrop-blur md:block">
+              Drag from a bot&apos;s dot to another bot to hand on work. Click a line to remove it. Drag cards to reorder.
+            </Panel>
+          )}
+        </ReactFlow>
+      </div>
+    </TeamCtx.Provider>
+  );
+}
+
+/* ---------- nodes ---------- */
+
+function LeadNode() {
+  const ctx = useContext(TeamCtx)!;
+  const colors = Object.values(ctx.byKey).map((a) => a.look.color);
+  const ring = colors.length ? `conic-gradient(${[...colors, colors[0]].join(", ")})` : "conic-gradient(#2266d4, #7c5cf0, #1c9b62, #2266d4)";
+  return (
+    <div className="w-[260px] rounded-2xl border border-line bg-surface p-3.5 shadow-[0_12px_32px_-20px_rgba(14,27,44,0.45)]">
+      <div className="flex items-center gap-3">
+        <span className="relative grid size-14 shrink-0 place-items-center rounded-full">
+          <span className="absolute inset-0 rounded-full" style={{ background: ring, animation: "orbit 14s linear infinite" }} aria-hidden />
+          <span className="absolute inset-[3px] rounded-full bg-surface" aria-hidden />
+          <span className="relative">
+            <Logo size={26} />
+          </span>
+        </span>
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold leading-tight">Gagesite lead</p>
+          <p className="mt-0.5 text-xs text-muted">
+            {ctx.lead.watching ? `Watching ${ctx.lead.watching} bot${ctx.lead.watching === 1 ? "" : "s"}` : "No bots yet"}
+            {ctx.lead.needsYou ? ` · ${ctx.lead.needsYou} need${ctx.lead.needsYou === 1 ? "s" : ""} you` : ""}
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          ctx.openLead();
+        }}
+        className="nodrag mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium text-ink transition hover:bg-accent-soft hover:text-accent-ink"
+      >
+        <ChatCircleDots size={15} /> Chat with the lead
+      </button>
+      <p className="mt-2 text-center text-[11px] text-faint">Every bot reports here</p>
+      <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: "#2266d4" }} />
+    </div>
+  );
+}
+
+function BotNode({ id, selected }: NodeProps) {
+  const ctx = useContext(TeamCtx)!;
+  const agent = ctx.byKey[id];
+  if (!agent) return null;
+  const { look } = agent;
+  const status = statusOf(agent, ctx.ready[id], (k) => ctx.byKey[k]?.look.name ?? k);
+  const loose = !agent.connected;
+  return (
+    <div
+      className={`group relative w-[232px] rounded-2xl border bg-surface p-3 transition-shadow ${loose ? "border-dashed border-line-strong" : "border-line"} ${
+        selected ? "shadow-[0_0_0_2px_var(--color-accent),0_16px_36px_-22px_rgba(14,27,44,0.5)]" : "shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)] hover:shadow-[0_16px_36px_-20px_rgba(14,27,44,0.5)]"
+      }`}
+      style={agent.state === "your_turn" || agent.state === "working" ? { borderColor: `${look.color}88`, boxShadow: selected ? undefined : `0 0 0 3px ${look.color}1a, 0 12px 32px -22px rgba(14,27,44,0.45)` } : undefined}
+    >
+      <Handle id="in-top" type="target" position={Position.Top} style={{ background: look.color }} />
+      <Handle id="in-left" type="target" position={Position.Left} style={{ background: look.color, top: "38%" }} />
+      <Handle id="in-right" type="target" position={Position.Right} style={{ background: look.color, top: "38%" }} />
+      <Handle id="out-left" type="source" position={Position.Left} style={{ background: look.color, top: "62%" }} />
+      <Handle id="out-right" type="source" position={Position.Right} style={{ background: look.color, top: "62%" }} />
+      {agent.connected && (
+        <span className="absolute -top-2.5 left-3 rounded-full border border-line bg-surface px-1.5 font-mono text-[10px] leading-4 text-muted">step {agent.wave}</span>
+      )}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          ctx.remove(id);
+        }}
+        aria-label={`Take ${look.name} off the team`}
+        title="Take off the team"
+        className="nodrag absolute right-2 top-2 grid size-6 place-items-center rounded-md text-faint opacity-0 transition hover:bg-surface-2 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+      >
+        <X size={12} weight="bold" />
+      </button>
+
+      <div className="flex items-center gap-3 pr-5">
+        <span className="relative shrink-0">
+          <OrbFace color={look.color} icon={look.icon} state={agent.state} size={58} />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              ctx.open(id, "settings");
+            }}
+            aria-label={`Edit ${look.name}`}
+            title="Settings"
+            className="nodrag absolute -bottom-1 -left-1 grid size-6 place-items-center rounded-full bg-surface text-ink shadow-[0_0_0_1.5px_var(--color-surface),0_1px_4px_rgba(14,27,44,0.25)] transition hover:text-accent"
+          >
+            <PencilSimple size={12} weight="bold" />
+          </button>
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-[15px] font-semibold leading-tight">{look.name}</p>
+          <p className="mt-1 flex items-center gap-1.5 text-xs" style={{ color: status.color }}>
+            <span className={`size-1.5 shrink-0 rounded-full ${status.pulse ? "animate-pulse" : ""}`} style={{ background: status.color }} />
+            <span className="truncate">{status.label}</span>
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          disabled={Boolean(agent.custom)}
+          onClick={(e) => {
+            e.stopPropagation();
+            ctx.open(id, "chat");
+          }}
+          className="nodrag inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium transition hover:bg-line disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <ChatCircleDots size={14} /> Chat
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            ctx.open(id, "settings");
+          }}
+          className="nodrag inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium transition hover:bg-line"
+        >
+          <GearSix size={14} /> Settings
+        </button>
+      </div>
+      <p className="mt-2.5 flex items-center gap-1.5 truncate text-[11px] text-faint" title={agent.log[agent.log.length - 1]}>
+        <TerminalWindow size={12} className="shrink-0" />
+        <span className="truncate">{agent.custom ? look.does : agent.log[agent.log.length - 1] ?? look.does}</span>
+      </p>
+      <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: look.color }} />
+    </div>
+  );
+}
+
+function statusOf(agent: AgentView, ready: boolean | undefined, name: (key: string) => string): { label: string; color: string; pulse?: boolean } {
+  if (!agent.connected) return { label: "Not connected", color: "var(--color-faint)" };
+  switch (agent.state) {
+    case "working":
+      return { label: "Working now", color: agent.look.color, pulse: true };
+    case "your_turn":
+      return ready ? { label: "Ready for your approval", color: "#b45309", pulse: true } : { label: "Needs your reply", color: "#b45309", pulse: true };
+    case "done":
+      return { label: `Done${agent.stage.approved_at ? ` · ${shortDate(agent.stage.approved_at)}` : ""}`, color: "#1c9b62" };
+    case "skipped":
+      return { label: "Not needed", color: "var(--color-faint)" };
+    case "new":
+      return { label: "Not wired in yet", color: agent.look.color };
+    default:
+      return { label: agent.needs.length ? `After ${joinNames(agent.needs.map(name))}` : "Starts when you talk to the lead", color: "var(--color-muted)" };
+  }
+}
+
+/* ---------- edges ---------- */
+
+function TeamEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, selected, data }: EdgeProps) {
+  const ctx = useContext(TeamCtx)!;
+  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const color = (data?.color as string) ?? "#2266d4";
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={path}
+        markerEnd={markerEnd}
+        interactionWidth={24}
+        style={{ stroke: color, strokeWidth: selected ? 3 : 2, opacity: data?.live || selected ? 1 : 0.7 }}
+      />
+      {selected && (
+        <EdgeLabelRenderer>
+          <button
+            type="button"
+            onClick={() => ctx.cut(source, target)}
+            aria-label="Remove this connection"
+            className="nodrag nopan absolute grid size-6 place-items-center rounded-full border border-line bg-surface text-muted shadow-sm hover:text-danger"
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, pointerEvents: "all" }}
+          >
+            <X size={11} weight="bold" />
+          </button>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+const NODE_TYPES = { lead: LeadNode, bot: BotNode };
+const EDGE_TYPES = { team: TeamEdge };

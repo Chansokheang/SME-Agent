@@ -1,3 +1,4 @@
+import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
 
 export default function SiteFooter() {
@@ -12,7 +13,7 @@ export default function SiteFooter() {
         </div>
         <nav className="flex gap-6 text-sm font-medium text-muted">
           <a href="#how" className="hover:text-ink">How it works</a>          <a href="#examples" className="hover:text-ink">Examples</a>
-          <a href="#start" className="hover:text-ink">Your projects</a>
+          <Link href="/projects" className="hover:text-ink">Your projects</Link>
         </nav>
       </div>
     </footer>

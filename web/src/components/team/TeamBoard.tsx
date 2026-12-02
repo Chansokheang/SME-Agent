@@ -1,33 +1,96 @@
 "use client";
 
-import { ArrowCounterClockwise, ArrowLeft, Rows } from "@phosphor-icons/react";
-import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type BuildArtifact, type BuildSetup, type Message, type ProjectDetail, type TeamInfo } from "@/lib/api";
-import AgentPanel from "./AgentPanel";
 import {
-  AFTER,
+  ArrowCounterClockwise,
+  CaretRight,
+  ChatCircleDots,
+  Copy,
+  FolderOpen,
+  Plus,
+  Rows,
+  SealCheck,
+} from "@phosphor-icons/react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import BrandMark from "@/components/BrandMark";
+import { Badge, btn, RowMenu } from "@/components/ui/table";
+import {
+  api,
+  type BuildArtifact,
+  type BuildSetup,
+  type ChatFile,
+  type Message,
+  type ProjectDetail,
+  type TeamInfo,
+} from "@/lib/api";
+import AgentsTable from "./AgentsTable";
+import {
   type AgentState,
+  type AgentView,
+  type Canvas,
   type CustomAgent,
   customLook,
-  type AgentView,
+  emptyCanvas,
   emptyPrefs,
   firstLine,
+  joinNames,
+  LEAD,
   loadPrefs,
   lookFor,
+  planCanvas,
   type Prefs,
   savePrefs,
   shortDate,
+  usualTeam,
+  wouldLoop,
 } from "./agents";
+import BotPicker from "./BotPicker";
+import BotSettings from "./BotSettings";
+import LeadConsole, {
+  type LeadNote,
+  loadNotes,
+  saveNotes,
+} from "./LeadConsole";
+import {
+  fromLibrary,
+  LIBRARY_EVENT,
+  loadLibrary,
+  type SavedAgent,
+  saveToLibrary,
+} from "./library";
 import NewAgentDialog from "./NewAgentDialog";
-import Pipeline from "./Pipeline";
-import StageDrawer from "./StageDrawer";
-import TeamGraph from "./TeamGraph";
+import { OrbFace } from "./Orb";
+import StageDrawer, { type DrawerTab } from "./StageDrawer";
+import TeamCanvas, { type DropItem } from "./TeamCanvas";
+
+/** Is a stage's work ready for approval? Asked only of the step that's waiting for the owner. */
+async function stageReady(projectId: string, key: string): Promise<boolean> {
+  switch (key) {
+    case "01-scope": {
+      const a = await api.getScope(projectId);
+      return Boolean(a.approvable ?? a.ready);
+    }
+    case "02-database": {
+      const a = await api.getDatabase(projectId);
+      return Boolean(a?.approvable ?? a?.ready);
+    }
+    case "03-design":
+      return Boolean((await api.getDesign(projectId))?.ready);
+    case "04-build":
+      return Boolean((await api.getBuild(projectId))?.ready);
+    case "05-deploy":
+      return Boolean((await api.getDeploy(projectId))?.ready);
+    default:
+      return false;
+  }
+}
 
 /**
- * A project's home: its stages as a team of agents under Gagesite's lead. A card opens its stage
- * in a side panel, its gear opens the agent's settings, and helpers are dragged in from the
- * library. The settings are a preview, kept in this browser: the stages still run as before.
+ * A project's home: the team on a canvas the owner lays out. Bots come in from the Add bot
+ * panel, lines hand work from the lead (or one bot) to the next, every bot reports to the lead,
+ * and the lead asks for approval (or approves, for bots set to). The layout and settings are a
+ * preview kept in this browser; Gagesite's five steps still run one after another on the server.
  */
 export default function TeamBoard({ projectId }: { projectId: string }) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
@@ -35,26 +98,71 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const [build, setBuild] = useState<BuildArtifact | null>(null);
   const [setup, setSetup] = useState<BuildSetup | null>(null);
+  const [ready, setReady] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(emptyPrefs);
-  const [openStage, setOpenStage] = useState<string | null>(null);
-  const [openAgent, setOpenAgent] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<{ key: string; tab: DrawerTab } | null>(
+    null,
+  );
+  const [picking, setPicking] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [leadOpen, setLeadOpen] = useState(false);
+  const [notes, setNotes] = useState<LeadNote[]>([]);
+  const [view, setView] = useState<"team" | "agents">("team");
+  const [copied, setCopied] = useState(false);
+  const [library, setLibrary] = useState<SavedAgent[]>([]);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const autoTried = useRef(new Set<string>());
+  const router = useRouter();
 
-  useEffect(() => setPrefs(loadPrefs(projectId)), [projectId]);
+  useEffect(() => {
+    const load = () => setLibrary(loadLibrary());
+    load();
+    window.addEventListener(LIBRARY_EVENT, load);
+    return () => window.removeEventListener(LIBRARY_EVENT, load);
+  }, []);
+
+  useEffect(() => {
+    setPrefs(loadPrefs(projectId));
+    setNotes(loadNotes(projectId));
+  }, [projectId]);
 
   const refresh = useCallback(async () => {
     try {
       const d = await api.getProject(projectId);
       setDetail(d);
       const open = d.stages.filter((s) => s.status !== "locked");
-      const lists = await Promise.all(open.map((s) => api.getMessages(projectId, s.key).catch(() => [] as Message[])));
+      const lists = await Promise.all(
+        open.map((s) =>
+          api.getMessages(projectId, s.key).catch(() => [] as Message[]),
+        ),
+      );
       setMessages(Object.fromEntries(open.map((s, i) => [s.key, lists[i]])));
       if (open.some((s) => s.key === "04-build")) {
-        api.getTeam(projectId).then(setTeam).catch(() => undefined);
-        api.getBuild(projectId).then(setBuild).catch(() => undefined);
-        api.getBuildSetup(projectId).then(setSetup).catch(() => undefined);
+        api
+          .getTeam(projectId)
+          .then(setTeam)
+          .catch(() => undefined);
+        api
+          .getBuild(projectId)
+          .then(setBuild)
+          .catch(() => undefined);
+        api
+          .getBuildSetup(projectId)
+          .then(setSetup)
+          .catch(() => undefined);
       }
+      // Whether the step waiting for the owner has finished its work (then the lead asks to approve).
+      const waiting = d.stages.find(
+        (s) =>
+          s.status === "active" &&
+          d.active_run?.stage_key !== s.key &&
+          !(d.handled_by_brief ?? []).includes(s.key),
+      );
+      const isReady = waiting
+        ? await stageReady(projectId, waiting.key).catch(() => false)
+        : false;
+      setReady(waiting && isReady ? { [waiting.key]: true } : {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the project");
     }
@@ -62,10 +170,17 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     refresh();
-    const timer = window.setInterval(() => document.visibilityState === "visible" && refresh(), 8000);
-    // A stage open in the side panel tells us when it changed something.
+    const timer = window.setInterval(
+      () => document.visibilityState === "visible" && refresh(),
+      8000,
+    );
+    // A bot's chat open in the side panel tells us when it changed something.
     const heard = (e: MessageEvent) => {
-      if (e.origin === window.location.origin && e.data?.type === "gagesite:stage-changed") refresh();
+      if (
+        e.origin === window.location.origin &&
+        e.data?.type === "gagesite:stage-changed"
+      )
+        refresh();
     };
     window.addEventListener("message", heard);
     return () => {
@@ -80,42 +195,37 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       savePrefs(projectId, next);
       return next;
     });
-  const attach = (stage: string, helper: string) =>
-    update((p) => {
-      const list = p.helpers[stage] ?? [];
-      return list.includes(helper) ? p : { ...p, helpers: { ...p.helpers, [stage]: [...list, helper] } };
+  const canvas: Canvas = prefs.canvas ?? emptyCanvas();
+  const setCanvas = (change: (c: Canvas) => Canvas) =>
+    update((p) => ({ ...p, canvas: change(p.canvas ?? emptyCanvas()) }));
+
+  const note = (text: string, tone?: "error") =>
+    setNotes((list) => {
+      const next = [
+        ...list,
+        {
+          id: `n${Date.now().toString(36)}${list.length}`,
+          at: Date.now(),
+          text,
+          tone,
+        },
+      ];
+      saveNotes(projectId, next);
+      return next;
     });
-  const detach = (stage: string, helper: string) =>
-    update((p) => ({ ...p, helpers: { ...p.helpers, [stage]: (p.helpers[stage] ?? []).filter((h) => h !== helper) } }));
 
-  // The team itself: add agents, take any agent off the team and put it back, delete added ones.
-  const addAgent = (agent: Omit<CustomAgent, "id">) =>
-    update((p) => ({ ...p, custom: [...p.custom, { ...agent, id: `agent-${Date.now().toString(36)}` }] }));
-  const editAgent = (id: string, change: Partial<CustomAgent>) =>
-    update((p) => ({ ...p, custom: p.custom.map((c) => (c.id === id ? { ...c, ...change } : c)) }));
-  const detachAgent = (key: string) => {
-    setOpenAgent(null);
-    update((p) => ({ ...p, detached: [...new Set([...p.detached, key])] }));
-  };
-  const reattachAgent = (key: string) => update((p) => ({ ...p, detached: p.detached.filter((k) => k !== key) }));
-  const deleteAgent = (id: string) =>
-    update((p) => ({
-      ...p,
-      custom: p.custom.filter((c) => c.id !== id).map((c) => (c.after === id ? { ...c, after: p.custom.find((x) => x.id === id)?.after ?? "" } : c)),
-      detached: p.detached.filter((k) => k !== id),
-    }));
-  // An added agent has no stage page yet: "open" shows its settings.
-  const openStageOrAgent = (key: string) => (prefs.custom.some((c) => c.id === key) ? setOpenAgent(key) : setOpenStage(key));
+  /* ---------- every bot of this project, and the ones on the team ---------- */
 
-  const { agents, offTeam } = useMemo(() => {
-    if (!detail) return { agents: [] as AgentView[], offTeam: [] as AgentView[] };
+  const { bots, agents } = useMemo(() => {
+    if (!detail) return { bots: [] as AgentView[], agents: [] as AgentView[] };
     const skipped = new Set(detail.handled_by_brief ?? []);
     const core: AgentView[] = detail.stages.map((stage) => {
       const look = lookFor(stage);
       const teamRunning = stage.key === "04-build" && team?.state === "running";
       let state: AgentState = "waiting";
       if (skipped.has(stage.key)) state = "skipped";
-      else if (detail.active_run?.stage_key === stage.key || teamRunning) state = "working";
+      else if (detail.active_run?.stage_key === stage.key || teamRunning)
+        state = "working";
       else if (stage.status === "approved") state = "done";
       else if (stage.status === "active") state = "your_turn";
 
@@ -127,160 +237,658 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
         if (pages.length) log.push(`${built}/${pages.length} pages built`);
         if (team?.tasks.length) {
           const passed = team.tasks.filter((t) => t.status === "passed").length;
-          const bugs = team.tasks.reduce((n, t) => n + t.bugs.filter((b) => b.status === "open").length, 0);
           badge = `+${passed} tasks`;
-          log.push(`${passed}/${team.tasks.length} tasks → passed`);
-          if (bugs) log.push(`qa: ${bugs} open bug${bugs === 1 ? "" : "s"}`);
-          if (team.current?.title) log.push(`${team.current.role ?? "team"}: ${firstLine(team.current.title, 30)}`);
+          log.push(`${passed}/${team.tasks.length} tasks passed`);
+          if (team.current?.title)
+            log.push(
+              `${team.current.role ?? "team"}: ${firstLine(team.current.title, 30)}`,
+            );
         } else if (built) badge = `+${built} pages`;
       }
-      const replies = (messages[stage.key] ?? []).filter((m) => m.role === "assistant");
-      if (!badge && replies.length) badge = `${replies.length} repl${replies.length === 1 ? "y" : "ies"}`;
-      for (const m of replies.slice(-3)) {
+      const replies = (messages[stage.key] ?? []).filter(
+        (m) => m.role === "assistant",
+      );
+      if (!badge && replies.length)
+        badge = `${replies.length} report${replies.length === 1 ? "" : "s"}`;
+      for (const m of replies.slice(-2)) {
         const line = firstLine(m.content);
         if (line && log.length < 3) log.push(line);
       }
-      if (state === "done") log.push(`approved ${shortDate(stage.approved_at)}`);
+      if (state === "done")
+        log.push(`approved ${shortDate(stage.approved_at)}`);
       else if (state === "working") log.push("working");
-      else if (state === "your_turn") log.push("waiting for your reply");
       else if (state === "skipped") log.push("covered by the landing brief");
-      else log.push(AFTER);
-      return { stage, look, state, log: log.slice(-4), badge };
+      return {
+        stage,
+        look,
+        state,
+        log: log.slice(-3),
+        badge,
+        needs: [],
+        wave: 0,
+      };
     });
-
-    // Added agents: a stand-in stage each, placed after the agent the owner chose.
     const added: AgentView[] = prefs.custom.map((custom) => ({
-      stage: { key: custom.id, order: 0, title: custom.name, description: custom.does, implemented: false, status: "locked", approved_at: null },
+      stage: {
+        key: custom.id,
+        order: 0,
+        title: custom.name,
+        description: custom.does,
+        implemented: false,
+        status: "locked",
+        approved_at: null,
+      },
       custom,
       look: customLook(custom),
       state: "new",
       log: [],
       badge: null,
+      needs: [],
+      wave: 0,
     }));
-    const off = new Set(prefs.detached);
-    const list = core.filter((a) => !off.has(a.stage.key));
-    for (const agent of added.filter((a) => !off.has(a.stage.key))) {
-      const after = agent.custom?.after ?? "";
-      const at = after ? list.findIndex((a) => a.stage.key === after) : -1;
-      if (after && at < 0) list.push(agent);
-      else list.splice(at + 1, 0, agent);
-    }
-    const ordered: AgentView[] = list.map((agent, i) => {
-      const before = list[i - 1]?.look.short.toLowerCase() ?? "your idea";
-      const log = agent.custom
-        ? ["new agent on the team", `runs after ${before}`, "not wired to the pipeline yet"]
-        : agent.log.map((line) => (line === AFTER ? `starts after ${before}` : line));
-      return { ...agent, log, stage: { ...agent.stage, order: i + 1 } };
+    const all = [...core, ...added];
+    const placed = all.filter((a) => canvas.nodes[a.stage.key]);
+    const plan = planCanvas(
+      placed.map((a) => a.stage.key),
+      canvas.edges,
+    );
+    const withPlan = all.map((a) => {
+      const p = plan[a.stage.key];
+      return p
+        ? { ...a, needs: p.needs, wave: p.wave, connected: p.connected }
+        : { ...a, connected: false };
     });
-    return { agents: ordered, offTeam: [...core, ...added].filter((a) => off.has(a.stage.key)) };
-  }, [detail, messages, team, build, prefs.custom, prefs.detached]);
+    const onTeam = withPlan
+      .filter((a) => canvas.nodes[a.stage.key])
+      .sort(
+        (a, b) =>
+          (a.wave || 99) - (b.wave || 99) ||
+          canvas.nodes[a.stage.key].x - canvas.nodes[b.stage.key].x,
+      )
+      .map((a, i) => ({ ...a, stage: { ...a.stage, order: i + 1 } }));
+    return { bots: withPlan, agents: onTeam };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, messages, team, build, prefs.custom, prefs.canvas]);
 
-  if (error) {
+  const onTeam = useMemo(
+    () => new Set(agents.map((a) => a.stage.key)),
+    [agents],
+  );
+  const byKey = useMemo(
+    () => Object.fromEntries(bots.map((b) => [b.stage.key, b])),
+    [bots],
+  );
+
+  /* ---------- changing the team ---------- */
+
+  // A free spot below the lead, right of the bots already there.
+  const freeSpot = (c: Canvas) => {
+    const placed = Object.entries(c.nodes).filter(([k]) => k !== LEAD);
+    if (!placed.length)
+      return { x: c.nodes[LEAD].x - 100, y: c.nodes[LEAD].y + 240 };
+    const right = Math.max(...placed.map(([, at]) => at.x));
+    const row = placed.reduce(
+      (best, [, at]) => (at.x === right ? at.y : best),
+      c.nodes[LEAD].y + 240,
+    );
+    return { x: right + 260, y: row };
+  };
+  const place = (key: string, at?: { x: number; y: number }) =>
+    setCanvas((c) => ({
+      ...c,
+      nodes: { ...c.nodes, [key]: at ?? freeSpot(c) },
+    }));
+
+  const newId = () =>
+    `agent-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  // A saved bot joins with the settings it was saved with, as this project's own copy.
+  const addFromLibrary = (saved: SavedAgent, at?: { x: number; y: number }) => {
+    const { agent, settings } = fromLibrary(saved, "");
+    const id = newId();
+    update((p) => {
+      const c = p.canvas ?? emptyCanvas();
+      return {
+        ...p,
+        custom: [...p.custom, { ...agent, id }],
+        models: settings.model
+          ? { ...p.models, [id]: settings.model }
+          : p.models,
+        turns: settings.turns ? { ...p.turns, [id]: settings.turns } : p.turns,
+        notes: settings.notes ? { ...p.notes, [id]: settings.notes } : p.notes,
+        helpers: settings.helpers
+          ? { ...p.helpers, [id]: settings.helpers }
+          : p.helpers,
+        tools: settings.tools ? { ...p.tools, [id]: settings.tools } : p.tools,
+        mcp: settings.mcp ? { ...p.mcp, [id]: settings.mcp } : p.mcp,
+        canvas: { ...c, nodes: { ...c.nodes, [id]: at ?? freeSpot(c) } },
+      };
+    });
+  };
+  const addItem = (item: DropItem, at?: { x: number; y: number }) => {
+    if (item.kind === "saved") {
+      const saved = library.find((s) => s.id === item.id);
+      if (saved) addFromLibrary(saved, at);
+    } else if (!canvas.nodes[item.key]) place(item.key, at);
+    else if (at) place(item.key, at);
+  };
+  const createBot = (agent: Omit<CustomAgent, "id">) => {
+    const id = newId();
+    update((p) => {
+      const c = p.canvas ?? emptyCanvas();
+      return {
+        ...p,
+        custom: [...p.custom, { ...agent, after: "", id }],
+        canvas: { ...c, nodes: { ...c.nodes, [id]: freeSpot(c) } },
+      };
+    });
+  };
+  const removeFromTeam = (key: string) => {
+    setOpen((o) => (o?.key === key ? null : o));
+    setCanvas((c) => {
+      const nodes = { ...c.nodes };
+      delete nodes[key];
+      return {
+        nodes,
+        edges: c.edges.filter((e) => e.from !== key && e.to !== key),
+      };
+    });
+  };
+  const deleteBot = (id: string) =>
+    update((p) => {
+      const c = p.canvas ?? emptyCanvas();
+      const nodes = { ...c.nodes };
+      delete nodes[id];
+      return {
+        ...p,
+        custom: p.custom.filter((x) => x.id !== id),
+        canvas: {
+          nodes,
+          edges: c.edges.filter((e) => e.from !== id && e.to !== id),
+        },
+      };
+    });
+  const editBot = (id: string, change: Partial<CustomAgent>) =>
+    update((p) => ({
+      ...p,
+      custom: p.custom.map((c) => (c.id === id ? { ...c, ...change } : c)),
+    }));
+  const connect = (from: string, to: string) =>
+    setCanvas((c) =>
+      c.edges.some((e) => e.from === from && e.to === to) ||
+      wouldLoop(c.edges, from, to)
+        ? c
+        : { ...c, edges: [...c.edges, { from, to }] },
+    );
+  const disconnect = (from: string, to: string) =>
+    setCanvas((c) => ({
+      ...c,
+      edges: c.edges.filter((e) => !(e.from === from && e.to === to)),
+    }));
+  const attach = (key: string, helper: string) =>
+    update((p) => {
+      const list = p.helpers[key] ?? [];
+      return list.includes(helper)
+        ? p
+        : { ...p, helpers: { ...p.helpers, [key]: [...list, helper] } };
+    });
+  const detach = (key: string, helper: string) =>
+    update((p) => ({
+      ...p,
+      helpers: {
+        ...p.helpers,
+        [key]: (p.helpers[key] ?? []).filter((h) => h !== helper),
+      },
+    }));
+
+  /* ---------- the lead ---------- */
+
+  const openLead = () => {
+    setPicking(false);
+    setLeadOpen(true);
+    window.setTimeout(() => composer.current?.focus(), 80);
+  };
+
+  /** Your message to the lead goes to the bot that needs you, or the one working, if it's on the team. */
+  const send = async (text: string, files: ChatFile[]): Promise<boolean> => {
+    const target =
+      bots.find((a) => a.state === "your_turn" && !a.custom) ??
+      bots.find((a) => a.state === "working" && !a.custom);
+    if (!target) {
+      note(
+        agents.length
+          ? "Nobody is waiting for you right now. Open a bot's chat to change its work."
+          : "Your team is empty. Add bots and connect them, then I can hand them work.",
+      );
+      return false;
+    }
+    const { look } = target;
+    if (!onTeam.has(target.stage.key)) {
+      note(
+        `${look.name} has the work in hand, but it isn't on your team. Add it and connect it, then I'll pass this on.`,
+      );
+      return false;
+    }
+    if (!target.connected) {
+      note(
+        `${look.name} is on the team but not connected. Drag from my dot (or another bot's) to it, then I'll pass this on.`,
+      );
+      return false;
+    }
+    try {
+      await api.sendMessage(
+        projectId,
+        target.stage.key,
+        text,
+        files.map((f) => f.file),
+      );
+      note(
+        `Passed your message${files.length ? ` and ${files.length} file${files.length === 1 ? "" : "s"}` : ""} to ${look.name}. It reports back here.`,
+      );
+      refresh();
+      return true;
+    } catch (e) {
+      note(
+        `Couldn't pass that to ${look.name}: ${e instanceof Error ? e.message : "it didn't go through"}`,
+        "error",
+      );
+      return false;
+    }
+  };
+
+  const approve = useCallback(
+    async (key: string, auto = false) => {
+      const name = byKey[key]?.look.name ?? key;
+      try {
+        await api.approve(projectId, key);
+        note(
+          auto
+            ? `${name} finished, and I approved it automatically, as you set.`
+            : `Approved ${name}'s work.`,
+        );
+        refresh();
+      } catch (e) {
+        note(
+          `Couldn't approve ${name}'s work: ${e instanceof Error ? e.message : "it didn't go through"}`,
+          "error",
+        );
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [byKey, projectId, refresh],
+  );
+
+  // Bots set to approve automatically: the lead approves their finished work once.
+  useEffect(() => {
+    for (const key of Object.keys(ready)) {
+      const bot = byKey[key];
+      if (!ready[key] || !bot || bot.state !== "your_turn" || !bot.connected)
+        continue;
+      if (
+        (prefs.approval[key] ?? "ask") !== "auto" ||
+        autoTried.current.has(key)
+      )
+        continue;
+      autoTried.current.add(key);
+      approve(key, true);
+    }
+  }, [ready, byKey, prefs.approval, approve]);
+
+  const copyId = () => {
+    navigator.clipboard?.writeText(projectId).catch(() => undefined);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  if (error || !detail) {
     return (
-      <main className="grid min-h-[100dvh] place-items-center px-4">
-        <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>
-      </main>
+      <div className="flex h-[100dvh] flex-col bg-canvas">
+        {error ? (
+          <div className="grid flex-1 place-items-center px-4">
+            <p className="rounded-md bg-danger-soft px-4 py-3 text-[13px] text-danger">
+              {error}
+            </p>
+          </div>
+        ) : (
+          <div
+            className="animate-pulse px-6 py-4"
+            aria-label="Loading the project"
+          >
+            <div className="h-6 w-64 rounded bg-surface-2" />
+            <div className="mt-6 h-[70dvh] rounded-lg bg-surface-2" />
+          </div>
+        )}
+      </div>
     );
   }
-  if (!detail) {
-    return (
-      <main className="w-full animate-pulse px-4 py-6 md:px-8 2xl:px-12" aria-label="Loading the team">
-        <div className="h-6 w-56 rounded bg-surface-2" />
-        <div className="mt-5 h-[560px] rounded-3xl bg-surface-2" />
-        <div className="mt-5 h-32 rounded-3xl bg-surface-2" />
-      </main>
-    );
-  }
 
-  const idea = (messages["01-scope"] ?? []).find((m) => m.role === "user");
   const classic =
-    detail.stages.find((s) => s.status === "active" && s.implemented) ?? detail.stages.find((s) => s.status === "active") ?? detail.stages[0];
-  const agent = agents.find((a) => a.stage.key === openAgent) ?? null;
-  const stage = agents.find((a) => a.stage.key === openStage) ?? null;
+    detail.stages.find((s) => s.status === "active" && s.implemented) ??
+    detail.stages.find((s) => s.status === "active") ??
+    detail.stages[0];
+  const drawer = open ? byKey[open.key] : null;
+  const connected = agents.filter((a) => a.connected);
+  const steps = Math.max(0, ...connected.map((a) => a.wave));
+  const done = connected.filter(
+    (a) => a.state === "done" || a.state === "skipped",
+  ).length;
+  const needsYou = bots.find((a) => a.state === "your_turn" && !a.custom);
+  const working = bots.filter((a) => a.state === "working");
+  const status = detail.active_run
+    ? { label: "Working", tone: "blue" as const }
+    : detail.stages.every((s) => s.status === "approved")
+      ? { label: "Complete", tone: "green" as const }
+      : { label: "Needs you", tone: "amber" as const };
+  const who = (key: string) =>
+    key === LEAD
+      ? { name: "Gagesite lead", color: "#2266d4" }
+      : {
+          name: byKey[key]?.look.name ?? key,
+          color: byKey[key]?.look.color ?? "#64748b",
+        };
+
+  const banner = needsYou ? (
+    <div className="flex items-center gap-2.5 whitespace-nowrap rounded-full border border-amber-200 bg-surface py-1 pl-1 pr-1 shadow-[0_12px_28px_-18px_rgba(14,27,44,0.45)]">
+      <OrbFace
+        color={needsYou.look.color}
+        icon={needsYou.look.icon}
+        state="your_turn"
+        size={28}
+      />
+      <p className="text-[13px]">
+        <span className="font-semibold">{needsYou.look.name}</span>{" "}
+        <span className="text-muted">
+          {ready[needsYou.stage.key] ? "finished" : "needs you"}
+          <span className="hidden sm:inline">
+            {ready[needsYou.stage.key]
+              ? ". The lead is waiting for your approval."
+              : ": it's waiting for your reply."}
+          </span>
+        </span>
+      </p>
+      <button
+        type="button"
+        onClick={openLead}
+        className="inline-flex h-7 items-center gap-1.5 rounded-full bg-ink px-3 text-xs font-medium text-white hover:bg-ink/85"
+      >
+        {ready[needsYou.stage.key] ? (
+          <SealCheck size={13} weight="bold" />
+        ) : (
+          <ChatCircleDots size={13} />
+        )}
+        {ready[needsYou.stage.key] ? "Review" : "Reply"}
+      </button>
+    </div>
+  ) : working.length ? (
+    <div className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-3 text-[13px] shadow-sm">
+      <OrbFace
+        color={working[0].look.color}
+        icon={working[0].look.icon}
+        state="working"
+        size={28}
+      />
+      <span className="font-semibold">
+        {joinNames(working.map((w) => w.look.name))}
+      </span>
+      <span className="text-muted">
+        {working.length > 1 ? "are" : "is"} working
+      </span>
+    </div>
+  ) : null;
 
   return (
-    <main className="team-motion w-full overflow-x-hidden px-4 py-5 md:px-8 md:py-6 2xl:px-12">
-      <header className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Link
-          href="/#start"
-          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm text-muted hover:bg-surface-2 hover:text-ink"
-        >
-          <ArrowLeft size={14} /> Projects
-        </Link>
-        <h1 className="min-w-0 truncate font-display text-xl font-bold tracking-tight">{detail.project.name}</h1>
-        <div className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => update(() => emptyPrefs())}
-            className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-muted hover:bg-surface-2 hover:text-ink"
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas">
+      <header className="shrink-0 border-b border-line bg-surface">
+        <div className="flex h-14 items-center gap-3 px-4">
+          <span className="hidden shrink-0 sm:block">
+            <BrandMark />
+          </span>
+          <span className="hidden h-5 w-px bg-line sm:block" aria-hidden />
+          <nav
+            aria-label="Breadcrumb"
+            className="flex min-w-0 items-center gap-1.5 text-[13px]"
           >
-            <ArrowCounterClockwise size={13} /> Reset team
-          </button>
-          <Link
-            href={`/projects/${projectId}/${classic.key}`}
-            className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-muted hover:bg-surface-2 hover:text-ink"
+            <Link
+              href="/projects"
+              className="shrink-0 text-muted hover:text-ink"
+            >
+              Projects
+            </Link>
+            <CaretRight size={11} className="shrink-0 text-faint" />
+            <span className="truncate font-medium">{detail.project.name}</span>
+          </nav>
+          <span className="hidden sm:block">
+            <Badge tone={status.tone} pulse={status.tone === "blue"}>
+              {status.label}
+            </Badge>
+          </span>
+          <div
+            className="ml-4 hidden gap-1 rounded-md bg-surface-2 p-0.5 md:flex"
+            role="tablist"
+            aria-label="Project sections"
           >
-            <Rows size={13} /> Stage view
-          </Link>
+            {(
+              [
+                ["team", "Team"],
+                ["agents", `Bots · ${agents.length}`],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={view === id}
+                onClick={() => setView(id)}
+                className={`h-7 rounded px-2.5 text-[13px] font-medium transition ${view === id ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {steps > 0 && (
+              <span className="mr-2 hidden font-mono text-xs tabular-nums text-muted xl:inline">
+                {steps} step{steps === 1 ? "" : "s"} · {done}/{connected.length}{" "}
+                done
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setLeadOpen(false);
+                setView("team");
+                setPicking((v) => !v);
+              }}
+              aria-pressed={picking}
+              className={
+                picking
+                  ? `${btn.secondary} border-accent/40 bg-accent-soft text-accent-ink hover:bg-accent-soft`
+                  : btn.secondary
+              }
+            >
+              <Plus size={14} weight="bold" />{" "}
+              <span className="hidden sm:inline">Add bot</span>
+            </button>
+            <button type="button" onClick={openLead} className={btn.primary}>
+              <ChatCircleDots size={14} weight="fill" /> Lead
+              {needsYou && (
+                <span
+                  className="size-1.5 rounded-full bg-amber-300"
+                  aria-label="needs you"
+                />
+              )}
+            </button>
+            <RowMenu
+              label="Project actions"
+              items={[
+                {
+                  label: "Open stage view",
+                  icon: Rows,
+                  onClick: () =>
+                    router.push(`/projects/${projectId}/${classic.key}`),
+                },
+                ...(detail.project.folder
+                  ? [
+                      {
+                        label: "Open folder on this PC",
+                        icon: FolderOpen,
+                        onClick: () =>
+                          api.openFolder(projectId).catch((e: Error) => window.alert(e.message)),
+                      },
+                    ]
+                  : []),
+                {
+                  label: copied ? "Copied" : "Copy project ID",
+                  icon: Copy,
+                  onClick: copyId,
+                },
+                {
+                  label: "Clear the team",
+                  icon: ArrowCounterClockwise,
+                  danger: true,
+                  onClick: () =>
+                    update((p) => ({ ...p, canvas: emptyCanvas() })),
+                },
+              ]}
+            />
+          </div>
         </div>
       </header>
 
-      <TeamGraph
-        detail={detail}
-        agents={agents}
-        prefs={prefs}
-        idea={idea ? firstLine(idea.content, 90) : null}
-        isApi={setup?.setup === "api_service"}
-        offTeam={offTeam}
-        onOpenStage={openStageOrAgent}
-        onOpenAgent={setOpenAgent}
-        attach={attach}
-        detach={detach}
-        onAddAgent={() => setAdding(true)}
-        onDetachAgent={detachAgent}
-        onReattachAgent={reattachAgent}
-        onDeleteAgent={deleteAgent}
-      />
+      <main className="relative min-h-0 flex-1">
+        {view === "team" ? (
+          <TeamCanvas
+            agents={agents}
+            canvas={canvas}
+            ready={ready}
+            lead={{
+              watching: agents.length,
+              needsYou: needsYou && onTeam.has(needsYou.stage.key) ? 1 : 0,
+              working: working.length,
+            }}
+            banner={banner}
+            onMove={(positions) =>
+              setCanvas((c) => ({ ...c, nodes: { ...c.nodes, ...positions } }))
+            }
+            onConnect={connect}
+            onDisconnect={disconnect}
+            onRemove={removeFromTeam}
+            onOpen={(key, tab) => setOpen({ key, tab })}
+            onLead={openLead}
+            onDropItem={addItem}
+            onAdd={() => setPicking(true)}
+            onUsualTeam={() => update((p) => ({ ...p, canvas: usualTeam() }))}
+          />
+        ) : (
+          <div className="h-full overflow-y-auto px-4 py-5 md:px-6">
+            <AgentsTable
+              agents={agents}
+              offTeam={bots.filter((b) => !onTeam.has(b.stage.key))}
+              prefs={prefs}
+              messages={messages}
+              onOpen={(key) =>
+                setOpen({ key, tab: byKey[key]?.custom ? "settings" : "chat" })
+              }
+              onChat={(key) => setOpen({ key, tab: "chat" })}
+              onSettings={(key) => setOpen({ key, tab: "settings" })}
+              onSave={(a) => saveToLibrary(a, prefs, detail.project.name)}
+              onDetach={removeFromTeam}
+              onAttach={(key) => place(key)}
+              onDelete={deleteBot}
+              onAdd={() => {
+                setView("team");
+                setPicking(true);
+              }}
+            />
+            <p className="mt-3 text-xs text-faint">
+              The team layout and bot settings are a preview kept in this
+              browser. Gagesite&apos;s five built-in bots still run one after
+              another on the server for now.
+            </p>
+          </div>
+        )}
+        {picking && view === "team" && (
+          <BotPicker
+            bots={bots}
+            onTeam={onTeam}
+            saved={library}
+            onAdd={(item) => addItem(item)}
+            onCreate={() => setCreating(true)}
+            onDelete={deleteBot}
+            onClose={() => setPicking(false)}
+          />
+        )}
+      </main>
 
-      <Pipeline agents={agents} onOpenStage={openStageOrAgent} />
-
-      <p className="mt-4 text-center text-xs text-faint">
-        The team&apos;s agents, helpers, models, tools and instructions are a preview kept in this browser. The five stages still run as before.
-      </p>
-
-      {stage && <StageDrawer projectId={projectId} agent={stage} onClose={() => setOpenStage(null)} />}
-      {agent && (
-        <AgentPanel
-          agent={agent}
-          prefs={prefs}
-          isApi={setup?.setup === "api_service"}
-          onClose={() => setOpenAgent(null)}
-          update={update}
-          attach={(h) => attach(agent.stage.key, h)}
-          detach={(h) => detach(agent.stage.key, h)}
-          onOpenStage={
-            agent.custom
-              ? undefined
-              : () => {
-                  setOpenAgent(null);
-                  setOpenStage(agent.stage.key);
-                }
-          }
-          agents={agents}
-          onDetach={() => detachAgent(agent.stage.key)}
-          onEdit={agent.custom ? (change) => editAgent(agent.stage.key, change) : undefined}
+      {leadOpen && (
+        <LeadConsole
+          projectId={projectId}
+          detail={detail}
+          agents={bots.filter(
+            (b) =>
+              onTeam.has(b.stage.key) ||
+              (messages[b.stage.key]?.length ?? 0) > 0 ||
+              b.state === "your_turn" ||
+              b.state === "working",
+          )}
+          onTeam={onTeam}
+          messages={messages}
+          notes={notes}
+          ready={ready}
+          approval={prefs.approval}
+          onSend={send}
+          onApprove={(key) => approve(key)}
+          onOpenChat={(key) => {
+            setLeadOpen(false);
+            setOpen({ key, tab: "chat" });
+          }}
+          onAddToTeam={(key) => {
+            place(key);
+            setLeadOpen(false);
+          }}
+          inputRef={composer}
+          onClose={() => setLeadOpen(false)}
         />
       )}
-      {adding && (
+
+      {drawer && (
+        <StageDrawer
+          projectId={projectId}
+          agent={drawer}
+          tab={open!.tab}
+          onTab={(tab) => setOpen((o) => (o ? { ...o, tab } : o))}
+          onClose={() => setOpen(null)}
+          settings={
+            <BotSettings
+              agent={drawer}
+              prefs={prefs}
+              isApi={setup?.setup === "api_service"}
+              update={update}
+              attach={(h) => attach(drawer.stage.key, h)}
+              detach={(h) => detach(drawer.stage.key, h)}
+              who={who}
+              onDisconnect={disconnect}
+              onRemove={() => removeFromTeam(drawer.stage.key)}
+              onSave={() => saveToLibrary(drawer, prefs, detail.project.name)}
+              onEdit={
+                drawer.custom
+                  ? (change) => editBot(drawer.stage.key, change)
+                  : undefined
+              }
+            />
+          }
+        />
+      )}
+      {creating && (
         <NewAgentDialog
+          mode="project"
           agents={agents}
-          onClose={() => setAdding(false)}
+          onClose={() => setCreating(false)}
           onCreate={(a) => {
-            addAgent(a);
-            setAdding(false);
+            createBot(a);
+            setCreating(false);
           }}
         />
       )}
-    </main>
+    </div>
   );
 }

@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -14,8 +15,59 @@ UPLOADS_DIR = ".uploads"
 # Left out of downloads: platform internals and the owner's raw uploads, not part of the project.
 
 
+# Projects that live in a folder the owner picked on their computer (loaded at start, set on create).
+_folders: dict[str, Path] = {}
+
+
 def workspace_path(project_id: str) -> Path:
-    return settings.workspaces_dir / project_id
+    return _folders.get(project_id) or settings.workspaces_dir / project_id
+
+
+def set_folder(project_id: str, folder: str | Path | None) -> None:
+    if folder:
+        _folders[project_id] = Path(folder)
+    else:
+        _folders.pop(project_id, None)
+
+
+def has_own_folder(project_id: str) -> bool:
+    return project_id in _folders
+
+
+class FolderError(ValueError):
+    """A picked folder Gagesite can't use, with the reason in plain words."""
+
+
+def check_folder(raw: str) -> Path:
+    """The folder a new project's files go into, on this computer: new, or empty, and not Gagesite's own."""
+    from .config import REPO_ROOT
+
+    text = (raw or "").strip().strip('"')
+    if not text:
+        raise FolderError("Pick a folder for the project.")
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        raise FolderError(r"Use a full path, like D:\Projects\my-shop.")
+    path = path.resolve()
+    home = Path.home().resolve()
+    if path == Path(path.anchor) or path == home:
+        raise FolderError("Pick a folder of its own, not a whole drive or your home folder.")
+    blocked = [REPO_ROOT.resolve(), settings.data_dir.resolve()]
+    for env in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"):
+        if os.environ.get(env):
+            blocked.append(Path(os.environ[env]).resolve())
+    for root in blocked:
+        if path == root or root in path.parents:
+            raise FolderError("That folder belongs to Gagesite or to the system. Pick another one.")
+    if any(path == other.resolve() or other.resolve() in path.parents or path in other.resolve().parents
+           for other in _folders.values()):
+        raise FolderError("Another project already uses that folder, or one inside or around it.")
+    if path.exists():
+        if not path.is_dir():
+            raise FolderError("That's a file, not a folder.")
+        if any(child.name.lower() not in ("desktop.ini", ".ds_store") for child in path.iterdir()):
+            raise FolderError("That folder isn't empty. Pick an empty folder or a new one: the project's files go in it.")
+    return path
 
 
 REMOVED_PREFIX = ".removed-"
@@ -45,9 +97,27 @@ def purge_removed() -> None:
             pass
 
 
-def create_workspace(project_id: str) -> Path:
+def suggest_folder(name: str) -> Path:
+    """A free folder for a new project under projects_root, named after it (my-shop, my-shop-2...)."""
+    import re
+    import unicodedata
+
+    # Café -> cafe; letters of other scripts (한글...) stay, as Windows folder names allow them.
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    slug = re.sub(r"[\W_]+", "-", plain.lower()).strip("-")[:60] or "project"
+    used = {p.resolve() for p in _folders.values()}
+    for n in range(1, 500):
+        path = settings.projects_root / (slug if n == 1 else f"{slug}-{n}")
+        if path.resolve() not in used and (not path.exists() or path.is_dir() and not any(path.iterdir())):
+            return path
+    return settings.projects_root / f"{slug}-{os.getpid()}"
+
+
+def create_workspace(project_id: str, folder: Path | None = None) -> Path:
+    if folder:
+        set_folder(project_id, folder)
     path = workspace_path(project_id)
-    shutil.copytree(TEMPLATE_DIR, path)
+    shutil.copytree(TEMPLATE_DIR, path, dirs_exist_ok=bool(folder))
     return path
 
 

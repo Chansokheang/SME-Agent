@@ -104,6 +104,42 @@ body {
   from { transform: translateX(32px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+@keyframes panel-in {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+@keyframes bot-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.12); }
+}
+@keyframes bot-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+/* The team canvas: connection dots in the bot's colour, larger when you aim for them. */
+.team-canvas .react-flow__handle {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+  transition: scale 120ms ease;
+}
+.team-canvas .react-flow__handle:hover,
+.team-canvas .react-flow__handle.connectingto {
+  scale: 1.35;
+}
+/* Side dots show when you point at a card or while you draw a line. */
+.team-canvas .react-flow__handle-left,
+.team-canvas .react-flow__handle-right {
+  opacity: 0;
+  transition: opacity 120ms ease, scale 120ms ease;
+}
+.team-canvas .react-flow__node:hover .react-flow__handle-left,
+.team-canvas .react-flow__node:hover .react-flow__handle-right,
+.team-canvas .react-flow__handle.connectingto,
+.team-canvas .react-flow__handle.connectingfrom {
+  opacity: 1;
+}
 @media (prefers-reduced-motion: reduce) {
-  .team-motion, .team-motion * { animation: none !important; }
+  .team-motion, .team-motion *, [style*="bot-blink"], [style*="bot-bob"] { animation: none !important; }
 }

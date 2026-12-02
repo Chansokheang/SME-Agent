@@ -141,10 +141,26 @@ export interface CustomAgent {
   icon: string;
   /** The agent it runs after ("" = first). */
   after: string;
+  /** Added from the agent library: the saved agent it came from. */
+  libraryId?: string;
 }
+
+/** The icon key of each stage's agent, for saving it to the library. */
+export const STAGE_ICON: Record<string, string> = {
+  "01-scope": "lightbulb",
+  "02-database": "database",
+  "03-design": "brush",
+  "04-build": "code",
+  "05-deploy": "rocket",
+};
 
 export const AGENT_ICONS: Record<string, Icon> = {
   sparkle: Sparkle,
+  lightbulb: Lightbulb,
+  database: Database,
+  brush: PaintBrush,
+  code: Code,
+  rocket: RocketLaunch,
   pencil: PencilLine,
   megaphone: Megaphone,
   chart: ChartLine,
@@ -184,6 +200,20 @@ export function customLook(agent: CustomAgent): AgentLook {
 
 export const DEFAULT_HELPERS: Record<string, string[]> = { "03-design": ["photos"] };
 
+/**
+ * An MCP server a bot can use: a remote one by its URL, or a local one started by a command.
+ * Secrets never live here: `keyName` names a project key that holds the token.
+ */
+export interface McpServer {
+  id: string;
+  name: string;
+  transport: "http" | "sse" | "stdio";
+  url?: string;
+  command?: string;
+  keyName?: string;
+  enabled: boolean;
+}
+
 export interface Prefs {
   helpers: Record<string, string[]>;
   models: Record<string, Model>;
@@ -194,6 +224,75 @@ export interface Prefs {
   custom: CustomAgent[];
   /** Agents taken off the team (stage keys or added agents' ids): they can be attached again. */
   detached: string[];
+  /**
+   * What each agent waits for before it starts (agent keys). Unset means the step just before
+   * it; an empty list means it starts right away, side by side with the others.
+   */
+  needs: Record<string, string[]>;
+  /** The MCP servers each bot connects to. */
+  mcp: Record<string, McpServer[]>;
+  /** The team as the owner laid it out: which bots are on it, where, and who hands work to whom. */
+  canvas: Canvas | null;
+  /** Whether a bot's finished work waits for the owner's approval (the default) or is approved by the lead. */
+  approval: Record<string, Approval>;
+}
+
+export type Approval = "ask" | "auto";
+
+/** The lead's own node on the canvas. */
+export const LEAD = "lead";
+
+export interface Canvas {
+  /** Where each bot (and the lead) sits. A bot is on the team when it has a place here. */
+  nodes: Record<string, { x: number; y: number }>;
+  /** Work handed on: from the lead or a bot, to the bot that starts once it's done. */
+  edges: { from: string; to: string }[];
+}
+
+export const emptyCanvas = (): Canvas => ({ nodes: { [LEAD]: { x: 0, y: 0 } }, edges: [] });
+
+/** Gagesite's usual team: the five built-in bots, one after another. Only when the owner asks for it. */
+export function usualTeam(): Canvas {
+  const keys = Object.keys(AGENTS);
+  return {
+    nodes: { [LEAD]: { x: 0, y: 0 }, ...Object.fromEntries(keys.map((k, i) => [k, { x: (i - 2) * 290, y: 260 }])) },
+    edges: keys.map((k, i) => ({ from: i === 0 ? LEAD : keys[i - 1], to: k })),
+  };
+}
+
+/** True when connecting `from` → `to` would make a loop (`to` already leads back to `from`). */
+export function wouldLoop(edges: Canvas["edges"], from: string, to: string): boolean {
+  if (from === to) return true;
+  const seen = new Set<string>();
+  const stack = [to];
+  while (stack.length) {
+    const at = stack.pop()!;
+    if (at === from) return true;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    for (const e of edges) if (e.from === at) stack.push(e.to);
+  }
+  return false;
+}
+
+/**
+ * The lead's plan from the canvas: a bot starts once every bot connected into it is done, so its
+ * step is one more than the latest of them. A bot the lead can't reach isn't connected yet.
+ */
+export function planCanvas(keys: string[], edges: Canvas["edges"]): Record<string, { needs: string[]; wave: number; connected: boolean }> {
+  const plan: Record<string, { needs: string[]; wave: number; connected: boolean }> = {};
+  const into = (k: string) => edges.filter((e) => e.to === k).map((e) => e.from);
+  const visit = (k: string, trail: string[]): number => {
+    if (plan[k]) return plan[k].wave;
+    if (trail.includes(k)) return 0;
+    const from = into(k).filter((f) => f === LEAD || keys.includes(f));
+    const waves = from.map((f) => (f === LEAD ? 0 : visit(f, [...trail, k])));
+    const connected = from.some((f) => f === LEAD || plan[f]?.connected);
+    plan[k] = { needs: from.filter((f) => f !== LEAD), wave: connected ? 1 + Math.max(0, ...waves) : 0, connected };
+    return plan[k].wave;
+  };
+  keys.forEach((k) => visit(k, []));
+  return plan;
 }
 
 export const emptyPrefs = (): Prefs => ({
@@ -204,6 +303,10 @@ export const emptyPrefs = (): Prefs => ({
   tools: {},
   custom: [],
   detached: [],
+  needs: {},
+  mcp: {},
+  canvas: null,
+  approval: {},
 });
 
 const storeKey = (id: string) => `gagesite:team-preview:${id}`;
@@ -226,7 +329,7 @@ export function savePrefs(id: string, prefs: Prefs) {
   }
 }
 
-export type AgentState = "working" | "your_turn" | "done" | "waiting" | "skipped" | "new";
+export type AgentState = "working" | "your_turn" | "done" | "waiting" | "skipped" | "new" | "idle";
 
 export const STATE_LABEL: Record<AgentState, string> = {
   working: "Working",
@@ -235,6 +338,7 @@ export const STATE_LABEL: Record<AgentState, string> = {
   waiting: "Waiting",
   skipped: "Skipped",
   new: "Not wired yet",
+  idle: "Ready",
 };
 
 export interface AgentView {
@@ -247,6 +351,38 @@ export interface AgentView {
   log: string[];
   /** The label on the agent's line, e.g. "+12 tasks" or "3 replies". */
   badge: string | null;
+  /** The start of its last reply, shown as a speech bubble. */
+  said?: string;
+  /** The agents it waits for, all on the team and before it. */
+  needs: string[];
+  /** Its step: agents in the same step can work side by side. */
+  wave: number;
+  /** On the canvas with a path from the lead: the lead can hand it work. */
+  connected?: boolean;
+}
+
+/**
+ * The plan the lead follows: each agent starts when the agents it needs are done, so agents
+ * that need nothing from each other share a step and can work side by side. An agent can only
+ * wait for agents placed before it, so the plan never loops.
+ */
+export function planWaves(keys: string[], needs: Record<string, string[]>): { needs: string[]; wave: number }[] {
+  const waveOf: Record<string, number> = {};
+  return keys.map((key, i) => {
+    const earlier = keys.slice(0, i);
+    // Unset: wait for the whole step before it (every agent sharing the previous agent's step).
+    const chosen = needs[key] ?? (i > 0 ? earlier.filter((k) => waveOf[k] === waveOf[earlier[i - 1]]) : []);
+    const resolved = chosen.filter((k) => earlier.includes(k));
+    const wave = 1 + Math.max(0, ...resolved.map((k) => waveOf[k] ?? 0));
+    waveOf[key] = wave;
+    return { needs: resolved, wave };
+  });
+}
+
+/** "A", "A and B", "A, B and C". */
+export function joinNames(names: string[]): string {
+  if (names.length < 2) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /** The first readable line of a chat message, without Markdown marks. */
