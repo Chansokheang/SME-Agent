@@ -134,7 +134,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   }
   if (!detail) {
     return (
-      <main className="mx-auto max-w-[1320px] animate-pulse px-4 py-6 md:px-6" aria-label="Loading the team">
+      <main className="w-full animate-pulse px-4 py-6 md:px-8 2xl:px-12" aria-label="Loading the team">
         <div className="h-6 w-56 rounded bg-surface-2" />
         <div className="mt-5 h-[560px] rounded-3xl bg-surface-2" />
         <div className="mt-5 h-32 rounded-3xl bg-surface-2" />
@@ -149,7 +149,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   const stage = agents.find((a) => a.stage.key === openStage) ?? null;
 
   return (
-    <main className="team-motion mx-auto max-w-[1320px] overflow-x-hidden px-4 py-5 md:px-6 md:py-7">
+    <main className="team-motion w-full overflow-x-hidden px-4 py-5 md:px-8 md:py-6 2xl:px-12">
       <header className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Link
           href="/#start"
