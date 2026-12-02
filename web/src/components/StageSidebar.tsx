@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Key, Lock } from "@phosphor-icons/react";
+import { ArrowLeft, Check, Key, Lock, UsersThree } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import EdgeToggle, { usePersistentFlag, useShortcut } from "@/components/stage/EdgeToggle";
@@ -147,6 +147,14 @@ export default function StageSidebar({
             <Key size={16} weight="bold" />
             {collapsed ? <RailTip>Keys & settings</RailTip> : <span className="whitespace-nowrap">Keys & settings</span>}
           </button>
+          <Link
+            href={`/projects/${projectId}`}
+            aria-label={collapsed ? "Team view" : undefined}
+            className="group/rail relative flex items-center justify-center gap-1.5 py-1.5 text-sm text-muted transition hover:text-ink"
+          >
+            <UsersThree size={15} />
+            {collapsed ? <RailTip>Team view</RailTip> : <span className="whitespace-nowrap">Team view</span>}
+          </Link>
           <Link
             href="/#start"
             aria-label={collapsed ? "All projects" : undefined}

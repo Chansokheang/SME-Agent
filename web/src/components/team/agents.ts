@@ -1,0 +1,192 @@
+import {
+  Binoculars,
+  Bug,
+  Camera,
+  Code,
+  Database,
+  Eye,
+  FileText,
+  Gauge,
+  Globe,
+  ImageSquare,
+  Kanban,
+  Lightbulb,
+  MagnifyingGlass,
+  PaintBrush,
+  PencilLine,
+  RocketLaunch,
+  ShieldCheck,
+  Table,
+  Terminal,
+  Translate,
+  TreeStructure,
+  type Icon,
+} from "@phosphor-icons/react";
+import type { StageInfo } from "@/lib/api";
+
+/* The team view's cast: each stage as an agent, the helpers that can work under them, and the
+ * choices the owner makes (kept in this browser for now: the stages still run as before). */
+
+export type Model = "opus" | "sonnet" | "haiku";
+
+export interface AgentLook {
+  short: string;
+  name: string;
+  does: string;
+  icon: Icon;
+  color: string;
+  soft: string;
+  turns: number;
+}
+
+export const AGENTS: Record<string, AgentLook> = {
+  "01-scope": { short: "Scope", name: "Scope analyst", does: "agrees what to build", icon: Lightbulb, color: "#ec7a2f", soft: "#fff3e9", turns: 20 },
+  "02-database": { short: "Data", name: "Data architect", does: "designs the database", icon: Database, color: "#0f9fb0", soft: "#e4f7f9", turns: 30 },
+  "03-design": { short: "Design", name: "UI designer", does: "designs every page", icon: PaintBrush, color: "#d9478f", soft: "#fdecf5", turns: 80 },
+  "04-build": { short: "Build", name: "Build team", does: "builds the website", icon: Code, color: "#3466e0", soft: "#e9effd", turns: 250 },
+  "05-deploy": { short: "Deploy", name: "Release manager", does: "puts it online", icon: RocketLaunch, color: "#1c9b62", soft: "#e5f6ed", turns: 120 },
+};
+
+export function lookFor(stage: StageInfo): AgentLook {
+  return AGENTS[stage.key] ?? { ...AGENTS["01-scope"], short: stage.title, name: stage.title, does: stage.description };
+}
+
+export interface Helper {
+  id: string;
+  name: string;
+  does: string;
+  icon: Icon;
+  /** The agents this helper can work under. */
+  stages: string[];
+}
+
+export const HELPERS: Helper[] = [
+  { id: "research", name: "Market scout", does: "looks at similar businesses", icon: Binoculars, stages: ["01-scope"] },
+  { id: "copy", name: "Copywriter", does: "writes headlines and page text", icon: PencilLine, stages: ["01-scope", "03-design", "04-build"] },
+  { id: "seed", name: "Sample data", does: "fills the database with realistic rows", icon: Table, stages: ["02-database"] },
+  { id: "photos", name: "Photo scout", does: "finds openly licensed photos", icon: ImageSquare, stages: ["03-design"] },
+  { id: "a11y", name: "Accessibility", does: "contrast, labels, keyboard use", icon: Eye, stages: ["03-design", "04-build"] },
+  { id: "i18n", name: "Translator", does: "Korean and English versions", icon: Translate, stages: ["04-build"] },
+  { id: "security", name: "Security review", does: "logins, secrets, permissions", icon: ShieldCheck, stages: ["04-build", "05-deploy"] },
+  { id: "seo", name: "SEO check", does: "titles, descriptions, sitemap", icon: MagnifyingGlass, stages: ["04-build", "05-deploy"] },
+  { id: "speed", name: "Speed check", does: "page speed and image sizes", icon: Gauge, stages: ["05-deploy"] },
+];
+
+export const helperById = (id: string) => HELPERS.find((h) => h.id === id);
+
+/** The build stage's own team: always there, so they can't be detached. */
+export const BUILT_IN: Record<string, { name: string; icon: Icon; apiOnly?: boolean }[]> = {
+  "04-build": [
+    { name: "Advisor", icon: Kanban },
+    { name: "Developer", icon: Code },
+    { name: "API developer", icon: Database, apiOnly: true },
+    { name: "QA", icon: Bug },
+  ],
+};
+
+export interface Tool {
+  id: string;
+  name: string;
+  does: string;
+  icon: Icon;
+  /** Always on for this agent (its job needs it). */
+  required?: boolean;
+  /** On unless the owner turns it off. */
+  on: boolean;
+}
+
+/** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
+export const TOOLS: Record<string, Tool[]> = {
+  "01-scope": [
+    { id: "files", name: "Project files", does: "read and write its plan", icon: FileText, required: true, on: true },
+    { id: "links", name: "Read your links", does: "open pages you paste in the chat", icon: Globe, on: true },
+    { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
+  ],
+  "02-database": [
+    { id: "files", name: "Project files", does: "read the plan, write the schema", icon: FileText, required: true, on: true },
+    { id: "diagram", name: "Diagram", does: "draw tables and links", icon: TreeStructure, required: true, on: true },
+    { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
+  ],
+  "03-design": [
+    { id: "files", name: "Project files", does: "write the pages and components", icon: FileText, required: true, on: true },
+    { id: "photos", name: "Photo search", does: "openly licensed photos", icon: ImageSquare, on: true },
+    { id: "shots", name: "Screenshots", does: "check its own previews", icon: Camera, on: true },
+  ],
+  "04-build": [
+    { id: "files", name: "Project files", does: "write the website's code", icon: FileText, required: true, on: true },
+    { id: "scripts", name: "Build commands", does: "install, database, typecheck, build", icon: Terminal, required: true, on: true },
+    { id: "shots", name: "Screenshots", does: "QA opens each page", icon: Camera, on: true },
+    { id: "web", name: "Web search", does: "look up library docs", icon: MagnifyingGlass, on: false },
+  ],
+  "05-deploy": [
+    { id: "files", name: "Project files", does: "fix what blocks the release", icon: FileText, required: true, on: true },
+    { id: "scripts", name: "Build commands", does: "build before it goes online", icon: Terminal, required: true, on: true },
+  ],
+};
+
+export const DEFAULT_HELPERS: Record<string, string[]> = { "03-design": ["photos"] };
+
+export interface Prefs {
+  helpers: Record<string, string[]>;
+  models: Record<string, Model>;
+  turns: Record<string, number>;
+  notes: Record<string, string>;
+  tools: Record<string, Record<string, boolean>>;
+}
+
+export const emptyPrefs = (): Prefs => ({ helpers: DEFAULT_HELPERS, models: {}, turns: {}, notes: {}, tools: {} });
+
+const storeKey = (id: string) => `gagesite:team-preview:${id}`;
+
+export function loadPrefs(id: string): Prefs {
+  try {
+    const raw = window.localStorage.getItem(storeKey(id));
+    if (raw) return { ...emptyPrefs(), ...(JSON.parse(raw) as Partial<Prefs>) };
+  } catch {
+    /* private window or blocked storage: start from the defaults */
+  }
+  return emptyPrefs();
+}
+
+export function savePrefs(id: string, prefs: Prefs) {
+  try {
+    window.localStorage.setItem(storeKey(id), JSON.stringify(prefs));
+  } catch {
+    /* not saved: the view still works for this visit */
+  }
+}
+
+export type AgentState = "working" | "your_turn" | "done" | "waiting" | "skipped";
+
+export const STATE_LABEL: Record<AgentState, string> = {
+  working: "Working",
+  your_turn: "Your turn",
+  done: "Done",
+  waiting: "Waiting",
+  skipped: "Skipped",
+};
+
+export interface AgentView {
+  stage: StageInfo;
+  look: AgentLook;
+  state: AgentState;
+  /** Short lines for the card's log, oldest first. */
+  log: string[];
+  /** The label on the agent's line, e.g. "+12 tasks" or "3 replies". */
+  badge: string | null;
+}
+
+/** The first readable line of a chat message, without Markdown marks. */
+export function firstLine(text: string, max = 46): string {
+  const line =
+    text
+      .split("\n")
+      .map((l) => l.replace(/[#>*_`|]/g, "").replace(/^\s*[-\d.]+\s+/, "").trim())
+      .find((l) => l.length > 3) ?? "";
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+export function shortDate(iso: string | null): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}

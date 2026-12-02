@@ -22,7 +22,10 @@ const lastDetail = new Map<string, ProjectDetail>();
 export default function StagePage() {
   const { id, stage } = useParams<{ id: string; stage: string }>();
   const router = useRouter();
-  const fromSetup = useSearchParams().get("from") === "setup";
+  const search = useSearchParams();
+  const fromSetup = search.get("from") === "setup";
+  // Opened inside the team view's side panel: no sidebar of its own, and the team view hears of changes.
+  const embedded = search.get("embed") === "1";
   const [detail, setDetail] = useState<ProjectDetail | null>(() => lastDetail.get(id) ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +35,7 @@ export default function StagePage() {
       .then((d) => {
         lastDetail.set(id, d);
         setDetail(d);
+        if (window.parent !== window) window.parent.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
       })
       .catch((e) => setError(e.message));
   }, [id]);
@@ -72,7 +76,7 @@ export default function StagePage() {
   const onApproved = next
     ? () => {
         refresh();
-        router.push(`/projects/${id}/${next.key}`);
+        router.push(`/projects/${id}/${next.key}${embedded ? "?embed=1" : ""}`);
       }
     : undefined;
 
@@ -94,9 +98,13 @@ export default function StagePage() {
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-canvas">
-      <StageSidebar projectId={id} projectName={detail.project.name} stages={navStages} currentKey={navKey} />
+      {!embedded && (
+        <StageSidebar projectId={id} projectName={detail.project.name} stages={navStages} currentKey={navKey} />
+      )}
       <main className="flex min-w-0 flex-1 flex-col">
-        <MobileStageBar projectId={id} projectName={detail.project.name} stages={navStages} currentKey={navKey} />
+        {!embedded && (
+          <MobileStageBar projectId={id} projectName={detail.project.name} stages={navStages} currentKey={navKey} />
+        )}
         {reopened && stage !== "04-build" && (
           <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-sm text-amber-950">
             <WarningCircle size={18} weight="fill" className="shrink-0 text-amber-500" />
@@ -129,7 +137,7 @@ export default function StagePage() {
               projectName={detail.project.name}
               onDone={() => {
                 refresh();
-                router.push(`/projects/${id}/04-build`);
+                router.push(`/projects/${id}/04-build${embedded ? "?embed=1" : ""}`);
               }}
             />
           ) : current.status !== "locked" && stage === "01-scope" ? (

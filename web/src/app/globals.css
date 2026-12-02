@@ -84,3 +84,26 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Team view: an agent at work glows, its log shows a typing caret, the pipeline's fill shimmers. */
+@keyframes glow-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px var(--glow), 0 18px 36px -24px var(--glow-strong); }
+  50% { box-shadow: 0 0 0 6px var(--glow), 0 22px 44px -20px var(--glow-strong); }
+}
+@keyframes caret-blink {
+  50% { opacity: 0; }
+}
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@keyframes orbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes drawer-in {
+  from { transform: translateX(32px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-motion, .team-motion * { animation: none !important; }
+}
