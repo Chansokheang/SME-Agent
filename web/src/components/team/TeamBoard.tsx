@@ -6,7 +6,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type BuildArtifact, type BuildSetup, type Message, type ProjectDetail, type TeamInfo } from "@/lib/api";
 import AgentPanel from "./AgentPanel";
 import {
+  AFTER,
   type AgentState,
+  type CustomAgent,
+  customLook,
   type AgentView,
   emptyPrefs,
   firstLine,
@@ -16,6 +19,7 @@ import {
   savePrefs,
   shortDate,
 } from "./agents";
+import NewAgentDialog from "./NewAgentDialog";
 import Pipeline from "./Pipeline";
 import StageDrawer from "./StageDrawer";
 import TeamGraph from "./TeamGraph";
@@ -35,6 +39,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   const [prefs, setPrefs] = useState<Prefs>(emptyPrefs);
   const [openStage, setOpenStage] = useState<string | null>(null);
   const [openAgent, setOpenAgent] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => setPrefs(loadPrefs(projectId)), [projectId]);
 
@@ -83,10 +88,29 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   const detach = (stage: string, helper: string) =>
     update((p) => ({ ...p, helpers: { ...p.helpers, [stage]: (p.helpers[stage] ?? []).filter((h) => h !== helper) } }));
 
-  const agents: AgentView[] = useMemo(() => {
-    if (!detail) return [];
+  // The team itself: add agents, take any agent off the team and put it back, delete added ones.
+  const addAgent = (agent: Omit<CustomAgent, "id">) =>
+    update((p) => ({ ...p, custom: [...p.custom, { ...agent, id: `agent-${Date.now().toString(36)}` }] }));
+  const editAgent = (id: string, change: Partial<CustomAgent>) =>
+    update((p) => ({ ...p, custom: p.custom.map((c) => (c.id === id ? { ...c, ...change } : c)) }));
+  const detachAgent = (key: string) => {
+    setOpenAgent(null);
+    update((p) => ({ ...p, detached: [...new Set([...p.detached, key])] }));
+  };
+  const reattachAgent = (key: string) => update((p) => ({ ...p, detached: p.detached.filter((k) => k !== key) }));
+  const deleteAgent = (id: string) =>
+    update((p) => ({
+      ...p,
+      custom: p.custom.filter((c) => c.id !== id).map((c) => (c.after === id ? { ...c, after: p.custom.find((x) => x.id === id)?.after ?? "" } : c)),
+      detached: p.detached.filter((k) => k !== id),
+    }));
+  // An added agent has no stage page yet: "open" shows its settings.
+  const openStageOrAgent = (key: string) => (prefs.custom.some((c) => c.id === key) ? setOpenAgent(key) : setOpenStage(key));
+
+  const { agents, offTeam } = useMemo(() => {
+    if (!detail) return { agents: [] as AgentView[], offTeam: [] as AgentView[] };
     const skipped = new Set(detail.handled_by_brief ?? []);
-    return detail.stages.map((stage, i) => {
+    const core: AgentView[] = detail.stages.map((stage) => {
       const look = lookFor(stage);
       const teamRunning = stage.key === "04-build" && team?.state === "running";
       let state: AgentState = "waiting";
@@ -120,10 +144,36 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       else if (state === "working") log.push("working");
       else if (state === "your_turn") log.push("waiting for your reply");
       else if (state === "skipped") log.push("covered by the landing brief");
-      else log.push(`starts after ${lookFor(detail.stages[i - 1] ?? stage).short.toLowerCase()}`);
+      else log.push(AFTER);
       return { stage, look, state, log: log.slice(-4), badge };
     });
-  }, [detail, messages, team, build]);
+
+    // Added agents: a stand-in stage each, placed after the agent the owner chose.
+    const added: AgentView[] = prefs.custom.map((custom) => ({
+      stage: { key: custom.id, order: 0, title: custom.name, description: custom.does, implemented: false, status: "locked", approved_at: null },
+      custom,
+      look: customLook(custom),
+      state: "new",
+      log: [],
+      badge: null,
+    }));
+    const off = new Set(prefs.detached);
+    const list = core.filter((a) => !off.has(a.stage.key));
+    for (const agent of added.filter((a) => !off.has(a.stage.key))) {
+      const after = agent.custom?.after ?? "";
+      const at = after ? list.findIndex((a) => a.stage.key === after) : -1;
+      if (after && at < 0) list.push(agent);
+      else list.splice(at + 1, 0, agent);
+    }
+    const ordered: AgentView[] = list.map((agent, i) => {
+      const before = list[i - 1]?.look.short.toLowerCase() ?? "your idea";
+      const log = agent.custom
+        ? ["new agent on the team", `runs after ${before}`, "not wired to the pipeline yet"]
+        : agent.log.map((line) => (line === AFTER ? `starts after ${before}` : line));
+      return { ...agent, log, stage: { ...agent.stage, order: i + 1 } };
+    });
+    return { agents: ordered, offTeam: [...core, ...added].filter((a) => off.has(a.stage.key)) };
+  }, [detail, messages, team, build, prefs.custom, prefs.detached]);
 
   if (error) {
     return (
@@ -181,16 +231,21 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
         prefs={prefs}
         idea={idea ? firstLine(idea.content, 90) : null}
         isApi={setup?.setup === "api_service"}
-        onOpenStage={setOpenStage}
+        offTeam={offTeam}
+        onOpenStage={openStageOrAgent}
         onOpenAgent={setOpenAgent}
         attach={attach}
         detach={detach}
+        onAddAgent={() => setAdding(true)}
+        onDetachAgent={detachAgent}
+        onReattachAgent={reattachAgent}
+        onDeleteAgent={deleteAgent}
       />
 
-      <Pipeline agents={agents} onOpenStage={setOpenStage} />
+      <Pipeline agents={agents} onOpenStage={openStageOrAgent} />
 
       <p className="mt-4 text-center text-xs text-faint">
-        Helpers, models, tools and instructions set here are a preview kept in this browser. The stages still run as before.
+        The team&apos;s agents, helpers, models, tools and instructions are a preview kept in this browser. The five stages still run as before.
       </p>
 
       {stage && <StageDrawer projectId={projectId} agent={stage} onClose={() => setOpenStage(null)} />}
@@ -203,9 +258,26 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
           update={update}
           attach={(h) => attach(agent.stage.key, h)}
           detach={(h) => detach(agent.stage.key, h)}
-          onOpenStage={() => {
-            setOpenAgent(null);
-            setOpenStage(agent.stage.key);
+          onOpenStage={
+            agent.custom
+              ? undefined
+              : () => {
+                  setOpenAgent(null);
+                  setOpenStage(agent.stage.key);
+                }
+          }
+          agents={agents}
+          onDetach={() => detachAgent(agent.stage.key)}
+          onEdit={agent.custom ? (change) => editAgent(agent.stage.key, change) : undefined}
+        />
+      )}
+      {adding && (
+        <NewAgentDialog
+          agents={agents}
+          onClose={() => setAdding(false)}
+          onCreate={(a) => {
+            addAgent(a);
+            setAdding(false);
           }}
         />
       )}

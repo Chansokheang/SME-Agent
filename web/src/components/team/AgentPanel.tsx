@@ -1,9 +1,15 @@
 "use client";
 
-import { ArrowSquareOut, Check, Lock, Plus, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, Check, FileText, LinkBreak, Lock, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { useEffect } from "react";
 import { StateChip } from "./AgentCard";
-import { type AgentView, BUILT_IN, HELPERS, type Model, type Prefs, TOOLS } from "./agents";
+import { AGENT_COLORS, type AgentView, BUILT_IN, type CustomAgent, HELPERS, type Model, type Prefs, type Tool, TOOLS } from "./agents";
+
+/** An added agent's tools until it has a job of its own in the pipeline. */
+const CUSTOM_TOOLS: Tool[] = [
+  { id: "files", name: "Project files", does: "read the plan and the website", icon: FileText, required: true, on: true },
+  { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
+];
 
 const MODELS: { id: Model; name: string; note: string }[] = [
   { id: "opus", name: "Opus", note: "Most careful" },
@@ -21,7 +27,14 @@ export default function AgentPanel({
   attach,
   detach,
   onOpenStage,
+  agents,
+  onDetach,
+  onEdit,
 }: {
+  agents: AgentView[];
+  onDetach: () => void;
+  /** Only for agents the owner added: their name, job, place and colour. */
+  onEdit?: (change: Partial<CustomAgent>) => void;
   agent: AgentView;
   prefs: Prefs;
   isApi: boolean;
@@ -29,7 +42,7 @@ export default function AgentPanel({
   update: (change: (p: Prefs) => Prefs) => void;
   attach: (helper: string) => void;
   detach: (helper: string) => void;
-  onOpenStage: () => void;
+  onOpenStage?: () => void;
 }) {
   const { look, stage } = agent;
   const key = stage.key;
@@ -40,7 +53,8 @@ export default function AgentPanel({
   const toolPrefs = prefs.tools[key] ?? {};
   const attached = prefs.helpers[key] ?? [];
   const builtIn = (BUILT_IN[key] ?? []).filter((m) => !m.apiOnly || isApi);
-  const fitting = HELPERS.filter((h) => h.stages.includes(key));
+  const fitting = agent.custom ? HELPERS : HELPERS.filter((h) => h.stages.includes(key));
+  const tools = TOOLS[key] ?? CUSTOM_TOOLS;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -48,7 +62,7 @@ export default function AgentPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const set = <K extends keyof Prefs>(field: K, value: Prefs[K][string]) =>
+  const set = <K extends "models" | "turns" | "notes" | "tools">(field: K, value: Prefs[K][string]) =>
     update((p) => ({ ...p, [field]: { ...p[field], [key]: value } }));
   const resetAgent = () =>
     update((p) => {
@@ -84,10 +98,65 @@ export default function AgentPanel({
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
           <div className="flex items-center justify-between">
             <StateChip state={agent.state} color={look.color} />
-            <button type="button" onClick={onOpenStage} className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
-              Open {stage.title} <ArrowSquareOut size={13} />
-            </button>
+            {onOpenStage ? (
+              <button type="button" onClick={onOpenStage} className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
+                Open {stage.title} <ArrowSquareOut size={13} />
+              </button>
+            ) : (
+              <span className="text-xs text-faint">No stage page yet</span>
+            )}
           </div>
+
+          {agent.custom && onEdit && (
+            <Section title="Agent">
+              <div className="space-y-2">
+                <input
+                  value={agent.custom.name}
+                  onChange={(e) => onEdit({ name: e.target.value })}
+                  aria-label="Name"
+                  className="w-full rounded-xl border border-line px-3 py-2 text-sm font-semibold outline-none focus:ring-2"
+                  style={{ ["--tw-ring-color" as string]: look.color }}
+                />
+                <input
+                  value={agent.custom.does}
+                  onChange={(e) => onEdit({ does: e.target.value })}
+                  aria-label="What it does"
+                  placeholder="What it does"
+                  className="w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:ring-2"
+                  style={{ ["--tw-ring-color" as string]: look.color }}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={agent.custom.after}
+                    onChange={(e) => onEdit({ after: e.target.value })}
+                    aria-label="Runs after"
+                    className="min-w-0 flex-1 rounded-xl border border-line px-3 py-2 text-sm outline-none"
+                  >
+                    <option value="">Runs first</option>
+                    {agents
+                      .filter((a) => a.stage.key !== key)
+                      .map((a) => (
+                        <option key={a.stage.key} value={a.stage.key}>
+                          Runs after {a.look.name}
+                        </option>
+                      ))}
+                  </select>
+                  <div className="flex gap-1">
+                    {AGENT_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => onEdit({ color: c })}
+                        aria-label={`Colour ${c}`}
+                        className="size-5 rounded-full"
+                        style={{ background: c, boxShadow: agent.custom?.color === c ? `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${c}` : undefined }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Section>
+          )}
 
           <Section title="Model">
             <div className="grid grid-cols-3 gap-2">
@@ -141,7 +210,7 @@ export default function AgentPanel({
 
           <Section title="Tools">
             <ul className="divide-y divide-line rounded-xl border border-line">
-              {(TOOLS[key] ?? []).map((tool) => {
+              {tools.map((tool) => {
                 const on = tool.required ? true : (toolPrefs[tool.id] ?? tool.on);
                 return (
                   <li key={tool.id} className="flex items-center gap-3 px-3 py-2.5">
@@ -223,9 +292,15 @@ export default function AgentPanel({
         </div>
 
         <footer className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">
-          <p className="text-xs text-faint">Saved in this browser · preview</p>
+          <button
+            type="button"
+            onClick={onDetach}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-danger hover:bg-danger-soft"
+          >
+            <LinkBreak size={13} weight="bold" /> Detach from team
+          </button>
           <button type="button" onClick={resetAgent} className="rounded-lg px-2.5 py-1.5 text-xs text-muted hover:bg-surface-2 hover:text-ink">
-            Reset this agent
+            Reset settings
           </button>
         </footer>
       </aside>

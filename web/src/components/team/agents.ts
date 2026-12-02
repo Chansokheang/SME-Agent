@@ -1,4 +1,11 @@
 import {
+  ChartLine,
+  ChatsCircle,
+  Envelope,
+  Flask,
+  Megaphone,
+  ShoppingCart,
+  Sparkle,
   Binoculars,
   Bug,
   Camera,
@@ -124,6 +131,57 @@ export const TOOLS: Record<string, Tool[]> = {
   ],
 };
 
+/* ---------- agents the owner adds ---------- */
+
+export interface CustomAgent {
+  id: string;
+  name: string;
+  does: string;
+  color: string;
+  icon: string;
+  /** The agent it runs after ("" = first). */
+  after: string;
+}
+
+export const AGENT_ICONS: Record<string, Icon> = {
+  sparkle: Sparkle,
+  pencil: PencilLine,
+  megaphone: Megaphone,
+  chart: ChartLine,
+  flask: Flask,
+  shield: ShieldCheck,
+  search: MagnifyingGlass,
+  chat: ChatsCircle,
+  mail: Envelope,
+  cart: ShoppingCart,
+  translate: Translate,
+  image: ImageSquare,
+};
+
+export const AGENT_COLORS = ["#7c5cf0", "#e0a21b", "#0c8a8a", "#e2533c", "#5b6cff", "#c2410c", "#0f766e", "#9333ea"];
+
+/** Ready-made agents to start from. */
+export const AGENT_TEMPLATES: Omit<CustomAgent, "id" | "after">[] = [
+  { name: "Content writer", does: "writes every page's text", color: "#7c5cf0", icon: "pencil" },
+  { name: "SEO specialist", does: "makes pages easy to find", color: "#e0a21b", icon: "search" },
+  { name: "Test engineer", does: "tests every flow end to end", color: "#e2533c", icon: "flask" },
+  { name: "Launch marketer", does: "plans the launch posts", color: "#c2410c", icon: "megaphone" },
+  { name: "Analytics", does: "sets up visitor stats", color: "#0c8a8a", icon: "chart" },
+  { name: "Support bot", does: "answers customers' questions", color: "#5b6cff", icon: "chat" },
+];
+
+export function customLook(agent: CustomAgent): AgentLook {
+  return {
+    short: agent.name.split(/\s+/)[0] || "Agent",
+    name: agent.name,
+    does: agent.does || "a new agent",
+    icon: AGENT_ICONS[agent.icon] ?? Sparkle,
+    color: agent.color,
+    soft: `${agent.color}17`,
+    turns: 30,
+  };
+}
+
 export const DEFAULT_HELPERS: Record<string, string[]> = { "03-design": ["photos"] };
 
 export interface Prefs {
@@ -132,9 +190,21 @@ export interface Prefs {
   turns: Record<string, number>;
   notes: Record<string, string>;
   tools: Record<string, Record<string, boolean>>;
+  /** Agents the owner added. */
+  custom: CustomAgent[];
+  /** Agents taken off the team (stage keys or added agents' ids): they can be attached again. */
+  detached: string[];
 }
 
-export const emptyPrefs = (): Prefs => ({ helpers: DEFAULT_HELPERS, models: {}, turns: {}, notes: {}, tools: {} });
+export const emptyPrefs = (): Prefs => ({
+  helpers: DEFAULT_HELPERS,
+  models: {},
+  turns: {},
+  notes: {},
+  tools: {},
+  custom: [],
+  detached: [],
+});
 
 const storeKey = (id: string) => `gagesite:team-preview:${id}`;
 
@@ -156,7 +226,7 @@ export function savePrefs(id: string, prefs: Prefs) {
   }
 }
 
-export type AgentState = "working" | "your_turn" | "done" | "waiting" | "skipped";
+export type AgentState = "working" | "your_turn" | "done" | "waiting" | "skipped" | "new";
 
 export const STATE_LABEL: Record<AgentState, string> = {
   working: "Working",
@@ -164,10 +234,13 @@ export const STATE_LABEL: Record<AgentState, string> = {
   done: "Done",
   waiting: "Waiting",
   skipped: "Skipped",
+  new: "Not wired yet",
 };
 
 export interface AgentView {
+  /** For an added agent, a stand-in stage (no page of its own). */
   stage: StageInfo;
+  custom?: CustomAgent;
   look: AgentLook;
   state: AgentState;
   /** Short lines for the card's log, oldest first. */
@@ -190,3 +263,6 @@ export function shortDate(iso: string | null): string {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+
+/** Placeholder in a log line, replaced by the agent the stage runs after once the team is ordered. */
+export const AFTER = "\u0000after";

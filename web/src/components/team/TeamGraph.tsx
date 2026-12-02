@@ -1,6 +1,6 @@
 "use client";
 
-import { DotsSixVertical, Lightbulb } from "@phosphor-icons/react";
+import { ArrowUUpLeft, DotsSixVertical, Lightbulb, Plus, Trash } from "@phosphor-icons/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import Logo from "@/components/Logo";
 import type { ProjectDetail } from "@/lib/api";
@@ -31,13 +31,23 @@ export default function TeamGraph({
   prefs,
   idea,
   isApi,
+  offTeam,
   onOpenStage,
   onOpenAgent,
   attach,
   detach,
+  onAddAgent,
+  onDetachAgent,
+  onReattachAgent,
+  onDeleteAgent,
 }: {
   detail: ProjectDetail;
   agents: AgentView[];
+  offTeam: AgentView[];
+  onAddAgent: () => void;
+  onDetachAgent: (key: string) => void;
+  onReattachAgent: (key: string) => void;
+  onDeleteAgent: (id: string) => void;
   prefs: Prefs;
   idea: string | null;
   isApi: boolean;
@@ -206,9 +216,13 @@ export default function TeamGraph({
         </div>
 
         {/* The agents. */}
-        <div className="relative mt-8 grid gap-4 sm:grid-cols-2 lg:mt-20 lg:grid-cols-5 lg:gap-3.5">
+        <div
+          className="relative mt-8 grid gap-4 sm:grid-cols-2 lg:mt-20 lg:gap-3.5 lg:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]"
+          style={{ ["--cols" as string]: Math.min(agents.length + 1, 7) }}
+        >
           {agents.map((agent, i) => {
-            const fits = dragged ? dragged.stages.includes(agent.stage.key) : false;
+            // Added agents take any helper; the five stages take the helpers made for them.
+            const fits = dragged ? Boolean(agent.custom) || dragged.stages.includes(agent.stage.key) : false;
             return (
               <div key={agent.stage.key} ref={(el) => void (cards.current[i] = el)} className="relative min-w-0">
                 <AgentCard
@@ -222,12 +236,67 @@ export default function TeamGraph({
                   onOpenStage={() => onOpenStage(agent.stage.key)}
                   onOpenAgent={() => onOpenAgent(agent.stage.key)}
                   detach={(id) => detach(agent.stage.key, id)}
+                  onDetachAgent={() => onDetachAgent(agent.stage.key)}
                 />
               </div>
             );
           })}
+          <button
+            type="button"
+            onClick={onAddAgent}
+            className="group flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line-strong bg-surface/60 p-4 text-center text-muted transition hover:border-accent hover:bg-accent-soft/40 hover:text-accent-ink"
+            style={{ animation: `rise-in 520ms ${agents.length * 90}ms backwards cubic-bezier(.2,.8,.2,1)` }}
+          >
+            <span className="grid size-11 place-items-center rounded-full border border-dashed border-current transition-transform group-hover:rotate-90">
+              <Plus size={18} weight="bold" />
+            </span>
+            <span className="font-display text-[15px] font-bold tracking-tight text-ink">Add an agent</span>
+            <span className="text-xs">A writer, tester, marketer, or your own</span>
+          </button>
         </div>
       </div>
+
+      {/* Agents taken off the team: put them back, or delete the ones you added. */}
+      {offTeam.length > 0 && (
+        <div className="mt-6 rounded-2xl border border-line bg-surface-2/60 p-3">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Off the team</p>
+            <p className="text-xs text-faint">Detached agents keep their work and settings</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {offTeam.map((agent) => (
+              <span
+                key={agent.stage.key}
+                className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface py-1.5 pl-1.5 pr-1.5 text-xs"
+                style={{ animation: "rise-in 240ms ease-out" }}
+              >
+                <span className="grid size-6 place-items-center rounded-lg text-white opacity-70" style={{ background: agent.look.color }}>
+                  <agent.look.icon size={13} weight="fill" />
+                </span>
+                <span className="font-medium text-muted line-through decoration-faint/60">{agent.look.name}</span>
+                <button
+                  type="button"
+                  onClick={() => onReattachAgent(agent.stage.key)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold hover:bg-surface-2"
+                  style={{ color: agent.look.color }}
+                >
+                  <ArrowUUpLeft size={12} weight="bold" /> Attach
+                </button>
+                {agent.custom && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteAgent(agent.stage.key)}
+                    aria-label={`Delete ${agent.look.name}`}
+                    className="grid size-6 place-items-center rounded-lg text-faint hover:bg-danger-soft hover:text-danger"
+                  >
+                    <Trash size={12} />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Helpers to drag onto an agent. */}
       <div className="mt-6 rounded-2xl border border-dashed border-line-strong bg-surface-2/60 p-3">

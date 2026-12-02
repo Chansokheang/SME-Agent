@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowSquareOut, GearSix, Lock, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, GearSix, LinkBreak, Lock, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { type AgentState, type AgentView, BUILT_IN, helperById, type Model, STATE_LABEL } from "./agents";
 
@@ -17,7 +17,9 @@ export default function AgentCard({
   onOpenStage,
   onOpenAgent,
   detach,
+  onDetachAgent,
 }: {
+  onDetachAgent: () => void;
   agent: AgentView;
   index: number;
   helpers: string[];
@@ -32,6 +34,7 @@ export default function AgentCard({
 }) {
   const { look, stage, state } = agent;
   const [over, setOver] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const IconMark = look.icon;
   const builtIn = (BUILT_IN[stage.key] ?? []).filter((m) => !m.apiOnly || isApi);
   const quiet = state === "waiting" || state === "skipped";
@@ -51,7 +54,7 @@ export default function AgentCard({
         const id = e.dataTransfer.getData("text/gagesite-helper");
         if (id && drop === "fits") onDropHelper(id);
       }}
-      className="flex h-full flex-col overflow-hidden rounded-2xl border bg-surface transition-[transform,box-shadow,opacity,border-color] duration-300 hover:-translate-y-1 hover:shadow-[0_24px_44px_-28px_rgba(14,27,44,0.5)]"
+      className="group/card relative flex h-full flex-col overflow-hidden rounded-2xl border bg-surface transition-[transform,box-shadow,opacity,border-color] duration-300 hover:-translate-y-1 hover:shadow-[0_24px_44px_-28px_rgba(14,27,44,0.5)]"
       style={{
         borderColor: over || drop === "fits" ? look.color : quiet ? "var(--color-line)" : `${look.color}55`,
         borderStyle: drop === "fits" ? "dashed" : "solid",
@@ -67,8 +70,52 @@ export default function AgentCard({
         style={{ background: quiet ? `linear-gradient(90deg, ${look.color}88, ${look.color}66)` : `linear-gradient(90deg, ${look.color}, ${look.color}d0)` }}
       >
         <span className="text-[11px] font-bold uppercase tracking-[0.16em]">{look.short}</span>
-        <span className="grid min-w-5 place-items-center rounded-md bg-white/25 px-1 text-[11px] font-bold">{stage.order}</span>
+        <span className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            aria-label={`Take ${look.name} off the team`}
+            title="Detach from the team"
+            className="grid size-5 place-items-center rounded-md bg-white/0 text-white/80 opacity-100 transition hover:bg-white/25 hover:text-white lg:opacity-0 lg:group-hover/card:opacity-100 lg:focus-visible:opacity-100"
+          >
+            <LinkBreak size={12} weight="bold" />
+          </button>
+          <span className="grid min-w-5 place-items-center rounded-md bg-white/25 px-1 text-[11px] font-bold">{stage.order}</span>
+        </span>
       </div>
+
+      {confirming && (
+        <div
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-surface/95 p-4 text-center backdrop-blur-sm"
+          style={{ animation: "overlay-in 140ms ease-out" }}
+        >
+          <span className="grid size-10 place-items-center rounded-full" style={{ background: look.soft, color: look.color }}>
+            <LinkBreak size={18} weight="bold" />
+          </span>
+          <p className="text-sm font-semibold">Take {look.name} off the team?</p>
+          <p className="text-xs text-muted">
+            {agent.custom
+              ? "You can attach it again from Off the team."
+              : "Its work stays. Later agents build on it, so attach it again before they run."}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                onDetachAgent();
+              }}
+              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
+              style={{ background: look.color }}
+            >
+              Detach
+            </button>
+            <button type="button" onClick={() => setConfirming(false)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium">
+              Keep
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-1 flex-col gap-3 p-3">
         <button type="button" onClick={onOpenStage} className="flex items-start gap-2.5 text-left">
