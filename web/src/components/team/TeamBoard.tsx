@@ -95,6 +95,8 @@ async function stageReady(projectId: string, key: string): Promise<boolean> {
 export default function TeamBoard({ projectId }: { projectId: string }) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
+  /** The bot has a conversation already (so its work matters even when it's off the team). */
+  const hasChat = (a: AgentView) => (messages[a.stage.key]?.length ?? 0) > 0;
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const [build, setBuild] = useState<BuildArtifact | null>(null);
   const [setup, setSetup] = useState<BuildSetup | null>(null);
@@ -451,7 +453,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   /** Your message to the lead goes to the bot that needs you, or the one working, if it's on the team. */
   const send = async (text: string, files: ChatFile[]): Promise<boolean> => {
     const target =
-      bots.find((a) => a.state === "your_turn" && !a.custom) ??
+      bots.find((a) => a.state === "your_turn" && !a.custom && (a.connected || hasChat(a))) ??
       bots.find((a) => a.state === "working" && !a.custom);
     if (!target) {
       note(
@@ -571,13 +573,19 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   const done = connected.filter(
     (a) => a.state === "done" || a.state === "skipped",
   ).length;
-  const needsYou = bots.find((a) => a.state === "your_turn" && !a.custom);
+  // Only a bot you put on the team and connected can need you. (A new project's first stage is
+  // "active" from the start, but it isn't asking anything until it's on the team.)
+  const needsYou = bots.find((a) => a.state === "your_turn" && !a.custom && a.connected);
   const working = bots.filter((a) => a.state === "working");
   const status = detail.active_run
     ? { label: "Working", tone: "blue" as const }
     : detail.stages.every((s) => s.status === "approved")
       ? { label: "Complete", tone: "green" as const }
-      : { label: "Needs you", tone: "amber" as const };
+      : needsYou
+        ? { label: "Needs you", tone: "amber" as const }
+        : connected.length
+          ? { label: "In progress", tone: "gray" as const }
+          : { label: "No team yet", tone: "gray" as const };
   const who = (key: string) =>
     key === LEAD
       ? { name: "Gagesite lead", color: "#2266d4" }
@@ -825,10 +833,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
           detail={detail}
           agents={bots.filter(
             (b) =>
-              onTeam.has(b.stage.key) ||
-              (messages[b.stage.key]?.length ?? 0) > 0 ||
-              b.state === "your_turn" ||
-              b.state === "working",
+              onTeam.has(b.stage.key) || hasChat(b) || b.state === "working",
           )}
           onTeam={onTeam}
           messages={messages}

@@ -98,6 +98,15 @@ export default function Dashboard() {
   const [pageSize, setPageSize] = useState(10);
   const [copied, setCopied] = useState<string | null>(null);
 
+  // "Start a project" on the landing page links here with ?new=1: open the New project dialog once,
+  // then drop the flag so a reload or Back doesn't open it again.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("new") === "1") {
+      setCreating(true);
+      router.replace("/projects", { scroll: false });
+    }
+  }, [router]);
+
   const load = useCallback(async () => {
     try {
       const list = await api.listProjects();
@@ -152,7 +161,7 @@ export default function Dashboard() {
   const counts = useMemo(
     () => ({
       all: rows.length,
-      needs_you: rows.filter((r) => r.status === "needs_you" || r.status === "not_started").length,
+      needs_you: rows.filter((r) => r.status === "needs_you").length,
       working: rows.filter((r) => r.status === "working").length,
       complete: rows.filter((r) => r.status === "complete").length,
       live: rows.filter((r) => r.project.live_url).length,
@@ -164,7 +173,7 @@ export default function Dashboard() {
     const q = query.trim().toLowerCase();
     const list = rows.filter((r) => {
       if (q && !r.project.name.toLowerCase().includes(q) && !r.project.id.includes(q)) return false;
-      if (filter === "needs_you") return r.status === "needs_you" || r.status === "not_started";
+      if (filter === "needs_you") return r.status === "needs_you";
       if (filter !== "all") return r.status === filter;
       return true;
     });

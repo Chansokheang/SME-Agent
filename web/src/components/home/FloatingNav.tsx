@@ -26,12 +26,12 @@ export default function FloatingNav() {
         </div>
         <div className="flex items-center gap-1">
           <ClaudeAccountMenu />
-          <a
-            href="#start"
+          <Link
+            href="/projects?new=1"
             className="whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover active:scale-[0.98]"
           >
             Start a project
-          </a>
+          </Link>
         </div>
       </nav>
     </div>

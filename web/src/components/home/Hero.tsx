@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowRight } from "@phosphor-icons/react";
+import Link from "next/link";
 import { useRef } from "react";
 import { gsap, MOTION_OK, useGSAP } from "@/lib/gsap";
 
@@ -48,13 +49,13 @@ export default function Hero() {
           your own accounts, while you approve every step.
         </p>
         <div className="hero-fade mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <a
-            href="#start"
+          <Link
+            href="/projects?new=1"
             className="group inline-flex items-center gap-2 rounded-full bg-accent px-7 py-3.5 font-medium text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-accent-hover active:scale-[0.98]"
           >
             Start a project
             <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />
-          </a>
+          </Link>
           <a
             href="#how"
             className="inline-flex items-center gap-2 rounded-full border border-line-strong bg-white px-7 py-3.5 font-medium text-ink transition hover:border-accent hover:text-accent-ink active:scale-[0.98]"
