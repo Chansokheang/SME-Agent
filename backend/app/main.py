@@ -655,15 +655,19 @@ async def add_claude_account(body: AddClaudeAccount, session: Session = Depends(
     found = re.search(r"sk-ant-[A-Za-z0-9_\-]{20,}", pasted_token(body.token))
     if not name:
         raise HTTPException(400, "Give the account a name, e.g. your email.")
+    if not found and openai_accounts.KEY.search("".join(body.token.split())):
+        raise HTTPException(400, "That's an OpenAI key. Add it under OpenAI accounts instead.")
     if not found:
-        raise HTTPException(400, "That doesn't look like a Claude token. Run `claude setup-token` and paste the token it prints (it starts with sk-ant-).")
+        raise HTTPException(400, "That doesn't look like a Claude token or API key. Paste the token `claude setup-token` prints, "
+                                 "or an API key from console.anthropic.com (both start with sk-ant-).")
     token = found.group(0)
     if any(a.name.lower() == name.lower() for a in session.exec(select(ClaudeAccount)).all()):
         raise HTTPException(409, f"There is already an account called {name}.")
     problem = await asyncio.to_thread(claude_accounts.check_token, token)
     if problem:
         raise HTTPException(400, problem)
-    session.add(ClaudeAccount(name=name, encrypted_token=secrets_store.encrypt(token), hint=token[-4:]))
+    session.add(ClaudeAccount(name=name, encrypted_token=secrets_store.encrypt(token), hint=token[-4:],
+                              kind=claude_accounts.kind_of(token)))
     session.commit()
     return claude_accounts.overview(session)
 
@@ -824,6 +828,8 @@ async def add_openai_account(body: AddOpenAIAccount, session: Session = Depends(
     if not found:
         raise HTTPException(400, "That doesn't look like an OpenAI API key (it starts with sk-).")
     key = found.group(0)
+    if key.startswith("sk-ant-"):
+        raise HTTPException(400, "That's a Claude key. Add it under Claude accounts instead.")
     if any(a.name.lower() == name.lower() for a in session.exec(select(OpenAIAccount)).all()):
         raise HTTPException(409, f"There is already an OpenAI account called {name}.")
     problem = await asyncio.to_thread(openai_accounts.check_key, key)

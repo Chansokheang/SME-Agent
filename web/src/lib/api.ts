@@ -859,6 +859,8 @@ export interface ClaudeAccount {
   name: string;
   hint: string;
   active: boolean;
+  /** "token": a Claude subscription (claude setup-token). "api_key": an Anthropic Console key, paid per use. */
+  kind: "token" | "api_key";
   created_at: string | null;
   last_used_at: string | null;
 }

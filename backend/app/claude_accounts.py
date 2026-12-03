@@ -1,7 +1,8 @@
 """Which Claude account Gagesite's AI runs use.
 
-The owner adds accounts with a long-lived token from `claude setup-token` (one per account) and picks
-one. Every run then gets that token in its environment (CLAUDE_CODE_OAUTH_TOKEN); with no account
+The owner adds accounts with a long-lived token from `claude setup-token` (a Claude subscription) or
+an API key from the Anthropic Console (paid per use), and picks one. Every run then gets it in its
+environment (CLAUDE_CODE_OAUTH_TOKEN for a token, ANTHROPIC_API_KEY for a key); with no account
 picked, runs use the computer's own Claude Code login, as before. The choice is manual on purpose:
 nothing switches accounts by itself (e.g. when one reaches its usage limit).
 
@@ -23,17 +24,30 @@ from .db import ClaudeAccount, engine, utcnow
 
 COMPUTER = "This computer's login"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+API_KEY_ENV = "ANTHROPIC_API_KEY"
 # Other ways the CLI could pick up credentials: removed so the chosen account is the one used.
-OTHER_AUTH_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+OTHER_AUTH_ENV = (API_KEY_ENV, "ANTHROPIC_AUTH_TOKEN")
 _SECRET = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")
 _computer_cache: tuple[float, dict] | None = None
-# Gagesite started with CLAUDE_CODE_OAUTH_TOKEN set (e.g. in Docker, from .env): that token is this
-# computer's login. Read once at start; runs get it only through run_env, like any account.
-SERVER_TOKEN = (os.environ.get(TOKEN_ENV) or "").strip() or None
+# Gagesite started with CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY set (e.g. in Docker, from .env):
+# that is this computer's login. Read once at start; runs get it only through run_env, like any account.
+SERVER_TOKEN = (os.environ.get(TOKEN_ENV) or os.environ.get(API_KEY_ENV) or "").strip() or None
 
 
 def scrub(text: str) -> str:
     return _SECRET.sub("<hidden>", text or "")
+
+
+def kind_of(secret: str) -> str:
+    """"api_key" for an Anthropic Console key (sk-ant-api…), else "token" (from claude setup-token)."""
+    return "api_key" if secret.startswith("sk-ant-api") else "token"
+
+
+def _use(env: dict[str, str], secret: str) -> None:
+    """Give a run this token or key, and nothing else that could take precedence."""
+    for name in (TOKEN_ENV, *OTHER_AUTH_ENV):
+        env.pop(name, None)
+    env[API_KEY_ENV if kind_of(secret) == "api_key" else TOKEN_ENV] = secret
 
 
 def _claude() -> str:
@@ -58,7 +72,7 @@ def computer_login() -> dict:
     info = {"logged_in": False, "email": None, "plan": None}
     env = _base_env()
     if SERVER_TOKEN:
-        env[TOKEN_ENV] = SERVER_TOKEN
+        _use(env, SERVER_TOKEN)
     try:
         out = subprocess.run([_claude(), "auth", "status"], env=env, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=30)
@@ -72,9 +86,11 @@ def computer_login() -> dict:
 
 
 def check_token(token: str) -> str | None:
-    """Make one tiny request with the token. Returns None when it works, else a plain reason."""
+    """Make one tiny request with the token or API key. Returns None when it works, else a plain reason."""
     env = _base_env()
-    env[TOKEN_ENV] = token
+    _use(env, token)
+    key = kind_of(token) == "api_key"
+    what = "API key" if key else "token"
     folder = tempfile.mkdtemp(prefix="gagesite-token-check-")
     try:
         out = subprocess.run(
@@ -89,15 +105,20 @@ def check_token(token: str) -> str | None:
     if out.returncode == 0:
         return None
     detail = scrub((out.stdout + out.stderr).strip())
-    if "401" in detail or "invalid" in detail.lower() or "authenticate" in detail.lower():
-        return "That token didn't work. Run `claude setup-token` again and paste the whole token."
-    if "limit" in detail.lower():
-        return "The token works, but this account has reached its usage limit right now. Try adding it later."
-    return "Claude couldn't be reached with that token: " + detail[-200:]
+    low = detail.lower()
+    if "401" in detail or "invalid" in low or "authenticate" in low:
+        return ("That API key didn't work. Copy it again from console.anthropic.com (Settings, API keys) and paste the whole key."
+                if key else "That token didn't work. Run `claude setup-token` again and paste the whole token.")
+    if "credit balance" in low:
+        return "The API key works, but its organization has no credit left. Add credit at console.anthropic.com, then try again."
+    if "limit" in low:
+        return f"The {what} works, but this account has reached its usage limit right now. Try adding it later."
+    return f"Claude couldn't be reached with that {what}: " + detail[-200:]
 
 
 def public(account: ClaudeAccount) -> dict:
     return {"id": account.id, "name": account.name, "hint": account.hint, "active": account.active,
+            "kind": account.kind or "token",
             "created_at": account.created_at.isoformat() if account.created_at else None,
             "last_used_at": account.last_used_at.isoformat() if account.last_used_at else None}
 
@@ -131,14 +152,10 @@ def run_env(env: dict[str, str], choice: tuple[str, str, str | None] | None = No
     """Point a run's environment at its account (`choice` from for_run, else the active one).
     Returns the account's label."""
     _, label, token = choice or for_run()
-    if token:
-        for name in OTHER_AUTH_ENV:  # nothing else may take precedence over the chosen account
-            env.pop(name, None)
-        env[TOKEN_ENV] = token
-    elif SERVER_TOKEN:  # this computer's login is the token Gagesite was started with
-        for name in OTHER_AUTH_ENV:
-            env.pop(name, None)
-        env[TOKEN_ENV] = SERVER_TOKEN
+    if token:  # nothing else may take precedence over the chosen account
+        _use(env, token)
+    elif SERVER_TOKEN:  # this computer's login is the token or key Gagesite was started with
+        _use(env, SERVER_TOKEN)
     else:
         env.pop(TOKEN_ENV, None)  # the computer's login, exactly as Claude Code would use it
     return label

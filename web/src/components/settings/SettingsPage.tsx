@@ -10,7 +10,8 @@ const input =
   "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
 
 /**
- * Settings: the AI accounts Gagesite runs on. Claude accounts (a token from `claude setup-token`),
+ * Settings: the AI accounts Gagesite runs on. Claude accounts (a token from `claude setup-token`, or
+ * an Anthropic Console API key),
  * and OpenAI accounts added headlessly (an API key, or the Codex CLI's own login). Each bot can be
  * set to its own account in its settings; one account never runs two jobs at the same time.
  */
@@ -70,15 +71,17 @@ function ClaudeSection() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [token, setToken] = useState("");
+  const [kind, setKind] = useState<"token" | "api_key">("token");
   const [confirm, setConfirm] = useState<string | null>(null);
   const { busy, error, run, setError } = useAction(setData);
+  const what = kind === "api_key" ? "API key" : "token";
 
   useEffect(() => {
     api.getClaudeAccounts().then(setData).catch((e) => setError((e as Error).message));
   }, [setError]);
 
   const add = async () => {
-    if (!name.trim() || !token.trim()) return setError("Give the account a name and paste its token.");
+    if (!name.trim() || !token.trim()) return setError(`Give the account a name and paste its ${what}.`);
     if (await run("add", () => api.addClaudeAccount(name.trim(), token.trim()))) {
       setName("");
       setToken("");
@@ -98,7 +101,7 @@ function ClaudeSection() {
     ...(data?.accounts ?? []).map((a) => ({
       id: a.id as string | null,
       name: a.name,
-      detail: `Token ending ${a.hint}${a.last_used_at ? ` · last used ${when(a.last_used_at)}` : ""}`,
+      detail: `${a.kind === "api_key" ? "API key" : "Token"} ending ${a.hint}${a.last_used_at ? ` · last used ${when(a.last_used_at)}` : ""}`,
       active: a.active,
       icon: UserCircle,
     })),
@@ -178,17 +181,44 @@ function ClaudeSection() {
 
       {adding && (
         <div className="mt-3 space-y-2.5 rounded-lg border border-line bg-surface p-4">
+          <div role="radiogroup" aria-label="How this account signs in" className="inline-flex rounded-md border border-line bg-surface p-0.5">
+            {([
+              ["token", "Subscription token"],
+              ["api_key", "API key"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={kind === value}
+                onClick={() => setKind(value)}
+                className={`h-7 rounded px-2.5 text-xs font-medium transition ${kind === value ? "bg-accent-soft text-accent" : "text-muted hover:text-ink"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p className="text-[13px] text-muted">
-            In a terminal signed in to that account, run <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-xs text-ink">claude setup-token</code> and paste the token it prints. Gagesite checks it with one tiny request, then keeps it encrypted on this computer.
+            {kind === "token" ? (
+              <>
+                For a Claude Pro or Max plan. In a terminal signed in to that account, run{" "}
+                <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-xs text-ink">claude setup-token</code> and paste the token it prints.
+              </>
+            ) : (
+              <>
+                Paid per use. Create a key at console.anthropic.com (Settings, API keys) and paste it. The organization needs credit.
+              </>
+            )}{" "}
+            Gagesite checks it with one tiny request, then keeps it encrypted on this computer.
           </p>
           <div className="grid gap-2 sm:grid-cols-[220px_1fr]">
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Lab account 2" maxLength={60} aria-label="Account name" className={input} />
-            <input value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off" spellCheck={false} placeholder="Token (sk-ant-...)" aria-label="Token" className={`${input} font-mono`} />
+            <input value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off" spellCheck={false} placeholder={kind === "token" ? "Token (sk-ant-oat...)" : "API key (sk-ant-api...)"} aria-label={kind === "token" ? "Token" : "API key"} className={`${input} font-mono`} />
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={add} disabled={busy === "add"} className={btn.primary}>
               {busy === "add" ? <CircleNotch size={13} className="animate-spin" /> : <Check size={13} weight="bold" />}
-              {busy === "add" ? "Checking the token..." : "Check and add"}
+              {busy === "add" ? `Checking the ${what}...` : "Check and add"}
             </button>
             <button type="button" onClick={() => { setAdding(false); setError(null); }} disabled={busy === "add"} className={btn.ghost}>
               Cancel

@@ -89,7 +89,8 @@ Open http://localhost:3000. Stop it with `docker compose -f compose.local.yml do
 - Stop Gagesite first if it runs outside Docker: both use ports 3000 and 8001.
 - It uses the same `data/` and `workspaces/` folders, so your projects, accounts and keys are there.
   Project folders you pick live in `~/Gagesite Projects` (set `GAGESITE_PROJECTS` in `.env` to change it).
-- Claude: put `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) in `.env`, or add accounts in Settings.
+- Claude: put `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` in `.env`,
+  or add accounts (tokens or API keys) in Settings.
   The container has no other Claude login.
 - A project previewed outside Docker before has packages built for Windows: delete its
   `node_modules` folder once and Gagesite installs them again for Linux.
@@ -113,6 +114,7 @@ Gagesite has **no sign-in**, so it listens on the server itself only (`BIND_HOST
 | Name | Meaning |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token from `claude setup-token`; becomes "This computer's login" |
+| `ANTHROPIC_API_KEY` | Or an Anthropic Console API key instead of the token |
 | `MAX_CONCURRENT_RUNS` | AI runs allowed at once (default 3) |
 | `GAGESITE_UID`, `DOCKER_GID` | Your server user id and Docker group id |
 | `BIND_HOST` | Where Gagesite listens (keep `127.0.0.1`) |
@@ -123,5 +125,5 @@ stored encrypted. They are never put in `.env`.
 
 ## Usage note
 This prototype runs on a Claude subscription through `claude -p`, so it's for demos that you
-operate yourself. Before real customers use it, switch to an Anthropic API key
-(`ANTHROPIC_API_KEY`). The CLI reads it automatically, so no code changes are needed.
+operate yourself. Before real customers use it, switch to an Anthropic API key: add it as an
+account in Settings (or set `ANTHROPIC_API_KEY` in `.env`).

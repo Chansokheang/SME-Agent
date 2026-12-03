@@ -77,14 +77,16 @@ class Run(SQLModel, table=True):
 
 
 class ClaudeAccount(SQLModel, table=True):
-    """A Claude account Gagesite can run on, added with a token from `claude setup-token`.
+    """A Claude account Gagesite can run on, added with a token from `claude setup-token` (a Claude
+    subscription) or an API key from the Anthropic Console (paid per use).
     The one marked active runs every AI run; with none active, the computer's own login does."""
 
     id: str = Field(default_factory=new_id, primary_key=True)
     name: str
-    # Fernet-encrypted token. Never returned by the API, logged, written to a workspace or put on a command line.
+    # Fernet-encrypted token or key. Never returned by the API, logged, written to a workspace or put on a command line.
     encrypted_token: str
     hint: str  # the token's last 4 characters, to tell accounts apart
+    kind: str | None = None  # "token" (claude setup-token) or "api_key" (Anthropic Console); none = token
     active: bool = False
     created_at: datetime = Field(default_factory=utcnow)
     last_used_at: datetime | None = None
