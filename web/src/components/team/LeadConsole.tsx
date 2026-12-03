@@ -6,6 +6,7 @@ import {
   ChatCircleDots,
   Check,
   CircleNotch,
+  Eye,
   FileText,
   Paperclip,
   Plus,
@@ -17,7 +18,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { QUICK } from "@/components/ui/motion";
 import Logo from "@/components/Logo";
-import { Avatar } from "@/components/stage/ChatColumn";
 import StageLayout from "@/components/stage/StageLayout";
 import {
   api,
@@ -77,23 +77,43 @@ interface Item {
   bot?: AgentView;
   /** The bot's name when it isn't on the canvas any more. */
   botName?: string;
+  /** For a task or a report shown in brief: the whole text, opened on request. */
+  full?: string;
 }
 
 const MODES: { id: LeadMode; label: string; note: string }[] = [
-  { id: "sequence", label: "Follow the wiring", note: "Your messages go to the bot whose turn it is. Finished work moves along the lines you drew." },
-  { id: "lead", label: "Lead decides", note: "The lead answers you itself or briefs the bot that should do it, and decides when to move on." },
-  { id: "both", label: "Both", note: "The lead routes your messages to the right bot, and finished work moves along the wiring." },
+  { id: "sequence", label: "Follow the wiring", note: "The lead breaks your message into tasks for the bots. Finished work moves along the lines you drew." },
+  { id: "lead", label: "Lead decides", note: "The lead breaks your message into tasks, answers what it can itself, and decides when finished work moves on." },
+  { id: "both", label: "Both", note: "The lead breaks your message into tasks and answers what it can itself. Finished work moves along the lines you drew." },
 ];
 
 const time =(iso: string) =>
   new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`).getTime();
-const clip = (text: string, max = 240) => {
-  const flat = text
-    .replace(/[#>*_`|]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
-};
+/**
+ * A long message in brief: its first whole sentences, never a cut-off word (the server stores
+ * the same for new lines; this covers older ones). Stops at a list's lead-in ("Here's what's in it:").
+ */
+function gist(text: string, limit = 220): string {
+  const sentences: string[] = [];
+  for (const raw of text.replace(/[#>*_`|]/g, "").split(/\r?\n/)) {
+    const line = raw.replace(/^\s*(?:[-•]|\d+[.)])\s+/, "").trim();
+    sentences.push(...line.split(/(?<=[.!?])\s+|(?<=:)\s+(?=-\s)/).filter((x) => x.trim()));
+  }
+  let out = "";
+  for (const raw of sentences) {
+    const sentence = raw.replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "");
+    if (out && (sentence.endsWith(":") || out.endsWith(":") || out.length + 2 + sentence.length > limit)) break;
+    if (out && !/[.!?]$/.test(out)) out += ".";
+    out = `${out} ${sentence}`.trim();
+  }
+  if (out.length > limit) {
+    const cut = out.slice(0, limit);
+    const stop = Math.max(cut.lastIndexOf(","), cut.lastIndexOf(";"), cut.lastIndexOf(":"));
+    out = `${(stop > limit / 2 ? cut.slice(0, stop) : cut.slice(0, cut.lastIndexOf(" "))).replace(/[\s,;:-]+$/, "")}.`;
+  }
+  return out;
+}
+
 const stamp = (at: number) =>
   new Date(at).toLocaleString(undefined, {
     month: "short",
@@ -225,7 +245,6 @@ export function LeadChat({
   approval,
   onSend,
   onApprove,
-  onOpenChat,
   onAddToTeam,
   inputRef,
   bare = false,
@@ -241,6 +260,8 @@ export function LeadChat({
   // "@" being typed: where it starts and what follows it, for the list of bots.
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [pick, setPick] = useState(0);
+  // The bot whose work slides in over the chat for review (its output only, not its chat).
+  const [review, setReview] = useState<string | null>(null);
 
   function findMention(el: HTMLTextAreaElement) {
     const before = el.value.slice(0, el.selectionStart ?? el.value.length);
@@ -295,10 +316,12 @@ export function LeadChat({
     for (const m of leadMessages) {
       let kind = "note";
       let botKey: string | null = null;
+      let brief: string | null = null;
       try {
         const step = JSON.parse(m.steps ?? "[]")[0] ?? {};
         kind = step.kind ?? "note";
         botKey = step.bot ?? null;
+        brief = step.brief ?? null;
       } catch {
         /* an older line: shown as the lead's */
       }
@@ -306,9 +329,14 @@ export function LeadChat({
       const botName = botKey ? (bot?.look.name ?? AGENTS[botKey]?.name ?? "a bot") : undefined;
       const at = time(m.created_at);
       if (m.role === "user") list.push({ id: `l${m.id}`, at, who: "you", text: m.content });
-      else if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind: "from_bot", text: clip(m.content, 600) });
-      else if (kind === "to_bot" || kind === "from_bot")
-        list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: clip(m.content, 360) });
+      else if (kind === "to_bot" || kind === "from_bot") {
+        // The whole task or report went through; the chat shows it in brief, the rest on request.
+        // An older task, stored without its brief: its title line, without the "from the lead" preamble.
+        const short = brief || gist(m.content.replace(/^Your task from the Gagesite lead:\s*/, ""));
+        const full = short.length < m.content.trim().length - 2 ? m.content : undefined;
+        if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind, text: short, full });
+        else list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: short, full });
+      }
       else list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" ? kind : undefined, bot, botName, text: m.content });
     }
     for (const agent of agents) {
@@ -332,14 +360,16 @@ export function LeadChat({
             at: time(m.created_at),
             who: "you",
             to: agent,
-            text: clip(m.content, 600),
+            text: gist(m.content, 400),
+            full: gist(m.content, 400).length < m.content.trim().length - 2 ? m.content : undefined,
           });
         else
           list.push({
             id: `m${m.id}`,
             at: time(m.created_at),
             who: agent,
-            text: clip(m.content, 420),
+            text: gist(m.content),
+            full: gist(m.content).length < m.content.trim().length - 2 ? m.content : undefined,
             tone: m.role === "error" ? "error" : undefined,
           });
       }
@@ -367,6 +397,7 @@ export function LeadChat({
   }, [agents, messages, notes, detail, byKey, lead]);
 
   const shown = all ? items : items.slice(-30);
+  const reviewing = review ? byKey[review] : undefined;
   const team = agents.filter((a) => onTeam.has(a.stage.key));
   const people = team.filter((a) => !a.custom && a.connected);
   const working = agents.filter((a) => a.state === "working");
@@ -515,16 +546,20 @@ export function LeadChat({
               key={item.id}
               item={item}
               people={people}
-              onOpenChat={onOpenChat}
+              onReview={setReview}
               onAnswer={item.id === permitId && !sending ? answer : undefined}
             />
           ))}
 
           {thinking && (
             <div className="flex items-center gap-3 text-sm text-muted" style={{ animation: "rise-in 260ms ease-out" }}>
-              <Avatar />
+              <LeadAvatar working />
               <span className="flex items-center gap-2">
-                The lead is deciding what to do next
+                {lead?.state.detail === "Planning the tasks"
+                  ? "The lead is reading your message and breaking it into tasks"
+                  : lead?.state.detail?.startsWith("Reviewing ")
+                    ? `The lead is ${lead.state.detail.charAt(0).toLowerCase()}${lead.state.detail.slice(1)}`
+                    : "The lead is deciding what to do next"}
                 <CircleNotch size={13} className="animate-spin" />
               </span>
             </div>
@@ -569,7 +604,7 @@ export function LeadChat({
                 className="flex gap-3"
                 style={{ animation: "rise-in 260ms ease-out" }}
               >
-                <Avatar />
+                <LeadAvatar />
                 <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
                   <p className="text-sm leading-relaxed">
                     <span className="font-semibold">{a.look.name}</span>{" "}
@@ -613,13 +648,16 @@ export function LeadChat({
                         Reply here
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onOpenChat(key)}
-                      className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium text-muted hover:bg-surface hover:text-ink"
-                    >
-                      {isReady ? "Review in its chat" : "Open its chat"}
-                    </button>
+                    {!off && (
+                      <button
+                        type="button"
+                        onClick={() => setReview(key)}
+                        aria-expanded={review === key}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink shadow-sm transition hover:border-accent/40 hover:text-accent-ink active:scale-[0.97]"
+                      >
+                        <Eye size={14} weight="bold" /> {isReady ? "Review its work" : "See its work"}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -843,7 +881,138 @@ export function LeadChat({
           </form>
         </div>
       </div>
+
+      <AnimatePresence>
+        {reviewing && (
+          <ReviewPanel
+            key={reviewing.stage.key}
+            projectId={projectId}
+            agent={reviewing}
+            canApprove={Boolean(ready[reviewing.stage.key]) && onTeam.has(reviewing.stage.key) && reviewing.state === "your_turn"}
+            approving={approving === reviewing.stage.key}
+            onApprove={async () => {
+              await approve(reviewing.stage.key);
+              setReview(null);
+            }}
+            onClose={() => setReview(null)}
+          />
+        )}
+      </AnimatePresence>
     </section>
+  );
+}
+
+/** The lead's face in the chat: the Gagesite mark, with the turning ring while it thinks. */
+function LeadAvatar({ working = false }: { working?: boolean }) {
+  return (
+    <span className="relative grid size-7 shrink-0 place-items-center rounded-full">
+      <span
+        className={`absolute inset-0 rounded-full ${working ? "animate-[orbit_2.4s_linear_infinite] motion-reduce:animate-none" : "bg-line"}`}
+        style={working ? { background: LEAD_RING } : undefined}
+        aria-hidden
+      />
+      <span className="absolute inset-[1.5px] rounded-full bg-surface" aria-hidden />
+      <span className="relative">
+        <Logo size={17} />
+      </span>
+    </span>
+  );
+}
+
+const LEAD_RING =
+  "conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #2266d4, #7c5cf0, #ec4899, #ef4444)";
+
+/**
+ * A bot's work, slid in over the lead chat: only its output (plan, data model, design...), so
+ * the owner reviews and approves it without leaving the chat.
+ */
+function ReviewPanel({
+  projectId,
+  agent,
+  canApprove,
+  approving,
+  onApprove,
+  onClose,
+}: {
+  projectId: string;
+  agent: AgentView;
+  canApprove: boolean;
+  approving: boolean;
+  onApprove: () => void;
+  onClose: () => void;
+}) {
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <>
+      <motion.button
+        type="button"
+        aria-label="Close the review"
+        onClick={onClose}
+        className="absolute inset-0 z-30 cursor-default bg-ink/15"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2 }}
+      />
+      <motion.aside
+        role="dialog"
+        aria-label={`${agent.look.name}'s work`}
+        className="absolute inset-y-0 right-0 z-40 flex w-[min(880px,94%)] flex-col border-l border-line bg-surface shadow-[-24px_0_48px_-24px_rgba(14,27,44,0.35)]"
+        initial={{ x: "100%" }}
+        animate={{ x: 0 }}
+        exit={{ x: "100%" }}
+        transition={{ type: "spring", stiffness: 360, damping: 38 }}
+      >
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
+          <OrbFace color={agent.look.color} icon={agent.look.icon} state={agent.state} size={30} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{agent.look.name}&apos;s work</p>
+            <p className="truncate text-xs text-muted">
+              {canApprove ? "Ready for your review" : STATE_LABEL[agent.state] ?? agent.stage.title}
+            </p>
+          </div>
+          {canApprove && (
+            <button
+              type="button"
+              onClick={onApprove}
+              disabled={approving}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-semibold text-white transition hover:bg-accent-hover active:scale-[0.97] disabled:opacity-60"
+            >
+              {approving ? <CircleNotch size={13} className="animate-spin" /> : <SealCheck size={14} weight="bold" />} Approve
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="grid size-8 place-items-center rounded-md text-muted transition hover:bg-surface-2 hover:text-ink"
+          >
+            <X size={16} />
+          </button>
+        </header>
+        <div className="relative min-h-0 flex-1 bg-canvas">
+          {!loaded && (
+            <div className="absolute inset-0 grid place-items-center text-muted">
+              <CircleNotch size={22} className="animate-spin" />
+            </div>
+          )}
+          <iframe
+            src={`/projects/${projectId}/${agent.stage.key}?embed=1&view=output`}
+            title={`${agent.look.name}'s work`}
+            onLoad={() => setLoaded(true)}
+            className={`h-full w-full border-0 transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
+          />
+        </div>
+      </motion.aside>
+    </>
   );
 }
 
@@ -1113,16 +1282,46 @@ function MentionMenu({
 function FeedItem({
   item,
   people,
-  onOpenChat,
+  onReview,
   onAnswer,
 }: {
   item: Item;
   people: AgentView[];
-  onOpenChat: (key: string) => void;
+  /** Slides the bot's work in over the chat. */
+  onReview: (key: string) => void;
   /** For the lead's open request for your OK. */
   onAnswer?: (yes: boolean) => void;
 }) {
   const { who } = item;
+  const [open, setOpen] = useState(false);
+  // A task or a report shown in brief: the whole text opens under it.
+  const full = item.full ? (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="ml-1.5 whitespace-nowrap text-xs font-medium text-faint transition hover:text-accent"
+      >
+        {open ? "Hide" : item.kind === "to_bot" ? "Full task" : "Full report"}
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.span
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="block overflow-hidden"
+          >
+            <span className="mt-2 block max-h-[320px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-muted">
+              {item.full}
+            </span>
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </>
+  ) : null;
   if (who === "approved") {
     return (
       <div
@@ -1162,7 +1361,7 @@ function FeedItem({
     const forOwner = item.kind === "ask" || item.kind === "approve" || item.kind === "permit";
     return (
       <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
-        <Avatar />
+        <LeadAvatar />
         <div className="min-w-0 flex-1 pt-0.5">
           <p className="mb-0.5 text-[11px] text-faint">
             <span className="font-semibold text-ink">Gagesite lead</span> · {stamp(item.at)}
@@ -1181,6 +1380,7 @@ function FeedItem({
             <span className={`whitespace-pre-wrap ${item.kind === "to_bot" ? "text-muted" : ""}`}>
               <WithMentions text={item.text} people={people} />
             </span>
+            {full}
             {forOwner && item.bot && (
               <span className="mt-1 block text-[11px] text-amber-700">
                 {item.kind === "permit" ? "Needs your OK" : "For"} · {item.bot.look.name}
@@ -1214,8 +1414,8 @@ function FeedItem({
     <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
       <button
         type="button"
-        onClick={() => onOpenChat(who.stage.key)}
-        aria-label={`Open ${who.look.name}'s chat`}
+        onClick={() => onReview(who.stage.key)}
+        aria-label={`See ${who.look.name}'s work`}
         className="h-fit shrink-0 rounded-full"
       >
         <OrbFace color={who.look.color} icon={who.look.icon} state="idle" size={28} />
@@ -1228,15 +1428,16 @@ function FeedItem({
           · {stamp(item.at)}
           <button
             type="button"
-            onClick={() => onOpenChat(who.stage.key)}
+            onClick={() => onReview(who.stage.key)}
             className="ml-1 font-medium text-faint hover:text-accent"
           >
-            Open its chat
+            See its work
           </button>
         </p>
         <p className={`text-sm leading-relaxed ${item.tone === "error" ? "rounded-xl bg-danger-soft px-3 py-2 text-danger" : "text-ink"}`}>
           {item.kind === "from_bot" && <Mention name="Lead" color={LEAD_BLUE} />}
           <WithMentions text={item.text} people={people} />
+          {full}
         </p>
       </div>
     </div>

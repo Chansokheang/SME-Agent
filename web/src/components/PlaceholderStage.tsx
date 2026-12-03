@@ -8,7 +8,8 @@ const ICONS: Record<string, Icon> = {
   "05-deploy": RocketLaunch,
 };
 
-export default function PlaceholderStage({ stage }: { stage: StageInfo }) {
+/** byLead: opened from the team view, where the lead hands this bot its task (no fixed order). */
+export default function PlaceholderStage({ stage, byLead = false }: { stage: StageInfo; byLead?: boolean }) {
   const StageIcon = ICONS[stage.key] ?? Code;
   const locked = stage.status === "locked";
   return (
@@ -22,7 +23,11 @@ export default function PlaceholderStage({ stage }: { stage: StageInfo }) {
         <p className="mt-2 text-muted">{stage.description}</p>
         <p className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-surface px-4 py-2 text-sm text-muted shadow-sm">
           {locked && <Lock size={14} weight="bold" />}
-          {locked ? "Approve the previous stage to unlock" : "This stage is being built. Check back soon."}
+          {locked
+            ? byLead
+              ? "Waiting for the lead to hand it a task"
+              : "Approve the previous stage to unlock"
+            : "This stage is being built. Check back soon."}
         </p>
       </div>
     </div>

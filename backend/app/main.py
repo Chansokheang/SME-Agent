@@ -814,6 +814,12 @@ class TeamBot(BaseModel):
 class TeamConfig(BaseModel):
     mode: Literal["sequence", "lead", "both"] = "both"
     bots: list[TeamBot] = PydanticField(default_factory=list, max_length=40)
+    # The team view as the owner laid it out (canvas, wiring, bot settings: names of keys only, never
+    # their values), kept here so every browser shows the same team. None: not sent (keep what's saved).
+    view: dict | None = None
+
+
+TEAM_VIEW_MAX = 400_000  # bytes of JSON
 
 
 class LeadMessage(BaseModel):
@@ -823,13 +829,28 @@ class LeadMessage(BaseModel):
 
 
 @app.put("/api/projects/{project_id}/team")
-def set_team(project_id: str, body: TeamConfig, session: Session = Depends(get_session)):
+async def set_team(project_id: str, body: TeamConfig, session: Session = Depends(get_session)):
     """The team as the owner wired it on the canvas, so the lead can run it."""
     project = get_project(session, project_id)
-    project.team_config = body.model_dump_json()
+    data = body.model_dump()
+    if data["view"] is None:
+        data["view"] = lead.view(project)
+    elif len(json.dumps(data["view"])) > TEAM_VIEW_MAX:
+        raise HTTPException(413, "The team layout is too large to save")
+    # The bots' names as they were, so a bot taken off the team is still named in the lead's note.
+    known = {b["key"]: b.get("name") or b["key"] for b in lead.config(project)["bots"]}
+    project.team_config = json.dumps(data)
     session.add(project)
     session.commit()
+    lead.team_changed(project_id, known)
     return lead.info(project_id)
+
+
+@app.get("/api/projects/{project_id}/team")
+def get_team(project_id: str, session: Session = Depends(get_session)):
+    """The team as saved: what the lead runs, and the layout every browser opens the team view with."""
+    project = get_project(session, project_id)
+    return {**lead.config(project), "view": lead.view(project)}
 
 
 @app.get("/api/projects/{project_id}/lead")
@@ -1177,7 +1198,12 @@ def list_projects(session: Session = Depends(get_session)):
         for d in session.exec(select(Deployment).where(Deployment.url != None)).all()  # noqa: E711
         if d.status == "live" and not d.offline_at
     }
-    return [{**p.model_dump(), "live_url": live.get(p.id)} for p in projects]
+    def team(p: Project) -> list[dict]:  # the bots wired on its canvas, in order (the list shows their progress)
+        bots = sorted((b for b in lead.config(p)["bots"] if b.get("connected")), key=lambda b: b.get("wave") or 99)
+        return [{"key": b["key"], "name": b.get("name") or b["key"]} for b in bots]
+
+    return [{**p.model_dump(exclude={"team_config", "lead_state"}), "live_url": live.get(p.id), "team": team(p)}
+            for p in projects]
 
 
 class RenameProject(BaseModel):
@@ -2523,7 +2549,9 @@ def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
     state.artifact_hash = workspace.file_hash(project_id, artifact_file)
     session.add(state)
     next_stage = next((s for s in STAGES if s.order == STAGES_BY_KEY[stage_key].order + 1), None)
-    if next_stage:
+    # A project run by the lead has no fixed order: each bot does its own task, and the lead opens a
+    # bot's stage when it hands it one. Only a project without a team unlocks the next step here.
+    if next_stage and not lead.config(get_project(session, project_id))["bots"]:
         nxt = get_stage_state(session, project_id, next_stage.key)
         if nxt.status == "locked":
             nxt.status = "active"

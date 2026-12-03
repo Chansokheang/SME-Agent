@@ -2,7 +2,6 @@
 
 import {
   ArrowCounterClockwise,
-  CaretRight,
   ChatCircleDots,
   Copy,
   FolderOpen,
@@ -52,7 +51,7 @@ import {
 } from "./agents";
 import BotPicker from "./BotPicker";
 import BotSettings, { BotActions } from "./BotSettings";
-import { CHATS_EVENT } from "@/components/shell/AppShell";
+import { CHATS_EVENT, ChatAvatar } from "@/components/shell/AppShell";
 import LeadConsole, {
   LeadChat,
   type LeadNote,
@@ -144,9 +143,28 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
     return () => window.removeEventListener(LIBRARY_EVENT, load);
   }, []);
 
+  // The team's layout lives on the server, so every browser shows the same team: this browser's
+  // copy shows at once, then the server's replaces it. Nothing is sent until the server answered,
+  // so an old copy here can't overwrite the team you wired somewhere else.
+  const [layoutLoaded, setLayoutLoaded] = useState(false);
   useEffect(() => {
     setPrefs(loadPrefs(projectId));
     setNotes(loadNotes(projectId));
+    setLayoutLoaded(false);
+    let gone = false;
+    api
+      .getTeamLayout(projectId)
+      .then((saved) => {
+        if (gone || !saved.view) return;
+        const next = { ...emptyPrefs(), ...(saved.view as Partial<Prefs>) };
+        savePrefs(projectId, next);
+        setPrefs(next);
+      })
+      .catch(() => undefined)
+      .finally(() => !gone && setLayoutLoaded(true));
+    return () => {
+      gone = true;
+    };
   }, [projectId]);
 
   const refresh = useCallback(async () => {
@@ -389,19 +407,22 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
     });
   }, [agents, leadMode, prefs.approval, prefs.notes, prefs.skillsOff, prefs.skills]);
   const sentConfig = useRef("");
+  const layout = useMemo(() => JSON.stringify(prefs), [prefs]);
   useEffect(() => {
-    if (!detail || teamConfig === sentConfig.current) return;
+    const payload = `${teamConfig}
+${layout}`;
+    if (!detail || !layoutLoaded || payload === sentConfig.current) return;
     const timer = window.setTimeout(() => {
       api
-        .setTeam(projectId, JSON.parse(teamConfig))
+        .setTeam(projectId, { ...JSON.parse(teamConfig), view: JSON.parse(layout) })
         .then((info) => {
-          sentConfig.current = teamConfig;
+          sentConfig.current = payload;
           setLead((l) => (l ? { ...l, ...info } : info));
         })
         .catch(() => undefined);
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [teamConfig, detail, projectId]);
+  }, [teamConfig, layout, layoutLoaded, detail, projectId]);
 
   /* ---------- changing the team ---------- */
 
@@ -531,9 +552,11 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
       return false;
     }
     try {
-      if (sentConfig.current !== teamConfig) {
-        await api.setTeam(projectId, JSON.parse(teamConfig));
-        sentConfig.current = teamConfig;
+      const payload = `${teamConfig}
+${layout}`;
+      if (layoutLoaded && sentConfig.current !== payload) {
+        await api.setTeam(projectId, { ...JSON.parse(teamConfig), view: JSON.parse(layout) });
+        sentConfig.current = payload;
       }
       setLead(await api.tellLead(projectId, text || "Please look at the attached files.", files.map((f) => f.file)));
       refresh();
@@ -714,9 +737,7 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
     return (
       <div className="flex h-[calc(100dvh-3rem)] min-h-0 flex-col bg-canvas lg:h-[100dvh]">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent-ink">
-            {detail.project.name.charAt(0).toUpperCase()}
-          </span>
+          <ChatAvatar busy={status.tone === "blue" && status.label === "Working"} needsYou={status.label === "Needs you"} />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold">{detail.project.name}</h1>
             <p className="truncate text-xs text-muted">
@@ -772,15 +793,17 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
             <span className="hidden h-5 w-px shrink-0 bg-line sm:block" aria-hidden />
             <nav
               aria-label="Breadcrumb"
-              className="flex min-w-0 items-center gap-1.5 text-[13px]"
+              className="flex min-w-0 items-center gap-0.5 rounded-full border border-line bg-surface-2/70 p-0.5 text-[13px]"
             >
               <Link
                 href="/projects"
-                className="shrink-0 text-muted hover:text-ink"
+                className="flex h-7 shrink-0 items-center rounded-full px-2.5 text-muted transition hover:bg-surface hover:text-ink"
               >
                 Projects
               </Link>
-              <CaretRight size={11} className="shrink-0 text-faint" />
+              <span className="shrink-0 text-line-strong" aria-hidden>
+                /
+              </span>
               <ProjectTitle
                 name={detail.project.name}
                 onRename={async (name) => {
@@ -903,6 +926,16 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
           <div className="h-full overflow-y-auto px-4 py-5 md:px-6">
             <TaskBoard
               tasks={lead?.tasks ?? []}
+              upNext={agents
+                .filter(
+                  (a) =>
+                    a.connected &&
+                    !a.custom &&
+                    a.stage.status !== "approved" &&
+                    a.state !== "skipped" &&
+                    !(lead?.tasks ?? []).some((t) => t.bot === a.stage.key && ["todo", "doing", "waiting", "done"].includes(t.status)),
+                )
+                .map((a) => ({ key: a.stage.key, after: a.needs.map((k) => byKey[k]?.look.name ?? k) }))}
               who={who}
               onOpenBot={(key) => setOpen({ key, tab: "chat" })}
               onLead={openLead}
@@ -1079,15 +1112,21 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
           setEditing(true);
         }}
         title="Rename project"
-        className="group flex min-w-0 items-center gap-1 rounded px-1 py-0.5 font-medium hover:bg-surface-2"
+        className="group flex h-7 min-w-0 items-center gap-1.5 rounded-full px-2.5 font-semibold text-ink transition hover:bg-surface hover:shadow-[0_1px_3px_rgba(14,27,44,0.12)]"
       >
         <span className="truncate">{name}</span>
-        <PencilSimple size={12} className="shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+        <PencilSimple
+          size={12}
+          className="shrink-0 -translate-x-1 text-faint opacity-0 transition duration-200 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"
+        />
       </button>
     );
 
   return (
     <span className="relative flex min-w-0 items-center">
+      <span className="pointer-events-none absolute right-2 z-10 hidden items-center gap-1 text-[10px] text-faint sm:flex" aria-hidden>
+        <kbd className="rounded border border-line bg-surface-2 px-1 font-sans">Enter</kbd> to save
+      </span>
       <input
         autoFocus
         value={draft}
@@ -1106,8 +1145,10 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
             setEditing(false);
           }
         }}
-        style={{ width: `${Math.min(Math.max(draft.length, 8), 40) + 2}ch` }}
-        className={`h-7 min-w-0 rounded border bg-surface px-1.5 text-[13px] font-medium outline-none focus:ring-2 focus:ring-accent/20 ${error ? "border-danger" : "border-accent"}`}
+        style={{ width: `calc(${Math.min(Math.max(draft.length, 24), 52)}ch + 92px)`, maxWidth: "min(30vw, 400px)" }}
+        className={`h-7 min-w-0 rounded-full border bg-surface pl-3 pr-[92px] text-[13px] font-semibold text-ink shadow-[0_1px_3px_rgba(14,27,44,0.1)] outline-none transition-[width,box-shadow] duration-300 ease-out focus:ring-4 ${
+          error ? "border-danger focus:ring-danger/15" : "border-accent/60 focus:ring-accent/15"
+        }`}
       />
       {error && (
         <span role="alert" className="anim-in absolute top-full left-0 z-20 mt-1 whitespace-nowrap rounded-md bg-danger-soft px-2 py-1 text-xs text-danger">

@@ -60,6 +60,8 @@ export interface Project {
   live_url?: string | null;
   /** The folder on this computer the project lives in, when Gagesite runs locally and one was picked. */
   folder?: string | null;
+  /** The bots wired on its team canvas, in order; only in the project list. Empty: no team yet. */
+  team?: { key: string; name: string }[];
 }
 
 /** Gagesite running on your own computer: projects can live in folders you pick on it. */
@@ -2072,7 +2074,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ content, attachments }),
     }),
-  setTeam: (id: string, team: { mode: LeadMode; bots: TeamBotConfig[] }) =>
+  /** The team as saved on the server, with the layout every browser opens the team view with. */
+  getTeamLayout: (id: string) =>
+    request<{ mode: LeadMode; bots: TeamBotConfig[]; view: Record<string, unknown> | null }>(`/api/projects/${id}/team`),
+  setTeam: (id: string, team: { mode: LeadMode; bots: TeamBotConfig[]; view?: Record<string, unknown> }) =>
     request<LeadInfo>(`/api/projects/${id}/team`, { method: "PUT", body: JSON.stringify(team) }),
   getBotAccounts: (id: string) => request<BotAccounts>(`/api/projects/${id}/bot-accounts`),
   setBotAccount: (id: string, bot: string, accountId: string | null) =>

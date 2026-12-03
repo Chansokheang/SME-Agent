@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import BrandMark from "@/components/BrandMark";
+import Logo from "@/components/Logo";
 import { api, type LeadChatSummary } from "@/lib/api";
 
 /** The lead chats, shared by every page of the console so the sidebar doesn't flicker. */
@@ -29,6 +30,41 @@ function preview(chat: LeadChatSummary): string {
   if (last.kind === "from_bot") return `${last.bot_name ?? "A bot"}: ${last.text}`;
   if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return `@Human ${last.text}`;
   return `Lead: ${last.text}`;
+}
+
+/** The spectrum the ring turns through while a project's lead or bots are working. */
+const WORKING_RING =
+  "conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #2266d4, #7c5cf0, #ec4899, #ef4444)";
+
+/**
+ * A chat's avatar: the Gagesite mark. While the project is working a gradient ring turns around
+ * it; when it needs the owner an amber dot sits on it; otherwise it rests, plain.
+ */
+export function ChatAvatar({ busy, needsYou }: { busy: boolean; needsYou: boolean }) {
+  return (
+    <span
+      className="relative grid size-9 shrink-0 place-items-center rounded-full"
+      title={needsYou ? "Needs you" : busy ? "Working" : undefined}
+    >
+      {busy ? (
+        <span
+          className="absolute inset-0 animate-[orbit_2.4s_linear_infinite] rounded-full motion-reduce:animate-none"
+          style={{ background: WORKING_RING }}
+          aria-hidden
+        />
+      ) : (
+        <span className="absolute inset-0 rounded-full bg-line" aria-hidden />
+      )}
+      <span className="absolute inset-[2px] rounded-full bg-surface" aria-hidden />
+      <span className={`relative transition-opacity ${busy || needsYou ? "" : "opacity-60 grayscale-[35%]"}`}>
+        <Logo size={20} />
+      </span>
+      {needsYou && (
+        <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-amber-500" />
+      )}
+      <span className="sr-only">{needsYou ? "Needs you" : busy ? "Working" : ""}</span>
+    </span>
+  );
 }
 
 /**
@@ -143,17 +179,7 @@ function SidebarBody() {
                       active ? "bg-accent-soft" : "hover:bg-surface-2"
                     }`}
                   >
-                    <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent-ink">
-                      {c.name.charAt(0).toUpperCase()}
-                      {(c.needs_you || c.busy) && (
-                        <span
-                          className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface ${
-                            c.needs_you ? "bg-amber-500" : "animate-pulse bg-accent"
-                          }`}
-                          aria-label={c.needs_you ? "Needs you" : "Working"}
-                        />
-                      )}
-                    </span>
+                    <ChatAvatar busy={c.busy} needsYou={c.needs_you} />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
                         <span className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-semibold text-ink" : "font-medium text-ink"}`}>

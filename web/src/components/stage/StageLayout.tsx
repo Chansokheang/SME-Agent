@@ -1,8 +1,11 @@
 "use client";
 
 import { ChatCircleText, type Icon } from "@phosphor-icons/react";
-import { useCallback, useState } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import EdgeToggle, { usePersistentFlag, useShortcut } from "@/components/stage/EdgeToggle";
+
+/** Set by the stage page for "?view=output": only the stage's output, for the lead chat's review panel. */
+export const OutputOnly = createContext(false);
 
 /**
  * Chat on the left, the stage's output on the right. On desktop the chat collapses to a slim
@@ -32,6 +35,7 @@ export default function StageLayout({
   /** Open with the panel folded away (the chat gets the full width until it's opened). */
   startPanelClosed?: boolean;
 }) {
+  const outputOnly = useContext(OutputOnly);
   const [pane, setPane] = useState<"chat" | "panel">(startOnPanel ? "panel" : "chat");
   const [chatFolded, setCollapsed] = usePersistentFlag("sme-builder:chat-collapsed");
   // The right side (preview, design, plan...) is open on every page by default, next to the chat.
@@ -73,6 +77,8 @@ export default function StageLayout({
       className="-right-3.5 top-[22px] hidden lg:grid"
     />
   );
+
+  if (outputOnly) return <div className="relative flex h-full min-h-0 min-w-0">{panel}</div>;
 
   return (
     <div className={`flex h-full flex-col lg:grid ${columns}`}>

@@ -45,17 +45,35 @@ const STATUS: Record<Status, { label: string; tone: Tone }> = {
   loading: { label: "Loading", tone: "gray" },
 };
 
-/** A project's team as this browser has it: the stages it kept and the agents it added. */
-function teamOf(detail: ProjectDetail): Member[] {
+const stateOf = (detail: ProjectDetail, s: ProjectDetail["stages"][number]): AgentState =>
+  (detail.active_runs ?? []).some((r) => r.stage_key === s.key) || detail.active_run?.stage_key === s.key
+    ? "working"
+    : s.status === "approved"
+      ? "done"
+      : s.status === "active"
+        ? "your_turn"
+        : "waiting";
+
+/**
+ * A project's team: the bots wired on its canvas (saved on the server, the same in every browser),
+ * or, for a project without one yet, the stages this browser kept and the agents it added.
+ */
+function teamOf(detail: ProjectDetail, wired: Project["team"]): Member[] {
+  if (wired?.length) {
+    return wired.flatMap((b) => {
+      const s = detail.stages.find((x) => x.key === b.key);
+      if (!s) return [];
+      const look = lookFor(s);
+      return [{ key: s.key, name: b.name || look.name, color: look.color, icon: look.icon, state: stateOf(detail, s) }];
+    });
+  }
   const prefs = loadPrefs(detail.project.id);
   const off = new Set(prefs.detached);
   const members: Member[] = detail.stages
     .filter((s) => !off.has(s.key))
     .map((s) => {
       const look = lookFor(s);
-      const state: AgentState =
-        detail.active_run?.stage_key === s.key ? "working" : s.status === "approved" ? "done" : s.status === "active" ? "your_turn" : "waiting";
-      return { key: s.key, name: look.name, color: look.color, icon: look.icon, state };
+      return { key: s.key, name: look.name, color: look.color, icon: look.icon, state: stateOf(detail, s) };
     });
   for (const c of prefs.custom.filter((c) => !off.has(c.id))) {
     const look = customLook(c);
@@ -143,14 +161,16 @@ export default function Dashboard() {
       (projects ?? []).map((project) => {
         const detail = details[project.id];
         if (!detail) return { project, team: null, status: "loading", now: undefined, done: 0 };
-        const team = teamOf(detail);
+        const team = teamOf(detail, project.team);
         const done = team.filter((m) => m.state === "done").length;
         const now = team.find((m) => m.state === "working") ?? team.find((m) => m.state === "your_turn");
-        const status: Status = detail.active_run
+        // With a team, only its bots count: a step nobody on it does isn't waiting for anything.
+        const counted = project.team?.length ? detail.stages.filter((s) => team.some((m) => m.key === s.key)) : detail.stages;
+        const status: Status = detail.active_run || detail.active_runs?.length
           ? "working"
-          : detail.stages.every((s) => s.status === "approved")
+          : counted.length && counted.every((s) => s.status === "approved")
             ? "complete"
-            : detail.stages.some((s) => s.status === "approved")
+            : counted.some((s) => s.status === "approved")
               ? "needs_you"
               : "not_started";
         return { project, team, status, now, done };

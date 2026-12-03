@@ -12,6 +12,7 @@ import LandingBrief from "@/components/LandingBrief";
 import PlaceholderStage from "@/components/PlaceholderStage";
 import ScopeStage from "@/components/ScopeStage";
 import StageSidebar, { MobileStageBar } from "@/components/StageSidebar";
+import { OutputOnly } from "@/components/stage/StageLayout";
 import { api, type ProjectDetail } from "@/lib/api";
 
 // Each stage is its own page, so switching stages starts this component afresh. The last
@@ -26,6 +27,8 @@ export default function StagePage() {
   const fromSetup = search.get("from") === "setup";
   // Opened inside the team view's side panel: no sidebar of its own, and the team view hears of changes.
   const embedded = search.get("embed") === "1";
+  // Opened from the lead chat's "Review": only the bot's output, no chat beside it.
+  const outputOnly = embedded && search.get("view") === "output";
   const [detail, setDetail] = useState<ProjectDetail | null>(() => lastDetail.get(id) ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,7 +108,7 @@ export default function StagePage() {
         {!embedded && (
           <MobileStageBar projectId={id} projectName={detail.project.name} stages={navStages} currentKey={navKey} />
         )}
-        {reopened && stage !== "04-build" && (
+        {reopened && stage !== "04-build" && !outputOnly && (
           <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-sm text-amber-950">
             <WarningCircle size={18} weight="fill" className="shrink-0 text-amber-500" />
             <p className="min-w-0 flex-1">
@@ -131,6 +134,7 @@ export default function StagePage() {
           </div>
         )}
         <div className="min-h-0 flex-1">
+          <OutputOnly.Provider value={outputOnly}>
           {landing && (stage === "01-scope" || stage === "02-database" || stage === "03-design") ? (
             <LandingBrief
               projectId={id}
@@ -180,8 +184,9 @@ export default function StagePage() {
           ) : current.status !== "locked" && stage === "05-deploy" ? (
             <DeployStage key={stage} projectId={id} stage={current} activeRunId={runId} onStageChange={refresh} />
           ) : (
-            <PlaceholderStage stage={current} />
+            <PlaceholderStage stage={current} byLead={embedded} />
           )}
+          </OutputOnly.Provider>
         </div>
       </main>
     </div>
