@@ -52,7 +52,9 @@ import {
 } from "./agents";
 import BotPicker from "./BotPicker";
 import BotSettings, { BotActions } from "./BotSettings";
+import { CHATS_EVENT } from "@/components/shell/AppShell";
 import LeadConsole, {
+  LeadChat,
   type LeadNote,
   loadNotes,
   saveNotes,
@@ -97,7 +99,11 @@ async function stageReady(projectId: string, key: string): Promise<boolean> {
  * and the lead asks for approval (or approves, for bots set to). The layout and settings are a
  * preview kept in this browser; Gagesite's five steps still run one after another on the server.
  */
-export default function TeamBoard({ projectId }: { projectId: string }) {
+export default function TeamBoard({ projectId, chatOnly = false }: {
+  projectId: string;
+  /** The Chats page: only the lead's chat, like a messenger, with the project one click away. */
+  chatOnly?: boolean;
+}) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   /** The bot has a conversation already (so its work matters even when it's off the team). */
@@ -252,7 +258,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       const teamRunning = stage.key === "04-build" && team?.state === "running";
       let state: AgentState = "waiting";
       if (skipped.has(stage.key)) state = "skipped";
-      else if (detail.active_run?.stage_key === stage.key || teamRunning)
+      else if (detail.active_run?.stage_key === stage.key || detail.active_runs?.some((r) => r.stage_key === stage.key) || teamRunning)
         state = "working";
       else if (stage.status === "approved") state = "done";
       // A step that hasn't started (no messages yet) waits for the lead to hand it work: it doesn't
@@ -352,9 +358,17 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
 
   // The team as wired goes to the server, so the lead can run it (and its mode with it).
   const leadMode: LeadMode = prefs.leadMode ?? "both";
-  const teamConfig = useMemo(
-    () =>
-      JSON.stringify({
+  const teamConfig = useMemo(() => {
+    // The bots wired into each one. The server runs only Gagesite's own bots, so a line through a
+    // bot you added (A → yours → B) still means B starts after A.
+    const view = Object.fromEntries(agents.map((a) => [a.stage.key, a]));
+    const wiredBefore = (key: string, seen = new Set<string>()): string[] =>
+      (view[key]?.needs ?? []).flatMap((k) => {
+        if (seen.has(k)) return [];
+        seen.add(k);
+        return view[k]?.custom ? wiredBefore(k, seen) : view[k] ? [k] : [];
+      });
+    return JSON.stringify({
         mode: leadMode,
         bots: agents
           .filter((a) => !a.custom)
@@ -364,6 +378,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
             does: a.look.does,
             wave: a.connected ? a.wave : 0,
             connected: Boolean(a.connected),
+            needs: wiredBefore(a.stage.key),
             approval: prefs.approval[a.stage.key] ?? "ask",
             notes: prefs.notes[a.stage.key] ?? "",
             skills_off: prefs.skillsOff?.[a.stage.key] ?? [],
@@ -371,9 +386,8 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
               .filter((x) => x.enabled)
               .map((x) => ({ name: x.name, body: x.body })),
           })),
-      }),
-    [agents, leadMode, prefs.approval, prefs.notes, prefs.skillsOff, prefs.skills],
-  );
+    });
+  }, [agents, leadMode, prefs.approval, prefs.notes, prefs.skillsOff, prefs.skills]);
   const sentConfig = useRef("");
   useEffect(() => {
     if (!detail || teamConfig === sentConfig.current) return;
@@ -523,6 +537,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       }
       setLead(await api.tellLead(projectId, text || "Please look at the attached files.", files.map((f) => f.file)));
       refresh();
+      window.dispatchEvent(new Event(CHATS_EVENT));
       return true;
     } catch (e) {
       note(`Couldn't reach the lead: ${e instanceof Error ? e.message : "it didn't go through"}`, "error");
@@ -694,6 +709,56 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       </span>
     </div>
   ) : null;
+
+  if (chatOnly) {
+    return (
+      <div className="flex h-[calc(100dvh-3rem)] min-h-0 flex-col bg-canvas lg:h-[100dvh]">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent-ink">
+            {detail.project.name.charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-sm font-semibold">{detail.project.name}</h1>
+            <p className="truncate text-xs text-muted">
+              Gagesite lead and {connected.filter((a) => !a.custom).length} bot
+              {connected.filter((a) => !a.custom).length === 1 ? "" : "s"}
+              {working.length ? ` · ${joinNames(working.map((w) => w.look.name))} ${working.length > 1 ? "are" : "is"} working` : ""}
+            </p>
+          </div>
+          <span className="hidden sm:block">
+            <Badge tone={status.tone} pulse={status.tone === "blue"}>
+              {status.label}
+            </Badge>
+          </span>
+          <Link href={`/projects/${projectId}`} className={btn.secondary}>
+            Open project
+          </Link>
+        </header>
+        <div className="min-h-0 flex-1">
+          <LeadChat
+            bare
+            projectId={projectId}
+            detail={detail}
+            agents={bots.filter((b) => onTeam.has(b.stage.key) || hasChat(b) || b.state === "working")}
+            onTeam={onTeam}
+            messages={messages}
+            notes={notes}
+            lead={lead}
+            mode={leadMode}
+            onMode={(mode) => update((p) => ({ ...p, leadMode: mode }))}
+            ready={ready}
+            approval={prefs.approval}
+            onSend={send}
+            onApprove={(key) => approve(key)}
+            onOpenChat={() => router.push(`/projects/${projectId}`)}
+            onAddToTeam={() => router.push(`/projects/${projectId}`)}
+            inputRef={composer}
+            onClose={() => undefined}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas">

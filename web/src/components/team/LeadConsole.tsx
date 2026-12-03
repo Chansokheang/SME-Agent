@@ -2,6 +2,7 @@
 
 import {
   ArrowUp,
+  At,
   ChatCircleDots,
   Check,
   CircleNotch,
@@ -12,7 +13,9 @@ import {
   UsersThree,
   X,
 } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { QUICK } from "@/components/ui/motion";
 import Logo from "@/components/Logo";
 import { Avatar } from "@/components/stage/ChatColumn";
 import StageLayout from "@/components/stage/StageLayout";
@@ -70,7 +73,7 @@ interface Item {
   text: string;
   tone?: "error";
   /** The lead's lines: a handoff to a bot, or a question for the owner. */
-  kind?: "to_bot" | "from_bot" | "ask";
+  kind?: "to_bot" | "from_bot" | "ask" | "approve" | "permit";
   bot?: AgentView;
   /** The bot's name when it isn't on the canvas any more. */
   botName?: string;
@@ -136,6 +139,8 @@ interface LeadProps {
   onAddToTeam: (key: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   onClose: () => void;
+  /** On its own page (the Chats view): the page's header names the chat, so no title here. */
+  bare?: boolean;
 }
 
 /**
@@ -206,7 +211,7 @@ export default function LeadConsole(props: LeadProps) {
 
 /* ---------- the conversation ---------- */
 
-function LeadChat({
+export function LeadChat({
   projectId,
   detail,
   agents,
@@ -223,6 +228,7 @@ function LeadChat({
   onOpenChat,
   onAddToTeam,
   inputRef,
+  bare = false,
 }: LeadProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -232,6 +238,42 @@ function LeadChat({
   const [dragging, setDragging] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // "@" being typed: where it starts and what follows it, for the list of bots.
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [pick, setPick] = useState(0);
+
+  function findMention(el: HTMLTextAreaElement) {
+    const before = el.value.slice(0, el.selectionStart ?? el.value.length);
+    const found = /(^|\s)@([^\s@]{0,24})$/.exec(before);
+    setMention(found ? { start: before.length - found[2].length - 1, query: found[2] } : null);
+    if (!found || found[2] !== mention?.query) setPick(0);
+  }
+  function insertMention(bot: AgentView) {
+    const el = inputRef.current;
+    if (!mention || !el) return;
+    const end = mention.start + 1 + mention.query.length;
+    const tag = `@${bot.look.name} `;
+    const next = text.slice(0, mention.start) + tag + text.slice(end);
+    setText(next);
+    setMention(null);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(mention.start + tag.length, mention.start + tag.length);
+    });
+  }
+  function startMention() {
+    const el = inputRef.current;
+    if (!el) return;
+    const at = el.selectionStart ?? text.length;
+    const tag = at > 0 && !/\s/.test(text[at - 1]) ? " @" : "@";
+    setText(text.slice(0, at) + tag + text.slice(at));
+    setMention({ start: at + tag.length - 1, query: "" });
+    setPick(0);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(at + tag.length, at + tag.length);
+    });
+  }
 
   const byKey = useMemo(
     () => Object.fromEntries(agents.map((a) => [a.stage.key, a])),
@@ -264,10 +306,10 @@ function LeadChat({
       const botName = botKey ? (bot?.look.name ?? AGENTS[botKey]?.name ?? "a bot") : undefined;
       const at = time(m.created_at);
       if (m.role === "user") list.push({ id: `l${m.id}`, at, who: "you", text: m.content });
-      else if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, text: clip(m.content, 420) });
+      else if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind: "from_bot", text: clip(m.content, 600) });
       else if (kind === "to_bot" || kind === "from_bot")
         list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: clip(m.content, 360) });
-      else list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" ? "ask" : undefined, bot, botName, text: m.content });
+      else list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" ? kind : undefined, bot, botName, text: m.content });
     }
     for (const agent of agents) {
       const key = agent.stage.key;
@@ -326,10 +368,21 @@ function LeadChat({
 
   const shown = all ? items : items.slice(-30);
   const team = agents.filter((a) => onTeam.has(a.stage.key));
+  const people = team.filter((a) => !a.custom && a.connected);
   const working = agents.filter((a) => a.state === "working");
   // The lead asks for replies itself; what's left for these cards is work ready to approve.
   const needsYou = agents.filter((a) => a.state === "your_turn" && !a.custom && (ready[a.stage.key] || !onTeam.has(a.stage.key)));
   const thinking = lead?.busy && lead.state.status === "thinking";
+  // The lead's latest request for the owner's OK, while it still waits for it: Allow / Don't allow.
+  const permitId =
+    lead?.state.status === "waiting_owner"
+      ? [...items].reverse().find((i) => i.kind === "permit" && (i.bot?.stage.key ?? null) === (lead.state.bot ?? null))?.id
+      : undefined;
+  async function answer(yes: boolean) {
+    setSending(true);
+    await onSend(yes ? "Allowed: go ahead." : "Not allowed: don't do it.", []);
+    setSending(false);
+  }
   const modeNote = MODES.find((m) => m.id === mode)?.note;
   const uploading = pending.some((p) => p.state === "uploading");
   const files = pending
@@ -408,11 +461,11 @@ function LeadChat({
       aria-label="Conversation with the Gagesite lead"
     >
       <header className="mx-auto w-full max-w-[728px] px-6 pb-2 pt-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="font-display text-xl font-bold tracking-tight">Talk to the lead</h1>
+        <div className={`flex flex-wrap items-end gap-3 ${bare ? "justify-end" : "justify-between"}`}>
+          <div className={bare ? "hidden" : "min-w-0"}>
+            <h1 className="font-display text-xl font-bold tracking-tight">Team chat</h1>
             <p className="text-[13px] text-muted">
-              Tell it what you need. It runs the bots and comes to you only when it must.
+              You, the lead and your bots. The lead decides the small things and asks you before anything that matters. Type @ to give a bot work directly.
             </p>
           </div>
           <div className="flex h-8 items-center gap-0.5 rounded-md border border-line bg-surface p-0.5" role="radiogroup" aria-label="How the lead works">
@@ -458,7 +511,13 @@ function LeadChat({
             </button>
           )}
           {shown.map((item) => (
-            <FeedItem key={item.id} item={item} onOpenChat={onOpenChat} />
+            <FeedItem
+              key={item.id}
+              item={item}
+              people={people}
+              onOpenChat={onOpenChat}
+              onAnswer={item.id === permitId && !sending ? answer : undefined}
+            />
           ))}
 
           {thinking && (
@@ -665,10 +724,22 @@ function LeadChat({
                 ))}
               </ul>
             )}
+            <MentionMenu
+              query={mention?.query ?? null}
+              people={people}
+              active={pick}
+              onHover={setPick}
+              onPick={insertMention}
+            />
             <textarea
               ref={inputRef}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setText(e.target.value);
+                findMention(e.target);
+              }}
+              onSelect={(e) => findMention(e.currentTarget)}
+              onBlur={() => window.setTimeout(() => setMention(null), 120)}
               onPaste={(e) => {
                 const pasted = Array.from(e.clipboardData.files);
                 if (pasted.length) {
@@ -677,6 +748,24 @@ function LeadChat({
                 }
               }}
               onKeyDown={(e) => {
+                const options = mention ? matches(people, mention.query) : [];
+                if (options.length) {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setPick((i) => (i + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === "Tab") {
+                    e.preventDefault();
+                    insertMention(options[Math.min(pick, options.length - 1)]);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setMention(null);
+                    return;
+                  }
+                }
                 if (
                   e.key === "Enter" &&
                   !e.shiftKey &&
@@ -687,10 +776,11 @@ function LeadChat({
                 }
               }}
               rows={2}
-              aria-label="Your message to the lead"
+              aria-label="Your message to the team"
+              aria-autocomplete="list"
               placeholder={
                 team.length
-                  ? "Tell the lead what you need..."
+                  ? "Tell the lead what you need, or @ a bot..."
                   : "Add bots to the team first, then tell the lead what you need..."
               }
               className="block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[15px] leading-[1.6] text-ink outline-none placeholder:text-faint"
@@ -707,6 +797,16 @@ function LeadChat({
                 >
                   <Paperclip size={18} />
                 </button>
+                <button
+                  type="button"
+                  onClick={startMention}
+                  disabled={!people.length}
+                  aria-label="Mention a bot"
+                  title="Give a bot work directly: @ and its name"
+                  className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-accent-soft hover:text-accent disabled:opacity-40"
+                >
+                  <At size={18} />
+                </button>
                 <input
                   ref={fileInput}
                   type="file"
@@ -719,16 +819,16 @@ function LeadChat({
                   }}
                 />
                 <span className="hidden truncate text-xs text-faint sm:inline">
-                  {lead?.busy
-                    ? "The lead is working on your last message"
-                    : lead?.state.status === "waiting_owner" && lead.state.bot && byKey[lead.state.bot]
-                      ? `Your answer goes to ${byKey[lead.state.bot].look.name}, through the lead`
-                      : "Enter to send, Shift + Enter for a new line"}
+                  {lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot]
+                    ? `Your answer goes to @${byKey[lead.state.bot].look.name}`
+                    : lead?.busy
+                      ? "Bots are working. You can still write: the lead takes it next"
+                      : "Enter to send, Shift + Enter for a new line, @ for a bot"}
                 </span>
               </div>
               <button
                 disabled={
-                  (!text.trim() && !files.length) || sending || uploading || Boolean(lead?.busy)
+                  (!text.trim() && !files.length) || sending || uploading
                 }
                 aria-label="Send message"
                 className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white transition hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong"
@@ -908,12 +1008,119 @@ function rowStatus(
   return { label: STATE_LABEL[a.state], color: "var(--color-muted)" };
 }
 
+/* ---------- @mentions ---------- */
+
+const HUMAN = "#b45309";
+const LEAD_BLUE = "#2266d4";
+
+/** The bots whose name starts with (or has a word starting with) what's typed after "@". */
+function matches(people: AgentView[], query: string): AgentView[] {
+  const q = query.toLowerCase().replace(/[_-]/g, " ");
+  return people.filter((a) => {
+    const name = a.look.name.toLowerCase();
+    return !q || name.startsWith(q) || name.split(" ").some((w) => w.startsWith(q)) || name.replace(/\s/g, "").startsWith(q.replace(/\s/g, ""));
+  });
+}
+
+function Mention({ name, color }: { name: string; color: string }) {
+  return (
+    <span
+      className="mr-0.5 inline-flex items-center rounded px-1 font-medium"
+      style={{ color, background: `color-mix(in srgb, ${color} 11%, transparent)` }}
+    >
+      @{name}
+    </span>
+  );
+}
+
+/** Text with the @mentions in it shown as chips (bots, @Human, @Lead). */
+function WithMentions({ text, people }: { text: string; people: AgentView[] }) {
+  const tags = [
+    ...people.map((a) => ({ name: a.look.name, color: a.look.color })),
+    { name: "Human", color: HUMAN },
+    { name: "Gagesite lead", color: LEAD_BLUE },
+    { name: "Lead", color: LEAD_BLUE },
+  ].sort((a, b) => b.name.length - a.name.length);
+  const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`@(${tags.map((t) => t.name.split(" ").map(escape).join("[\\s_-]*")).join("|")})(?![\\w])`, "gi");
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(pattern)) {
+    const tag = tags.find((t) => t.name.replace(/\s/g, "").toLowerCase() === m[1].replace(/[\s_-]/g, "").toLowerCase());
+    if (!tag) continue;
+    parts.push(<Fragment key={`t${last}`}>{text.slice(last, m.index)}</Fragment>);
+    parts.push(<Mention key={`m${m.index}`} name={tag.name} color={tag.color} />);
+    last = (m.index ?? 0) + m[0].length;
+  }
+  parts.push(<Fragment key="end">{text.slice(last)}</Fragment>);
+  return <>{parts}</>;
+}
+
+/** The list of bots that opens above the message box when you type "@". */
+function MentionMenu({
+  query,
+  people,
+  active,
+  onHover,
+  onPick,
+}: {
+  query: string | null;
+  people: AgentView[];
+  active: number;
+  onHover: (i: number) => void;
+  onPick: (bot: AgentView) => void;
+}) {
+  const options = query === null ? [] : matches(people, query);
+  return (
+    <AnimatePresence>
+      {options.length > 0 && (
+        <motion.ul
+          role="listbox"
+          aria-label="Bots you can mention"
+          initial={{ opacity: 0, y: 6, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 4, scale: 0.98 }}
+          transition={QUICK}
+          className="absolute bottom-full left-2 z-20 mb-2 w-72 origin-bottom-left overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_16px_40px_-18px_rgba(14,27,44,0.45)]"
+        >
+          <li className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-faint">Give work to</li>
+          {options.map((a, i) => (
+            <li key={a.stage.key} role="option" aria-selected={i === active}>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onPick(a);
+                }}
+                onMouseEnter={() => onHover(i)}
+                className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors ${i === active ? "bg-surface-2" : ""}`}
+              >
+                <OrbFace color={a.look.color} icon={a.look.icon} state="idle" size={24} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-medium">{a.look.name}</span>
+                  <span className="block truncate text-[11px] text-muted">{a.look.does}</span>
+                </span>
+                {a.state === "working" && <span className="text-[10px] font-medium text-accent-ink">Working</span>}
+              </button>
+            </li>
+          ))}
+        </motion.ul>
+      )}
+    </AnimatePresence>
+  );
+}
+
 function FeedItem({
   item,
+  people,
   onOpenChat,
+  onAnswer,
 }: {
   item: Item;
+  people: AgentView[];
   onOpenChat: (key: string) => void;
+  /** For the lead's open request for your OK. */
+  onAnswer?: (yes: boolean) => void;
 }) {
   const { who } = item;
   if (who === "approved") {
@@ -935,70 +1142,74 @@ function FeedItem({
   }
   if (who === "you") {
     return (
-      <div
-        className="flex flex-col items-end gap-1"
-        style={{ animation: "rise-in 260ms ease-out" }}
-      >
+      <div className="flex flex-col items-end gap-1" style={{ animation: "rise-in 260ms ease-out" }}>
         <p className="text-[11px] text-faint">
-          To {item.to ? item.to.look.name : "the lead"} · {stamp(item.at)}
+          You · {stamp(item.at)}
         </p>
         <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5 text-sm leading-relaxed text-ink">
-          {item.text}
+          {item.to && <Mention name={item.to.look.name} color={item.to.look.color} />}
+          <WithMentions text={item.text} people={people} />
         </p>
-      </div>
-    );
-  }
-  if (who === "lead" && (item.kind === "to_bot" || item.kind === "from_bot")) {
-    // The lead handing work to a bot (or a bot off the canvas answering): a quiet line, so the owner sees who's doing what.
-    const name = (
-      <span className="font-semibold" style={{ color: item.bot?.look.color }}>
-        {item.botName ?? "a bot"}
-      </span>
-    );
-    return (
-      <div className="flex gap-3 pl-11" style={{ animation: "rise-in 260ms ease-out" }}>
-        <div className="min-w-0 flex-1 border-l-2 pl-3" style={{ borderColor: item.bot?.look.color ?? "var(--color-line)" }}>
-          <p className="mb-0.5 text-[11px] text-faint">
-            {item.kind === "to_bot" ? <>Lead to {name}</> : <>{name} to the lead</>} · {stamp(item.at)}
-          </p>
-          <p className="text-[13px] leading-relaxed text-muted">{item.text}</p>
-        </div>
       </div>
     );
   }
   if (who === "lead") {
-    if (item.kind === "ask")
-      return (
-        <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
-          <Avatar />
-          <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-            <p className="mb-0.5 text-[11px] font-medium text-amber-700">
-              The lead needs you{item.bot ? ` · for ${item.bot.look.name}` : ""} · {stamp(item.at)}
-            </p>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{item.text}</p>
-          </div>
-        </div>
-      );
+    const botTag = item.bot ? (
+      <Mention name={item.bot.look.name} color={item.bot.look.color} />
+    ) : item.botName ? (
+      <Mention name={item.botName} color="#64748b" />
+    ) : null;
+    const forOwner = item.kind === "ask" || item.kind === "approve" || item.kind === "permit";
     return (
-      <div
-        className="flex gap-3"
-        style={{ animation: "rise-in 260ms ease-out" }}
-      >
+      <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
         <Avatar />
         <div className="min-w-0 flex-1 pt-0.5">
           <p className="mb-0.5 text-[11px] text-faint">
-            Gagesite lead · {stamp(item.at)}
+            <span className="font-semibold text-ink">Gagesite lead</span> · {stamp(item.at)}
           </p>
-          <p
-            className={`text-sm leading-relaxed ${item.tone === "error" ? "rounded-xl bg-danger-soft px-3 py-2 text-danger" : "text-ink"}`}
+          <div
+            className={`text-sm leading-relaxed ${
+              item.tone === "error"
+                ? "rounded-xl bg-danger-soft px-3 py-2 text-danger"
+                : forOwner
+                  ? "rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-ink"
+                  : "text-ink"
+            }`}
           >
-            {item.text}
-          </p>
+            {forOwner && <Mention name="Human" color={HUMAN} />}
+            {item.kind === "to_bot" && botTag}
+            <span className={`whitespace-pre-wrap ${item.kind === "to_bot" ? "text-muted" : ""}`}>
+              <WithMentions text={item.text} people={people} />
+            </span>
+            {forOwner && item.bot && (
+              <span className="mt-1 block text-[11px] text-amber-700">
+                {item.kind === "permit" ? "Needs your OK" : "For"} · {item.bot.look.name}
+              </span>
+            )}
+            {onAnswer && (
+              <span className="anim-in mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onAnswer(true)}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ink px-3 text-xs font-medium text-white transition hover:bg-ink/85 active:scale-[0.97]"
+                >
+                  <Check size={12} weight="bold" /> Allow
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAnswer(false)}
+                  className="inline-flex h-7 items-center rounded-md border border-line bg-surface px-3 text-xs font-medium text-muted transition hover:text-ink active:scale-[0.97]"
+                >
+                  Don&apos;t allow
+                </button>
+              </span>
+            )}
+          </div>
         </div>
       </div>
     );
   }
-  // A bot's report to the lead.
+  // A bot in the chat: its answer to the lead.
   return (
     <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
       <button
@@ -1007,32 +1218,26 @@ function FeedItem({
         aria-label={`Open ${who.look.name}'s chat`}
         className="h-fit shrink-0 rounded-full"
       >
-        <OrbFace
-          color={who.look.color}
-          icon={who.look.icon}
-          state="idle"
-          size={28}
-        />
+        <OrbFace color={who.look.color} icon={who.look.icon} state="idle" size={28} />
       </button>
       <div className="min-w-0 flex-1 pt-0.5">
         <p className="mb-0.5 flex items-center gap-1 text-[11px] text-faint">
           <span className="font-semibold" style={{ color: who.look.color }}>
             {who.look.name}
           </span>
-          reported to the lead · {stamp(item.at)}
+          · {stamp(item.at)}
+          <button
+            type="button"
+            onClick={() => onOpenChat(who.stage.key)}
+            className="ml-1 font-medium text-faint hover:text-accent"
+          >
+            Open its chat
+          </button>
         </p>
-        <p
-          className={`text-sm leading-relaxed ${item.tone === "error" ? "rounded-xl bg-danger-soft px-3 py-2 text-danger" : "text-ink"}`}
-        >
-          {item.text}
+        <p className={`text-sm leading-relaxed ${item.tone === "error" ? "rounded-xl bg-danger-soft px-3 py-2 text-danger" : "text-ink"}`}>
+          {item.kind === "from_bot" && <Mention name="Lead" color={LEAD_BLUE} />}
+          <WithMentions text={item.text} people={people} />
         </p>
-        <button
-          type="button"
-          onClick={() => onOpenChat(who.stage.key)}
-          className="mt-1 text-xs font-medium text-accent hover:underline"
-        >
-          Open its chat
-        </button>
       </div>
     </div>
   );

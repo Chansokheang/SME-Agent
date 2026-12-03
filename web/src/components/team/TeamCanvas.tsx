@@ -270,7 +270,7 @@ function Flow({
             </Panel>
           ) : (
             <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] text-muted backdrop-blur md:block">
-              Drag from a bot&apos;s dot and drop it on another bot to hand on work. Click a line to remove it. Drag cards to reorder.
+              Drag from a bot&apos;s dot and drop it on another bot to hand on work. Bots with no line between them work at the same time. Click a line to remove it.
             </Panel>
           )}
         </ReactFlow>

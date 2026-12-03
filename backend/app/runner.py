@@ -99,8 +99,11 @@ def stage_prompt_file(stage: Stage) -> Path:
     name = "-".join(part for part in (stage.key, stage.role, stage.variant) if part)
     combined = settings.data_dir / "prompts" / f"{name}.md"
     combined.parent.mkdir(parents=True, exist_ok=True)
+    # Every bot: decide the small things, ask the owner before the ones that matter.
+    ask_first = settings.pipeline_dir / "stages" / "ask-first.md"
     combined.write_text(
         "\n\n".join([*((folder / name).read_text(encoding="utf-8") for name in stage.prompt_files),
+                    *([ask_first.read_text(encoding="utf-8")] if ask_first.exists() else []),
                     *([stage.extra_prompt] if stage.extra_prompt else [])]),
         encoding="utf-8",
     )

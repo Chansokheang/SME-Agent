@@ -74,6 +74,10 @@ async def lifespan(_: FastAPI):
                 session.add(Message(project_id=run.project_id, stage_key=run.stage_key, role="error", run_id=run.id,
                                     content="Gagesite restarted before it could answer your last message, so nothing "
                                             "was changed. Please send it again."))
+        # The lead's tasks in progress stopped with it: back to To do, for the lead to pick up again.
+        for task in session.exec(select(LeadTask).where(LeadTask.status == "doing")):
+            task.status, task.note = "todo", "Paused: Gagesite restarted. Tell the lead to carry on"
+            session.add(task)
         for row in session.exec(select(Deployment).where(Deployment.status == "running")):
             steps = json.loads(row.steps or "[]")
             for step in steps:
@@ -120,8 +124,17 @@ def get_stage_state(session: Session, project_id: str, stage_key: str) -> StageS
     return state
 
 
-def active_run(session: Session, project_id: str) -> Run | None:
-    return session.exec(select(Run).where(Run.project_id == project_id, Run.status == "running")).first()
+def active_run(session: Session, project_id: str, stage_key: str | None = None) -> Run | None:
+    """A run in progress on this project (on that one bot's stage, when given: different bots can
+    work at the same time when the lead runs them side by side)."""
+    query = select(Run).where(Run.project_id == project_id, Run.status == "running")
+    if stage_key:
+        query = query.where(Run.stage_key == stage_key)
+    return session.exec(query).first()
+
+
+def active_runs(session: Session, project_id: str) -> list[Run]:
+    return list(session.exec(select(Run).where(Run.project_id == project_id, Run.status == "running")).all())
 
 
 def sync_pipeline_file(session: Session, project_id: str) -> None:
@@ -550,17 +563,35 @@ ARTIFACTS = {
 
 
 def require_earlier_approved(session: Session, project_id: str, stage_key: str) -> None:
-    """A later stage waits while an earlier one is reopened: it builds on that stage's outputs."""
+    """A later stage waits while an earlier one is reopened: it builds on that stage's outputs.
+    On a team the owner wired, "earlier" means the bots wired into this one (directly or through
+    others); bots with no line between them don't wait for each other."""
     order = STAGES_BY_KEY[stage_key].order
     # A static UI has no database of its own: Database Design can stay open while it is built.
     # A landing page needs no database either.
     skip = ({"02-database"} if order >= STAGES_BY_KEY[BUILD_STAGE].order
             and read_setup(project_id)["setup"] in ("static_external", "landing") else set())
+    wired = lead.upstream(session.get(Project, project_id), stage_key)
     for earlier in STAGES:
-        if earlier.key in skip:
+        if earlier.key in skip or earlier.key == stage_key:
             continue
-        if earlier.order < order and get_stage_state(session, project_id, earlier.key).status != "approved":
+        before = earlier.key in wired if wired is not None else earlier.order < order
+        if before and get_stage_state(session, project_id, earlier.key).status != "approved":
             raise HTTPException(409, f"{earlier.title} was reopened. Finish and approve it first: this step builds on it.")
+
+
+def open_for_lead(session: Session, project_id: str, stage_key: str) -> None:
+    """The lead gives a bot a task: its stage opens. A finished one reopens, since the owner asked
+    for a change to it (its approval comes again when the bot is done)."""
+    state = get_stage_state(session, project_id, stage_key)
+    if state.status == "active":
+        return
+    if stage_key == DESIGN_STAGE and (workspace.workspace_path(project_id) / DESIGN_SKIP_JSON).exists():
+        raise HTTPException(409, "UI design was skipped for this landing page, so there's nothing to design.")
+    state.status, state.approved_at = "active", None
+    session.add(state)
+    session.commit()
+    sync_pipeline_file(session, project_id)
 
 
 def require_setup_database(session: Session, project_id: str) -> None:
@@ -771,6 +802,8 @@ class TeamBot(BaseModel):
     does: str = PydanticField(default="", max_length=300)
     wave: int = 0  # its step in the wiring (1 = first after the lead); 0 = not connected
     connected: bool = False
+    # The bots wired into this one on the canvas (it starts after them). None: not sent (an older page).
+    needs: list[str] | None = PydanticField(default=None, max_length=40)
     approval: Literal["ask", "auto"] = "ask"
     notes: str = PydanticField(default="", max_length=8000)
     # Built-in skills the owner turned off for this bot (bot_skills.BUILT_IN ids), and their own skills.
@@ -807,6 +840,35 @@ def get_lead(project_id: str, session: Session = Depends(get_session)):
     return {**lead.info(project_id), "messages": messages}
 
 
+@app.get("/api/lead/chats")
+def lead_chats(session: Session = Depends(get_session)):
+    """Every project's lead chat for the sidebar, latest first: its last line, and whether the lead
+    is working or needs the owner."""
+    chats = []
+    for project in session.exec(select(Project)).all():
+        last = session.exec(select(Message).where(Message.project_id == project.id, Message.stage_key == lead.LEAD)
+                            .order_by(Message.id.desc())).first()
+        kind = bot = None
+        if last and last.steps:
+            try:
+                step = json.loads(last.steps)[0]
+                kind, bot = step.get("kind"), step.get("bot")
+            except (ValueError, IndexError, AttributeError):
+                pass
+        names = {b["key"]: b.get("name") or b["key"] for b in lead.config(project)["bots"]}
+        chats.append({
+            "id": project.id,
+            "name": project.name,
+            "created_at": project.created_at,
+            "last": {"text": " ".join(last.content.split())[:160], "role": last.role, "kind": kind,
+                     "bot": bot, "bot_name": names.get(bot) if bot else None, "at": last.created_at} if last else None,
+            "needs_you": lead.state(project)["status"] == "waiting_owner",
+            "busy": lead.busy(project.id),
+        })
+    chats.sort(key=lambda c: c["last"]["at"] if c["last"] else c["created_at"], reverse=True)
+    return chats
+
+
 @app.delete("/api/projects/{project_id}/lead/tasks/{task_id}")
 def cancel_lead_task(project_id: str, task_id: int, session: Session = Depends(get_session)):
     """Takes a task the lead hasn't started off the board."""
@@ -828,8 +890,6 @@ async def tell_lead(project_id: str, body: LeadMessage, session: Session = Depen
     if project_keys.looks_secret(body.content):
         raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent or saved. "
                                  "Add keys under Keys instead: Gagesite keeps them encrypted.")
-    if lead.info(project_id).get("busy"):
-        raise HTTPException(409, "The lead is still working on your last message. It will report back here.")
     if not project.team_config:
         raise HTTPException(409, "Wire your team on the canvas first, so the lead knows who does what.")
     attached = chat_files.describe(project_id, body.attachments)
@@ -1318,6 +1378,7 @@ def project_detail(project_id: str, session: Session = Depends(get_session)):
             for s in STAGES
         ],
         "active_run": {"id": run.id, "stage_key": run.stage_key} if run else None,
+        "active_runs": [{"id": r.id, "stage_key": r.stage_key} for r in active_runs(session, project_id)],
     }
 
 
@@ -1380,8 +1441,8 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     team_build = stage_key == BUILD_STAGE and build_team.load_board(project_id) is not None
     # During a team build a message is queued for the Advisor even while an agent is mid-task;
     # anything else waits for the run in progress.
-    if active_run(session, project_id) and not (team_build and build_team.is_running(project_id)):
-        raise HTTPException(409, "Gagesite is still working on this project")
+    if active_run(session, project_id, stage_key) and not (team_build and build_team.is_running(project_id)):
+        raise HTTPException(409, "This bot is still working on your last message")
     require_not_deploying(session, project_id)  # the code mustn't change while it's being uploaded
     extra_env: dict[str, str] = {}
     if stage_key == DESIGN_STAGE and design_kit.load(project_id).design_engine == "stitch":
@@ -2428,8 +2489,8 @@ def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
     # Approving twice (a second tab, or a page that hadn't refreshed yet) just confirms it.
     if get_stage_state(session, project_id, stage_key).status == "approved":
         return {"ok": True, "already": True}
-    if active_run(session, project_id) or build_team.is_running(project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+    if active_run(session, project_id, stage_key) or (stage_key == BUILD_STAGE and build_team.is_running(project_id)):
+        raise HTTPException(409, "Wait for this bot to finish first")
     require_earlier_approved(session, project_id, stage_key)
     read_artifact, artifact_file = ARTIFACTS[stage_key]
     artifact = read_artifact(project_id)

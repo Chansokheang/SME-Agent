@@ -84,6 +84,8 @@ export interface ProjectDetail {
   project: Project;
   stages: StageInfo[];
   active_run: { id: string; stage_key: string } | null;
+  /** Every run in progress: bots with no line between them can work at the same time. */
+  active_runs?: { id: string; stage_key: string }[];
   kind?: ProjectKind;
   /** A landing page whose short brief isn't filled in yet. */
   brief_needed?: boolean;
@@ -913,6 +915,8 @@ export interface TeamBotConfig {
   does: string;
   wave: number;
   connected: boolean;
+  /** The bots wired into this one on the canvas: it starts after them. */
+  needs?: string[];
   approval: "ask" | "auto";
   notes: string;
   /** Built-in skills turned off, and the owner's own skills (switched on). */
@@ -921,6 +925,16 @@ export interface TeamBotConfig {
 }
 
 /** The lead: its chat (owner, lead, and what passed between the lead and the bots) and what it's doing. */
+/** One project's lead chat, for the sidebar: its last line, and whether the lead needs you. */
+export interface LeadChatSummary {
+  id: string;
+  name: string;
+  created_at: string;
+  last: { text: string; role: string; kind: string | null; bot: string | null; bot_name: string | null; at: string } | null;
+  needs_you: boolean;
+  busy: boolean;
+}
+
 export interface LeadInfo {
   config: { mode: LeadMode; bots: TeamBotConfig[] };
   state: {
@@ -2050,6 +2064,7 @@ export const api = {
   getOpenAILogin: (id: string) => request<OpenAILogin>(`/api/openai/logins/${id}`),
   cancelOpenAILogin: (id: string) => request<{ ok: boolean }>(`/api/openai/logins/${id}`, { method: "DELETE" }),
   getLead: (id: string) => request<LeadInfo>(`/api/projects/${id}/lead`),
+  leadChats: () => request<LeadChatSummary[]>(`/api/lead/chats`),
   cancelLeadTask: (id: string, taskId: number) =>
     request<LeadInfo>(`/api/projects/${id}/lead/tasks/${taskId}`, { method: "DELETE" }),
   tellLead: (id: string, content: string, attachments: string[] = []) =>

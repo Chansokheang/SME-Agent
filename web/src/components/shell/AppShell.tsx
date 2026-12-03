@@ -5,10 +5,31 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import BrandMark from "@/components/BrandMark";
-import { api, type Project } from "@/lib/api";
+import { api, type LeadChatSummary } from "@/lib/api";
 
-/** Recent projects, shared by every page of the console so the sidebar doesn't flicker. */
-let recentCache: Project[] | null = null;
+/** The lead chats, shared by every page of the console so the sidebar doesn't flicker. */
+let chatsCache: LeadChatSummary[] | null = null;
+/** Sent when a lead chat changed (a message went out), so the sidebar reloads at once. */
+export const CHATS_EVENT = "gagesite:chats-changed";
+
+const chatTime = (iso: string) => {
+  const at = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  const today = new Date().toDateString() === at.toDateString();
+  return today
+    ? at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+    : at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
+/** The last line of a chat, as a messenger shows it: who said it, then what. */
+function preview(chat: LeadChatSummary): string {
+  const last = chat.last;
+  if (!last) return "Say hello to the lead";
+  if (last.role === "user") return `You: ${last.text}`;
+  if (last.kind === "to_bot") return `@${last.bot_name ?? "a bot"} ${last.text}`;
+  if (last.kind === "from_bot") return `${last.bot_name ?? "A bot"}: ${last.text}`;
+  if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return `@Human ${last.text}`;
+  return `Lead: ${last.text}`;
+}
 
 /**
  * The console's frame: a fixed sidebar (sections, recent projects, account) and the page beside
@@ -58,17 +79,26 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
 function SidebarBody() {
   const pathname = usePathname();
-  const [recent, setRecent] = useState<Project[] | null>(recentCache);
+  const [chats, setChats] = useState<LeadChatSummary[] | null>(chatsCache);
 
   useEffect(() => {
-    api
-      .listProjects()
-      .then((list) => {
-        recentCache = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
-        setRecent(recentCache);
-      })
-      .catch(() => undefined);
+    const load = () =>
+      api
+        .leadChats()
+        .then((list) => {
+          chatsCache = list;
+          setChats(list);
+        })
+        .catch(() => undefined);
+    load();
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), 8000);
+    window.addEventListener(CHATS_EVENT, load);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(CHATS_EVENT, load);
+    };
   }, []);
+  const waiting = chats?.filter((c) => c.needs_you).length ?? 0;
 
   const inProject = pathname.startsWith("/projects/");
   return (
@@ -84,31 +114,59 @@ function SidebarBody() {
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2">
-        <p className="px-2.5 pb-1.5 text-[11px] font-medium text-faint">Recent projects</p>
-        {recent === null ? (
-          <div className="space-y-1.5 px-2.5" aria-hidden>
+        <p className="flex items-center justify-between px-2.5 pb-1.5 text-[11px] font-medium text-faint">
+          Lead chats
+          {waiting > 0 && (
+            <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">
+              {waiting} need{waiting === 1 ? "s" : ""} you
+            </span>
+          )}
+        </p>
+        {chats === null ? (
+          <div className="space-y-2 px-2.5" aria-hidden>
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-5 animate-pulse rounded bg-surface-2" />
+              <div key={i} className="h-9 animate-pulse rounded bg-surface-2" />
             ))}
           </div>
-        ) : recent.length === 0 ? (
-          <p className="px-2.5 text-xs text-faint">None yet</p>
+        ) : chats.length === 0 ? (
+          <p className="px-2.5 text-xs text-faint">No projects yet</p>
         ) : (
           <ul className="space-y-0.5">
-            {recent.slice(0, 6).map((p) => {
-              const active = pathname.startsWith(`/projects/${p.id}`);
+            {chats.map((c) => {
+              const active = pathname === `/chats/${c.id}`;
               return (
-                <li key={p.id}>
+                <li key={c.id}>
                   <Link
-                    href={`/projects/${p.id}`}
-                    className={`flex h-8 items-center gap-2 rounded-md px-2.5 text-[13px] transition ${
-                      active ? "bg-surface-2 font-medium text-ink" : "text-muted hover:bg-surface-2 hover:text-ink"
+                    href={`/chats/${c.id}`}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors ${
+                      active ? "bg-accent-soft" : "hover:bg-surface-2"
                     }`}
                   >
-                    <span className="grid size-[18px] shrink-0 place-items-center rounded bg-accent-soft text-[10px] font-semibold text-accent-ink">
-                      {p.name.charAt(0).toUpperCase()}
+                    <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent-ink">
+                      {c.name.charAt(0).toUpperCase()}
+                      {(c.needs_you || c.busy) && (
+                        <span
+                          className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface ${
+                            c.needs_you ? "bg-amber-500" : "animate-pulse bg-accent"
+                          }`}
+                          aria-label={c.needs_you ? "Needs you" : "Working"}
+                        />
+                      )}
                     </span>
-                    <span className="truncate">{p.name}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-2">
+                        <span className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-semibold text-ink" : "font-medium text-ink"}`}>
+                          {c.name}
+                        </span>
+                        <span className="shrink-0 text-[10px] tabular-nums text-faint">
+                          {chatTime(c.last?.at ?? c.created_at)}
+                        </span>
+                      </span>
+                      <span className={`block truncate text-xs ${c.needs_you ? "font-medium text-amber-700" : "text-muted"}`}>
+                        {preview(c)}
+                      </span>
+                    </span>
                   </Link>
                 </li>
               );
