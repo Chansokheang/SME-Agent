@@ -50,9 +50,28 @@ def normalize_repo(value: str) -> str:
     return "/".join(parts)
 
 
+def _with_owner(value: str, token: str) -> str:
+    """A bare repository name ("my-shop") goes in the token's own account."""
+    name = value.strip().removesuffix(".git").strip("/")
+    if not name or "/" in name:
+        return normalize_repo(value)
+    try:
+        login = _api("GET", "/user", token).get("login", "")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise GitHubError("GitHub didn't accept that token. Check it was copied completely and hasn't expired.") from None
+        raise GitHubError(f"GitHub answered with an error ({exc.code}). Try again in a moment.") from None
+    except urllib.error.URLError:
+        raise GitHubError("GitHub couldn't be reached. Check the internet connection.") from None
+    if not login:
+        raise GitHubError('Give the repository as "your-name/repository-name".')
+    return f"{login}/{name}"
+
+
 def connect(repo: str, token: str) -> dict:
-    """Checks the token can write to the repository, creating it (private) when it doesn't exist yet."""
-    repo = normalize_repo(repo)
+    """Checks the token can write to the repository, creating it (private) when it doesn't exist yet.
+    `repo` is "owner/name", a GitHub address, or just a name for the token's own account."""
+    repo = _with_owner(repo, token)
     try:
         info = _api("GET", f"/repos/{repo}", token)
     except urllib.error.HTTPError as exc:

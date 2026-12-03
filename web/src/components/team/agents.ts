@@ -250,6 +250,39 @@ export interface Skill {
   enabled: boolean;
 }
 
+/** Skills Gagesite gives a bot by default (backend: bot_skills.BUILT_IN). The owner can turn each off. */
+export interface BuiltInSkill {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+}
+const GPT_TASTE: BuiltInSkill = {
+  id: "gpt-taste",
+  name: "gpt-taste",
+  description: "Motion: hover physics, one scroll moment on marketing pages, quiet on tools and forms.",
+  source: "gpt-taste",
+};
+const SCALE: BuiltInSkill = {
+  id: "enterprise-scale",
+  name: "enterprise-scale",
+  description: "Compact, enterprise-grade sizes: 14-16px text, tight spacing, real tables with pagination.",
+  source: "Gagesite",
+};
+export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
+  "03-design": [GPT_TASTE, SCALE],
+  "04-build": [
+    GPT_TASTE,
+    SCALE,
+    {
+      id: "apple-design",
+      name: "apple-design",
+      description: "How it feels: instant presses, springs without bounce, physical dragging, comfort settings.",
+      source: "Emil Kowalski, MIT",
+    },
+  ],
+};
+
 export interface Prefs {
   helpers: Record<string, string[]>;
   models: Record<string, Model>;
@@ -269,6 +302,8 @@ export interface Prefs {
   mcp: Record<string, McpServer[]>;
   /** The skills installed on each bot. */
   skills: Record<string, Skill[]>;
+  /** Built-in skills the owner turned off, per bot (BUILT_IN_SKILLS ids). */
+  skillsOff?: Record<string, string[]>;
   /** The team as the owner laid it out: which bots are on it, where, and who hands work to whom. */
   canvas: Canvas | null;
   /** Whether a bot's finished work waits for the owner's approval (the default) or is approved by the lead. */

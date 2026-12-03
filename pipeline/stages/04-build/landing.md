@@ -124,9 +124,10 @@ traits. Aim for them, in this business's own voice, and never copy any one page:
   dividers, small caps labels, real icons) and fast loading.
 
 ## Commercial quality bar
-- Look like a product launch from a top studio: generous whitespace (`py-24 md:py-32` and
-  up between sections), a strong type hierarchy (display headings 48 to 96 pixels on
-  desktop, tight tracking, body 16 to 18 pixels with a 1.6 line height), max 2 fonts,
+- Look like a product launch from a top software company (Stripe, Linear, Vercel): calm,
+  precise whitespace (`py-16 md:py-20` between sections), a strong type hierarchy (display
+  headings 40 to 56 pixels on desktop, tight tracking, body 15 to 16 pixels with a 1.6
+  line height, controls 36 to 40 pixels tall), max 2 fonts,
   one accent colour used sparingly, and subtle depth: soft gradients, mesh or radial
   glows, fine grain, hairline borders, layered cards with soft shadows, glass only where
   it reads well.

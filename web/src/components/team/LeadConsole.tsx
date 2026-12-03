@@ -25,6 +25,7 @@ import {
   type ProjectDetail,
 } from "@/lib/api";
 import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
+import { BotAccount } from "./BotSettings";
 import { OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
 
@@ -431,6 +432,14 @@ function LeadChat({
           </div>
         </div>
         {modeNote && <p className="mt-1.5 text-[11px] text-faint">{modeNote}</p>}
+        <details className="group mt-1.5">
+          <summary className="w-fit cursor-pointer list-none text-[11px] text-faint hover:text-ink">
+            The account the lead thinks on <span className="inline-block transition group-open:rotate-90">›</span>
+          </summary>
+          <div className="mt-2 max-w-[380px]">
+            <BotAccount projectId={detail.project.id} bot="lead" />
+          </div>
+        </details>
       </header>
 
       <div

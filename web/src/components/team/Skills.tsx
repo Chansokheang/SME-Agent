@@ -1,9 +1,10 @@
 "use client";
 
-import { BookOpenText, Plus, Trash, UploadSimple } from "@phosphor-icons/react";
+import { BookOpenText, Plus, Sparkle, Trash, UploadSimple } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
+import { Toggle } from "@/components/ui/motion";
 import { btn } from "@/components/ui/table";
-import type { Skill } from "./agents";
+import type { BuiltInSkill, Skill } from "./agents";
 
 /** The front matter of a SKILL.md: its name and when to use it. */
 export function readSkill(text: string): { name: string; description: string; error?: string } {
@@ -36,7 +37,20 @@ description: Use when writing any text for the website, so it sounds like the bu
  * The skills installed on a bot: Claude Code skills (a SKILL.md each) it can pick up when the
  * work calls for them. Added by pasting or uploading a SKILL.md.
  */
-export default function Skills({ value, onChange }: { value: Skill[]; onChange: (skills: Skill[]) => void }) {
+export default function Skills({
+  value,
+  onChange,
+  builtIn = [],
+  off = [],
+  onOffChange,
+}: {
+  value: Skill[];
+  onChange: (skills: Skill[]) => void;
+  /** Skills Gagesite gives this bot by default, and the ones the owner turned off. */
+  builtIn?: BuiltInSkill[];
+  off?: string[];
+  onOffChange?: (off: string[]) => void;
+}) {
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -51,12 +65,51 @@ export default function Skills({ value, onChange }: { value: Skill[]; onChange: 
     setAdding(false);
   };
 
+  const anyOff = builtIn.some((b) => off.includes(b.id));
+
   return (
     <div className="space-y-3">
+      {builtIn.length > 0 && (
+        <div>
+          <div className="mb-1.5 flex h-5 items-center justify-between">
+            <p className="text-xs font-medium text-muted">Default skills</p>
+            {anyOff && onOffChange && (
+              <button type="button" onClick={() => onOffChange([])} className="anim-in text-xs font-medium text-accent-ink hover:underline">
+                Use defaults
+              </button>
+            )}
+          </div>
+          <ul className="divide-y divide-line rounded-lg border border-line">
+            {builtIn.map((b) => {
+              const on = !off.includes(b.id);
+              return (
+                <li key={b.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
+                  <span className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-200 ${on ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-faint"}`}>
+                    <Sparkle size={15} weight={on ? "fill" : "regular"} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className={`truncate font-mono text-[13px] font-medium transition-colors duration-200 ${on ? "" : "text-muted"}`}>{b.name}</span>
+                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted">Default</span>
+                    </span>
+                    <span className="block truncate text-xs text-muted" title={`${b.description} Source: ${b.source}.`}>
+                      {b.description}
+                    </span>
+                  </span>
+                  <Toggle on={on} label={`Use ${b.name}`} onClick={() => onOffChange?.(on ? [...off, b.id] : off.filter((x) => x !== b.id))} />
+                  {/* Same width as a skill's remove button, so the switches line up. */}
+                  <span className="size-7 shrink-0" aria-hidden />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {builtIn.length > 0 && value.length > 0 && <p className="-mb-1.5 text-xs font-medium text-muted">Your skills</p>}
       {value.length > 0 ? (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {value.map((s) => (
-            <li key={s.id} className="px-3 py-2.5">
+            <li key={s.id} className="row-hover anim-in px-3 py-2.5">
               <div className="flex items-center gap-3">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">
                   <BookOpenText size={15} />
@@ -65,16 +118,7 @@ export default function Skills({ value, onChange }: { value: Skill[]; onChange: 
                   <span className="block truncate font-mono text-[13px] font-medium">{s.name}</span>
                   <span className="block truncate text-xs text-muted">{s.description}</span>
                 </button>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={s.enabled}
-                  aria-label={`Use ${s.name}`}
-                  onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))}
-                  className={`relative h-5 w-8 shrink-0 rounded-full transition-colors ${s.enabled ? "bg-accent" : "bg-line-strong"}`}
-                >
-                  <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] ${s.enabled ? "left-[14px]" : "left-0.5"}`} />
-                </button>
+                <Toggle on={s.enabled} label={`Use ${s.name}`} onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
                 <button
                   type="button"
                   onClick={() => onChange(value.filter((x) => x.id !== s.id))}
@@ -91,11 +135,11 @@ export default function Skills({ value, onChange }: { value: Skill[]; onChange: 
           ))}
         </ul>
       ) : (
-        !adding && <p className="text-[13px] text-muted">No skills on this bot yet.</p>
+        !adding && builtIn.length === 0 && <p className="text-[13px] text-muted">No skills on this bot yet.</p>
       )}
 
       {adding ? (
-        <div className="space-y-2.5 rounded-lg border border-line p-3">
+        <div className="anim-in space-y-2.5 rounded-lg border border-line p-3">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}

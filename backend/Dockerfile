@@ -1,5 +1,5 @@
 # Gagesite's backend: FastAPI + Claude Code CLI, plus everything the AI runs use on the projects:
-# Node (Claude Code and the generated Next.js sites), Python (generated Python APIs), git (saving to
+# Node (Claude Code, the Codex CLI for bots on OpenAI, and the generated Next.js sites), Python (generated Python APIs), git (saving to
 # GitHub), Chromium (the self-test and screenshots) and the Docker CLI (APIs put on "this computer").
 # Build context is the repo root (see compose.yml) so the pipeline/ folder can be copied.
 FROM python:3.12-slim
@@ -21,7 +21,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin \
  && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @anthropic-ai/claude-code \
+RUN npm install -g @anthropic-ai/claude-code @openai/codex \
  && pip install --no-cache-dir uv
 
 WORKDIR /app
@@ -40,7 +40,7 @@ COPY pipeline /pipeline
 # Claude Code refuses some modes as root, and the agent shouldn't run as root anyway.
 RUN (getent group "${DOCKER_GID}" >/dev/null || groupadd -g "${DOCKER_GID}" hostdocker) \
  && useradd --create-home --uid "${UID}" -G "$(getent group "${DOCKER_GID}" | cut -d: -f1)" builder \
- && mkdir -p /data/workspaces /home/builder/.claude \
+ && mkdir -p /data/workspaces /home/builder/.claude /home/builder/.codex \
  && chown -R builder /data /home/builder
 USER builder
 

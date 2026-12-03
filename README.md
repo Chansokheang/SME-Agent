@@ -74,9 +74,19 @@ cd web && npm install && npm run dev
 Open http://localhost:3000. The backend uses port 8001 because VS Code often holds 8000.
 Website previews use ports 3100-3119, and their APIs use 4100-4119.
 
-Claude and OpenAI accounts are in **Settings** (sidebar). "This computer's login" is your
-`claude` sign-in. You can also add accounts with a token from `claude setup-token`, and pick
-an account per bot in its settings. Each account runs one job at a time.
+Accounts are in **Settings** (sidebar), in two tabs:
+- **Subscriptions**: Claude subscriptions (a token from `claude setup-token`) and ChatGPT
+  subscriptions (Add, then open the link shown and enter the code; add as many as you like).
+- **API keys**: Anthropic Console keys and OpenAI keys, paid per use.
+
+"This computer's login" is your `claude` sign-in, and "This computer's Codex login" is your
+`codex` sign-in. Pick an account per bot in its settings, and the lead's own account in the Lead
+panel. Each account runs one job at a time.
+
+Bots on OpenAI run with the [Codex CLI](https://github.com/openai/codex) (`npm install -g @openai/codex`),
+with the same stage rules, end-of-turn checks and Stitch MCP as Claude runs. The model choice in a
+bot's settings applies to Claude only; set `CODEX_MODEL` to choose the OpenAI model, and `CODEX_BIN`
+if `codex` isn't on your PATH. OpenAI runs show no cost.
 
 ## Run everything with Docker on your computer
 Needs only Docker Desktop (or Docker on Linux). One command starts the backend and the web app:
@@ -91,7 +101,7 @@ Open http://localhost:3000. Stop it with `docker compose -f compose.local.yml do
   Project folders you pick live in `~/Gagesite Projects` (set `GAGESITE_PROJECTS` in `.env` to change it).
 - Claude: put `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` in `.env`,
   or add accounts (tokens or API keys) in Settings.
-  The container has no other Claude login.
+  The container has no other Claude login, and no Codex login: add ChatGPT accounts or OpenAI keys in Settings.
 - A project previewed outside Docker before has packages built for Windows: delete its
   `node_modules` folder once and Gagesite installs them again for Linux.
 - Project folders inside `~/Gagesite Projects` work both in and outside Docker. A folder picked
@@ -115,6 +125,7 @@ Gagesite has **no sign-in**, so it listens on the server itself only (`BIND_HOST
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token from `claude setup-token`; becomes "This computer's login" |
 | `ANTHROPIC_API_KEY` | Or an Anthropic Console API key instead of the token |
+| `CODEX_MODEL` | OpenAI model for bots on OpenAI (default: Codex's default) |
 | `MAX_CONCURRENT_RUNS` | AI runs allowed at once (default 3) |
 | `GAGESITE_UID`, `DOCKER_GID` | Your server user id and Docker group id |
 | `BIND_HOST` | Where Gagesite listens (keep `127.0.0.1`) |

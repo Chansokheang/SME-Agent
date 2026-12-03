@@ -6,6 +6,7 @@ import {
   ChatCircleDots,
   Copy,
   FolderOpen,
+  PencilSimple,
   Plus,
   Rows,
   SealCheck,
@@ -27,6 +28,8 @@ import {
   type TeamInfo,
 } from "@/lib/api";
 import AgentsTable from "./AgentsTable";
+import { SlidingTabs } from "@/components/ui/motion";
+import TaskBoard from "./TaskBoard";
 import {
   type AgentState,
   type AgentView,
@@ -121,7 +124,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   const [creating, setCreating] = useState(false);
   const [leadOpen, setLeadOpen] = useState(false);
   const [notes, setNotes] = useState<LeadNote[]>([]);
-  const [view, setView] = useState<"team" | "agents">("team");
+  const [view, setView] = useState<"team" | "agents" | "tasks">("team");
   const [copied, setCopied] = useState(false);
   const [library, setLibrary] = useState<SavedAgent[]>([]);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -363,9 +366,13 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
             connected: Boolean(a.connected),
             approval: prefs.approval[a.stage.key] ?? "ask",
             notes: prefs.notes[a.stage.key] ?? "",
+            skills_off: prefs.skillsOff?.[a.stage.key] ?? [],
+            skills: (prefs.skills?.[a.stage.key] ?? [])
+              .filter((x) => x.enabled)
+              .map((x) => ({ name: x.name, body: x.body })),
           })),
       }),
-    [agents, leadMode, prefs.approval, prefs.notes],
+    [agents, leadMode, prefs.approval, prefs.notes, prefs.skillsOff, prefs.skills],
   );
   const sentConfig = useRef("");
   useEffect(() => {
@@ -597,10 +604,6 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
     detail.stages[0];
   const drawer = open ? byKey[open.key] : null;
   const connected = agents.filter((a) => a.connected);
-  const steps = Math.max(0, ...connected.map((a) => a.wave));
-  const done = connected.filter(
-    (a) => a.state === "done" || a.state === "skipped",
-  ).length;
   // Only a bot you put on the team and connected can need you. (A new project's first stage is
   // "active" from the start, but it isn't asking anything until it's on the team.)
   const needsYou = bots.find((a) => a.state === "your_turn" && !a.custom && a.connected);
@@ -695,59 +698,52 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas">
       <header className="shrink-0 border-b border-line bg-surface">
-        <div className="flex h-14 items-center gap-3 px-4">
-          <span className="hidden shrink-0 sm:block">
-            <BrandMark />
-          </span>
-          <span className="hidden h-5 w-px bg-line sm:block" aria-hidden />
-          <nav
-            aria-label="Breadcrumb"
-            className="flex min-w-0 items-center gap-1.5 text-[13px]"
-          >
-            <Link
-              href="/projects"
-              className="shrink-0 text-muted hover:text-ink"
+        {/* Left: where you are. Centre: the project's sections. Right: its status and actions. */}
+        <div className="flex h-14 items-center gap-3 px-4 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="hidden shrink-0 sm:block">
+              <BrandMark />
+            </span>
+            <span className="hidden h-5 w-px shrink-0 bg-line sm:block" aria-hidden />
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-1.5 text-[13px]"
             >
-              Projects
-            </Link>
-            <CaretRight size={11} className="shrink-0 text-faint" />
-            <span className="truncate font-medium">{detail.project.name}</span>
-          </nav>
-          <span className="hidden sm:block">
-            <Badge tone={status.tone} pulse={status.tone === "blue"}>
-              {status.label}
-            </Badge>
-          </span>
-          <div
-            className="ml-4 hidden gap-1 rounded-md bg-surface-2 p-0.5 md:flex"
-            role="tablist"
-            aria-label="Project sections"
-          >
-            {(
-              [
+              <Link
+                href="/projects"
+                className="shrink-0 text-muted hover:text-ink"
+              >
+                Projects
+              </Link>
+              <CaretRight size={11} className="shrink-0 text-faint" />
+              <ProjectTitle
+                name={detail.project.name}
+                onRename={async (name) => {
+                  const saved = await api.renameProject(projectId, name);
+                  setDetail((d) => (d ? { ...d, project: { ...d.project, name: saved.name } } : d));
+                }}
+              />
+            </nav>
+          </div>
+          <div className="hidden md:block">
+            <SlidingTabs
+              group="project-view"
+              label="Project sections"
+              value={view}
+              onChange={setView}
+              tabs={[
                 ["team", "Team"],
                 ["agents", `Bots · ${agents.length}`],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={view === id}
-                onClick={() => setView(id)}
-                className={`h-7 rounded px-2.5 text-[13px] font-medium transition ${view === id ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
-              >
-                {label}
-              </button>
-            ))}
+                ["tasks", `Tasks · ${(lead?.tasks ?? []).filter((t) => t.status !== "done").length}`],
+              ]}
+            />
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            {steps > 0 && (
-              <span className="mr-2 hidden font-mono text-xs tabular-nums text-muted xl:inline">
-                {steps} step{steps === 1 ? "" : "s"} · {done}/{connected.length}{" "}
-                done
-              </span>
-            )}
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 md:justify-self-end">
+            <span className="mr-1.5 hidden sm:block">
+              <Badge tone={status.tone} pulse={status.tone === "blue"}>
+                {status.label}
+              </Badge>
+            </span>
             <button
               type="button"
               onClick={() => {
@@ -838,6 +834,23 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
             skills={prefs.skills ?? {}}
             setKeys={setKeys}
           />
+        ) : view === "tasks" ? (
+          <div className="h-full overflow-y-auto px-4 py-5 md:px-6">
+            <TaskBoard
+              tasks={lead?.tasks ?? []}
+              who={who}
+              onOpenBot={(key) => setOpen({ key, tab: "chat" })}
+              onLead={openLead}
+              onCancel={async (id) => {
+                try {
+                  const next = await api.cancelLeadTask(projectId, id);
+                  setLead((l) => (l ? { ...l, ...next, messages: l.messages } : l));
+                } catch (e) {
+                  window.alert(e instanceof Error ? e.message : "Couldn't remove the task");
+                }
+              }}
+            />
+          </div>
         ) : (
           <div className="h-full overflow-y-auto px-4 py-5 md:px-6">
             <AgentsTable
@@ -941,6 +954,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
               who={who}
               onDisconnect={disconnect}
               setKeys={setKeys}
+              projectName={detail?.project.name ?? ""}
               onEdit={
                 drawer.custom
                   ? (change) => editBot(drawer.stage.key, change)
@@ -962,5 +976,79 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
         />
       )}
     </div>
+  );
+}
+
+/** The project's name in the header. Click it (or press Enter on it) to rename the project. */
+function ProjectTitle({ name, onRename }: { name: string; onRename: (name: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    const next = draft.replace(/\s+/g, " ").trim();
+    if (!next || next === name) {
+      setEditing(false);
+      setError("");
+      return;
+    }
+    setSaving(true);
+    try {
+      await onRename(next);
+      setEditing(false);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message || "Couldn't rename the project");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!editing)
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(name);
+          setEditing(true);
+        }}
+        title="Rename project"
+        className="group flex min-w-0 items-center gap-1 rounded px-1 py-0.5 font-medium hover:bg-surface-2"
+      >
+        <span className="truncate">{name}</span>
+        <PencilSimple size={12} className="shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+      </button>
+    );
+
+  return (
+    <span className="relative flex min-w-0 items-center">
+      <input
+        autoFocus
+        value={draft}
+        maxLength={120}
+        disabled={saving}
+        aria-label="Project name"
+        aria-invalid={!!error}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            setDraft(name);
+            setError("");
+            setEditing(false);
+          }
+        }}
+        style={{ width: `${Math.min(Math.max(draft.length, 8), 40) + 2}ch` }}
+        className={`h-7 min-w-0 rounded border bg-surface px-1.5 text-[13px] font-medium outline-none focus:ring-2 focus:ring-accent/20 ${error ? "border-danger" : "border-accent"}`}
+      />
+      {error && (
+        <span role="alert" className="anim-in absolute top-full left-0 z-20 mt-1 whitespace-nowrap rounded-md bg-danger-soft px-2 py-1 text-xs text-danger">
+          {error}
+        </span>
+      )}
+    </span>
   );
 }

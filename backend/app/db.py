@@ -92,15 +92,36 @@ class ClaudeAccount(SQLModel, table=True):
     last_used_at: datetime | None = None
 
 
+class LeadTask(SQLModel, table=True):
+    """One small piece of an owner's request that the lead gave to one bot: the Tasks board."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: str = Field(foreign_key="project.id", index=True)
+    request: str  # the owner's message it came from, shortened
+    title: str
+    detail: str  # the brief the bot gets
+    bot: str  # the bot's stage key
+    # todo | doing | waiting (needs the owner: an answer or a review) | done | failed | cancelled
+    status: str = "todo"
+    note: str | None = None
+    position: int = 0
+    created_at: datetime = Field(default_factory=utcnow)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class OpenAIAccount(SQLModel, table=True):
-    """An OpenAI account added with an API key (headless: no browser sign-in on this computer)."""
+    """An OpenAI account bots can run on (through the Codex CLI): an API key, or a ChatGPT
+    subscription signed in with a device code into a Codex folder of its own."""
 
     id: str = Field(default_factory=new_id, primary_key=True)
     name: str
-    # Fernet-encrypted API key. Never returned by the API, logged or put on a command line.
+    # Fernet-encrypted API key ("" for a ChatGPT login). Never returned by the API, logged or put on a command line.
     encrypted_key: str
-    hint: str  # the key's last 4 characters
+    hint: str  # the key's last 4 characters ("" for a ChatGPT login)
+    kind: str | None = None  # "api_key" or "chatgpt"; none = api_key
     created_at: datetime = Field(default_factory=utcnow)
+    last_used_at: datetime | None = None
 
 
 class SourceDatabase(SQLModel, table=True):

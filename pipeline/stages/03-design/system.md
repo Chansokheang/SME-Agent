@@ -84,8 +84,8 @@ chat page, a listing stays a listing). Mark the one you would pick with
 One of the three is the boldest of them (their colours, logo and hard "avoid" items
 still apply): the most confident type, colour and imagery the business can carry. The
 owner always sees the bold option next to the calmer ones; recommend whichever fits.
-Motion follows the design rules' "MOTION" section (gpt-taste, placed by the kind of
-page), the same in all three.
+Motion follows the gpt-taste skill's "MOTION" section when you have that skill (placed by
+the kind of page), the same in all three; without it, quiet hover and focus feedback only.
 - `docs/03-design/directions/<id>.html`: a style preview built on real content: the
   most important page laid out as its kind calls for (a landing page's top, a chat
   page's empty state and a short conversation, a dashboard's first screen),
@@ -225,7 +225,7 @@ numbered list: page file, a short label of the section, its CSS path from `<body
 - Logo: the owner's file if present, else a typographic wordmark of the business name.
 - Forms (booking, contact, order) are drawn fully but do not submit.
 - Must work at phone width (no horizontal scroll) and desktop.
-- Motion follows the design rules' "MOTION" section: real GSAP (with ScrollTrigger) from
+- Motion follows the gpt-taste skill when you have it: real GSAP (with ScrollTrigger) from
   cdnjs, placed by the kind of page, and disabled under `prefers-reduced-motion`.
 - Real content only: no "Lorem ipsum", no fake testimonials, reviews, awards or
   statistics. Use the scope, the data design and the data profile.
@@ -301,7 +301,8 @@ a distinctive, crafted design, not a template:
 - Before you finish each preview, check it against this list and fix what fails:
   - not a centred headline over three identical icon cards; not a gradient blob hero;
     not default Tailwind blue/indigo/purple; no emoji icons; no meta-labels;
-  - headings flow in two or three lines; body text 16-19px; strong button contrast;
+  - headings flow in two or three lines; sizes and spacing follow "DEFAULT SCALE";
+    strong button contrast;
   - clear hierarchy: what is new or important stands out at a glance (counts, status,
     highlights), and each item has ONE main action while the others are quieter (text
     links, an icon button, or a menu);
@@ -346,14 +347,14 @@ Overrides of the design rules below (these win):
   panel, or use a dark gradient of at least 75% behind the text. A flat 50-60% tint
   over a bright photo is not enough. When in doubt, place the text beside the
   photo instead of on it.
-- Section spacing is generous but normal: about `py-16 md:py-24`, not `py-32 md:py-48`.
+- Section spacing is compact: about `py-12 md:py-16` (see "DEFAULT SCALE"), never `py-32 md:py-48`.
 - AIDA and one signature effect (a pinned section, a horizontal strip, a stacking
   gallery) apply to the HOME page only, and at most ONE in the style. Other pages
   (menu, booking, contact, admin) are task pages: clear, calm, easy to use.
 - No marquees or tickers unless they carry something visitors need (e.g. a notice
   that the shop is closed this Friday). Never "trusted partners".
 - No giant wordmark that fills the screen with nothing beside it, and no paragraph
-  set in display size; body text stays body size (16-19px).
+  set in display size; body text stays body size (14-16px, "DEFAULT SCALE").
 - Ignore the "Python RNG" ritual and the mandatory picks from its component arsenal:
   choose what fits this business, and pass the "top of the page" list above.
 - Ignore its picsum.photos image advice: use real photos from "Photos from the

@@ -18,7 +18,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import child_env
+from . import child_env, codex_runner, openai_accounts
 from .config import settings
 from .stages import Stage
 
@@ -100,7 +100,8 @@ def stage_prompt_file(stage: Stage) -> Path:
     combined = settings.data_dir / "prompts" / f"{name}.md"
     combined.parent.mkdir(parents=True, exist_ok=True)
     combined.write_text(
-        "\n\n".join((folder / name).read_text(encoding="utf-8") for name in stage.prompt_files),
+        "\n\n".join([*((folder / name).read_text(encoding="utf-8") for name in stage.prompt_files),
+                    *([stage.extra_prompt] if stage.extra_prompt else [])]),
         encoding="utf-8",
     )
     return combined
@@ -270,9 +271,10 @@ class RunManager:
                     handle.publish({"type": "message_start"})  # the main run's words start fresh
                 await asyncio.to_thread(
                     self._execute, loop, handle, stage, workspace, prompt, session_id, resume, result, extra_env,
-                    choice,
+                    choice, recap_for,
                 )
-                if resume and result.is_error and not handle.stopped and resume_lost(result.error):
+                if (resume and result.is_error and not handle.stopped and resume_lost(result.error)
+                        and not openai_accounts.is_openai(choice[0])):  # Codex carries on by itself
                     # The conversation couldn't be picked up (e.g. another Claude account is in use now and
                     # it won't continue this one). Start a fresh conversation once, with a recap of what was
                     # said: the work itself (plan, board, website) lives in the project's files anyway.
@@ -323,17 +325,17 @@ class RunManager:
         with Session(engine) as session:
             run = session.get(Run, run_id)
             bot_account = claude_accounts.account_for(run.project_id, run.stage_key) if run else None
+        if openai_accounts.is_openai(bot_account):
+            return openai_accounts.for_run(bot_account)
         return claude_accounts.for_run(bot_account)
 
     @staticmethod
-    def _use_account(run_id: str, env: dict[str, str], choice=None) -> None:
-        """Run on the Claude account picked for it, and note it on the run."""
+    def _note_account(run_id: str, label: str) -> None:
+        """Note on the run which account it ran on."""
         from sqlmodel import Session
 
-        from . import claude_accounts
         from .db import Run, engine
 
-        label = claude_accounts.run_env(env, choice)
         try:
             with Session(engine) as session:
                 run = session.get(Run, run_id)
@@ -345,7 +347,9 @@ class RunManager:
             pass  # noting it is best effort; the run itself goes ahead
 
     def _execute(self, loop, handle, stage, workspace, prompt, session_id, resume, result, extra_env,
-                 choice=None) -> None:
+                 choice=None, recap_for=None) -> None:
+        from . import claude_accounts
+
         env = child_env.without_gagesite({k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS})
         env["PIPELINE_STAGE"] = stage.key
         env.pop("GAGESITE_ROLE", None)
@@ -353,7 +357,12 @@ class RunManager:
             env["GAGESITE_ROLE"] = stage.role  # the end-of-turn check checks this role's work
         env.update(extra_env)
         env["GAGESITE_PYTHON"] = sys.executable  # has the browser the website self-test needs
-        self._use_account(handle.run_id, env, choice)
+        if choice and openai_accounts.is_openai(choice[0]):
+            self._note_account(handle.run_id, choice[1])
+            codex_runner.execute(loop, handle, stage, workspace, prompt, session_id, resume, result, env,
+                                 choice[0], recap_for)
+            return
+        self._note_account(handle.run_id, claude_accounts.run_env(env, choice))
         # stderr goes to a temp file so a chatty stderr can never fill its pipe and stall stdout.
         stderr_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
         process = subprocess.Popen(

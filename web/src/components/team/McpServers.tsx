@@ -1,27 +1,31 @@
 "use client";
 
-import { Code, Key, Plug, Plus, Terminal, Trash, Warning } from "@phosphor-icons/react";
+import { Code, Key, PencilSimple, Plug, Plus, Terminal, Trash, Warning } from "@phosphor-icons/react";
 import { useState } from "react";
+import { type Brand, BrandTile } from "@/components/ui/brands";
+import { Swap, Toggle } from "@/components/ui/motion";
 import { btn } from "@/components/ui/table";
 import { mcpKeys, mcpState, type McpServer } from "./agents";
 
 type Draft = { name: string; transport: McpServer["transport"]; url: string; command: string; keys: string };
 
 /** Well-known services, to fill the form in one click. Any other server works the same way. */
-const QUICK: (Omit<Draft, "keys"> & { keys?: string })[] = [
-  { name: "GitHub", transport: "http", url: "https://api.githubcopilot.com/mcp/", command: "", keys: "GITHUB_TOKEN" },
-  { name: "Notion", transport: "http", url: "https://mcp.notion.com/mcp", command: "" },
-  { name: "Linear", transport: "http", url: "https://mcp.linear.app/mcp", command: "" },
-  { name: "Supabase", transport: "http", url: "https://mcp.supabase.com/mcp", command: "", keys: "SUPABASE_ACCESS_TOKEN" },
-  { name: "Stripe", transport: "http", url: "https://mcp.stripe.com", command: "", keys: "STRIPE_SECRET_KEY" },
-  { name: "Sentry", transport: "http", url: "https://mcp.sentry.dev/mcp", command: "" },
-  { name: "Figma (desktop)", transport: "http", url: "http://127.0.0.1:3845/mcp", command: "" },
-  { name: "Playwright", transport: "stdio", url: "", command: "npx @playwright/mcp@latest" },
+const QUICK: (Omit<Draft, "keys"> & { keys?: string; brand: Brand })[] = [
+  { brand: "notion", name: "Notion", transport: "http", url: "https://mcp.notion.com/mcp", command: "" },
+  { brand: "linear", name: "Linear", transport: "http", url: "https://mcp.linear.app/mcp", command: "" },
+  { brand: "supabase", name: "Supabase", transport: "http", url: "https://mcp.supabase.com/mcp", command: "", keys: "SUPABASE_ACCESS_TOKEN" },
+  { brand: "stripe", name: "Stripe", transport: "http", url: "https://mcp.stripe.com", command: "", keys: "STRIPE_SECRET_KEY" },
+  { brand: "sentry", name: "Sentry", transport: "http", url: "https://mcp.sentry.dev/mcp", command: "" },
+  { brand: "figma", name: "Figma (desktop)", transport: "http", url: "http://127.0.0.1:3845/mcp", command: "" },
+  { brand: "playwright", name: "Playwright", transport: "stdio", url: "", command: "npx @playwright/mcp@latest" },
 ];
 
 const TRANSPORT: Record<McpServer["transport"], string> = { http: "HTTP", sse: "SSE", stdio: "Local" };
 const blank: Draft = { name: "", transport: "http", url: "", command: "", keys: "" };
 const newId = () => `mcp-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+/** A value that is a token itself, not the name of the project key that holds one. */
+const looksLikeSecret = (text: string) =>
+  /(ghp_|gho_|github_pat_|sk-|sk_live|sk_test|rk_live|xox[abp]-|eyJ)|[A-Za-z0-9_-]{32,}/.test(text);
 const keyList = (text: string) =>
   [...new Set(text.split(/[\s,]+/).map((k) => k.replace(/[^A-Za-z0-9_]/g, "").toUpperCase()).filter(Boolean))];
 
@@ -97,12 +101,21 @@ export default function McpServers({
   /** The project's keys that have a value (null: unknown, as in the Bots library). */
   setKeys?: Set<string> | null;
 }) {
-  const [mode, setMode] = useState<"form" | "paste" | null>(null);
+  const [mode, setMode] = useState<"pick" | "form" | "paste" | null>(null);
   const [draft, setDraft] = useState<Draft>(blank);
   const [pasted, setPasted] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  // The server being edited (its form replaces it on save), and the last one removed (for Undo).
+  const [editing, setEditing] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<{ server: McpServer; at: number } | null>(null);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
+  const secret = looksLikeSecret(draft.keys);
+  const pick = (q: (typeof QUICK)[number]) => {
+    setDraft({ ...blank, ...q, keys: q.keys ?? "" });
+    setMode("form");
+  };
   const valid =
+    !secret &&
     draft.name.trim() &&
     (draft.transport === "stdio" ? draft.command.trim() : /^https?:\/\/\S+$/.test(draft.url.trim()));
   const parsed = pasted.trim() ? parseMcpConfig(pasted) : null;
@@ -111,22 +124,39 @@ export default function McpServers({
     setMode(null);
     setDraft(blank);
     setPasted("");
+    setEditing(null);
+  };
+  const edit = (s: McpServer) => {
+    setDraft({ name: s.name, transport: s.transport, url: s.url ?? "", command: s.command ?? "", keys: (s.keys ?? []).join(", ") });
+    setEditing(s.id);
+    setMode("form");
+    setRemoved(null);
+  };
+  const remove = (s: McpServer) => {
+    setRemoved({ server: s, at: value.findIndex((x) => x.id === s.id) });
+    onChange(value.filter((x) => x.id !== s.id));
+    if (editing === s.id) close();
+  };
+  const undo = () => {
+    if (!removed) return;
+    const next = [...value];
+    next.splice(Math.min(removed.at, next.length), 0, removed.server);
+    onChange(next);
+    setRemoved(null);
   };
   const addForm = () => {
     if (!valid) return;
     const keys = keyList(draft.keys);
-    onChange([
-      ...value,
-      {
-        id: newId(),
-        name: draft.name.trim(),
-        transport: draft.transport,
-        url: draft.transport === "stdio" ? undefined : draft.url.trim(),
-        command: draft.transport === "stdio" ? draft.command.trim() : undefined,
-        keys: keys.length ? keys : undefined,
-        enabled: true,
-      },
-    ]);
+    const server: McpServer = {
+      id: editing ?? newId(),
+      name: draft.name.trim(),
+      transport: draft.transport,
+      url: draft.transport === "stdio" ? undefined : draft.url.trim(),
+      command: draft.transport === "stdio" ? draft.command.trim() : undefined,
+      keys: keys.length ? keys : undefined,
+      enabled: value.find((x) => x.id === editing)?.enabled ?? true,
+    };
+    onChange(editing ? value.map((x) => (x.id === editing ? server : x)) : [...value, server]);
     setNote(null);
     close();
   };
@@ -149,7 +179,7 @@ export default function McpServers({
             const st = mcpState(s, setKeys);
             const keys = mcpKeys(s);
             return (
-              <li key={s.id} className="flex items-center gap-3 px-3 py-2.5">
+              <li key={s.id} className="row-hover anim-in flex items-center gap-3 px-3 py-2.5">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">
                   {s.transport === "stdio" ? <Terminal size={15} /> : <Plug size={15} />}
                 </span>
@@ -172,20 +202,21 @@ export default function McpServers({
                     </span>
                   )}
                 </span>
+                <Toggle on={s.enabled} label={`Use ${s.name}`} onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={s.enabled}
-                  aria-label={`Use ${s.name}`}
-                  onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))}
-                  className={`relative h-5 w-8 shrink-0 rounded-full transition-colors ${s.enabled ? "bg-accent" : "bg-line-strong"}`}
+                  onClick={() => edit(s)}
+                  aria-label={`Edit ${s.name}`}
+                  title="Edit"
+                  className={`grid size-7 shrink-0 place-items-center rounded-md hover:bg-surface-2 hover:text-ink ${editing === s.id ? "bg-surface-2 text-ink" : "text-faint"}`}
                 >
-                  <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] ${s.enabled ? "left-[14px]" : "left-0.5"}`} />
+                  <PencilSimple size={13} />
                 </button>
                 <button
                   type="button"
-                  onClick={() => onChange(value.filter((x) => x.id !== s.id))}
+                  onClick={() => remove(s)}
                   aria-label={`Remove ${s.name}`}
+                  title="Remove"
                   className="grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-danger-soft hover:text-danger"
                 >
                   <Trash size={13} />
@@ -195,14 +226,66 @@ export default function McpServers({
           })}
         </ul>
       ) : (
-        !mode && <p className="text-[13px] text-muted">No MCP servers yet. Any server works: a remote address, a local command, or a config from its docs.</p>
+        !mode && <p className="text-[13px] text-muted">None yet. Optional: extra tools this bot can use while it works.</p>
+      )}
+      {removed && (
+        <p className="anim-in flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
+          <span className="flex-1">Removed {removed.server.name}.</span>
+          <button type="button" onClick={undo} className="font-semibold text-accent-ink hover:underline">
+            Undo
+          </button>
+        </p>
       )}
       {note && <p className="rounded-md bg-[#fdf3e4] px-3 py-2 text-xs text-[#94570f]">{note}</p>}
 
-      {mode ? (
+      <Swap id={mode ?? "idle"}>
+      {mode === "pick" ? (
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <p className="mb-2.5 text-[13px] font-medium">Choose a service</p>
+          {/* Seven services and "Other": two full rows of four, no empty cell. */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {QUICK.map((q) => (
+              <button
+                key={q.name}
+                type="button"
+                onClick={() => pick(q)}
+                className="lift flex h-11 items-center gap-2.5 rounded-md border border-line bg-surface px-2 text-left text-[13px] font-medium"
+              >
+                <span className="lift-mark">
+                  <BrandTile brand={q.brand} size={26} />
+                </span>
+                <span className="truncate">{q.name.replace(" (desktop)", "")}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(blank);
+                setMode("form");
+              }}
+              aria-label="Other MCP server"
+              title="Any other MCP server, by its URL or command"
+              className="lift flex h-11 items-center gap-2.5 rounded-md border border-dashed border-line-strong px-2 text-left text-[13px] font-medium text-muted hover:text-ink"
+            >
+              <span className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-surface-2">
+                <Plus size={13} weight="bold" />
+              </span>
+              <span className="truncate">Other</span>
+            </button>
+          </div>
+          <div className="mt-3 flex items-center justify-between">
+            <button type="button" onClick={() => setMode("paste")} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink">
+              <Code size={12} /> Paste a config instead
+            </button>
+            <button type="button" onClick={close} className={btn.ghost}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : mode ? (
         <div className="rounded-lg border border-line bg-surface">
           <div className="flex gap-4 border-b border-line px-3" role="tablist">
-            {(["form", "paste"] as const).map((m) => (
+            {(editing ? (["form"] as const) : (["form", "paste"] as const)).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -211,7 +294,7 @@ export default function McpServers({
                 onClick={() => setMode(m)}
                 className={`-mb-px border-b-2 py-2 text-[13px] font-medium ${mode === m ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
               >
-                {m === "form" ? "Enter details" : "Paste a config"}
+                {m === "form" ? (editing ? `Edit ${draft.name || "server"}` : "Enter details") : "Paste a config"}
               </button>
             ))}
           </div>
@@ -234,34 +317,23 @@ export default function McpServers({
               <input
                 value={draft.keys}
                 onChange={(e) => set({ keys: e.target.value })}
-                placeholder="Project keys it needs (optional), e.g. CRM_TOKEN, CRM_ACCOUNT"
-                aria-label="Project keys that hold its tokens"
-                className={`${input} font-mono`}
+                placeholder="Names of the project keys it needs (optional), e.g. CRM_TOKEN"
+                aria-label="Names of the project keys that hold its tokens"
+                aria-invalid={secret}
+                className={`${input} font-mono ${secret ? "border-danger focus:border-danger" : ""}`}
               />
-              <div>
-                <p className="mb-1.5 text-[11px] text-faint">Or start from a known service:</p>
-                <div className="flex flex-wrap gap-1">
-                  {QUICK.map((q) => (
-                    <button
-                      key={q.name}
-                      type="button"
-                      onClick={() => setDraft({ ...blank, ...q, keys: q.keys ?? "" })}
-                      className={`h-6 rounded border px-2 text-xs transition ${
-                        draft.name === q.name ? "border-accent bg-accent-soft text-accent-ink" : "border-line bg-surface text-muted hover:text-ink"
-                      }`}
-                    >
-                      {q.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {secret && (
+                <p className="anim-in rounded-md bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
+                  That looks like a token itself. Write only a key name here (e.g. GITHUB_TOKEN), and add the token under the project&apos;s keys. If you pasted a real token, revoke it and make a new one.
+                </p>
+              )}
               <p className="text-[11px] leading-relaxed text-faint">Never paste a token here. Add it once as a project key, and name the key above.</p>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={close} className={btn.ghost}>
                   Cancel
                 </button>
                 <button type="button" onClick={addForm} disabled={!valid} className={btn.primary}>
-                  Add server
+                  {editing ? "Save" : "Add server"}
                 </button>
               </div>
             </div>
@@ -301,7 +373,7 @@ export default function McpServers({
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setMode("form")} className={btn.secondary}>
+          <button type="button" onClick={() => setMode("pick")} className={btn.secondary}>
             <Plus size={13} weight="bold" /> Add MCP server
           </button>
           <button type="button" onClick={() => setMode("paste")} className={btn.ghost}>
@@ -309,6 +381,7 @@ export default function McpServers({
           </button>
         </div>
       )}
+      </Swap>
     </div>
   );
 }

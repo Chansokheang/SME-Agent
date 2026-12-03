@@ -3,8 +3,10 @@
 import { ArrowCounterClockwise, BookmarkSimple, Check, CircleNotch, Lock, MagicWand, Plus, SealCheck, Lightning, X, LinkBreak } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Toggle } from "@/components/ui/motion";
 import { RowMenu } from "@/components/ui/table";
-import { api, type ClaudeAccounts, type OpenAIAccounts } from "@/lib/api";
+import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts } from "@/lib/api";
+import BotConnectors from "./BotConnectors";
 import McpServers from "./McpServers";
 import Skills from "./Skills";
 import {
@@ -13,6 +15,7 @@ import {
   type AgentView,
   type Approval,
   BUILT_IN,
+  BUILT_IN_SKILLS,
   type CustomAgent,
   CUSTOM_TOOLS,
   HELPERS,
@@ -46,8 +49,11 @@ export default function BotSettings({
   onDisconnect,
   onEdit,
   setKeys = null,
+  projectName = "",
 }: {
   projectId: string;
+  /** For naming things it makes, such as the GitHub repository. */
+  projectName?: string;
   agent: AgentView;
   prefs: Prefs;
   isApi: boolean;
@@ -134,6 +140,12 @@ export default function BotSettings({
         </Section>
       )}
 
+      {key === "05-deploy" && (
+        <Section title="Connectors" description="The accounts it puts your website online with. Connect each once: it's used on every run.">
+          <BotConnectors projectId={projectId} projectName={projectName} />
+        </Section>
+      )}
+
       <Section title="Extra instructions" description="Added to its own instructions on every run. A brief idea is enough: Enhance writes it out.">
         <textarea
           value={notes}
@@ -151,7 +163,7 @@ export default function BotSettings({
           {tools.map((tool) => {
             const on = tool.required ? true : (toolPrefs[tool.id] ?? tool.on);
             return (
-              <li key={tool.id} className="flex items-center gap-3 px-3 py-2.5">
+              <li key={tool.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ background: look.soft, color: look.color }}>
                   <tool.icon size={15} weight="bold" />
                 </span>
@@ -159,24 +171,45 @@ export default function BotSettings({
                   <span className="block text-sm font-medium">{tool.name}</span>
                   <span className="block text-xs text-muted">{tool.does}</span>
                 </span>
-                {tool.required ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-faint">
-                    <Lock size={11} /> Needed
+                {tool.required && (
+                  <span className="text-[11px] text-faint" title="Part of this bot's job, so it stays on">
+                    Required
                   </span>
-                ) : (
-                  <Switch on={on} color={look.color} label={tool.name} onClick={() => set("tools", { ...toolPrefs, [tool.id]: !on })} />
                 )}
+                <Switch
+                  on={on}
+                  color={look.color}
+                  label={tool.required ? `${tool.name} (required)` : tool.name}
+                  disabled={tool.required}
+                  onClick={() => set("tools", { ...toolPrefs, [tool.id]: !on })}
+                />
               </li>
             );
           })}
         </ul>
       </Section>
 
-      <Section title="Skills" description="Claude Code skills installed on this bot. It uses one when the work calls for it." hint={`${(prefs.skills?.[key] ?? []).filter((x) => x.enabled).length} on`}>
-        <Skills value={prefs.skills?.[key] ?? []} onChange={(skills) => update((p) => ({ ...p, skills: { ...p.skills, [key]: skills } }))} />
+      <Section
+        title="Skills"
+        description="Know-how it follows on every run. Turn a default off, use the defaults again, or add your own SKILL.md."
+        hint={`${(BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length + (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length} on`}
+      >
+        <Skills
+          value={prefs.skills?.[key] ?? []}
+          onChange={(skills) => update((p) => ({ ...p, skills: { ...p.skills, [key]: skills } }))}
+          builtIn={BUILT_IN_SKILLS[key] ?? []}
+          off={prefs.skillsOff?.[key] ?? []}
+          onOffChange={(off) => update((p) => ({ ...p, skillsOff: { ...p.skillsOff, [key]: off } }))}
+        />
       </Section>
 
-      <Section title="MCP servers" description="Any outside service it can reach over MCP. Tokens stay in the project's keys, never here." hint={`${(prefs.mcp[key] ?? []).filter((m) => m.enabled).length} on`}>
+      <Section
+        title="MCP servers"
+        description={
+          key === "05-deploy"
+            ? "Other outside services it can reach over MCP. GitHub and Vercel aren't needed here: connect them under Connectors above."
+            : "Any outside service it can reach over MCP. Tokens stay in the project's keys, never here."
+        } hint={`${(prefs.mcp[key] ?? []).filter((m) => m.enabled).length} on`}>
         <McpServers value={prefs.mcp[key] ?? []} setKeys={setKeys} onChange={(servers) => update((p) => ({ ...p, mcp: { ...p.mcp, [key]: servers } }))} />
       </Section>
 
@@ -428,7 +461,7 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
 }
 
 /** Which account the bot runs on: the default, this computer's login, or one of the saved accounts. */
-function BotAccount({ projectId, bot }: { projectId: string; bot: string }) {
+export function BotAccount({ projectId, bot }: { projectId: string; bot: string }) {
   const [claude, setClaude] = useState<ClaudeAccounts | null>(null);
   const [openai, setOpenai] = useState<OpenAIAccounts | null>(null);
   const [chosen, setChosen] = useState<string>("");
@@ -444,7 +477,12 @@ function BotAccount({ projectId, bot }: { projectId: string; bot: string }) {
         setOpenai(o);
         const mine = b.accounts[bot] ?? "";
         // An account removed since then: the bot is back on the default.
-        setChosen(mine === "computer" || c.accounts.some((a) => a.id === mine) ? mine : "");
+        const known =
+          mine === "computer" ||
+          mine === OPENAI_COMPUTER ||
+          c.accounts.some((a) => a.id === mine) ||
+          (o?.accounts ?? []).some((a) => `openai:${a.id}` === mine);
+        setChosen(known ? mine : "");
       })
       .catch((e) => live && setError((e as Error).message));
     return () => {
@@ -483,16 +521,18 @@ function BotAccount({ projectId, bot }: { projectId: string; bot: string }) {
             <option value="computer">This computer&apos;s login</option>
             {claude?.accounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name} (…{a.hint})
+                {a.name} ({a.kind === "api_key" ? "API key" : "subscription"} …{a.hint})
               </option>
             ))}
           </optgroup>
-          {openai && (openai.accounts.length > 0 || openai.computer.logged_in) && (
-            <optgroup label="OpenAI (can't run bots yet)">
-              {openai.computer.logged_in && <option disabled>Codex login on this computer</option>}
+          {openai && (openai.accounts.length > 0 || openai.computer.logged_in || chosen.startsWith("openai:")) && (
+            <optgroup label="OpenAI (runs with Codex)">
+              {(openai.computer.logged_in || chosen === OPENAI_COMPUTER) && (
+                <option value={OPENAI_COMPUTER}>This computer&apos;s Codex login</option>
+              )}
               {openai.accounts.map((a) => (
-                <option key={a.id} disabled>
-                  {a.name} (…{a.hint})
+                <option key={a.id} value={`openai:${a.id}`} disabled={a.kind === "chatgpt" && a.logged_in === false}>
+                  {a.name} ({a.kind === "api_key" ? `API key …${a.hint}` : a.logged_in === false ? "ChatGPT, signed out" : "ChatGPT"})
                 </option>
               ))}
             </optgroup>
@@ -500,6 +540,12 @@ function BotAccount({ projectId, bot }: { projectId: string; bot: string }) {
         </select>
         {saving && <CircleNotch size={14} className="animate-spin text-muted" />}
       </div>
+      {chosen.startsWith("openai:") && (
+        <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+          Runs on OpenAI with Codex. Its earlier Claude conversation carries on as a recap, and the model choice below
+          applies to Claude only.
+        </p>
+      )}
       <p className="mt-1.5 text-[11px] text-faint">
         Add or remove accounts in{" "}
         <Link href="/settings" className="text-accent hover:underline">
@@ -537,20 +583,8 @@ function ConnRow({ label, keys, who, onCut, empty }: { label: string; keys: stri
   );
 }
 
-function Switch({ on, color, label, onClick }: { on: boolean; color: string; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={onClick}
-      className="relative h-6 w-10 shrink-0 rounded-full transition-colors"
-      style={{ background: on ? color : "var(--color-line-strong)" }}
-    >
-      <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-[left] ${on ? "left-[18px]" : "left-0.5"}`} />
-    </button>
-  );
+function Switch({ on, color, label, onClick, disabled = false }: { on: boolean; color: string; label: string; onClick: () => void; disabled?: boolean }) {
+  return <Toggle on={on} color={color} label={label} onClick={onClick} disabled={disabled} />;
 }
 
 function Section({ title, description, hint, children }: { title: string; description?: string; hint?: string; children: React.ReactNode }) {

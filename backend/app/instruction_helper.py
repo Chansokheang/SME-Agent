@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import claude_accounts
+from . import claude_accounts, openai_accounts
 
 PROMPT = """You write the extra instructions for one AI agent on a website-building team for small businesses.
 The agent is "{name}", who {does}. The team lead and the other agents already handle everything else;
@@ -37,10 +37,17 @@ class HelperError(Exception):
 def enhance(name: str, does: str, brief: str, project_name: str = "", account_id: str | None = None) -> str:
     from .runner import NESTED_SESSION_VARS, claude_binary
 
-    env = {k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS}
-    claude_accounts.run_env(env, claude_accounts.for_run(account_id))
     prompt = PROMPT.format(name=name, does=does or "works on the website", brief=brief.strip(),
                            project=f'\nThe website: "{project_name}".\n' if project_name else "")
+    if openai_accounts.is_openai(account_id):  # a bot on OpenAI gets its instructions written by it too
+        from . import codex_runner
+
+        try:
+            return codex_runner.ask(prompt, openai_accounts.for_run(account_id)[0], timeout=120)
+        except RuntimeError as exc:
+            raise HelperError("OpenAI couldn't write the instructions this time. Try again.") from exc
+    env = {k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS}
+    claude_accounts.run_env(env, claude_accounts.for_run(account_id))
     folder = tempfile.mkdtemp(prefix="gagesite-instructions-")
     try:
         out = subprocess.run(

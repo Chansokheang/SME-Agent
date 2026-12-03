@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 
 from sqlmodel import Session
 
-from . import api_server, site_runner, workspace
-from .db import Message, Run, engine, utcnow
+from . import api_server, bot_skills, site_runner, workspace
+from .db import Message, Project, Run, engine, utcnow
 from .runner import RunHandle, RunResult, runs
 from .stages import BUILD_ROLES, landing_stage
 
@@ -265,6 +265,8 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
     stage = BUILD_ROLES[role]
     if site_runner.read_setup(job.project_id).get("setup") == "landing":
         stage = landing_stage(stage)
+    with Session(engine) as session:
+        stage = bot_skills.apply(stage, session.get(Project, job.project_id))
     session_id = resume_session or str(uuid.uuid4())
     started = time.time()
     with Session(engine) as session:

@@ -1,38 +1,10 @@
 "use client";
 
-import { ArrowSquareOut, CheckCircle, CircleNotch, Database, GithubLogo, LockSimple } from "@phosphor-icons/react";
-import { useState } from "react";
-import { api, type DbConnection, type DbProvider, type GitHubInfo, type VercelInfo } from "@/lib/api";
-
-/* Brand marks, drawn small and flat so the three services are easy to tell apart. */
-
-function VercelMark({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden>
-      <path d="M12 2.5 23 21.5H1z" />
-    </svg>
-  );
-}
-
-function SupabaseMark({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-      <path
-        fill="#3ECF8E"
-        d="M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z"
-      />
-    </svg>
-  );
-}
-
-function NeonMark({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-      <rect x="2" y="2" width="20" height="20" rx="5" fill="#00E599" />
-      <path d="M7.5 17V7h1.6l5.4 6.9V7h1.9v10h-1.5L9.4 10v7z" fill="#0b1a14" />
-    </svg>
-  );
-}
+import { ArrowSquareOut, CheckCircle, CircleNotch, Database, LockSimple } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { BrandTile, NeonMark, SupabaseMark } from "@/components/ui/brands";
+import { Collapse } from "@/components/ui/motion";
+import { api, type ConnectedAccounts, type DbConnection, type DbProvider, type GitHubInfo, type VercelInfo } from "@/lib/api";
 
 const DB_SERVICES: { key: DbProvider; name: string; mark: React.ReactNode; link?: string; hint: string; placeholder: string }[] = [
   {
@@ -86,17 +58,25 @@ export default function AccountRows({
   onVercelChange: (vercel: VercelInfo | null) => void;
 }) {
   const [open, setOpen] = useState<"github" | "database" | "vercel" | null>(null);
+  // Accounts connected to other projects, to connect here in one click.
+  const [others, setOthers] = useState<ConnectedAccounts>({ github: [], vercel: [] });
+  useEffect(() => {
+    api.getConnectors().then(
+      (all) =>
+        setOthers({
+          github: all.github.filter((a) => a.project_id !== projectId),
+          vercel: all.vercel.filter((a) => a.project_id !== projectId),
+        }),
+      () => {},
+    );
+  }, [projectId, github, vercel]);
   const toggle = (key: typeof open) => setOpen(open === key ? null : key);
   const dbService = DB_SERVICES.find((s) => s.key === database?.provider);
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-line bg-surface">
+    <section className="overflow-hidden rounded-lg border border-line bg-surface">
       <Row
-        logo={
-          <span className="grid size-10 place-items-center rounded-xl bg-[#181717] text-white">
-            <GithubLogo size={22} weight="fill" />
-          </span>
-        }
+        logo={<BrandTile brand="github" size={32} />}
         name="GitHub"
         purpose="Keeps your website's code"
         connected={github ? { label: github.repo, href: github.url } : null}
@@ -111,6 +91,7 @@ export default function AccountRows({
         <GitHubForm
           projectId={projectId}
           suggestedName={suggestedName}
+          accounts={others.github}
           onDone={(g) => {
             onGitHubChange(g);
             setOpen(null);
@@ -121,13 +102,13 @@ export default function AccountRows({
       {needsDatabase && (
         <Row
           logo={
-            <span className="grid size-10 place-items-center rounded-xl bg-[#1c1c1c]">
+            <span className="grid size-8 place-items-center rounded-[9px] bg-[#1c1c1c]">
               {dbService?.key === "neon" ? (
-                <NeonMark size={22} />
+                <NeonMark size={18} />
               ) : dbService?.key === "postgres" ? (
-                <Database size={22} weight="duotone" className="text-white" />
+                <Database size={18} weight="duotone" className="text-white" />
               ) : (
-                <SupabaseMark size={22} />
+                <SupabaseMark size={18} />
               )}
             </span>
           }
@@ -154,11 +135,7 @@ export default function AccountRows({
       )}
 
       <Row
-        logo={
-          <span className="grid size-10 place-items-center rounded-xl bg-black text-white">
-            <VercelMark size={18} />
-          </span>
-        }
+        logo={<BrandTile brand="vercel" size={32} />}
         name="Vercel"
         purpose="Runs your website online"
         connected={vercel ? { label: vercel.username } : null}
@@ -172,6 +149,7 @@ export default function AccountRows({
       >
         <VercelForm
           projectId={projectId}
+          accounts={others.vercel}
           onDone={(v) => {
             onVercelChange(v);
             setOpen(null);
@@ -179,7 +157,7 @@ export default function AccountRows({
         />
       </Row>
 
-      <p className="flex items-center gap-1.5 bg-surface-2/60 px-5 py-2.5 text-xs text-faint">
+      <p className="flex items-center gap-1.5 bg-surface-2/60 px-4 py-2 text-xs text-faint">
         <LockSimple size={13} className="shrink-0" />
         All three are your own free accounts. Keys are stored encrypted.
       </p>
@@ -225,12 +203,12 @@ function Row({
 
   return (
     <div className="border-b border-line">
-      <div className="flex items-center gap-3.5 px-5 py-4">
+      <div className="flex items-center gap-3 px-4 py-3">
         <span className="shrink-0">{logo}</span>
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 font-semibold">
+          <p className="flex items-center gap-1.5 text-sm font-semibold">
             {name}
-            {connected && <CheckCircle size={16} weight="fill" className="text-emerald-500" />}
+            {connected && <CheckCircle size={14} weight="fill" className="text-emerald-500" />}
           </p>
           {connected ? (
             connected.href ? (
@@ -246,7 +224,7 @@ function Row({
               <p className="truncate text-sm text-muted">{connected.label}</p>
             )
           ) : (
-            <p className="text-sm text-muted">{purpose}</p>
+            <p className="text-[13px] text-muted">{purpose}</p>
           )}
         </div>
         {connected ? (
@@ -276,21 +254,23 @@ function Row({
           <button
             onClick={onToggle}
             disabled={locked}
-            className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold transition active:scale-[0.98] disabled:opacity-40 ${
-              open ? "bg-surface-2 text-muted hover:text-ink" : "bg-accent text-white hover:bg-accent-hover"
+            className={`inline-flex h-8 shrink-0 items-center rounded-md border px-3 text-[13px] font-medium transition active:scale-[0.98] disabled:opacity-40 ${
+              open ? "border-transparent text-muted hover:text-ink" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
             }`}
           >
             {open ? "Close" : "Connect"}
           </button>
         )}
       </div>
-      {open && !connected && <div className="px-5 pb-5 sm:pl-[4.6rem]">{children}</div>}
+      <Collapse open={open && !connected} className="px-4 pb-4 sm:pl-[3.75rem]">
+        {children}
+      </Collapse>
     </div>
   );
 }
 
 const inputClass =
-  "w-full rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft";
+  "h-8 w-full rounded-md border border-line-strong bg-surface px-2.5 font-mono text-xs outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent-soft";
 
 function Hint({ href, label, children }: { href?: string; label?: string; children: React.ReactNode }) {
   return (
@@ -309,76 +289,132 @@ function Submit({ busy, disabled, label }: { busy: boolean; disabled: boolean; l
   return (
     <button
       disabled={busy || disabled}
-      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink/85 active:scale-[0.98] disabled:bg-line-strong"
+      className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md bg-ink px-3 text-[13px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.98] disabled:bg-line-strong"
     >
-      {busy && <CircleNotch size={15} className="animate-spin" />}
+      {busy && <CircleNotch size={13} className="animate-spin" />}
       {busy ? "Checking..." : label}
     </button>
   );
 }
 
 function Failure({ text }: { text: string | null }) {
-  return text ? <p className="mt-2 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{text}</p> : null;
+  return text ? <p className="anim-in mt-2 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{text}</p> : null;
 }
+
+/** A one-click button for an account already connected to another project. */
+function Reuse({ label, from, busy, onClick }: { label: string; from: string; busy: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className="lift flex w-full items-center gap-2.5 rounded-md border border-line px-3 py-2 text-left disabled:opacity-50"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold">Use {label}</span>
+        <span className="block truncate text-xs text-muted">Already connected on {from}</span>
+      </span>
+      <span className="shrink-0 rounded-md bg-ink px-2.5 py-1 text-xs font-medium text-white">{busy ? "Connecting..." : "Connect"}</span>
+    </button>
+  );
+}
+
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-2.5">
+      <span className="mt-1 grid size-5 shrink-0 place-items-center rounded-full bg-surface-2 text-[11px] font-semibold text-muted">{n}</span>
+      <div className="min-w-0 flex-1 space-y-1.5">{children}</div>
+    </div>
+  );
+}
+
+function OpenLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-3 text-[13px] font-medium transition hover:bg-surface-2"
+    >
+      {children} <ArrowSquareOut size={12} />
+    </a>
+  );
+}
+
+// GitHub's token page with the name and the one permission Gagesite needs already filled in.
+const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?description=Gagesite&scopes=repo";
 
 function GitHubForm({
   projectId,
   suggestedName,
+  accounts,
   onDone,
 }: {
   projectId: string;
   suggestedName: string;
+  accounts: ConnectedAccounts["github"];
   onDone: (github: GitHubInfo) => void;
 }) {
-  const [repo, setRepo] = useState("");
+  const [repo, setRepo] = useState(suggestedName || "my-website");
   const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  async function connect(how: { token?: string; from?: string }, id: string) {
+    if (!repo.trim()) return setError("Give the repository a name.");
+    setBusy(id);
+    setError(null);
+    try {
+      onDone(await api.connectGitHub(projectId, repo.trim(), how.token ?? "", how.from));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
-    <form
-      className="space-y-2.5"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setError(null);
-        try {
-          onDone(await api.connectGitHub(projectId, repo.trim(), token.trim()));
-        } catch (err) {
-          setError((err as Error).message);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <Hint href="https://github.com/settings/personal-access-tokens/new" label="Create a GitHub token">
-        Name it Gagesite and allow Contents and Administration: Read and write.
-      </Hint>
-      <input
-        value={repo}
-        onChange={(e) => setRepo(e.target.value)}
-        placeholder={`your-github-name/${suggestedName || "my-website"}`}
-        aria-label="GitHub folder for your code"
-        spellCheck={false}
-        autoComplete="off"
-        className={inputClass}
-      />
-      <div className="flex gap-2">
-        <input
-          type="password"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          placeholder="github_pat_..."
-          aria-label="GitHub token"
-          spellCheck={false}
-          autoComplete="off"
-          className={inputClass}
-        />
-        <Submit busy={busy} disabled={!repo.trim() || !token.trim()} label="Connect" />
-      </div>
-      <p className="text-xs text-faint">A new private folder is created if it doesn&apos;t exist yet.</p>
+    <div className="space-y-3">
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-muted">Repository for the code</span>
+        <input value={repo} onChange={(e) => setRepo(e.target.value)} spellCheck={false} autoComplete="off" className={inputClass} />
+        <span className="mt-1 block text-xs text-faint">Private, in your GitHub account, and created for you if it&apos;s new. For an organisation, write org/name.</span>
+      </label>
+
+      {accounts.map((a) => (
+        <Reuse key={a.login} label={`@${a.login}`} from={a.project_name} busy={busy === a.login} onClick={() => connect({ from: a.project_id }, a.login)} />
+      ))}
+
+      <form
+        className="space-y-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          connect({ token: token.trim() }, "token");
+        }}
+      >
+        {accounts.length > 0 && <p className="text-xs font-medium text-faint">Or another GitHub account:</p>}
+        <Step n={1}>
+          <OpenLink href={GITHUB_TOKEN_URL}>Create a token on GitHub</OpenLink>
+          <p className="text-xs text-muted">Its name and permission are filled in. Scroll down, press Generate token, and copy it.</p>
+        </Step>
+        <Step n={2}>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Paste the token (ghp_...)"
+              aria-label="GitHub token"
+              spellCheck={false}
+              autoComplete="off"
+              className={inputClass}
+            />
+            <Submit busy={busy === "token"} disabled={!token.trim() || Boolean(busy)} label="Connect" />
+          </div>
+        </Step>
+      </form>
       <Failure text={error} />
-    </form>
+    </div>
   );
 }
 
@@ -450,48 +486,71 @@ function DatabaseForm({ projectId, onDone }: { projectId: string; onDone: (datab
   );
 }
 
-function VercelForm({ projectId, onDone }: { projectId: string; onDone: (vercel: VercelInfo) => void }) {
+function VercelForm({
+  projectId,
+  accounts,
+  onDone,
+}: {
+  projectId: string;
+  accounts: ConnectedAccounts["vercel"];
+  onDone: (vercel: VercelInfo) => void;
+}) {
   const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  async function connect(how: { token?: string; from?: string }, id: string) {
+    setBusy(id);
+    setError(null);
+    try {
+      onDone(await api.connectVercel(projectId, how.token ?? "", how.from));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
-    <form
-      className="space-y-2.5"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setError(null);
-        try {
-          onDone(await api.connectVercel(projectId, token.trim()));
-        } catch (err) {
-          setError((err as Error).message);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <Hint href="https://vercel.com/account/settings/tokens" label="Create a Vercel token">
-        No account yet?{" "}
-        <a href="https://vercel.com/signup" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
-          Sign up free
-        </a>
-        . Then name a token Gagesite.
-      </Hint>
-      <div className="flex gap-2">
-        <input
-          type="password"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          placeholder="Vercel token"
-          aria-label="Vercel token"
-          spellCheck={false}
-          autoComplete="off"
-          className={inputClass}
-        />
-        <Submit busy={busy} disabled={!token.trim()} label="Connect" />
-      </div>
+    <div className="space-y-3">
+      {accounts.map((a) => (
+        <Reuse key={a.username} label={a.username} from={a.project_name} busy={busy === a.username} onClick={() => connect({ from: a.project_id }, a.username)} />
+      ))}
+      <form
+        className="space-y-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          connect({ token: token.trim() }, "token");
+        }}
+      >
+        {accounts.length > 0 && <p className="text-xs font-medium text-faint">Or another Vercel account:</p>}
+        <Step n={1}>
+          <OpenLink href="https://vercel.com/account/settings/tokens">Create a token on Vercel</OpenLink>
+          <p className="text-xs text-muted">
+            Name it Gagesite, keep the scope on your account, press Create and copy it. No account yet?{" "}
+            <a href="https://vercel.com/signup" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+              Sign up free
+            </a>
+            .
+          </p>
+        </Step>
+        <Step n={2}>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Paste the token"
+              aria-label="Vercel token"
+              spellCheck={false}
+              autoComplete="off"
+              className={inputClass}
+            />
+            <Submit busy={busy === "token"} disabled={!token.trim() || Boolean(busy)} label="Connect" />
+          </div>
+        </Step>
+      </form>
       <Failure text={error} />
-    </form>
+    </div>
   );
 }

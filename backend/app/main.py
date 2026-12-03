@@ -22,9 +22,10 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
+from . import bot_skills
 from . import access, api_server, build_team, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
-from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, Message, Project, Run, SourceDatabase, StageState, VercelConnection, engine, get_session, init_db, utcnow
+from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, Message, Project, Run, SourceDatabase, StageState, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
@@ -698,7 +699,8 @@ def remove_claude_account(account_id: str, session: Session = Depends(get_sessio
 
 class ChooseBotAccount(BaseModel):
     bot: str = PydanticField(min_length=1, max_length=64)
-    # A Claude account's id, "computer" (this computer's login), or None: the active account.
+    # A Claude account's id, "computer" (this computer's login), "openai:codex" (this computer's Codex
+    # login), "openai:<id>" (an OpenAI account), or None: the active Claude account.
     account_id: str | None = None
 
 
@@ -715,7 +717,11 @@ def choose_bot_account(project_id: str, body: ChooseBotAccount, session: Session
     project = session.get(Project, project_id)
     if not project:
         raise HTTPException(404, "Project not found")
-    if body.account_id not in (None, "computer") and not session.get(ClaudeAccount, body.account_id):
+    account_id = body.account_id
+    if openai_accounts.is_openai(account_id):
+        if account_id != openai_accounts.COMPUTER_ID and not session.get(OpenAIAccount, account_id[len(openai_accounts.PREFIX):]):
+            raise HTTPException(404, "That account no longer exists")
+    elif account_id not in (None, "computer") and not session.get(ClaudeAccount, account_id):
         raise HTTPException(404, "That account no longer exists")
     accounts = claude_accounts.bot_accounts(project)
     if body.account_id:
@@ -753,6 +759,12 @@ async def enhance_instructions(project_id: str, body: EnhanceInstructions, sessi
 
 # ---------- the lead: the owner talks to it, it runs the team ----------
 
+class TeamSkill(BaseModel):
+    """A SKILL.md the owner added to a bot (only the ones switched on are sent)."""
+    name: str = PydanticField(min_length=1, max_length=64)
+    body: str = PydanticField(min_length=1, max_length=20_000)
+
+
 class TeamBot(BaseModel):
     key: str = PydanticField(min_length=1, max_length=64)
     name: str = PydanticField(default="", max_length=120)
@@ -761,6 +773,9 @@ class TeamBot(BaseModel):
     connected: bool = False
     approval: Literal["ask", "auto"] = "ask"
     notes: str = PydanticField(default="", max_length=8000)
+    # Built-in skills the owner turned off for this bot (bot_skills.BUILT_IN ids), and their own skills.
+    skills_off: list[str] = PydanticField(default_factory=list, max_length=20)
+    skills: list[TeamSkill] = PydanticField(default_factory=list, max_length=12)
 
 
 class TeamConfig(BaseModel):
@@ -790,6 +805,21 @@ def get_lead(project_id: str, session: Session = Depends(get_session)):
     messages = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == lead.LEAD)
                             .order_by(Message.id)).all()
     return {**lead.info(project_id), "messages": messages}
+
+
+@app.delete("/api/projects/{project_id}/lead/tasks/{task_id}")
+def cancel_lead_task(project_id: str, task_id: int, session: Session = Depends(get_session)):
+    """Takes a task the lead hasn't started off the board."""
+    get_project(session, project_id)
+    task = session.get(LeadTask, task_id)
+    if not task or task.project_id != project_id:
+        raise HTTPException(404, "Task not found")
+    if task.status != "todo":
+        raise HTTPException(409, "Only tasks that haven't started can be removed")
+    task.status = "cancelled"
+    session.add(task)
+    session.commit()
+    return lead.info(project_id)
 
 
 @app.post("/api/projects/{project_id}/lead/messages")
@@ -835,7 +865,7 @@ async def add_openai_account(body: AddOpenAIAccount, session: Session = Depends(
     problem = await asyncio.to_thread(openai_accounts.check_key, key)
     if problem:
         raise HTTPException(400, problem)
-    session.add(OpenAIAccount(name=name, encrypted_key=secrets_store.encrypt(key), hint=key[-4:]))
+    session.add(OpenAIAccount(name=name, encrypted_key=secrets_store.encrypt(key), hint=key[-4:], kind="api_key"))
     session.commit()
     return openai_accounts.overview(session)
 
@@ -845,9 +875,43 @@ def remove_openai_account(account_id: str, session: Session = Depends(get_sessio
     account = session.get(OpenAIAccount, account_id)
     if not account:
         raise HTTPException(404, "That account no longer exists")
-    session.delete(account)
-    session.commit()
+    openai_accounts.remove(session, account)
     return openai_accounts.overview(session)
+
+
+class StartOpenAILogin(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=120)
+
+
+@app.post("/api/openai/logins")
+async def start_openai_login(body: StartOpenAILogin, session: Session = Depends(get_session)):
+    """Sign a ChatGPT account in with a device code: returns the link and the code to type there."""
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "Give the account a name, e.g. your email.")
+    if any(a.name.lower() == name.lower() for a in session.exec(select(OpenAIAccount)).all()):
+        raise HTTPException(409, f"There is already an OpenAI account called {name}.")
+    try:
+        login = await asyncio.to_thread(openai_accounts.start_login, name)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+    if login.status == "failed":
+        raise HTTPException(400, login.error or "Codex couldn't start the sign-in.")
+    return login.public()
+
+
+@app.get("/api/openai/logins/{login_id}")
+def openai_login_status(login_id: str):
+    info = openai_accounts.login_info(login_id)
+    if not info:
+        raise HTTPException(404, "That sign-in has ended. Start it again.")
+    return info
+
+
+@app.delete("/api/openai/logins/{login_id}")
+def cancel_openai_login(login_id: str):
+    openai_accounts.cancel_login(login_id)
+    return {"ok": True}
 
 
 @app.get("/api/stages")
@@ -1056,8 +1120,25 @@ def list_projects(session: Session = Depends(get_session)):
     return [{**p.model_dump(), "live_url": live.get(p.id)} for p in projects]
 
 
+class RenameProject(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=120)
+
+
+@app.patch("/api/projects/{project_id}")
+def rename_project(project_id: str, body: RenameProject, session: Session = Depends(get_session)):
+    """Rename a project. Only its name in Gagesite changes: its folder, repository and live site keep theirs."""
+    project = get_project(session, project_id)
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(400, "Give the project a name")
+    project.name = name
+    session.add(project)
+    session.commit()
+    return {"id": project.id, "name": project.name}
+
+
 # Rows that belong to a project, removed with it (children before the project itself).
-PROJECT_TABLES = (Message, Run, StageState, SourceDatabase, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
+PROJECT_TABLES = (LeadTask, Message, Run, StageState, SourceDatabase, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
 
 
 @app.delete("/api/projects/{project_id}")
@@ -1319,6 +1400,8 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         stage = MOTION_DIRECTOR
     elif stage_key == BUILD_STAGE and read_setup(project_id)["setup"] == "landing":
         stage = landing_stage(stage)
+    # The bot's skills as the owner set them: built-in ones turned off, their own added.
+    stage = bot_skills.apply(stage, session.get(Project, project_id))
     attached =chat_files.describe(project_id, body.attachments)
     if len(attached) != len(body.attachments[:chat_files.MAX_PER_MESSAGE]):
         raise HTTPException(400, "An attached file is missing. Attach it again.")
@@ -3359,7 +3442,40 @@ def github_info(connection: GitHubConnection | None) -> dict | None:
 
 class GitHubBody(BaseModel):
     repo: str
-    token: str
+    token: str = ""
+    # Instead of a token: use the GitHub account already connected to this other project.
+    from_project: str | None = None
+
+
+def reused_token(session: Session, table, from_project: str | None, project_id: str) -> str:
+    """The token of an account connected to another project, for connecting it here too."""
+    if not from_project or from_project == project_id:
+        return ""
+    other = session.get(table, from_project)
+    return secrets_store.decrypt(other.encrypted_token) if other else ""
+
+
+@app.get("/api/connectors")
+def connected_accounts(session: Session = Depends(get_session)):
+    """GitHub and Vercel accounts already connected to a project, so another project can use them in one
+    click. The newest connection of each account; tokens never leave the server."""
+    names = {p.id: p.name for p in session.exec(select(Project)).all()}
+    github_rows = session.exec(select(GitHubConnection).order_by(GitHubConnection.connected_at.desc())).all()
+    vercel_rows = session.exec(select(VercelConnection).order_by(VercelConnection.connected_at.desc())).all()
+    seen: set[str] = set()
+    github_accounts = []
+    for row in github_rows:
+        owner = row.repo.split("/")[0]
+        if owner.lower() not in seen and row.project_id in names:
+            seen.add(owner.lower())
+            github_accounts.append({"login": owner, "project_id": row.project_id, "project_name": names[row.project_id]})
+    seen.clear()
+    vercel_accounts = []
+    for row in vercel_rows:
+        if row.username.lower() not in seen and row.project_id in names:
+            seen.add(row.username.lower())
+            vercel_accounts.append({"username": row.username, "project_id": row.project_id, "project_name": names[row.project_id]})
+    return {"github": github_accounts, "vercel": vercel_accounts}
 
 
 @app.get("/api/projects/{project_id}/github")
@@ -3373,17 +3489,18 @@ async def connect_github(project_id: str, body: GitHubBody, session: Session = D
     """Checks the token can write to the repository (creating it, private, when it's missing) and keeps it encrypted."""
     get_project(session, project_id)
     require_not_deploying(session, project_id)
-    if not body.token.strip():
+    token = body.token.strip() or reused_token(session, GitHubConnection, body.from_project, project_id)
+    if not token:
         raise HTTPException(400, "Paste a GitHub token")
     try:
-        found = await asyncio.to_thread(github.connect, body.repo, body.token.strip())
+        found = await asyncio.to_thread(github.connect, body.repo, token)
     except github.GitHubError as exc:
         raise HTTPException(400, str(exc)) from None
     connection = session.get(GitHubConnection, project_id) or GitHubConnection(
         project_id=project_id, repo="", url="", encrypted_token=""
     )
     connection.repo, connection.url = found["repo"], found["url"]
-    connection.encrypted_token = secrets_store.encrypt(body.token.strip())
+    connection.encrypted_token = secrets_store.encrypt(token)
     connection.connected_at, connection.last_error = utcnow(), None
     session.add(connection)
     session.commit()
@@ -3420,7 +3537,9 @@ async def push_github(project_id: str, session: Session = Depends(get_session)):
 # ---------- Stage 5: the owner's Vercel account and going online ----------
 
 class VercelBody(BaseModel):
-    token: str
+    token: str = ""
+    # Instead of a token: use the Vercel account already connected to this other project.
+    from_project: str | None = None
 
 
 def vercel_info(connection: VercelConnection | None) -> dict | None:
@@ -3438,7 +3557,7 @@ async def connect_vercel(project_id: str, body: VercelBody, session: Session = D
     """Checks the owner's Vercel token and keeps it encrypted."""
     get_project(session, project_id)
     require_not_deploying(session, project_id)
-    token = body.token.strip()
+    token = body.token.strip() or reused_token(session, VercelConnection, body.from_project, project_id)
     if not token:
         raise HTTPException(400, "Paste a Vercel token")
     try:

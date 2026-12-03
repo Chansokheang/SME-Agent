@@ -31,6 +31,8 @@ class Stage:
     mcp_config: str = ""
     # Names the combined prompt file when the same stage runs with different extras.
     variant: str = ""
+    # The owner's own skills for this bot (SKILL.md text), added after the prompt files.
+    extra_prompt: str = ""
 
 
 STAGES: list[Stage] = [
@@ -60,7 +62,7 @@ STAGES: list[Stage] = [
         implemented=True,
         model="opus",
         max_turns=80,
-        prompt_files=["system.md", "design-rules.md"],
+        prompt_files=["system.md", "design-rules.md", "gpt-taste.md", "scale.md"],
         # Its only commands: find openly licensed photos, and screenshot its own previews to
         # check them (no other shell, no web browsing).
         allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", "Bash(npm run design-images:*)",
@@ -82,7 +84,7 @@ STAGES: list[Stage] = [
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
         # The design rules (shared with UI Design) plus the small-business overrides, so the built
         # pages keep the approved design's quality instead of drifting to generic defaults.
-        prompt_files=["system.md", "../03-design/design-rules.md", "taste.md"],
+        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md"],
     ),
     Stage(
         key="05-deploy",
@@ -129,7 +131,7 @@ BUILD_ROLES: dict[str, Stage] = {
         allowed_tools=[*_BUILD_READ, "Write", "Edit", *(f"Bash(npm run site:{name})" for name in _DEV_SCRIPTS),
                        *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS)],
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
-        prompt_files=["system.md", "../03-design/design-rules.md", "taste.md", "roles/dev.md"],
+        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md", "roles/dev.md"],
     ),
     # "UI + dedicated API": a second developer builds the service/ lane while the Developer
     # builds the site/ lane. It only runs the service's own commands.
@@ -146,7 +148,7 @@ BUILD_ROLES: dict[str, Stage] = {
         implemented=True, model="sonnet", max_turns=40, role="qa",
         allowed_tools=[*_BUILD_READ, "Write", "Bash(npm run site:check)"],
         disallowed_tools=["Edit", "PowerShell", "WebFetch", "WebSearch", "Task"],
-        prompt_files=["system.md", "../03-design/design-rules.md", "taste.md", "roles/qa.md"],
+        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md", "roles/qa.md"],
     ),
 }
 
@@ -167,7 +169,7 @@ MOTION_DIRECTOR = Stage(
     implemented=True, model="opus", max_turns=40, role="director",
     allowed_tools=["Read", "Write", "Edit", "Glob", "Grep"],
     disallowed_tools=["Bash", "PowerShell", "WebFetch", "WebSearch", "Task"],
-    prompt_files=["landing.md", "roles/director.md"],
+    prompt_files=["landing.md", "../03-design/scale.md", "roles/director.md"],
 )
 
 # Before UI Design: a researcher studies the leading products of each kind of website or page the

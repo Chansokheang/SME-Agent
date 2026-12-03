@@ -1,6 +1,6 @@
 ---
 name: gagesite-design
-description: Design decided by the criteria (the kind of website, the kind of each page, researched references, the owner's brand), with motion from gpt-taste. No default template.
+description: Design decided by the criteria (the kind of website, the kind of each page, researched references, the owner's brand). No default template.
 ---
 
 # DESIGN COMES FROM THE CRITERIA, NOT FROM A TEMPLATE
@@ -34,7 +34,7 @@ DO NOT USE EMOJIS IN YOUR CODE, COMMENTS, OR OUTPUT.
 
 ## QUALITY BAR (every page, every kind)
 - Headings flow in 2-3 lines: give them wide containers and smaller sizes before letting
-  them wrap more. Body text 16-19px, comfortable line length.
+  them wrap more. Sizes follow "DEFAULT SCALE" below (body 14-16px), comfortable line length.
 - Buttons are perfectly legible: dark background with light text, or the reverse.
 - No meta-labels like "SECTION 01", "QUESTION 05", "ABOUT US" as decoration.
 - Grids have no empty cells or missing corners (`grid-flow-dense` where cards vary in size).
@@ -43,29 +43,8 @@ DO NOT USE EMOJIS IN YOUR CODE, COMMENTS, OR OUTPUT.
 - Wrap the page in `<main className="overflow-x-hidden w-full max-w-full">` so nothing
   causes a horizontal scrollbar.
 
-## MOTION: gpt-taste (as written), placed by the kind of page
-The motion of every website follows gpt-taste:
-
-### ADVANCED GSAP MOTION & HOVER PHYSICS
-Static interfaces are strictly forbidden. You must write real GSAP (`@gsap/react`, `ScrollTrigger`).
-- **Hover Physics:** Every clickable card and image must react. Use `group-hover:scale-105 transition-transform duration-700 ease-out` inside `overflow-hidden` containers.
-- **Scroll Pinning (GSAP Split):** Pin a section title on the left (`ScrollTrigger pin: true`) while a gallery of elements scrolls upwards on the right side.
-- **Image Scale & Fade Scroll:** Images must start small (`scale: 0.8`). As they scroll into view, they grow to `scale: 1.0`. As they scroll out of view, they smoothly darken and fade out (`opacity: 0.2`).
-- **Scrubbing Text Reveals:** Opacity of central paragraph words starts at 0.1 and scrubs to 1.0 sequentially as the user scrolls.
-- **Card Stacking:** Cards overlap and stack on top of each other dynamically from the bottom as the user scrolls down.
-
-Where each part goes, by the kind of page (the guide for that kind may add its own motion):
-| Page kind | Motion |
-|---|---|
-| `landing`, `content` | All of it: hover physics, scroll pinning, image scale and fade, scrubbing text reveals, card stacking, where the content suits them. |
-| `listing`, `detail` | Hover physics on every card and image, image scale on entry; one pinned or stacking moment on a detail page's story at most. |
-| `chat` | Hover physics on buttons and source cards; new messages rise in, the answer streams in with a caret, the composer grows. Nothing pins, scrubs or fades the thread while someone reads. |
-| `dashboard` | Hover physics on cards and rows; numbers count up, charts draw in once. No scroll effects on tables. |
-| `form`, `auth`, `account`, `admin`, `docs` | Hover physics on buttons and choices, animated focus and results. No scroll effects around inputs or tables. |
-Every motion is switched off under `prefers-reduced-motion`, and every page reads
-completely with all motion off (screenshots and tests see it that way).
-
 ## CHECK BEFORE YOU SHOW IT (silently)
 Each page follows its kind's guide; the website shows first what its kind calls for; the
-style is the owner's; the quality bar holds; the motion is gpt-taste's, placed as above.
+style is the owner's; the quality bar holds; the motion follows the skills you were given
+(without a motion skill: quiet hover and focus feedback only).
 Your reply to the owner stays plain and short.

@@ -1,0 +1,70 @@
+"""The skills on a bot, as the owner set them on the team canvas.
+
+Some stages come with built-in skills: prompt files Gagesite adds by default (gpt-taste's motion, the
+compact enterprise scale, apple-design's feel). The owner can turn each off for a bot, and add their
+own SKILL.md skills. Both travel in the project's team settings (team_config: each bot's
+`skills_off` and `skills`), and `apply` turns them into the stage a run uses.
+"""
+
+import hashlib
+import json
+from dataclasses import replace
+
+from .db import Project
+from .stages import Stage
+
+# Stage key -> built-in skill id -> its prompt files (as listed in the stage's prompt_files).
+BUILT_IN: dict[str, dict[str, list[str]]] = {
+    "03-design": {
+        "gpt-taste": ["gpt-taste.md"],
+        "enterprise-scale": ["scale.md"],
+    },
+    "04-build": {
+        "gpt-taste": ["../03-design/gpt-taste.md", "gpt-taste-build.md"],
+        "enterprise-scale": ["../03-design/scale.md"],
+        "apple-design": ["apple-design.md"],
+    },
+}
+MAX_OWN = 12  # owner skills per bot
+MAX_BODY = 20_000  # characters per SKILL.md
+
+
+def _bot(project: Project, key: str) -> dict:
+    try:
+        bots = json.loads(project.team_config or "{}").get("bots") or []
+    except ValueError:
+        return {}
+    return next((b for b in bots if isinstance(b, dict) and b.get("key") == key), {})
+
+
+def _own(bot: dict) -> list[dict]:
+    skills = []
+    for item in bot.get("skills") or []:
+        if not isinstance(item, dict):
+            continue
+        name, body = str(item.get("name") or "").strip(), str(item.get("body") or "").strip()
+        if name and body:
+            skills.append({"name": name[:64], "body": body[:MAX_BODY]})
+    return skills[:MAX_OWN]
+
+
+def apply(stage: Stage, project: Project | None) -> Stage:
+    """The stage with the bot's turned-off built-in skills left out and its own skills added."""
+    if project is None:
+        return stage
+    bot = _bot(project, stage.key)
+    built_in = BUILT_IN.get(stage.key, {})
+    off = sorted(set(bot.get("skills_off") or []) & set(built_in))
+    own = _own(bot)
+    if not off and not own:
+        return stage
+    drop = {name for skill in off for name in built_in[skill]}
+    extra = ""
+    if own:
+        extra = "\n\n".join(
+            ["# Skills the owner added to you\nUse each one when the work calls for it."]
+            + [f'<skill name="{s["name"]}">\n{s["body"]}\n</skill>' for s in own])
+    # A separate combined prompt file per set of choices, so projects never share one by mistake.
+    tag = hashlib.sha1(json.dumps([off, own]).encode("utf-8")).hexdigest()[:10]
+    return replace(stage, prompt_files=[f for f in stage.prompt_files if f not in drop], extra_prompt=extra,
+                   variant="-".join(part for part in (stage.variant, tag) if part))

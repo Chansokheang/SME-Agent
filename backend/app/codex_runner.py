@@ -1,0 +1,358 @@
+"""Runs a bot's turn with the Codex CLI (`codex exec --json`) when the bot is set to an OpenAI account.
+
+It plays the same part as `claude -p` in runner.py and publishes the same events, so the browser,
+the run history and the lead see no difference. Where Codex differs:
+
+- Gagesite's instructions for the step (and the workspace's CLAUDE.md) go in the first message of
+  a conversation, inside <gagesite-instructions>; later messages resume the same Codex thread.
+- Codex picks its own conversation ids (the thread id), which become the stage's session id.
+  A stage last run on Claude can't be resumed by Codex (nor the other way round): the run starts a
+  fresh conversation with a recap, as after switching Claude accounts.
+- Codex has no Stop hook, so Gagesite runs the workspace's end-of-turn check itself after each
+  turn, and sends what it finds back into the same thread until the work passes (the check limits
+  the rounds itself).
+- Runs are sandboxed to the workspace (workspace-write); steps that use a shell also get network
+  access (npm), and the research steps get web search. The owner's own Codex config isn't loaded,
+  like Claude runs that don't load the owner's plugins.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+from . import openai_accounts
+from .config import settings
+from .stages import Stage
+
+INSTRUCTIONS_TAG = "gagesite-instructions"
+RECAP_INTRO = (
+    "<conversation-restarted>\nThis step was worked on earlier in another conversation (for example on another AI "
+    "account), so it continues in a fresh one. Everything decided so far is in the project's files: read them before "
+    "you answer, and carry on as if nothing happened. Do not mention this to the owner.\n</conversation-restarted>"
+)
+CHECK_INTRO = (
+    "<end-of-turn-check>\nGagesite checked your work before ending the turn and found problems. Fix them now, then "
+    "finish your turn. Do not mention this check to the owner.\n\n{problems}\n</end-of-turn-check>"
+)
+MAX_CHECK_ROUNDS = 8  # the check also limits itself; this is only a backstop
+THREAD_LOST = ("not found", "no session", "no thread", "no rollout", "could not find")
+# The shell Codex wraps each command in: `"C:\...\powershell.exe" -NoProfile -Command '...'`, `bash -lc '...'`.
+_SHELL = re.compile(r'^"?[^"\s]*?(powershell|pwsh|cmd|bash|sh)(\.exe)?"?(\s+-(?!Command\b|c\b|lc\b)\w+)*\s+(-Command|/c|-lc|-c)\s+',
+                    re.IGNORECASE)
+
+
+def is_thread(session_id: str | None) -> bool:
+    """Codex thread ids are time-ordered UUIDs (version 7); Gagesite's Claude sessions are version 4."""
+    try:
+        return uuid.UUID(session_id or "").version == 7
+    except ValueError:
+        return False
+
+
+def _commands(stage: Stage) -> list[str]:
+    """The shell commands the step may run (Claude's allow-list: "Bash(npm run site:build)")."""
+    if "Bash" in stage.disallowed_tools:
+        return []
+    found = [re.fullmatch(r"Bash\((.*)\)", tool) for tool in stage.allowed_tools]
+    return [m.group(1).rstrip(":*").strip() for m in found if m] or (["any"] if "Bash" in stage.allowed_tools else [])
+
+
+def _uses_shell(stage: Stage) -> bool:
+    return bool(_commands(stage))
+
+
+def _tool_rules(stage: Stage) -> str:
+    """Codex can't be limited to a list of tools the way Claude is: say the step's limits in words."""
+    commands = _commands(stage)
+    if commands == ["any"]:
+        run = "You may run shell commands in this folder."
+    elif commands:
+        run = ("Besides reading and writing files, run only these commands (with their arguments): "
+               + "; ".join(f"`{c}`" for c in commands) + ".")
+    else:
+        run = "Use the shell only to read, search and write files in this folder: don't install or run anything else."
+    web = " You may search the web." if _uses_web(stage) else " Don't browse the web."
+    return (f"<tool-rules>\n{run}{web} Never read or change files outside this folder, and never read `.uploads/` "
+            "unless the owner's message names a file in it.\n</tool-rules>")
+
+
+def _uses_web(stage: Stage) -> bool:
+    return not any(name in ("WebFetch", "WebSearch") for name in stage.disallowed_tools) and any(
+        tool.startswith(("WebFetch", "WebSearch")) for tool in stage.allowed_tools)
+
+
+def _toml(value) -> str:
+    """A value for `-c key=value` (TOML): strings and lists as JSON, which TOML reads the same."""
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{json.dumps(k)} = {_toml(v)}" for k, v in value.items()) + "}"
+    return json.dumps(value)
+
+
+def mcp_options(mcp_config: str) -> list[str]:
+    """The stage's MCP servers (Claude's --mcp-config JSON) as Codex settings. A header written as
+    ${NAME} is passed as the name of an environment variable, so no secret is on the command line."""
+    if not mcp_config:
+        return []
+    try:
+        servers = json.loads(mcp_config).get("mcpServers", {})
+    except (ValueError, AttributeError):
+        return []
+    options: list[str] = []
+    for name, server in servers.items():
+        base = f"mcp_servers.{name}"
+        if server.get("url"):
+            options += ["-c", f"{base}.url={_toml(server['url'])}"]
+            from_env, plain = {}, {}
+            for header, value in (server.get("headers") or {}).items():
+                found = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", str(value))
+                (from_env if found else plain)[header] = found.group(1) if found else value
+            if from_env:
+                options += ["-c", f"{base}.env_http_headers={_toml(from_env)}"]
+            if plain:
+                options += ["-c", f"{base}.http_headers={_toml(plain)}"]
+        elif server.get("command"):
+            options += ["-c", f"{base}.command={_toml(server['command'])}"]
+            if server.get("args"):
+                options += ["-c", f"{base}.args={_toml(server['args'])}"]
+            if server.get("env"):
+                options += ["-c", f"{base}.env_vars={_toml(list(server['env']))}"]
+    return options
+
+
+_windows_mode: str | None = None
+
+
+def sandbox_options() -> list[str]:
+    """On Windows, Codex only writes inside the workspace through its Windows sandbox, which is a
+    setting of its own (without it, workspace-write is read-only). Use the mode this computer's Codex
+    is set to ("elevated" after its one-time setup), else the mode that needs no setup."""
+    global _windows_mode
+    if os.name != "nt":
+        return []
+    if _windows_mode is None:
+        _windows_mode = "unelevated"
+        try:
+            import tomllib
+
+            config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+            mode = tomllib.loads(config.read_text(encoding="utf-8")).get("windows", {}).get("sandbox")
+            if mode in ("elevated", "unelevated"):
+                _windows_mode = mode
+        except (OSError, ValueError):
+            pass
+    return ["-c", f'windows.sandbox="{_windows_mode}"']
+
+
+def build_command(stage: Stage, workspace: Path, thread_id: str | None) -> list[str]:
+    options = [
+        "--json", "--skip-git-repo-check", "--ignore-user-config",
+        "--sandbox", "workspace-write", "-C", str(workspace), *sandbox_options(),
+    ]
+    if settings.codex_model:
+        options += ["-m", settings.codex_model]
+    if _uses_shell(stage):
+        options += ["-c", "sandbox_workspace_write.network_access=true"]
+    if _uses_web(stage):
+        options += ["-c", 'web_search="live"']
+    options += mcp_options(stage.mcp_config)
+    command = [openai_accounts.codex_binary(), "exec", *options]
+    return command + (["resume", thread_id, "-"] if thread_id else ["-"])
+
+
+def instructions(stage: Stage, workspace: Path) -> str:
+    from .runner import stage_prompt_file
+
+    parts = [stage_prompt_file(stage).read_text(encoding="utf-8"), _tool_rules(stage)]
+    rules = workspace / "CLAUDE.md"
+    if rules.exists():
+        parts.insert(0, rules.read_text(encoding="utf-8"))
+    return "\n\n".join(parts)
+
+
+def _short(command: str) -> str:
+    """The command itself, for the activity line: no shell wrapper, quotes or later lines."""
+    command = _SHELL.sub("", command or "").strip()
+    if len(command) > 1 and command[0] == command[-1] and command[0] in "'\"":
+        command = command[1:-1]
+    first = next((line.strip() for line in command.splitlines() if line.strip()), "")
+    return (first[:140] + (" ..." if len(first) > 140 or "\n" in command.strip() else "")).replace("\\\\", "\\")
+
+
+def normalize(raw: dict, result, state: dict) -> list[dict]:
+    """Map one Codex JSON event to the UI's events, collecting the result as runner.normalize does."""
+    kind = raw.get("type")
+    if kind == "thread.started":
+        result.session_id = raw.get("thread_id")
+        return [{"type": "init", "session_id": result.session_id, "model": settings.codex_model or "OpenAI (Codex)"}]
+    item = raw.get("item") or {}
+    item_type = item.get("type")
+    if kind == "item.started":
+        if item_type == "command_execution":
+            summary = _short(item.get("command", ""))
+            result.steps.append({"t": "tool", "name": "Bash", "summary": summary})
+            return [{"type": "tool_use", "name": "Bash", "summary": summary}]
+        if item_type == "mcp_tool_call":
+            name = f"{item.get('server', 'mcp')}.{item.get('tool', '')}"
+            result.steps.append({"t": "tool", "name": name, "summary": name})
+            return [{"type": "tool_use", "name": name, "summary": name}]
+        if item_type == "web_search":
+            summary = f"WebSearch {item.get('query', '')}".strip()
+            result.steps.append({"t": "tool", "name": "WebSearch", "summary": summary})
+            return [{"type": "tool_use", "name": "WebSearch", "summary": summary}]
+        return []
+    if kind == "item.completed":
+        if item_type == "agent_message" and (text := (item.get("text") or "").strip()):
+            result.assistant_text += ("\n\n" if result.assistant_text else "") + text
+            result.steps.append({"t": "text", "text": text})
+            return [{"type": "message_start"}, {"type": "text_delta", "text": text}]
+        if item_type == "file_change":
+            names = [Path(c.get("path", "")).name for c in item.get("changes") or [] if c.get("path")]
+            summary = "Edit " + ", ".join(names[:4]) + (" ..." if len(names) > 4 else "")
+            result.steps.append({"t": "tool", "name": "Edit", "summary": summary})
+            return [{"type": "tool_use", "name": "Edit", "summary": summary}]
+        return []
+    if kind == "turn.completed":
+        state["completed"] = True
+        usage = raw.get("usage") or {}
+        return [{"type": "result", "is_error": False, "cost_usd": None, "duration_ms": None,
+                 "num_turns": None, "tokens": usage.get("input_tokens", 0) + usage.get("output_tokens", 0)}]
+    if kind == "turn.failed":
+        state["failed"] = (raw.get("error") or {}).get("message") or "Codex stopped with an error"
+        return []
+    if kind == "error":
+        message = raw.get("message") or ""
+        if not message.startswith("Reconnecting"):  # retries Codex makes by itself
+            state["last_error"] = message
+        return []
+    return []
+
+
+def _turn(loop, handle, stage, workspace, text, thread_id, result, env) -> None:
+    """One `codex exec` turn: start (or resume `thread_id`), stream its events, note any failure."""
+    state: dict = {}
+    stderr_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
+    process = subprocess.Popen(
+        build_command(stage, workspace, thread_id), cwd=workspace, env=env, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=stderr_file, encoding="utf-8", errors="replace",
+    )
+    handle.process = process
+    if handle.stopped:
+        process.kill()
+    try:
+        process.stdin.write(text)
+        process.stdin.close()
+    except OSError:
+        pass
+    for line in process.stdout:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        for event in normalize(raw, result, state):
+            loop.call_soon_threadsafe(handle.publish, event)
+    process.wait()
+    handle.process = None
+    stderr_file.seek(0)
+    stderr = stderr_file.read()
+    stderr_file.close()
+    if handle.stopped:
+        result.is_error, result.error = True, "Stopped by the owner"
+    elif state.get("failed") or (process.returncode != 0 and not state.get("completed")):
+        result.is_error = True
+        result.error = (state.get("failed") or state.get("last_error") or stderr.strip()[-2000:]
+                        or f"codex exited with code {process.returncode}")
+
+
+def _check(workspace: Path, env: dict[str, str], again: bool, handle) -> tuple[int, str]:
+    """The workspace's end-of-turn check (Claude runs it as a Stop hook). (exit code, its message)."""
+    script = workspace / ".claude" / "hooks" / "check_stage.py"
+    if not script.exists():
+        return 0, ""
+    process = subprocess.Popen(
+        [sys.executable, str(script)], cwd=workspace, env={**env, "CLAUDE_PROJECT_DIR": str(workspace)},
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+    )
+    handle.process = process
+    try:
+        _, err = process.communicate(json.dumps({"stop_hook_active": again}), timeout=1800)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        return 0, ""
+    finally:
+        handle.process = None
+    return process.returncode, err.strip()
+
+
+def execute(loop, handle, stage: Stage, workspace: Path, prompt: str, session_id: str, resume: bool, result,
+            env: dict[str, str], key: str, recap_for=None) -> None:
+    """Run one bot turn on Codex, with the end-of-turn check, into `result` (a runner.RunResult)."""
+    openai_accounts.run_env(env, key)
+    env["NO_COLOR"] = "1"
+    thread = session_id if resume and is_thread(session_id) else None
+
+    def fresh(carried_on: bool) -> str:
+        recap = recap_for() if carried_on and recap_for else ""
+        head = f"<{INSTRUCTIONS_TAG}>\n{instructions(stage, workspace)}\n</{INSTRUCTIONS_TAG}>\n\n"
+        if carried_on:
+            head += RECAP_INTRO + (f"\n\n<earlier-conversation>\n{recap}\n</earlier-conversation>" if recap else "") + "\n\n"
+        return head + prompt
+
+    _turn(loop, handle, stage, workspace, prompt if thread else fresh(resume), thread, result, env)
+    if thread and result.is_error and not handle.stopped and any(m in (result.error or "").lower() for m in THREAD_LOST):
+        # The Codex conversation is gone (e.g. its account was removed): carry on in a fresh one.
+        result.is_error, result.error = False, None
+        _turn(loop, handle, stage, workspace, fresh(True), None, result, env)
+
+    rounds = 0
+    while not result.is_error and not handle.stopped and result.session_id and rounds < MAX_CHECK_ROUNDS:
+        code, problems = _check(workspace, env, rounds > 0, handle)
+        if code != 2 or handle.stopped:
+            break
+        rounds += 1
+        loop.call_soon_threadsafe(handle.publish, {"type": "tool_use", "name": "Check", "summary": "Checking the work"})
+        _turn(loop, handle, stage, workspace, CHECK_INTRO.format(problems=problems), result.session_id, result, env)
+    if handle.stopped:
+        result.is_error, result.error = True, "Stopped by the owner"
+
+
+def ask(prompt: str, key: str, timeout: int = 180) -> str:
+    """A one-off question to Codex with no tools that change anything (the lead's decisions, the
+    instruction helper). Returns its last answer, or raises RuntimeError in plain words."""
+    folder = tempfile.mkdtemp(prefix="gagesite-codex-ask-")
+    env = {k: v for k, v in os.environ.items()}
+    openai_accounts.run_env(env, key)
+    env["NO_COLOR"] = "1"
+    command = [openai_accounts.codex_binary(), "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
+               "--ephemeral", "--sandbox", "read-only", "-C", folder, *sandbox_options()]
+    if settings.codex_model:
+        command += ["-m", settings.codex_model]
+    try:
+        out = subprocess.run(command + ["-"], input=prompt, env=env, cwd=folder, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("OpenAI didn't answer in time.") from exc
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    answer, failure = "", None
+    for line in out.stdout.splitlines():
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        item = raw.get("item") or {}
+        if raw.get("type") == "item.completed" and item.get("type") == "agent_message":
+            answer = item.get("text") or answer
+        elif raw.get("type") == "turn.failed":
+            failure = (raw.get("error") or {}).get("message")
+    if failure or not answer:
+        raise RuntimeError(failure or out.stderr.strip()[-300:] or "OpenAI gave no answer.")
+    return answer.strip()

@@ -871,17 +871,37 @@ export interface ClaudeAccounts {
   accounts: ClaudeAccount[];
 }
 
-/** OpenAI accounts, added headlessly: an API key (kept encrypted on the server), or the Codex CLI's login. */
+/**
+ * OpenAI accounts bots run on through the Codex CLI, all added without a browser here: an API key
+ * (kept encrypted on the server), or a ChatGPT subscription signed in with a device code.
+ * A bot's account id for one is "openai:<id>"; "openai:codex" is this computer's own Codex login.
+ */
 export interface OpenAIAccount {
   id: string;
   name: string;
   hint: string;
+  kind: "api_key" | "chatgpt";
+  /** ChatGPT accounts: whether its sign-in still holds. */
+  logged_in?: boolean;
   created_at: string | null;
+  last_used_at: string | null;
+}
+/** A ChatGPT sign-in in progress: open `url` on any device and type `code`. */
+export interface OpenAILogin {
+  id: string;
+  name: string;
+  status: "starting" | "waiting" | "done" | "failed" | "cancelled";
+  url: string | null;
+  code: string | null;
+  error: string | null;
+  account_id: string | null;
 }
 export interface OpenAIAccounts {
   computer: { installed: boolean; logged_in: boolean; detail: string | null };
   accounts: OpenAIAccount[];
+  logins: OpenAILogin[];
 }
+export const OPENAI_COMPUTER = "openai:codex";
 
 /** How the lead runs the team: follow the wiring, decide itself, or route messages and follow the wiring. */
 export type LeadMode = "sequence" | "lead" | "both";
@@ -895,6 +915,9 @@ export interface TeamBotConfig {
   connected: boolean;
   approval: "ask" | "auto";
   notes: string;
+  /** Built-in skills turned off, and the owner's own skills (switched on). */
+  skills_off?: string[];
+  skills?: { name: string; body: string }[];
 }
 
 /** The lead: its chat (owner, lead, and what passed between the lead and the bots) and what it's doing. */
@@ -907,7 +930,25 @@ export interface LeadInfo {
     detail: string | null;
   };
   busy: boolean;
+  /** The Tasks board: the owner's requests broken into tasks, one bot each. */
+  tasks?: LeadTask[];
   messages?: Message[];
+}
+
+export interface LeadTask {
+  id: number;
+  request: string;
+  title: string;
+  detail: string;
+  /** The bot's stage key. */
+  bot: string;
+  /** "waiting": needs the owner (an answer or a review). */
+  status: "todo" | "doing" | "waiting" | "done" | "failed";
+  note: string | null;
+  position: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
 }
 
 /** Which Claude account each bot runs on: bot key -> account id, or "computer". Missing: the active account. */
@@ -1295,6 +1336,12 @@ export interface VercelInfo {
   connected_at: string;
 }
 
+/** GitHub and Vercel accounts already connected to some project: reusable in one click. */
+export interface ConnectedAccounts {
+  github: { login: string; project_id: string; project_name: string }[];
+  vercel: { username: string; project_id: string; project_name: string }[];
+}
+
 export interface DeployStep {
   key: "code" | "database" | "upload" | "build" | "check";
   label: string;
@@ -1434,6 +1481,8 @@ export const api = {
     ),
   deleteProject: (id: string) =>
     request<{ ok: boolean }>(`/api/projects/${id}`, { method: "DELETE" }),
+  renameProject: (id: string, name: string) =>
+    request<{ id: string; name: string }>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
   getProject: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
   getMessages: (id: string, stage: string) =>
     request<Message[]>(`/api/projects/${id}/stages/${stage}/messages`),
@@ -1778,11 +1827,13 @@ export const api = {
     }),
   getGitHub: (id: string) =>
     request<GitHubInfo | null>(`/api/projects/${id}/github`),
-  connectGitHub: (id: string, repo: string, token: string) =>
+  /** `token` or `fromProject` (reuse the account connected there). `repo` may be just a name. */
+  connectGitHub: (id: string, repo: string, token: string, fromProject?: string) =>
     request<GitHubInfo>(`/api/projects/${id}/github`, {
       method: "PUT",
-      body: JSON.stringify({ repo, token }),
+      body: JSON.stringify({ repo, token, from_project: fromProject ?? null }),
     }),
+  getConnectors: () => request<ConnectedAccounts>("/api/connectors"),
   disconnectGitHub: (id: string) =>
     request<null>(`/api/projects/${id}/github`, { method: "DELETE" }),
   pushGitHub: (id: string) =>
@@ -1820,10 +1871,10 @@ export const api = {
     request<DeployArtifact>(`/api/projects/${id}/stages/05-deploy/artifact`),
   getVercel: (id: string) =>
     request<VercelInfo | null>(`/api/projects/${id}/vercel`),
-  connectVercel: (id: string, token: string) =>
+  connectVercel: (id: string, token: string, fromProject?: string) =>
     request<VercelInfo>(`/api/projects/${id}/vercel`, {
       method: "PUT",
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, from_project: fromProject ?? null }),
     }),
   disconnectVercel: (id: string) =>
     request<null>(`/api/projects/${id}/vercel`, { method: "DELETE" }),
@@ -1994,7 +2045,13 @@ export const api = {
   addOpenAIAccount: (name: string, key: string) =>
     request<OpenAIAccounts>("/api/openai/accounts", { method: "POST", body: JSON.stringify({ name, key }) }),
   removeOpenAIAccount: (id: string) => request<OpenAIAccounts>(`/api/openai/accounts/${id}`, { method: "DELETE" }),
+  startOpenAILogin: (name: string) =>
+    request<OpenAILogin>("/api/openai/logins", { method: "POST", body: JSON.stringify({ name }) }),
+  getOpenAILogin: (id: string) => request<OpenAILogin>(`/api/openai/logins/${id}`),
+  cancelOpenAILogin: (id: string) => request<{ ok: boolean }>(`/api/openai/logins/${id}`, { method: "DELETE" }),
   getLead: (id: string) => request<LeadInfo>(`/api/projects/${id}/lead`),
+  cancelLeadTask: (id: string, taskId: number) =>
+    request<LeadInfo>(`/api/projects/${id}/lead/tasks/${taskId}`, { method: "DELETE" }),
   tellLead: (id: string, content: string, attachments: string[] = []) =>
     request<LeadInfo>(`/api/projects/${id}/lead/messages`, {
       method: "POST",

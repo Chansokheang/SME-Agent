@@ -24,6 +24,8 @@ class Settings(BaseSettings):
 
     # Path to the claude CLI; found on PATH when empty.
     claude_bin: str = ""
+    codex_bin: str = ""  # the Codex CLI, for bots on OpenAI (default: `codex` on PATH)
+    codex_model: str = ""  # OpenAI model for Codex runs (default: Codex's own default)
     # How many `claude -p` runs may execute at once (one subscription: keep at 1).
     # Runs at once across all projects: the agent team with a UI and an API developer needs 2.
     max_concurrent_runs: int = 3
