@@ -20,6 +20,14 @@ class Project(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     # A folder the owner picked on their own computer (local folders on). None = workspaces/<id>.
     folder: str | None = None
+    # Which Claude account each bot runs on, as JSON {bot key: account id or "computer"}.
+    # A bot not listed runs on the active account.
+    bot_accounts: str | None = None
+    # The team as the owner wired it, for the lead (JSON, see lead.py): how the lead works (mode),
+    # and each bot on the team in wiring order with its approval choice and extra instructions.
+    team_config: str | None = None
+    # What the lead is doing (JSON, see lead.py): idle, working with a bot, or waiting for the owner.
+    lead_state: str | None = None
 
 
 class StageState(SQLModel, table=True):
@@ -80,6 +88,17 @@ class ClaudeAccount(SQLModel, table=True):
     active: bool = False
     created_at: datetime = Field(default_factory=utcnow)
     last_used_at: datetime | None = None
+
+
+class OpenAIAccount(SQLModel, table=True):
+    """An OpenAI account added with an API key (headless: no browser sign-in on this computer)."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    name: str
+    # Fernet-encrypted API key. Never returned by the API, logged or put on a command line.
+    encrypted_key: str
+    hint: str  # the key's last 4 characters
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class SourceDatabase(SQLModel, table=True):

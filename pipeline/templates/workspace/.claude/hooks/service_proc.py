@@ -91,7 +91,7 @@ def start(root: Path, port: int, log, reload: bool = False, extra_env: dict[str,
     folder = service_dir(root)
     env = {**website_env(), **dotenv(root), **(extra_env or {}), "PORT": str(port), "PYTHONIOENCODING": "utf-8"}
     if is_python(root):
-        command = [str(venv_python(root)), "-m", "uvicorn", "app.main:app", "--port", str(port)] + (["--reload"] if reload else [])
+        command = [str(venv_python(root)), "-m", "uvicorn", "app.main:app", "--host", os.environ.get("GAGESITE_SERVICE_HOST", "127.0.0.1"), "--port", str(port)] + (["--reload"] if reload else [])
     else:
         npm = "npm.cmd" if os.name == "nt" else "npm"
         command = [npm, "run", "dev" if reload else "start"]

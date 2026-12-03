@@ -109,21 +109,28 @@ def overview(session: Session) -> dict:
             "accounts": [public(a) for a in accounts]}
 
 
-def for_run() -> tuple[str, str | None]:
-    """(label, token) for the next run: the active account, or the computer's login (token None)."""
+def for_run(account_id: str | None = None) -> tuple[str, str, str | None]:
+    """(key, label, token) for a run. `account_id` is the bot's own account ("computer" = this
+    computer's login); with none, or one since removed, the active account (or the computer's login).
+    `key` names the account for its one-run-at-a-time lock."""
     with Session(engine) as session:
-        account = session.exec(select(ClaudeAccount).where(ClaudeAccount.active == True)).first()  # noqa: E712
+        if account_id == "computer":
+            return "computer", COMPUTER, None
+        account = session.get(ClaudeAccount, account_id) if account_id else None
         if not account:
-            return COMPUTER, None
+            account = session.exec(select(ClaudeAccount).where(ClaudeAccount.active == True)).first()  # noqa: E712
+        if not account:
+            return "computer", COMPUTER, None
         account.last_used_at = utcnow()
         session.add(account)
         session.commit()
-        return account.name, secrets_store.decrypt(account.encrypted_token)
+        return account.id, account.name, secrets_store.decrypt(account.encrypted_token)
 
 
-def run_env(env: dict[str, str]) -> str:
-    """Point a run's environment at the chosen account. Returns the account's label."""
-    label, token = for_run()
+def run_env(env: dict[str, str], choice: tuple[str, str, str | None] | None = None) -> str:
+    """Point a run's environment at its account (`choice` from for_run, else the active one).
+    Returns the account's label."""
+    _, label, token = choice or for_run()
     if token:
         for name in OTHER_AUTH_ENV:  # nothing else may take precedence over the chosen account
             env.pop(name, None)
@@ -135,3 +142,23 @@ def run_env(env: dict[str, str]) -> str:
     else:
         env.pop(TOKEN_ENV, None)  # the computer's login, exactly as Claude Code would use it
     return label
+
+
+# Runs whose stage key isn't a bot's own: the bot they belong to.
+BOT_OF_RUN = {"01-flowchart": "01-scope"}
+
+
+def bot_accounts(project) -> dict[str, str]:
+    """The project's bots and the account each runs on (bot key -> account id or "computer")."""
+    try:
+        data = json.loads(project.bot_accounts or "{}") if project else {}
+    except ValueError:
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def account_for(project_id: str, run_stage_key: str) -> str | None:
+    from .db import Project
+
+    with Session(engine) as session:
+        return bot_accounts(session.get(Project, project_id)).get(BOT_OF_RUN.get(run_stage_key, run_stage_key))

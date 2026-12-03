@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  BookOpenText,
   ChatCircleDots,
   GearSix,
+  Plug,
   PencilSimple,
   Plus,
   Sparkle,
@@ -37,7 +39,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Logo from "@/components/Logo";
-import { type AgentView, type Canvas, joinNames, LEAD, shortDate, wouldLoop } from "./agents";
+import { type AgentView, type Canvas, joinNames, LEAD, type McpServer, mcpState, shortDate, type Skill, wouldLoop } from "./agents";
 import { OrbFace } from "./Orb";
 
 /** What can be dropped on the canvas: a bot of this project, or a saved bot from Bots. */
@@ -48,6 +50,9 @@ const CARD_W = 232;
 
 interface Ctx {
   byKey: Record<string, AgentView>;
+  mcp: Record<string, McpServer[]>;
+  skills: Record<string, Skill[]>;
+  setKeys: Set<string> | null;
   ready: Record<string, boolean>;
   lead: { watching: number; needsYou: number; working: number };
   open: (key: string, tab: "chat" | "settings") => void;
@@ -77,6 +82,10 @@ export default function TeamCanvas(props: {
   onDropItem: (item: DropItem, at: { x: number; y: number }) => void;
   onAdd: () => void;
   onUsualTeam: () => void;
+  /** Each bot's MCP servers and skills, and the project keys that are set: shown on its card. */
+  mcp?: Record<string, McpServer[]>;
+  skills?: Record<string, Skill[]>;
+  setKeys?: Set<string> | null;
 }) {
   return (
     <ReactFlowProvider>
@@ -100,6 +109,9 @@ function Flow({
   onDropItem,
   onAdd,
   onUsualTeam,
+  mcp = {},
+  skills = {},
+  setKeys = null,
 }: React.ComponentProps<typeof TeamCanvas>) {
   const flow = useReactFlow();
   const byKey = useMemo(() => Object.fromEntries(agents.map((a) => [a.stage.key, a])), [agents]);
@@ -171,7 +183,7 @@ function Flow({
     );
   }, [canvas.edges, canvas.nodes, byKey]);
 
-  const ctx: Ctx = { byKey, ready, lead, open: onOpen, remove: onRemove, openLead: onLead, cut: onDisconnect };
+  const ctx: Ctx = { byKey, mcp, skills, setKeys, ready, lead, open: onOpen, remove: onRemove, openLead: onLead, cut: onDisconnect };
 
   const valid = (c: Connection | Edge) =>
     Boolean(c.source && c.target) &&
@@ -211,6 +223,17 @@ function Flow({
           onEdgesDelete={(gone) => gone.forEach((e) => onDisconnect(e.source, e.target))}
           onConnect={(c) => valid(c) && onConnect(c.source, c.target)}
           isValidConnection={valid}
+          onConnectEnd={(event, state) => {
+            // Let go on a card rather than on its small dot: connect to that card all the same.
+            if (state.isValid || !state.fromNode || !state.fromHandle) return;
+            const point = "changedTouches" in event ? event.changedTouches[0] : event;
+            const card = document.elementFromPoint(point.clientX, point.clientY)?.closest(".react-flow__node");
+            const other = card?.getAttribute("data-id");
+            if (!other || other === state.fromNode.id) return;
+            const [source, target] = state.fromHandle.type === "source" ? [state.fromNode.id, other] : [other, state.fromNode.id];
+            const c = { source, target, sourceHandle: null, targetHandle: null };
+            if (valid(c)) onConnect(source, target);
+          }}
           onNodeClick={(_, node) => (node.id === LEAD ? onLead() : onOpen(node.id, byKey[node.id]?.custom ? "settings" : "chat"))}
           fitView
           fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
@@ -247,7 +270,7 @@ function Flow({
             </Panel>
           ) : (
             <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] text-muted backdrop-blur md:block">
-              Drag from a bot&apos;s dot to another bot to hand on work. Click a line to remove it. Drag cards to reorder.
+              Drag from a bot&apos;s dot and drop it on another bot to hand on work. Click a line to remove it. Drag cards to reorder.
             </Panel>
           )}
         </ReactFlow>
@@ -379,12 +402,50 @@ function BotNode({ id, selected }: NodeProps) {
           <GearSix size={14} /> Settings
         </button>
       </div>
+      <Connects id={id} />
       <p className="mt-2.5 flex items-center gap-1.5 truncate text-[11px] text-faint" title={agent.log[agent.log.length - 1]}>
         <TerminalWindow size={12} className="shrink-0" />
         <span className="truncate">{agent.custom ? look.does : agent.log[agent.log.length - 1] ?? look.does}</span>
       </p>
       <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: look.color }} />
     </div>
+  );
+}
+
+/** A bot's MCP servers (with whether each is ready) and its skills, on its card. */
+function Connects({ id }: { id: string }) {
+  const ctx = useContext(TeamCtx)!;
+  const servers = (ctx.mcp[id] ?? []).filter((s) => s.enabled);
+  const skills = (ctx.skills[id] ?? []).filter((s) => s.enabled);
+  if (!servers.length && !skills.length) return null;
+  const shown = servers.slice(0, 2);
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        ctx.open(id, "settings");
+      }}
+      className="nodrag mt-2 flex w-full flex-wrap items-center gap-1 text-left"
+      title="MCP servers and skills: open settings"
+    >
+      {shown.map((s) => {
+        const st = mcpState(s, ctx.setKeys).state;
+        return (
+          <span key={s.id} className="inline-flex h-5 max-w-[110px] items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted">
+            <span className={`size-1.5 shrink-0 rounded-full ${st === "needs_key" ? "bg-[#d97706]" : st === "ready" ? "bg-[#1c9b62]" : "bg-line-strong"}`} />
+            <Plug size={10} className="shrink-0" />
+            <span className="truncate">{s.name}</span>
+          </span>
+        );
+      })}
+      {servers.length > shown.length && <span className="text-[10.5px] text-faint">+{servers.length - shown.length} MCP</span>}
+      {skills.length > 0 && (
+        <span className="inline-flex h-5 items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted">
+          <BookOpenText size={10} /> {skills.length} skill{skills.length === 1 ? "" : "s"}
+        </span>
+      )}
+    </button>
   );
 }
 

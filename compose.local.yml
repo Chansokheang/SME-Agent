@@ -1,0 +1,67 @@
+# Gagesite on your own computer, with Docker Desktop (Windows or macOS) or Docker on Linux.
+#
+#   docker compose -f compose.local.yml up -d --build      start (the first build takes a while)
+#   docker compose -f compose.local.yml logs -f backend     watch the backend
+#   docker compose -f compose.local.yml down                stop
+#
+# Then open http://localhost:3000. (compose.yml is the Linux server setup: see docs/DEPLOY.md.)
+#
+# Stop Gagesite if it is running outside Docker first: both use ports 3000 and 8001.
+#
+# Everything listens on 127.0.0.1 only: this computer, nobody else on the network.
+name: gagesite-local
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Inside the container: listen on its network, so the ports below reach it.
+      BIND_HOST: 0.0.0.0
+      GAGESITE_SERVICE_HOST: 0.0.0.0
+      CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+      # Each project in its own folder on this computer, under the projects folder mounted below.
+      LOCAL_FOLDERS: "true"
+      PROJECTS_ROOT: /projects
+      HOST_PROJECTS_ROOT: ${GAGESITE_PROJECTS:-${USERPROFILE:-${HOME}}/Gagesite Projects}
+      WORKSPACES_DIR: /workspaces
+      # The server-only features stay off on your own computer.
+      PUBLIC_PORT: "0"
+      GAGESITE_PASSWORD: ""
+      TUNNEL_APP_METRICS: "0"
+      TUNNEL_PREVIEW_METRICS: "0"
+      TUNNEL_API_METRICS: "0"
+    ports:
+      - "127.0.0.1:8001:8001"
+      # Website previews (3100+) and their APIs (4100+), opened at http://localhost:<port>.
+      - "127.0.0.1:3100-3119:3100-3119"
+      - "127.0.0.1:4100-4119:4100-4119"
+    volumes:
+      # The same database, accounts, keys and projects as running Gagesite without Docker.
+      - ./data:/data
+      - ./workspaces:/workspaces
+      # Project folders you pick in Gagesite live here on your computer.
+      - ${GAGESITE_PROJECTS:-${USERPROFILE:-${HOME}}/Gagesite Projects}:/projects
+      - claude-home:/home/builder/.claude
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8001
+    restart: unless-stopped
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  claude-home:

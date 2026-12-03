@@ -1,7 +1,11 @@
-import { type AgentView, type CustomAgent, type McpServer, type Model, type Prefs, STAGE_ICON } from "./agents";
+import { type AgentView, CUSTOM_TOOLS, type CustomAgent, type Prefs, STAGE_ICON, TOOLS } from "./agents";
 
 /* The agent library: agents saved from any project, to add to other projects. Kept in this browser
- * for now, like the rest of the team preview. */
+ * for now, like the rest of the team preview.
+ *
+ * A saved bot is who it is (name, job, look), its instructions and its tools. Nothing tied to one
+ * project goes with it: not its connections, approval mode, model, helpers or MCP servers (those
+ * name the project's own keys). Each project sets those for its copy. */
 
 export interface SavedAgent {
   id: string;
@@ -9,15 +13,31 @@ export interface SavedAgent {
   does: string;
   color: string;
   icon: string;
-  model?: Model;
-  turns?: number;
+  /** Its instructions, added to every run in any project it joins. */
   notes?: string;
-  helpers?: string[];
+  /** Which of CUSTOM_TOOLS it may use (id -> on). */
   tools?: Record<string, boolean>;
-  mcp?: McpServer[];
   /** The project it was saved from. */
   from?: string;
   savedAt: string;
+}
+
+/** Only what a saved bot keeps (older saved copies also carried project settings: dropped). */
+function trim(a: SavedAgent): SavedAgent {
+  const tools = a.tools
+    ? Object.fromEntries(Object.entries(a.tools).filter(([id]) => CUSTOM_TOOLS.some((t) => t.id === id)))
+    : undefined;
+  return {
+    id: a.id,
+    name: a.name,
+    does: a.does,
+    color: a.color,
+    icon: a.icon,
+    notes: a.notes?.trim() ? a.notes : undefined,
+    tools: tools && Object.keys(tools).length ? tools : undefined,
+    from: a.from,
+    savedAt: a.savedAt,
+  };
 }
 
 const KEY = "gagesite:agent-library";
@@ -27,7 +47,7 @@ export const LIBRARY_EVENT = "gagesite:library-changed";
 export function loadLibrary(): SavedAgent[] {
   try {
     const raw = window.localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as SavedAgent[]) : [];
+    return raw ? (JSON.parse(raw) as SavedAgent[]).map(trim) : [];
   } catch {
     return [];
   }
@@ -35,31 +55,39 @@ export function loadLibrary(): SavedAgent[] {
 
 function store(list: SavedAgent[]) {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(list));
+    window.localStorage.setItem(KEY, JSON.stringify(list.map(trim)));
   } catch {
     /* not saved: storage blocked */
   }
   window.dispatchEvent(new Event(LIBRARY_EVENT));
 }
 
-/** Saves an agent with its settings from a project's team; returns the saved copy. */
+/** The tools a bot uses now, as a saved bot's tools: each of CUSTOM_TOOLS, on or off. */
+function toolsNow(key: string, prefs: Prefs): Record<string, boolean> {
+  const own = TOOLS[key] ?? CUSTOM_TOOLS;
+  const changed = prefs.tools[key] ?? {};
+  return Object.fromEntries(
+    CUSTOM_TOOLS.map((t) => {
+      const mine = own.find((o) => o.id === t.id);
+      return [t.id, t.required || Boolean(changed[t.id] ?? mine?.on ?? false)];
+    }),
+  );
+}
+
+/** Saves a bot from a project's team: its name and look, instructions and tools only. */
 export function saveToLibrary(agent: AgentView, prefs: Prefs, projectName: string): SavedAgent {
   const key = agent.stage.key;
-  const saved: SavedAgent = {
+  const saved: SavedAgent = trim({
     id: `lib-${Date.now().toString(36)}`,
     name: agent.look.name,
     does: agent.look.does,
     color: agent.look.color,
     icon: agent.custom?.icon ?? STAGE_ICON[key] ?? "sparkle",
-    model: prefs.models[key],
-    turns: prefs.turns[key],
     notes: prefs.notes[key],
-    helpers: prefs.helpers[key],
-    tools: prefs.tools[key],
-    mcp: prefs.mcp[key],
+    tools: toolsNow(key, prefs),
     from: projectName,
     savedAt: new Date().toISOString(),
-  };
+  });
   store([saved, ...loadLibrary().filter((a) => !(a.name === saved.name && a.from === saved.from))]);
   return saved;
 }
@@ -79,11 +107,11 @@ export function removeFromLibrary(id: string) {
   store(loadLibrary().filter((a) => a.id !== id));
 }
 
-/** A saved agent as a new member of a project's team, with its settings. */
-export function fromLibrary(saved: SavedAgent, after: string): { agent: Omit<CustomAgent, "id">; settings: Partial<SavedAgent> } {
+/** A saved agent as a new member of a project's team, with its instructions and tools. */
+export function fromLibrary(saved: SavedAgent, after: string): { agent: Omit<CustomAgent, "id">; settings: Pick<SavedAgent, "notes" | "tools"> } {
   return {
     agent: { name: saved.name, does: saved.does, color: saved.color, icon: saved.icon, after, libraryId: saved.id },
-    settings: { model: saved.model, turns: saved.turns, notes: saved.notes, helpers: saved.helpers, tools: saved.tools, mcp: saved.mcp },
+    settings: { notes: saved.notes, tools: saved.tools },
   };
 }
 

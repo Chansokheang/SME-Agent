@@ -146,7 +146,7 @@ export default function ChatColumn({
 
   return (
     <section className="relative flex h-full min-h-0 flex-col">
-      <header className="flex items-center justify-between gap-4 px-6 pb-2 pt-5">
+      <header className="mx-auto flex w-full max-w-[728px] items-center justify-between gap-4 px-6 pb-2 pt-5">
         <div className="min-w-0">
           <h1 className="font-display text-xl font-bold tracking-tight">{title}</h1>
           <p className="truncate text-[13px] text-muted">{subtitle}</p>

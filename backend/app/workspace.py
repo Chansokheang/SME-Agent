@@ -23,9 +23,44 @@ def workspace_path(project_id: str) -> Path:
     return _folders.get(project_id) or settings.workspaces_dir / project_id
 
 
+def _host_root() -> str:
+    return (settings.host_projects_root or "").replace("\\", "/").rstrip("/")
+
+
+def inside(folder: str | Path) -> Path:
+    """A folder as this backend sees it. In Docker the computer's projects folder (host_projects_root,
+    e.g. C:\\Users\\me\\Gagesite Projects) is mounted at projects_root, so a project folder picked on
+    the computer maps into it. Outside Docker (no host root) a folder is just itself."""
+    root = _host_root()
+    text = str(folder).replace("\\", "/").rstrip("/")
+    if root and (text.lower() == root.lower() or text.lower().startswith(root.lower() + "/")):
+        return settings.projects_root / text[len(root):].lstrip("/")
+    return Path(folder)
+
+
+def outside(path: Path) -> str:
+    """The folder as the owner sees it on their computer (what's stored and shown)."""
+    root = _host_root()
+    if not root:
+        return str(path)
+    try:
+        rest = path.relative_to(settings.projects_root)
+    except ValueError:
+        return str(path)
+    host = host_root_display()
+    sep = "\\" if "\\" in host else "/"
+    return host + "".join(sep + part for part in rest.parts)
+
+
+def host_root_display() -> str:
+    """host_projects_root written the computer's way (C:\\Users\\me\\Gagesite Projects on Windows)."""
+    host = (settings.host_projects_root or "").rstrip("/\\")
+    return host.replace("/", "\\") if "\\" in host or ":" in host[:3] else host
+
+
 def set_folder(project_id: str, folder: str | Path | None) -> None:
     if folder:
-        _folders[project_id] = Path(folder)
+        _folders[project_id] = inside(folder)
     else:
         _folders.pop(project_id, None)
 
@@ -45,7 +80,11 @@ def check_folder(raw: str) -> Path:
     text = (raw or "").strip().strip('"')
     if not text:
         raise FolderError("Pick a folder for the project.")
-    path = Path(text).expanduser()
+    if _host_root():  # in Docker: only folders inside the mounted projects folder exist here
+        path = inside(text)
+        if not (path == settings.projects_root or settings.projects_root in path.parents):
+            raise FolderError(f"Gagesite runs in Docker, so a project's folder goes inside {host_root_display()}.")
+    path = inside(text).expanduser()
     if not path.is_absolute():
         raise FolderError(r"Use a full path, like D:\Projects\my-shop.")
     path = path.resolve()

@@ -67,7 +67,16 @@ export function useStageRun({
         const event = JSON.parse(message.data) as RunEvent;
         switch (event.type) {
           case "queued":
-            setLive((t) => t && { ...t, status: "Waiting for another run to finish..." });
+            setLive(
+              (t) =>
+                t && {
+                  ...t,
+                  status:
+                    event.reason === "account"
+                      ? `Waiting: ${event.account || "this Claude account"} is busy with another run...`
+                      : "Waiting for another run to finish...",
+                },
+            );
             break;
           case "started":
           case "init":

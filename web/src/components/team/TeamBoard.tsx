@@ -20,6 +20,8 @@ import {
   type BuildArtifact,
   type BuildSetup,
   type ChatFile,
+  type LeadInfo,
+  type LeadMode,
   type Message,
   type ProjectDetail,
   type TeamInfo,
@@ -46,7 +48,7 @@ import {
   wouldLoop,
 } from "./agents";
 import BotPicker from "./BotPicker";
-import BotSettings from "./BotSettings";
+import BotSettings, { BotActions } from "./BotSettings";
 import LeadConsole, {
   type LeadNote,
   loadNotes,
@@ -97,10 +99,19 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   /** The bot has a conversation already (so its work matters even when it's off the team). */
   const hasChat = (a: AgentView) => (messages[a.stage.key]?.length ?? 0) > 0;
+  /** The project's keys that have a value (names only), to tell whether each MCP server is ready. */
+  const [setKeys, setSetKeys] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    api
+      .getKeys(projectId)
+      .then((k) => setSetKeys(new Set(k.keys.filter((x) => x.set).map((x) => x.name))))
+      .catch(() => setSetKeys(null));
+  }, [projectId]);
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const [build, setBuild] = useState<BuildArtifact | null>(null);
   const [setup, setSetup] = useState<BuildSetup | null>(null);
   const [ready, setReady] = useState<Record<string, boolean>>({});
+  const [lead, setLead] = useState<LeadInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(emptyPrefs);
   const [open, setOpen] = useState<{ key: string; tab: DrawerTab } | null>(
@@ -133,6 +144,10 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
     try {
       const d = await api.getProject(projectId);
       setDetail(d);
+      api
+        .getLead(projectId)
+        .then(setLead)
+        .catch(() => undefined);
       const open = d.stages.filter((s) => s.status !== "locked");
       const lists = await Promise.all(
         open.map((s) =>
@@ -191,6 +206,14 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
     };
   }, [refresh]);
 
+  // While the lead works, its chat follows along more closely.
+  const leadBusy = Boolean(lead?.busy);
+  useEffect(() => {
+    if (!leadBusy) return;
+    const timer = window.setInterval(() => document.visibilityState === "visible" && refresh(), 3000);
+    return () => window.clearInterval(timer);
+  }, [leadBusy, refresh]);
+
   const update = (change: (p: Prefs) => Prefs) =>
     setPrefs((p) => {
       const next = change(p);
@@ -229,7 +252,10 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       else if (detail.active_run?.stage_key === stage.key || teamRunning)
         state = "working";
       else if (stage.status === "approved") state = "done";
-      else if (stage.status === "active") state = "your_turn";
+      // A step that hasn't started (no messages yet) waits for the lead to hand it work: it doesn't
+      // need the owner until it has asked something or finished.
+      else if (stage.status === "active")
+        state = (messages[stage.key] ?? []).some((m) => m.role === "assistant") || ready[stage.key] ? "your_turn" : "idle";
 
       const log: string[] = [];
       let badge: string | null = null;
@@ -310,7 +336,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       .map((a, i) => ({ ...a, stage: { ...a.stage, order: i + 1 } }));
     return { bots: withPlan, agents: onTeam };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, messages, team, build, prefs.custom, prefs.canvas]);
+  }, [detail, messages, ready, team, build, prefs.custom, prefs.canvas]);
 
   const onTeam = useMemo(
     () => new Set(agents.map((a) => a.stage.key)),
@@ -320,6 +346,41 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
     () => Object.fromEntries(bots.map((b) => [b.stage.key, b])),
     [bots],
   );
+
+  // The team as wired goes to the server, so the lead can run it (and its mode with it).
+  const leadMode: LeadMode = prefs.leadMode ?? "both";
+  const teamConfig = useMemo(
+    () =>
+      JSON.stringify({
+        mode: leadMode,
+        bots: agents
+          .filter((a) => !a.custom)
+          .map((a) => ({
+            key: a.stage.key,
+            name: a.look.name,
+            does: a.look.does,
+            wave: a.connected ? a.wave : 0,
+            connected: Boolean(a.connected),
+            approval: prefs.approval[a.stage.key] ?? "ask",
+            notes: prefs.notes[a.stage.key] ?? "",
+          })),
+      }),
+    [agents, leadMode, prefs.approval, prefs.notes],
+  );
+  const sentConfig = useRef("");
+  useEffect(() => {
+    if (!detail || teamConfig === sentConfig.current) return;
+    const timer = window.setTimeout(() => {
+      api
+        .setTeam(projectId, JSON.parse(teamConfig))
+        .then((info) => {
+          sentConfig.current = teamConfig;
+          setLead((l) => (l ? { ...l, ...info } : info));
+        })
+        .catch(() => undefined);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [teamConfig, detail, projectId]);
 
   /* ---------- changing the team ---------- */
 
@@ -352,16 +413,8 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       return {
         ...p,
         custom: [...p.custom, { ...agent, id }],
-        models: settings.model
-          ? { ...p.models, [id]: settings.model }
-          : p.models,
-        turns: settings.turns ? { ...p.turns, [id]: settings.turns } : p.turns,
         notes: settings.notes ? { ...p.notes, [id]: settings.notes } : p.notes,
-        helpers: settings.helpers
-          ? { ...p.helpers, [id]: settings.helpers }
-          : p.helpers,
         tools: settings.tools ? { ...p.tools, [id]: settings.tools } : p.tools,
-        mcp: settings.mcp ? { ...p.mcp, [id]: settings.mcp } : p.mcp,
         canvas: { ...c, nodes: { ...c.nodes, [id]: at ?? freeSpot(c) } },
       };
     });
@@ -450,49 +503,22 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
     window.setTimeout(() => composer.current?.focus(), 80);
   };
 
-  /** Your message to the lead goes to the bot that needs you, or the one working, if it's on the team. */
+  /** Your message goes to the lead (on the server): it hands the work to the bots you wired. */
   const send = async (text: string, files: ChatFile[]): Promise<boolean> => {
-    const target =
-      bots.find((a) => a.state === "your_turn" && !a.custom && (a.connected || hasChat(a))) ??
-      bots.find((a) => a.state === "working" && !a.custom);
-    if (!target) {
-      note(
-        agents.length
-          ? "Nobody is waiting for you right now. Open a bot's chat to change its work."
-          : "Your team is empty. Add bots and connect them, then I can hand them work.",
-      );
-      return false;
-    }
-    const { look } = target;
-    if (!onTeam.has(target.stage.key)) {
-      note(
-        `${look.name} has the work in hand, but it isn't on your team. Add it and connect it, then I'll pass this on.`,
-      );
-      return false;
-    }
-    if (!target.connected) {
-      note(
-        `${look.name} is on the team but not connected. Drag from my dot (or another bot's) to it, then I'll pass this on.`,
-      );
+    if (!agents.some((a) => a.connected && !a.custom)) {
+      note("Your team is empty, or no bot is connected to me. Wire the bots on the canvas, then I can hand them work.");
       return false;
     }
     try {
-      await api.sendMessage(
-        projectId,
-        target.stage.key,
-        text,
-        files.map((f) => f.file),
-      );
-      note(
-        `Passed your message${files.length ? ` and ${files.length} file${files.length === 1 ? "" : "s"}` : ""} to ${look.name}. It reports back here.`,
-      );
+      if (sentConfig.current !== teamConfig) {
+        await api.setTeam(projectId, JSON.parse(teamConfig));
+        sentConfig.current = teamConfig;
+      }
+      setLead(await api.tellLead(projectId, text || "Please look at the attached files.", files.map((f) => f.file)));
       refresh();
       return true;
     } catch (e) {
-      note(
-        `Couldn't pass that to ${look.name}: ${e instanceof Error ? e.message : "it didn't go through"}`,
-        "error",
-      );
+      note(`Couldn't reach the lead: ${e instanceof Error ? e.message : "it didn't go through"}`, "error");
       return false;
     }
   };
@@ -519,8 +545,10 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
     [byKey, projectId, refresh],
   );
 
-  // Bots set to approve automatically: the lead approves their finished work once.
+  // Bots set to approve automatically: the lead approves their finished work once. While the lead
+  // is running the team, it does that itself on the server.
   useEffect(() => {
+    if (leadBusy) return;
     for (const key of Object.keys(ready)) {
       const bot = byKey[key];
       if (!ready[key] || !bot || bot.state !== "your_turn" || !bot.connected)
@@ -533,7 +561,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
       autoTried.current.add(key);
       approve(key, true);
     }
-  }, [ready, byKey, prefs.approval, approve]);
+  }, [ready, byKey, prefs.approval, approve, leadBusy]);
 
   const copyId = () => {
     navigator.clipboard?.writeText(projectId).catch(() => undefined);
@@ -577,14 +605,16 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
   // "active" from the start, but it isn't asking anything until it's on the team.)
   const needsYou = bots.find((a) => a.state === "your_turn" && !a.custom && a.connected);
   const working = bots.filter((a) => a.state === "working");
-  const status = detail.active_run
+  const status = detail.active_run || leadBusy
     ? { label: "Working", tone: "blue" as const }
     : detail.stages.every((s) => s.status === "approved")
       ? { label: "Complete", tone: "green" as const }
-      : needsYou
+      : needsYou || lead?.state.status === "waiting_owner"
         ? { label: "Needs you", tone: "amber" as const }
         : connected.length
-          ? { label: "In progress", tone: "gray" as const }
+          ? Object.values(messages).some((list) => list.length) || detail.stages.some((s) => s.status === "approved")
+            ? { label: "In progress", tone: "gray" as const }
+            : { label: "Ready to start", tone: "blue" as const }
           : { label: "No team yet", tone: "gray" as const };
   const who = (key: string) =>
     key === LEAD
@@ -594,7 +624,26 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
           color: byKey[key]?.look.color ?? "#64748b",
         };
 
-  const banner = needsYou ? (
+  const leadAsks = lead?.state.status === "waiting_owner" && lead.state.question && lead.state.question !== "approve";
+  const banner = leadAsks ? (
+    <div className="flex max-w-[min(720px,90vw)] items-center gap-2.5 rounded-full border border-amber-200 bg-surface py-1 pl-3 pr-1 shadow-[0_12px_28px_-18px_rgba(14,27,44,0.45)]">
+      <span className="size-2 shrink-0 animate-pulse rounded-full bg-amber-500" aria-hidden />
+      <p className="min-w-0 truncate text-[13px]">
+        <span className="font-semibold">The lead needs you</span>
+        <span className="text-muted">
+          {lead.state.bot && byKey[lead.state.bot] ? ` for ${byKey[lead.state.bot].look.name}` : ""}:{" "}
+          {lead.state.question === "more" ? "a bot keeps asking for more." : lead.state.question}
+        </span>
+      </p>
+      <button
+        type="button"
+        onClick={openLead}
+        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 text-xs font-medium text-white hover:bg-ink/85"
+      >
+        <ChatCircleDots size={13} /> Reply
+      </button>
+    </div>
+  ) : needsYou ? (
     <div className="flex items-center gap-2.5 whitespace-nowrap rounded-full border border-amber-200 bg-surface py-1 pl-1 pr-1 shadow-[0_12px_28px_-18px_rgba(14,27,44,0.45)]">
       <OrbFace
         color={needsYou.look.color}
@@ -785,6 +834,9 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
             onDropItem={addItem}
             onAdd={() => setPicking(true)}
             onUsualTeam={() => update((p) => ({ ...p, canvas: usualTeam() }))}
+            mcp={prefs.mcp}
+            skills={prefs.skills ?? {}}
+            setKeys={setKeys}
           />
         ) : (
           <div className="h-full overflow-y-auto px-4 py-5 md:px-6">
@@ -838,6 +890,9 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
           onTeam={onTeam}
           messages={messages}
           notes={notes}
+          lead={lead}
+          mode={leadMode}
+          onMode={(mode) => update((p) => ({ ...p, leadMode: mode }))}
           ready={ready}
           approval={prefs.approval}
           onSend={send}
@@ -862,8 +917,21 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
           tab={open!.tab}
           onTab={(tab) => setOpen((o) => (o ? { ...o, tab } : o))}
           onClose={() => setOpen(null)}
+          actions={
+            <BotActions
+              agent={drawer}
+              onTeam={onTeam.has(drawer.stage.key)}
+              update={update}
+              onSave={() => saveToLibrary(drawer, prefs, detail.project.name)}
+              onRemove={() => {
+                removeFromTeam(drawer.stage.key);
+                setOpen(null);
+              }}
+            />
+          }
           settings={
             <BotSettings
+              projectId={projectId}
               agent={drawer}
               prefs={prefs}
               isApi={setup?.setup === "api_service"}
@@ -872,8 +940,7 @@ export default function TeamBoard({ projectId }: { projectId: string }) {
               detach={(h) => detach(drawer.stage.key, h)}
               who={who}
               onDisconnect={disconnect}
-              onRemove={() => removeFromTeam(drawer.stage.key)}
-              onSave={() => saveToLibrary(drawer, prefs, detail.project.name)}
+              setKeys={setKeys}
               onEdit={
                 drawer.custom
                   ? (change) => editBot(drawer.stage.key, change)

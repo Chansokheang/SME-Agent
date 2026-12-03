@@ -183,6 +183,9 @@ class RunManager:
     def __init__(self) -> None:
         self.handles: dict[str, RunHandle] = {}
         self._slots = asyncio.Semaphore(settings.max_concurrent_runs)
+        # One run at a time per Claude account: parallel runs on one account risk its usage limits
+        # (and the account itself). Runs on other accounts go ahead side by side.
+        self._accounts: dict[str, asyncio.Lock] = {}
 
     def get(self, run_id: str) -> RunHandle | None:
         return self.handles.get(run_id)
@@ -230,17 +233,20 @@ class RunManager:
                    pre=()) -> None:
         loop = asyncio.get_running_loop()
         result = RunResult(session_id=session_id)
-        if self._slots.locked():
+        try:
+            choice = await asyncio.to_thread(self._choose_account, handle.run_id)
+        except Exception:
+            choice = ("computer", "", None)
+        account_lock = self._accounts.setdefault(choice[0], asyncio.Lock())
+        if account_lock.locked():
+            handle.publish({"type": "queued", "reason": "account", "account": choice[1]})
+        elif self._slots.locked():
             handle.publish({"type": "queued"})
-        # Wait for a free slot, but let Stop end a run that is still waiting.
-        acquired = False
-        while not handle.stopped:
-            try:
-                await asyncio.wait_for(self._slots.acquire(), timeout=1)
-                acquired = True
-                break
-            except asyncio.TimeoutError:
-                continue
+        # Wait for the account, then a free slot, but let Stop end a run that is still waiting.
+        acquired = await self._wait(handle, account_lock)
+        if acquired and not await self._wait(handle, self._slots):
+            account_lock.release()
+            acquired = False
         if not acquired:
             result.is_error, result.error = True, "Stopped by the owner"
         else:
@@ -253,7 +259,7 @@ class RunManager:
                     try:
                         await asyncio.to_thread(
                             self._execute, loop, handle, pre_stage, pre_folder, pre_prompt, pre_result.session_id,
-                            False, pre_result, {},
+                            False, pre_result, {}, choice,
                         )
                     except Exception as exc:
                         pre_result.is_error, pre_result.error = True, str(exc)
@@ -263,7 +269,8 @@ class RunManager:
                         pass
                     handle.publish({"type": "message_start"})  # the main run's words start fresh
                 await asyncio.to_thread(
-                    self._execute, loop, handle, stage, workspace, prompt, session_id, resume, result, extra_env
+                    self._execute, loop, handle, stage, workspace, prompt, session_id, resume, result, extra_env,
+                    choice,
                 )
                 if resume and result.is_error and not handle.stopped and resume_lost(result.error):
                     # The conversation couldn't be picked up (e.g. another Claude account is in use now and
@@ -275,12 +282,13 @@ class RunManager:
                         + "\n\n" + prompt
                     await asyncio.to_thread(
                         self._execute, loop, handle, stage, workspace, retry_prompt, result.session_id, False, result,
-                        extra_env,
+                        extra_env, choice,
                     )
             except Exception as exc:  # spawn failures, missing CLI, etc.
                 result.is_error, result.error = True, str(exc)
             finally:
                 self._slots.release()
+                account_lock.release()
         try:
             await on_finish(handle, result)
         except Exception:
@@ -294,14 +302,38 @@ class RunManager:
             handle.finish()
 
     @staticmethod
-    def _use_account(run_id: str, env: dict[str, str]) -> None:
-        """Run on the Claude account the owner picked, and note it on the run."""
+    async def _wait(handle: RunHandle, lock) -> bool:
+        """Acquire `lock` (a Lock or Semaphore), giving up if Stop is pressed meanwhile."""
+        while not handle.stopped:
+            try:
+                await asyncio.wait_for(lock.acquire(), timeout=1)
+                return True
+            except asyncio.TimeoutError:
+                continue
+        return False
+
+    @staticmethod
+    def _choose_account(run_id: str) -> tuple[str, str, str | None]:
+        """The account this run's bot is set to (else the active one)."""
         from sqlmodel import Session
 
         from . import claude_accounts
         from .db import Run, engine
 
-        label = claude_accounts.run_env(env)
+        with Session(engine) as session:
+            run = session.get(Run, run_id)
+            bot_account = claude_accounts.account_for(run.project_id, run.stage_key) if run else None
+        return claude_accounts.for_run(bot_account)
+
+    @staticmethod
+    def _use_account(run_id: str, env: dict[str, str], choice=None) -> None:
+        """Run on the Claude account picked for it, and note it on the run."""
+        from sqlmodel import Session
+
+        from . import claude_accounts
+        from .db import Run, engine
+
+        label = claude_accounts.run_env(env, choice)
         try:
             with Session(engine) as session:
                 run = session.get(Run, run_id)
@@ -312,7 +344,8 @@ class RunManager:
         except Exception:
             pass  # noting it is best effort; the run itself goes ahead
 
-    def _execute(self, loop, handle, stage, workspace, prompt, session_id, resume, result, extra_env) -> None:
+    def _execute(self, loop, handle, stage, workspace, prompt, session_id, resume, result, extra_env,
+                 choice=None) -> None:
         env = child_env.without_gagesite({k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS})
         env["PIPELINE_STAGE"] = stage.key
         env.pop("GAGESITE_ROLE", None)
@@ -320,7 +353,7 @@ class RunManager:
             env["GAGESITE_ROLE"] = stage.role  # the end-of-turn check checks this role's work
         env.update(extra_env)
         env["GAGESITE_PYTHON"] = sys.executable  # has the browser the website self-test needs
-        self._use_account(handle.run_id, env)
+        self._use_account(handle.run_id, env, choice)
         # stderr goes to a temp file so a chatty stderr can never fill its pipe and stall stdout.
         stderr_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
         process = subprocess.Popen(

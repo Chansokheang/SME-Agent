@@ -51,7 +51,7 @@ export const AGENTS: Record<string, AgentLook> = {
   "02-database": { short: "Data", name: "Data architect", does: "designs the database", icon: Database, color: "#0f9fb0", soft: "#e4f7f9", turns: 30 },
   "03-design": { short: "Design", name: "UI designer", does: "designs every page", icon: PaintBrush, color: "#d9478f", soft: "#fdecf5", turns: 80 },
   "04-build": { short: "Build", name: "Build team", does: "builds the website", icon: Code, color: "#3466e0", soft: "#e9effd", turns: 250 },
-  "05-deploy": { short: "Deploy", name: "Release manager", does: "puts it online", icon: RocketLaunch, color: "#1c9b62", soft: "#e5f6ed", turns: 120 },
+  "05-deploy": { short: "Deploy", name: "Ship Bot", does: "puts it online", icon: RocketLaunch, color: "#1c9b62", soft: "#e5f6ed", turns: 120 },
 };
 
 export function lookFor(stage: StageInfo): AgentLook {
@@ -101,6 +101,15 @@ export interface Tool {
   /** On unless the owner turns it off. */
   on: boolean;
 }
+
+/** The tools a bot of your own (or a saved bot) can use, until it has a job in the pipeline. */
+export const CUSTOM_TOOLS: Tool[] = [
+  { id: "files", name: "Project files", does: "read the plan and the website", icon: FileText, required: true, on: true },
+  { id: "links", name: "Read your links", does: "open pages you paste in the chat", icon: Globe, on: true },
+  { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
+  { id: "photos", name: "Photo search", does: "openly licensed photos", icon: ImageSquare, on: false },
+  { id: "shots", name: "Screenshots", does: "check pages it works on", icon: Camera, on: false },
+];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
 export const TOOLS: Record<string, Tool[]> = {
@@ -210,7 +219,34 @@ export interface McpServer {
   transport: "http" | "sse" | "stdio";
   url?: string;
   command?: string;
+  /** Older copies: one project key. Read with mcpKeys(). */
   keyName?: string;
+  /** Names of the project keys that hold its tokens. The values themselves are never kept here. */
+  keys?: string[];
+  enabled: boolean;
+}
+
+/** The project keys an MCP server needs (names only). */
+export const mcpKeys = (s: McpServer): string[] => s.keys ?? (s.keyName ? [s.keyName] : []);
+
+/** Can the server be used: off, ready, or waiting for project keys that aren't set. */
+export function mcpState(s: McpServer, setKeys: Set<string> | null): { state: "off" | "ready" | "needs_key" | "unknown"; missing: string[] } {
+  if (!s.enabled) return { state: "off", missing: [] };
+  const need = mcpKeys(s);
+  if (!need.length) return { state: "ready", missing: [] };
+  if (!setKeys) return { state: "unknown", missing: [] };
+  const missing = need.filter((k) => !setKeys.has(k));
+  return { state: missing.length ? "needs_key" : "ready", missing };
+}
+
+/** A Claude Code skill a bot can use: a SKILL.md (its name, when to use it, and the steps). */
+export interface Skill {
+  id: string;
+  /** lower-case-with-dashes, as in the SKILL.md front matter. */
+  name: string;
+  description: string;
+  /** The whole SKILL.md, front matter included. */
+  body: string;
   enabled: boolean;
 }
 
@@ -231,10 +267,14 @@ export interface Prefs {
   needs: Record<string, string[]>;
   /** The MCP servers each bot connects to. */
   mcp: Record<string, McpServer[]>;
+  /** The skills installed on each bot. */
+  skills: Record<string, Skill[]>;
   /** The team as the owner laid it out: which bots are on it, where, and who hands work to whom. */
   canvas: Canvas | null;
   /** Whether a bot's finished work waits for the owner's approval (the default) or is approved by the lead. */
   approval: Record<string, Approval>;
+  /** How the lead runs the team: follow the wiring, decide itself, or both. */
+  leadMode?: "sequence" | "lead" | "both";
 }
 
 export type Approval = "ask" | "auto";
@@ -305,6 +345,7 @@ export const emptyPrefs = (): Prefs => ({
   detached: [],
   needs: {},
   mcp: {},
+  skills: {},
   canvas: null,
   approval: {},
 });

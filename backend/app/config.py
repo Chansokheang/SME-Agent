@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     local_folders: bool = False
     # Where a new project's folder is suggested when local folders are on.
     projects_root: Path = Path.home() / "Gagesite Projects"
+    # Docker on your own computer (compose.local.yml): the projects folder as the computer itself
+    # names it (e.g. C:\Users\me\Gagesite Projects), mounted at projects_root. Empty otherwise.
+    host_projects_root: str = ""
     database_url: str = f"sqlite:///{(REPO_ROOT / 'data' / 'app.db').as_posix()}"
 
     # Path to the claude CLI; found on PATH when empty.

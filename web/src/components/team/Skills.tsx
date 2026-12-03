@@ -1,0 +1,158 @@
+"use client";
+
+import { BookOpenText, Plus, Trash, UploadSimple } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
+import { btn } from "@/components/ui/table";
+import type { Skill } from "./agents";
+
+/** The front matter of a SKILL.md: its name and when to use it. */
+export function readSkill(text: string): { name: string; description: string; error?: string } {
+  const match = text.match(/^﻿?---\s*\r?\n([\s\S]*?)\r?\n---/);
+  if (!match) return { name: "", description: "", error: "A SKILL.md starts with front matter: ---, then name: and description:, then ---." };
+  const field = (key: string) => {
+    const line = match[1].match(new RegExp(`^${key}:\\s*(.*)$`, "m"));
+    return line ? line[1].trim().replace(/^["']|["']$/g, "") : "";
+  };
+  const name = field("name");
+  const description = field("description");
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name))
+    return { name, description, error: "Its name must be lower-case letters, digits and dashes (e.g. brand-voice)." };
+  if (!description) return { name, description, error: "Add a description: it tells the bot when to use the skill." };
+  return { name, description };
+}
+
+const TEMPLATE = `---
+name: brand-voice
+description: Use when writing any text for the website, so it sounds like the business.
+---
+
+# Brand voice
+
+- Warm and plain. Short sentences.
+- Prices in won, written like 12,000원.
+`;
+
+/**
+ * The skills installed on a bot: Claude Code skills (a SKILL.md each) it can pick up when the
+ * work calls for them. Added by pasting or uploading a SKILL.md.
+ */
+export default function Skills({ value, onChange }: { value: Skill[]; onChange: (skills: Skill[]) => void }) {
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const info = text.trim() ? readSkill(text) : null;
+  const taken = info && value.some((s) => s.name === info.name);
+
+  const add = () => {
+    if (!info || info.error || taken) return;
+    onChange([...value, { id: `skill-${Date.now().toString(36)}`, name: info.name, description: info.description, body: text.trim() + "\n", enabled: true }]);
+    setText("");
+    setAdding(false);
+  };
+
+  return (
+    <div className="space-y-3">
+      {value.length > 0 ? (
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {value.map((s) => (
+            <li key={s.id} className="px-3 py-2.5">
+              <div className="flex items-center gap-3">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">
+                  <BookOpenText size={15} />
+                </span>
+                <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
+                  <span className="block truncate font-mono text-[13px] font-medium">{s.name}</span>
+                  <span className="block truncate text-xs text-muted">{s.description}</span>
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={s.enabled}
+                  aria-label={`Use ${s.name}`}
+                  onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))}
+                  className={`relative h-5 w-8 shrink-0 rounded-full transition-colors ${s.enabled ? "bg-accent" : "bg-line-strong"}`}
+                >
+                  <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] ${s.enabled ? "left-[14px]" : "left-0.5"}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChange(value.filter((x) => x.id !== s.id))}
+                  aria-label={`Remove ${s.name}`}
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-danger-soft hover:text-danger"
+                >
+                  <Trash size={13} />
+                </button>
+              </div>
+              {open === s.id && (
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed text-muted">{s.body}</pre>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        !adding && <p className="text-[13px] text-muted">No skills on this bot yet.</p>
+      )}
+
+      {adding ? (
+        <div className="space-y-2.5 rounded-lg border border-line p-3">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={9}
+            spellCheck={false}
+            aria-label="SKILL.md"
+            placeholder={TEMPLATE}
+            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
+          />
+          {info?.error ? (
+            <p className="text-xs text-danger">{info.error}</p>
+          ) : taken ? (
+            <p className="text-xs text-danger">This bot already has a skill named {info?.name}.</p>
+          ) : info ? (
+            <p className="text-xs text-muted">
+              <span className="font-mono">{info.name}</span>: {info.description}
+            </p>
+          ) : (
+            <p className="text-[11px] text-faint">Paste a SKILL.md, or upload one. Its front matter needs a name and a description.</p>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" onClick={() => file.current?.click()} className={btn.ghost}>
+              <UploadSimple size={13} /> Upload SKILL.md
+            </button>
+            <input
+              ref={file}
+              type="file"
+              accept=".md,text/markdown,text/plain"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) setText(await f.text());
+                e.target.value = "";
+              }}
+            />
+            <span className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdding(false);
+                  setText("");
+                }}
+                className={btn.ghost}
+              >
+                Cancel
+              </button>
+              <button type="button" onClick={add} disabled={!info || Boolean(info.error) || Boolean(taken)} className={btn.primary}>
+                Add skill
+              </button>
+            </span>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className={btn.secondary}>
+          <Plus size={13} weight="bold" /> Add skill
+        </button>
+      )}
+    </div>
+  );
+}

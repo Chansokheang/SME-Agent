@@ -22,9 +22,9 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import access, api_server, build_team, chat_files, claude_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
+from . import access, api_server, build_team, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
-from .db import ApiServer, ClaudeAccount, DatabaseConnection, Deployment, GitHubConnection, Message, Project, Run, SourceDatabase, StageState, VercelConnection, engine, get_session, init_db, utcnow
+from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, Message, Project, Run, SourceDatabase, StageState, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
@@ -690,6 +690,160 @@ def remove_claude_account(account_id: str, session: Session = Depends(get_sessio
     return claude_accounts.overview(session)
 
 
+# ---------- which account each bot runs on ----------
+
+class ChooseBotAccount(BaseModel):
+    bot: str = PydanticField(min_length=1, max_length=64)
+    # A Claude account's id, "computer" (this computer's login), or None: the active account.
+    account_id: str | None = None
+
+
+@app.get("/api/projects/{project_id}/bot-accounts")
+def get_bot_accounts(project_id: str, session: Session = Depends(get_session)):
+    project = session.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    return {"accounts": claude_accounts.bot_accounts(project)}
+
+
+@app.put("/api/projects/{project_id}/bot-accounts")
+def choose_bot_account(project_id: str, body: ChooseBotAccount, session: Session = Depends(get_session)):
+    project = session.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    if body.account_id not in (None, "computer") and not session.get(ClaudeAccount, body.account_id):
+        raise HTTPException(404, "That account no longer exists")
+    accounts = claude_accounts.bot_accounts(project)
+    if body.account_id:
+        accounts[body.bot] = body.account_id
+    else:
+        accounts.pop(body.bot, None)
+    project.bot_accounts = json.dumps(accounts) if accounts else None
+    session.add(project)
+    session.commit()
+    return {"accounts": accounts}
+
+
+class EnhanceInstructions(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=120)
+    does: str = PydanticField(default="", max_length=300)
+    brief: str = PydanticField(min_length=3, max_length=4000)
+    bot: str = PydanticField(default="", max_length=64)
+
+
+@app.post("/api/projects/{project_id}/enhance-instructions")
+async def enhance_instructions(project_id: str, body: EnhanceInstructions, session: Session = Depends(get_session)):
+    """A bot's extra instructions written out from the owner's brief idea (a suggestion: the owner
+    keeps, edits or discards it)."""
+    project = session.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    account = claude_accounts.bot_accounts(project).get(body.bot) if body.bot else None
+    try:
+        text = await asyncio.to_thread(instruction_helper.enhance, body.name, body.does, body.brief,
+                                       project.name, account)
+    except instruction_helper.HelperError as exc:
+        raise HTTPException(502, str(exc))
+    return {"instructions": text}
+
+
+# ---------- the lead: the owner talks to it, it runs the team ----------
+
+class TeamBot(BaseModel):
+    key: str = PydanticField(min_length=1, max_length=64)
+    name: str = PydanticField(default="", max_length=120)
+    does: str = PydanticField(default="", max_length=300)
+    wave: int = 0  # its step in the wiring (1 = first after the lead); 0 = not connected
+    connected: bool = False
+    approval: Literal["ask", "auto"] = "ask"
+    notes: str = PydanticField(default="", max_length=8000)
+
+
+class TeamConfig(BaseModel):
+    mode: Literal["sequence", "lead", "both"] = "both"
+    bots: list[TeamBot] = PydanticField(default_factory=list, max_length=40)
+
+
+class LeadMessage(BaseModel):
+    content: str = PydanticField(min_length=1, max_length=8000)
+    # Files uploaded first with POST /chat-files: passed on with the lead's first handoff.
+    attachments: list[str] = PydanticField(default_factory=list, max_length=10)
+
+
+@app.put("/api/projects/{project_id}/team")
+def set_team(project_id: str, body: TeamConfig, session: Session = Depends(get_session)):
+    """The team as the owner wired it on the canvas, so the lead can run it."""
+    project = get_project(session, project_id)
+    project.team_config = body.model_dump_json()
+    session.add(project)
+    session.commit()
+    return lead.info(project_id)
+
+
+@app.get("/api/projects/{project_id}/lead")
+def get_lead(project_id: str, session: Session = Depends(get_session)):
+    get_project(session, project_id)
+    messages = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == lead.LEAD)
+                            .order_by(Message.id)).all()
+    return {**lead.info(project_id), "messages": messages}
+
+
+@app.post("/api/projects/{project_id}/lead/messages")
+async def tell_lead(project_id: str, body: LeadMessage, session: Session = Depends(get_session)):
+    project = get_project(session, project_id)
+    if project_keys.looks_secret(body.content):
+        raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent or saved. "
+                                 "Add keys under Keys instead: Gagesite keeps them encrypted.")
+    if lead.info(project_id).get("busy"):
+        raise HTTPException(409, "The lead is still working on your last message. It will report back here.")
+    if not project.team_config:
+        raise HTTPException(409, "Wire your team on the canvas first, so the lead knows who does what.")
+    attached = chat_files.describe(project_id, body.attachments)
+    lead.start(project_id, body.content.strip(), [a["file"] for a in attached], chat_files.dumps(attached))
+    return lead.info(project_id)
+
+
+# ---------- OpenAI accounts (headless: an API key, or the Codex CLI's login) ----------
+
+class AddOpenAIAccount(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=120)
+    key: str = PydanticField(min_length=1, max_length=2000)
+
+
+@app.get("/api/openai/accounts")
+def get_openai_accounts(session: Session = Depends(get_session)):
+    return openai_accounts.overview(session)
+
+
+@app.post("/api/openai/accounts")
+async def add_openai_account(body: AddOpenAIAccount, session: Session = Depends(get_session)):
+    name = body.name.strip()
+    found = openai_accounts.KEY.search("".join(body.key.split()))
+    if not name:
+        raise HTTPException(400, "Give the account a name, e.g. your email.")
+    if not found:
+        raise HTTPException(400, "That doesn't look like an OpenAI API key (it starts with sk-).")
+    key = found.group(0)
+    if any(a.name.lower() == name.lower() for a in session.exec(select(OpenAIAccount)).all()):
+        raise HTTPException(409, f"There is already an OpenAI account called {name}.")
+    problem = await asyncio.to_thread(openai_accounts.check_key, key)
+    if problem:
+        raise HTTPException(400, problem)
+    session.add(OpenAIAccount(name=name, encrypted_key=secrets_store.encrypt(key), hint=key[-4:]))
+    session.commit()
+    return openai_accounts.overview(session)
+
+
+@app.delete("/api/openai/accounts/{account_id}")
+def remove_openai_account(account_id: str, session: Session = Depends(get_session)):
+    account = session.get(OpenAIAccount, account_id)
+    if not account:
+        raise HTTPException(404, "That account no longer exists")
+    session.delete(account)
+    session.commit()
+    return openai_accounts.overview(session)
+
+
 @app.get("/api/stages")
 def list_stages():
     return [
@@ -948,8 +1102,8 @@ def local_info(name: str = ""):
     """Whether projects can live in folders on this computer, and the folder suggested for a new one."""
     if not settings.local_folders:
         return {"local_folders": False, "projects_root": None, "suggested": None}
-    return {"local_folders": True, "projects_root": str(settings.projects_root),
-            "suggested": str(workspace.suggest_folder(name.strip() or "project"))}
+    return {"local_folders": True, "projects_root": workspace.host_root_display() or str(settings.projects_root),
+            "suggested": workspace.outside(workspace.suggest_folder(name.strip() or "project"))}
 
 
 def require_local() -> None:
@@ -1017,7 +1171,7 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
             folder = workspace.check_folder(body.folder)
         except workspace.FolderError as e:
             raise HTTPException(400, str(e))
-    project = Project(name=name, folder=str(folder) if folder else None)
+    project = Project(name=name, folder=workspace.outside(folder) if folder else None)
     session.add(project)
     for stage in STAGES:
         session.add(StageState(
@@ -2171,7 +2325,15 @@ def choose_content(project_id: str, index: int, choice: ContentChoice, session: 
 
 
 @app.post("/api/projects/{project_id}/stages/{stage_key}/approve")
-def approve_stage(project_id: str, stage_key: str, session: Session = Depends(get_session)):
+async def approve_stage_route(project_id: str, stage_key: str, session: Session = Depends(get_session)):
+    """The owner approves a bot's work; the lead then hands the next part on (when it follows the wiring)."""
+    result = approve_stage(project_id, stage_key, session)
+    if not result.get("already"):
+        lead.after_owner_approved(project_id, stage_key)
+    return result
+
+
+def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
     get_project(session, project_id)
     implemented_stage(stage_key)
     # Approving twice (a second tab, or a page that hadn't refreshed yet) just confirms it.
@@ -3423,6 +3585,99 @@ def remove_key(project_id: str, name: str, session: Session = Depends(get_sessio
     project_keys.write_manifest(project_id)
     site_runner.previews.restart_if_running(project_id)
     return keys_info(project_id)
+
+
+# ---------- keys across every project (the dashboard's Keys page) ----------
+
+class SharedKeyValue(BaseModel):
+    value: str = PydanticField(default="", max_length=8000)
+    # The projects to set it in; None = every project that has this key.
+    projects: list[str] | None = None
+
+
+class SharedNewKey(NewKey):
+    projects: list[str] = PydanticField(min_length=1)
+
+
+def all_keys(session: Session) -> dict:
+    """Every key name used in any project: what it's for and, per project, whether it is set
+    (and its last 4 characters). Never a value."""
+    keys: dict[str, dict] = {}
+    projects = session.exec(select(Project).order_by(Project.created_at.desc())).all()
+    for project in projects:
+        try:
+            rows = project_keys.overview(project.id)
+        except Exception:
+            continue
+        for row in rows:
+            key = keys.setdefault(row["name"], {"name": row["name"], "purpose": row["purpose"], "secret": False,
+                                                "projects": []})
+            key["purpose"] = key["purpose"] or row["purpose"]
+            key["secret"] = key["secret"] or row["secret"]
+            key["projects"].append({"id": project.id, "name": project.name, "set": row["set"], "hint": row["hint"],
+                                    "source": row["source"]})
+    return {"keys": sorted(keys.values(), key=lambda k: k["name"]),
+            "projects": [{"id": p.id, "name": p.name} for p in projects]}
+
+
+def _projects_with(session: Session, name: str) -> list[str]:
+    return [p["id"] for k in all_keys(session)["keys"] if k["name"] == name for p in k["projects"]]
+
+
+def _after_key_change(project_id: str) -> None:
+    project_keys.write_manifest(project_id)
+    site_runner.previews.restart_if_running(project_id)
+
+
+@app.get("/api/keys")
+def list_all_keys(session: Session = Depends(get_session)):
+    return all_keys(session)
+
+
+@app.post("/api/keys")
+def add_shared_key(body: SharedNewKey, session: Session = Depends(get_session)):
+    """Add a key to several projects at once (with the same value, if one is given)."""
+    name = valid_key_name(body.name, body.secret)
+    if body.value.strip() and (problem := project_keys.value_problem(name, body.value)):
+        raise HTTPException(400, f"{name}: {problem}")
+    for project_id in body.projects:
+        get_project(session, project_id)
+    for project_id in body.projects:
+        if not any(k["name"] == name for k in project_keys.declared(project_id)):
+            project_keys.add_owner_key(project_id, name, body.purpose.strip(), body.secret)
+        if body.value.strip():
+            project_keys.save_values(project_id, {name: body.value})
+        _after_key_change(project_id)
+    return all_keys(session)
+
+
+@app.put("/api/keys/{name}")
+def set_shared_key(name: str, body: SharedKeyValue, session: Session = Depends(get_session)):
+    """Set (or clear, with an empty value) one key in every project that has it, or the ones listed."""
+    if body.value.strip() and (problem := project_keys.value_problem(name, body.value)):
+        raise HTTPException(400, f"{name}: {problem}")
+    have = _projects_with(session, name)
+    targets = body.projects if body.projects is not None else have
+    if not targets:
+        raise HTTPException(404, f"No project has a key called {name}.")
+    if any(project_id not in have for project_id in targets):
+        raise HTTPException(400, f"{name} isn't one of that project's keys. Add it there first.")
+    for project_id in targets:
+        project_keys.save_values(project_id, {name: body.value or None})
+        _after_key_change(project_id)
+    return all_keys(session)
+
+
+@app.delete("/api/keys/{name}")
+def remove_shared_key(name: str, project: str | None = None, session: Session = Depends(get_session)):
+    """Remove a key from one project (?project=) or from all of them: its value is cleared, and a key
+    the owner added is removed (keys the website's code needs stay listed, empty)."""
+    have = _projects_with(session, name)
+    for project_id in [p for p in ([project] if project else have) if p in have]:
+        project_keys.save_values(project_id, {name: None})
+        project_keys.remove_owner_key(project_id, name)
+        _after_key_change(project_id)
+    return all_keys(session)
 
 
 class OwnerAccount(BaseModel):

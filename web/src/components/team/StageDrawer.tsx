@@ -107,6 +107,7 @@ export default function StageDrawer({
   tab,
   onTab,
   settings,
+  actions,
   onClose,
 }: {
   projectId: string;
@@ -114,6 +115,8 @@ export default function StageDrawer({
   tab: DrawerTab;
   onTab: (tab: DrawerTab) => void;
   settings: React.ReactNode;
+  /** The bot's actions (save to Bots, reset, take off the team), in the header. */
+  actions?: React.ReactNode;
   onClose: () => void;
 }) {
   const { look, stage } = agent;
@@ -128,6 +131,7 @@ export default function StageDrawer({
       title={look.name}
       chip={<StateChip state={agent.state} color={look.color} />}
       subtitle={`${agent.custom ? look.does : stage.title} · reports to the Gagesite lead`}
+      actions={actions}
       tabs={
         <>
           {hasChat && <DrawerTabButton active={shown === "chat"} onClick={() => onTab("chat")} icon={<ChatCircleDots size={15} />} label="Chat" />}

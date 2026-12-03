@@ -19,10 +19,12 @@ import StageLayout from "@/components/stage/StageLayout";
 import {
   api,
   type ChatFile,
+  type LeadInfo,
+  type LeadMode,
   type Message,
   type ProjectDetail,
 } from "@/lib/api";
-import { type AgentView, joinNames, STATE_LABEL } from "./agents";
+import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
 import { OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
 
@@ -66,9 +68,20 @@ interface Item {
   to?: AgentView;
   text: string;
   tone?: "error";
+  /** The lead's lines: a handoff to a bot, or a question for the owner. */
+  kind?: "to_bot" | "from_bot" | "ask";
+  bot?: AgentView;
+  /** The bot's name when it isn't on the canvas any more. */
+  botName?: string;
 }
 
-const time = (iso: string) =>
+const MODES: { id: LeadMode; label: string; note: string }[] = [
+  { id: "sequence", label: "Follow the wiring", note: "Your messages go to the bot whose turn it is. Finished work moves along the lines you drew." },
+  { id: "lead", label: "Lead decides", note: "The lead answers you itself or briefs the bot that should do it, and decides when to move on." },
+  { id: "both", label: "Both", note: "The lead routes your messages to the right bot, and finished work moves along the wiring." },
+];
+
+const time =(iso: string) =>
   new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`).getTime();
 const clip = (text: string, max = 240) => {
   const flat = text
@@ -108,6 +121,10 @@ interface LeadProps {
   onTeam: Set<string>;
   messages: Record<string, Message[]>;
   notes: LeadNote[];
+  /** The lead on the server: its chat and what it's doing. */
+  lead: LeadInfo | null;
+  mode: LeadMode;
+  onMode: (mode: LeadMode) => void;
   /** Bots whose work is ready for approval. */
   ready: Record<string, boolean>;
   approval: Record<string, "ask" | "auto">;
@@ -125,10 +142,10 @@ interface LeadProps {
  * reports), the team on the right (who's working, who waits for you, what's ready to approve).
  */
 export default function LeadConsole(props: LeadProps) {
-  const { agents, onTeam, onClose } = props;
+  const { agents, onTeam, onClose, lead } = props;
   const team = agents.filter((a) => onTeam.has(a.stage.key));
   const working = agents.filter((a) => a.state === "working");
-  const needsYou = agents.filter((a) => a.state === "your_turn" && !a.custom);
+  const needsYou = lead?.state.status === "waiting_owner" ? [lead] : agents.filter((a) => a.state === "your_turn" && !a.custom && props.ready[a.stage.key]);
   const done = team.filter(
     (a) => a.state === "done" || a.state === "skipped",
   ).length;
@@ -179,7 +196,8 @@ export default function LeadConsole(props: LeadProps) {
         panel={<TeamPanel {...props} />}
         panelLabel="Team"
         panelIcon={UsersThree}
-        chatBusy={working.length > 0}
+        chatBusy={working.length > 0 || Boolean(lead?.busy)}
+        startPanelClosed
       />
     </DrawerShell>
   );
@@ -194,6 +212,9 @@ function LeadChat({
   onTeam,
   messages,
   notes,
+  lead,
+  mode,
+  onMode,
   ready,
   approval,
   onSend,
@@ -225,10 +246,33 @@ function LeadChat({
         text: `Hi, I'm the Gagesite lead for ${detail.project.name}. Tell me about your business. I hand each part to the bots you connected, keep an eye on all of them, and bring you what needs you.`,
       },
     ];
+    // The lead's own chat (server): the owner, the lead, and what passed between it and the bots.
+    const leadMessages = lead?.messages ?? [];
+    const since = leadMessages.length ? time(leadMessages[0].created_at) : Infinity;
+    for (const m of leadMessages) {
+      let kind = "note";
+      let botKey: string | null = null;
+      try {
+        const step = JSON.parse(m.steps ?? "[]")[0] ?? {};
+        kind = step.kind ?? "note";
+        botKey = step.bot ?? null;
+      } catch {
+        /* an older line: shown as the lead's */
+      }
+      const bot = botKey ? byKey[botKey] : undefined;
+      const botName = botKey ? (bot?.look.name ?? AGENTS[botKey]?.name ?? "a bot") : undefined;
+      const at = time(m.created_at);
+      if (m.role === "user") list.push({ id: `l${m.id}`, at, who: "you", text: m.content });
+      else if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, text: clip(m.content, 420) });
+      else if (kind === "to_bot" || kind === "from_bot")
+        list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: clip(m.content, 360) });
+      else list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" ? "ask" : undefined, bot, botName, text: m.content });
+    }
     for (const agent of agents) {
       const key = agent.stage.key;
       if (agent.custom) continue;
-      const thread = messages[key] ?? [];
+      // A bot's own chat before the lead ran the team (after that, the lead's chat has it).
+      const thread = (messages[key] ?? []).filter((m) => time(m.created_at) < since);
       if (thread.length) {
         const waited = agent.needs.map(name);
         list.push({
@@ -277,13 +321,15 @@ function LeadChat({
         tone: n.tone,
       });
     return list.sort((a, b) => a.at - b.at);
-  }, [agents, messages, notes, detail, byKey]);
+  }, [agents, messages, notes, detail, byKey, lead]);
 
   const shown = all ? items : items.slice(-30);
   const team = agents.filter((a) => onTeam.has(a.stage.key));
   const working = agents.filter((a) => a.state === "working");
-  const needsYou = agents.filter((a) => a.state === "your_turn" && !a.custom);
-  const routed = needsYou[0] ?? working[0];
+  // The lead asks for replies itself; what's left for these cards is work ready to approve.
+  const needsYou = agents.filter((a) => a.state === "your_turn" && !a.custom && (ready[a.stage.key] || !onTeam.has(a.stage.key)));
+  const thinking = lead?.busy && lead.state.status === "thinking";
+  const modeNote = MODES.find((m) => m.id === mode)?.note;
   const uploading = pending.some((p) => p.state === "uploading");
   const files = pending
     .filter((p) => p.state === "ready" && p.file)
@@ -360,13 +406,31 @@ function LeadChat({
       className="relative flex h-full min-h-0 flex-col bg-canvas"
       aria-label="Conversation with the Gagesite lead"
     >
-      <header className="px-6 pb-2 pt-5">
-        <h1 className="font-display text-xl font-bold tracking-tight">
-          Talk to the lead
-        </h1>
-        <p className="truncate text-[13px] text-muted">
-          Tell it what you need. It hands the work to the bots you connected.
-        </p>
+      <header className="mx-auto w-full max-w-[728px] px-6 pb-2 pt-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-xl font-bold tracking-tight">Talk to the lead</h1>
+            <p className="text-[13px] text-muted">
+              Tell it what you need. It runs the bots and comes to you only when it must.
+            </p>
+          </div>
+          <div className="flex h-8 items-center gap-0.5 rounded-md border border-line bg-surface p-0.5" role="radiogroup" aria-label="How the lead works">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={mode === m.id}
+                title={m.note}
+                onClick={() => onMode(m.id)}
+                className={`h-full rounded px-2.5 text-xs transition ${mode === m.id ? "bg-surface-2 font-medium text-ink" : "text-muted hover:text-ink"}`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {modeNote && <p className="mt-1.5 text-[11px] text-faint">{modeNote}</p>}
       </header>
 
       <div
@@ -388,6 +452,15 @@ function LeadChat({
             <FeedItem key={item.id} item={item} onOpenChat={onOpenChat} />
           ))}
 
+          {thinking && (
+            <div className="flex items-center gap-3 text-sm text-muted" style={{ animation: "rise-in 260ms ease-out" }}>
+              <Avatar />
+              <span className="flex items-center gap-2">
+                The lead is deciding what to do next
+                <CircleNotch size={13} className="animate-spin" />
+              </span>
+            </div>
+          )}
           {working.map((a) => (
             <div
               key={`w-${a.stage.key}`}
@@ -637,14 +710,16 @@ function LeadChat({
                   }}
                 />
                 <span className="hidden truncate text-xs text-faint sm:inline">
-                  {routed
-                    ? `Goes to ${routed.look.name}, through the lead`
-                    : "Enter to send, Shift + Enter for a new line"}
+                  {lead?.busy
+                    ? "The lead is working on your last message"
+                    : lead?.state.status === "waiting_owner" && lead.state.bot && byKey[lead.state.bot]
+                      ? `Your answer goes to ${byKey[lead.state.bot].look.name}, through the lead`
+                      : "Enter to send, Shift + Enter for a new line"}
                 </span>
               </div>
               <button
                 disabled={
-                  (!text.trim() && !files.length) || sending || uploading
+                  (!text.trim() && !files.length) || sending || uploading || Boolean(lead?.busy)
                 }
                 aria-label="Send message"
                 className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white transition hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong"
@@ -864,7 +939,37 @@ function FeedItem({
       </div>
     );
   }
+  if (who === "lead" && (item.kind === "to_bot" || item.kind === "from_bot")) {
+    // The lead handing work to a bot (or a bot off the canvas answering): a quiet line, so the owner sees who's doing what.
+    const name = (
+      <span className="font-semibold" style={{ color: item.bot?.look.color }}>
+        {item.botName ?? "a bot"}
+      </span>
+    );
+    return (
+      <div className="flex gap-3 pl-11" style={{ animation: "rise-in 260ms ease-out" }}>
+        <div className="min-w-0 flex-1 border-l-2 pl-3" style={{ borderColor: item.bot?.look.color ?? "var(--color-line)" }}>
+          <p className="mb-0.5 text-[11px] text-faint">
+            {item.kind === "to_bot" ? <>Lead to {name}</> : <>{name} to the lead</>} · {stamp(item.at)}
+          </p>
+          <p className="text-[13px] leading-relaxed text-muted">{item.text}</p>
+        </div>
+      </div>
+    );
+  }
   if (who === "lead") {
+    if (item.kind === "ask")
+      return (
+        <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
+          <Avatar />
+          <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+            <p className="mb-0.5 text-[11px] font-medium text-amber-700">
+              The lead needs you{item.bot ? ` · for ${item.bot.look.name}` : ""} · {stamp(item.at)}
+            </p>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{item.text}</p>
+          </div>
+        </div>
+      );
     return (
       <div
         className="flex gap-3"

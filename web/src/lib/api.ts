@@ -819,7 +819,8 @@ export interface DesignComponent {
 
 /** Events streamed from a `claude -p` run (see backend/app/runner.py). */
 export type RunEvent =
-  | { type: "queued" | "started" | "message_start" }
+  | { type: "queued"; reason?: "account"; account?: string }
+  | { type: "started" | "message_start" }
   | { type: "init"; session_id: string; model: string }
   | { type: "text_delta"; text: string }
   | { type: "tool_use"; name: string; summary: string }
@@ -866,6 +867,62 @@ export interface ClaudeAccounts {
   active_id: string | null;
   computer: { logged_in: boolean; email: string | null; plan: string | null };
   accounts: ClaudeAccount[];
+}
+
+/** OpenAI accounts, added headlessly: an API key (kept encrypted on the server), or the Codex CLI's login. */
+export interface OpenAIAccount {
+  id: string;
+  name: string;
+  hint: string;
+  created_at: string | null;
+}
+export interface OpenAIAccounts {
+  computer: { installed: boolean; logged_in: boolean; detail: string | null };
+  accounts: OpenAIAccount[];
+}
+
+/** How the lead runs the team: follow the wiring, decide itself, or route messages and follow the wiring. */
+export type LeadMode = "sequence" | "lead" | "both";
+
+/** One bot as the owner wired it, sent to the server so the lead can run the team. */
+export interface TeamBotConfig {
+  key: string;
+  name: string;
+  does: string;
+  wave: number;
+  connected: boolean;
+  approval: "ask" | "auto";
+  notes: string;
+}
+
+/** The lead: its chat (owner, lead, and what passed between the lead and the bots) and what it's doing. */
+export interface LeadInfo {
+  config: { mode: LeadMode; bots: TeamBotConfig[] };
+  state: {
+    status: "idle" | "thinking" | "working" | "waiting_owner";
+    bot: string | null;
+    question: string | null;
+    detail: string | null;
+  };
+  busy: boolean;
+  messages?: Message[];
+}
+
+/** Which Claude account each bot runs on: bot key -> account id, or "computer". Missing: the active account. */
+export interface BotAccounts {
+  accounts: Record<string, string>;
+}
+
+/** A key used in one or more projects (the dashboard's Keys page). Never a value: only set or not, and a hint. */
+export interface SharedKey {
+  name: string;
+  purpose: string;
+  secret: boolean;
+  projects: { id: string; name: string; set: boolean; hint: string; source: "owner" | "online" }[];
+}
+export interface SharedKeys {
+  keys: SharedKey[];
+  projects: { id: string; name: string }[];
 }
 
 /** Stage 1's workflow flowchart (docs/01-flowchart.json), made by Gagesite once the requirements are in. */
@@ -1931,6 +1988,42 @@ export const api = {
     }),
   removeClaudeAccount: (id: string) =>
     request<ClaudeAccounts>(`/api/claude/accounts/${id}`, { method: "DELETE" }),
+  getOpenAIAccounts: () => request<OpenAIAccounts>("/api/openai/accounts"),
+  addOpenAIAccount: (name: string, key: string) =>
+    request<OpenAIAccounts>("/api/openai/accounts", { method: "POST", body: JSON.stringify({ name, key }) }),
+  removeOpenAIAccount: (id: string) => request<OpenAIAccounts>(`/api/openai/accounts/${id}`, { method: "DELETE" }),
+  getLead: (id: string) => request<LeadInfo>(`/api/projects/${id}/lead`),
+  tellLead: (id: string, content: string, attachments: string[] = []) =>
+    request<LeadInfo>(`/api/projects/${id}/lead/messages`, {
+      method: "POST",
+      body: JSON.stringify({ content, attachments }),
+    }),
+  setTeam: (id: string, team: { mode: LeadMode; bots: TeamBotConfig[] }) =>
+    request<LeadInfo>(`/api/projects/${id}/team`, { method: "PUT", body: JSON.stringify(team) }),
+  getBotAccounts: (id: string) => request<BotAccounts>(`/api/projects/${id}/bot-accounts`),
+  setBotAccount: (id: string, bot: string, accountId: string | null) =>
+    request<BotAccounts>(`/api/projects/${id}/bot-accounts`, {
+      method: "PUT",
+      body: JSON.stringify({ bot, account_id: accountId }),
+    }),
+  enhanceInstructions: (id: string, body: { name: string; does: string; brief: string; bot: string }) =>
+    request<{ instructions: string }>(`/api/projects/${id}/enhance-instructions`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getAllKeys: () => request<SharedKeys>("/api/keys"),
+  addSharedKey: (key: { name: string; purpose: string; secret: boolean; value: string; projects: string[] }) =>
+    request<SharedKeys>("/api/keys", { method: "POST", body: JSON.stringify(key) }),
+  setSharedKey: (name: string, value: string, projects?: string[]) =>
+    request<SharedKeys>(`/api/keys/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify({ value, projects: projects ?? null }),
+    }),
+  removeSharedKey: (name: string, project?: string) =>
+    request<SharedKeys>(
+      `/api/keys/${encodeURIComponent(name)}${project ? `?project=${encodeURIComponent(project)}` : ""}`,
+      { method: "DELETE" },
+    ),
   getFlowchart: (id: string) =>
     request<FlowchartInfo>(`/api/projects/${id}/scope/flowchart`),
   generateFlowchart: (id: string) =>

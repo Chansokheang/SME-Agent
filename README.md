@@ -74,8 +74,28 @@ cd web && npm install && npm run dev
 Open http://localhost:3000. The backend uses port 8001 because VS Code often holds 8000.
 Website previews use ports 3100-3119, and their APIs use 4100-4119.
 
-The Claude account is chosen at the top right of the app. "This computer's login" is your
-`claude` sign-in. You can also add accounts with a token from `claude setup-token`.
+Claude and OpenAI accounts are in **Settings** (sidebar). "This computer's login" is your
+`claude` sign-in. You can also add accounts with a token from `claude setup-token`, and pick
+an account per bot in its settings. Each account runs one job at a time.
+
+## Run everything with Docker on your computer
+Needs only Docker Desktop (or Docker on Linux). One command starts the backend and the web app:
+
+```bash
+docker compose -f compose.local.yml up -d --build
+```
+Open http://localhost:3000. Stop it with `docker compose -f compose.local.yml down`.
+
+- Stop Gagesite first if it runs outside Docker: both use ports 3000 and 8001.
+- It uses the same `data/` and `workspaces/` folders, so your projects, accounts and keys are there.
+  Project folders you pick live in `~/Gagesite Projects` (set `GAGESITE_PROJECTS` in `.env` to change it).
+- Claude: put `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) in `.env`, or add accounts in Settings.
+  The container has no other Claude login.
+- A project previewed outside Docker before has packages built for Windows: delete its
+  `node_modules` folder once and Gagesite installs them again for Linux.
+- Project folders inside `~/Gagesite Projects` work both in and outside Docker. A folder picked
+  elsewhere (e.g. `D:\Work\shop`) only opens when Gagesite runs outside Docker.
+- "Choose a folder" opens no window in Docker: type the folder name instead.
 
 ## Run with Docker (server)
 See [docs/DEPLOY.md](docs/DEPLOY.md). In short:

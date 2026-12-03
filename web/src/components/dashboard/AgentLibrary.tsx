@@ -1,11 +1,10 @@
 "use client";
 
-import { Copy, PencilSimple, Plug, Plus, Trash, X } from "@phosphor-icons/react";
+import { Copy, PencilSimple, Plus, Trash, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell, { PageHeader } from "@/components/shell/AppShell";
-import { AGENT_COLORS, AGENT_ICONS, AGENTS, type Model, STAGE_ICON } from "@/components/team/agents";
+import { AGENT_COLORS, AGENT_ICONS, AGENTS, CUSTOM_TOOLS, STAGE_ICON } from "@/components/team/agents";
 import { addToLibrary, LIBRARY_EVENT, libraryUsage, loadLibrary, removeFromLibrary, type SavedAgent, updateInLibrary } from "@/components/team/library";
-import McpServers from "@/components/team/McpServers";
 import NewAgentDialog from "@/components/team/NewAgentDialog";
 import { OrbFace } from "@/components/team/Orb";
 import {
@@ -36,7 +35,7 @@ interface BotRow {
 const BUILT_IN: BotRow[] = Object.entries(AGENTS).map(([key, look]) => ({
   id: key,
   builtIn: true,
-  bot: { id: key, name: look.name, does: look.does, color: look.color, icon: STAGE_ICON[key] ?? "sparkle", model: "opus", savedAt: "" },
+  bot: { id: key, name: look.name, does: look.does, color: look.color, icon: STAGE_ICON[key] ?? "sparkle", savedAt: "" },
 }));
 
 /**
@@ -130,10 +129,10 @@ export default function AgentLibrary() {
                     Type
                   </th>
                   <th scope="col" className={thClass}>
-                    Model
+                    Instructions
                   </th>
                   <th scope="col" className={thClass}>
-                    MCP
+                    Tools
                   </th>
                   <th scope="col" className={thClass}>
                     Source
@@ -149,7 +148,7 @@ export default function AgentLibrary() {
                   const { bot, builtIn } = row;
                   const Icon = AGENT_ICONS[bot.icon] ?? AGENT_ICONS.sparkle;
                   const used = usage[bot.id] ?? 0;
-                  const mcp = (bot.mcp ?? []).filter((m) => m.enabled).length;
+                  const tools = CUSTOM_TOOLS.filter((t) => t.required || (bot.tools?.[t.id] ?? t.on));
                   return (
                     <tr key={row.id} onClick={() => setEditing(row)} className="cursor-pointer transition-colors hover:bg-surface-2/50">
                       <td className={tdClass}>
@@ -162,15 +161,11 @@ export default function AgentLibrary() {
                         </div>
                       </td>
                       <td className={tdClass}>{builtIn ? <Badge tone="blue">Built-in</Badge> : <Badge tone="gray">Custom</Badge>}</td>
-                      <td className={`${tdClass} font-mono text-xs capitalize text-muted`}>{bot.model ?? "opus"}</td>
-                      <td className={`${tdClass} text-xs text-muted`}>
-                        {mcp ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Plug size={12} /> {mcp} server{mcp === 1 ? "" : "s"}
-                          </span>
-                        ) : (
-                          <span className="text-faint">—</span>
-                        )}
+                      <td className={`${tdClass} max-w-[240px] truncate text-xs text-muted`} title={bot.notes}>
+                        {builtIn ? <span className="text-faint">Gagesite&apos;s own</span> : bot.notes?.trim() ? firstLine(bot.notes) : <span className="text-faint">—</span>}
+                      </td>
+                      <td className={`${tdClass} truncate text-xs text-muted`}>
+                        {builtIn ? <span className="text-faint">Per project</span> : tools.map((t) => t.name).join(", ")}
                       </td>
                       <td className={`${tdClass} truncate text-muted`}>{builtIn ? "Gagesite" : (bot.from ?? "Made here")}</td>
                       <td className={`${tdClass} text-right tabular-nums text-muted`}>
@@ -234,16 +229,12 @@ export default function AgentLibrary() {
   );
 }
 
-const MODELS: { id: Model; name: string }[] = [
-  { id: "opus", name: "Opus" },
-  { id: "sonnet", name: "Sonnet" },
-  { id: "haiku", name: "Haiku" },
-];
+const firstLine = (text: string) => text.trim().split(/\r?\n/)[0];
 
 const field =
   "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15";
 
-/** One bot on its own: who it is, its model and instructions, and the MCP servers it can use. */
+/** One saved bot: who it is, its instructions and its tools. Everything else is set per project. */
 function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
   const { bot, builtIn } = row;
   const Icon = AGENT_ICONS[bot.icon] ?? AGENT_ICONS.sparkle;
@@ -277,8 +268,8 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
           {builtIn ? (
             <p className="rounded-md bg-surface-2 px-3 py-2.5 text-[13px] leading-relaxed text-muted">
-              A built-in bot is on every new project. Change its model, tools and MCP servers per project, in that project&apos;s bot settings, or
-              duplicate it to make a bot of your own.
+              A built-in bot is on every new project. Change its instructions, tools, skills and MCP servers per project, in that project&apos;s
+              bot settings, or duplicate it to make a bot of your own.
             </p>
           ) : (
             <>
@@ -317,24 +308,6 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
                 </div>
               </Group>
 
-              <Group title="Model">
-                <div className="grid grid-cols-3 gap-1.5">
-                  {MODELS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => save({ model: m.id })}
-                      aria-pressed={(bot.model ?? "opus") === m.id}
-                      className={`h-8 rounded-md border text-[13px] transition ${
-                        (bot.model ?? "opus") === m.id ? "border-accent bg-accent-soft font-medium text-accent-ink" : "border-line text-muted hover:text-ink"
-                      }`}
-                    >
-                      {m.name}
-                    </button>
-                  ))}
-                </div>
-              </Group>
-
               <Group title="Instructions">
                 <textarea
                   value={bot.notes ?? ""}
@@ -344,18 +317,47 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
                   className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[13px] outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
                 />
               </Group>
+
+              <Group title="Tools">
+                <ul className="divide-y divide-line rounded-md border border-line">
+                  {CUSTOM_TOOLS.map((t) => {
+                    const on = t.required || (bot.tools?.[t.id] ?? t.on);
+                    return (
+                      <li key={t.id} className="flex items-center gap-2.5 px-3 py-2">
+                        <t.icon size={14} className="shrink-0 text-muted" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] font-medium">{t.name}</span>
+                          <span className="block text-[11px] text-muted">{t.does}</span>
+                        </span>
+                        {t.required ? (
+                          <span className="text-[11px] text-faint">Needed</span>
+                        ) : (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={on}
+                            aria-label={t.name}
+                            onClick={() => save({ tools: { ...(bot.tools ?? {}), [t.id]: !on } })}
+                            className={`relative h-5 w-8 shrink-0 rounded-full transition-colors ${on ? "bg-accent" : "bg-line-strong"}`}
+                          >
+                            <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] ${on ? "left-[14px]" : "left-0.5"}`} />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Group>
             </>
           )}
 
-          <Group title="MCP servers">
-            {builtIn ? (
-              <p className="text-[13px] text-muted">Set per project, in the bot&apos;s settings on the project page.</p>
-            ) : (
-              <McpServers value={bot.mcp ?? []} onChange={(mcp) => save({ mcp })} />
-            )}
-          </Group>
         </div>
-        {!builtIn && <footer className="border-t border-line px-5 py-3 text-xs text-faint">Changes save as you type. Projects that already use this bot keep their copy.</footer>}
+        {!builtIn && (
+          <footer className="border-t border-line px-5 py-3 text-xs text-faint">
+            A saved bot keeps its instructions and tools. Model, skills, MCP servers and its account are set in each project. Changes save as you type;
+            projects that already use this bot keep their copy.
+          </footer>
+        )}
       </aside>
     </div>
   );

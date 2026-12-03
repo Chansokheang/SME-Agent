@@ -17,6 +17,7 @@ export default function StageLayout({
   wide,
   chatBusy,
   startOnPanel,
+  startPanelClosed,
 }: {
   chat: React.ReactNode;
   panel: React.ReactNode;
@@ -28,12 +29,14 @@ export default function StageLayout({
   chatBusy?: boolean;
   /** The panel holds the stage's starting step: phones open on it; on desktop its folded rail is highlighted. */
   startOnPanel?: boolean;
+  /** Open with the panel folded away (the chat gets the full width until it's opened). */
+  startPanelClosed?: boolean;
 }) {
   const [pane, setPane] = useState<"chat" | "panel">(startOnPanel ? "panel" : "chat");
   const [chatFolded, setCollapsed] = usePersistentFlag("sme-builder:chat-collapsed");
   // The right side (preview, design, plan...) is open on every page by default, next to the chat.
   // The owner can fold it away with its handle (or Ctrl/Cmd + /) to give the chat the full width.
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(!startPanelClosed);
   const panelHidden = !panelOpen;
   // Never both: with the panel closed, the chat always shows.
   const collapsed = chatFolded && !panelHidden;
@@ -118,8 +121,8 @@ export default function StageLayout({
       <div
         className={`relative min-h-0 flex-1 ${pane === "chat" ? "block" : "hidden"} ${collapsed ? "lg:hidden" : "lg:block"}`}
       >
-        {/* With the panel folded away the chat keeps a readable width in the middle of the screen. */}
-        <div className={`h-full ${panelHidden ? "lg:mx-auto lg:max-w-4xl" : ""}`}>{chat}</div>
+        {/* Full width, so its scrollbar sits at the edge; the chat centres its own text column. */}
+        <div className="h-full">{chat}</div>
       </div>
       {/* The panel fills its column, whatever width its own content would take. */}
       <div

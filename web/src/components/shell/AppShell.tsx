@@ -1,11 +1,10 @@
 "use client";
 
-import { Folders, House, List, Sparkle, X, type Icon } from "@phosphor-icons/react";
+import { Folders, GearSix, House, Key, List, Sparkle, X, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import BrandMark from "@/components/BrandMark";
-import ClaudeAccountMenu from "@/components/home/ClaudeAccountMenu";
 import { api, type Project } from "@/lib/api";
 
 /** Recent projects, shared by every page of the console so the sidebar doesn't flicker. */
@@ -81,6 +80,7 @@ function SidebarBody() {
       <nav className="space-y-0.5 px-2" aria-label="Console">
         <NavLink href="/projects" icon={Folders} label="Projects" active={pathname === "/projects" || inProject} />
         <NavLink href="/bots" icon={Sparkle} label="Bots" active={pathname === "/bots"} />
+        <NavLink href="/keys" icon={Key} label="Keys" active={pathname === "/keys"} />
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2">
@@ -119,7 +119,7 @@ function SidebarBody() {
 
       <div className="space-y-1 border-t border-line p-2">
         <NavLink href="/" icon={House} label="Gagesite home" active={false} />
-        <ClaudeAccountMenu placement="sidebar" />
+        <NavLink href="/settings" icon={GearSix} label="Settings" active={pathname === "/settings"} />
       </div>
     </div>
   );
