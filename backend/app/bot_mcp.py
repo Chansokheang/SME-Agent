@@ -1,9 +1,10 @@
-"""The MCP servers the owner connected to a bot, in its settings on the team view (view "mcp"):
-any service the bot can reach, a well-known one (Notion, Linear, Supabase...) or their own.
+"""The services (MCP servers) a bot can reach: the connectors the owner attached to it in its
+settings (team view "connectors"; the connectors themselves are set up on the Connectors page, see
+connectors.py), plus any server an older team still keeps on the bot (view "mcp").
 
 A server is either remote (HTTP or SSE, by its URL) or local (a command started on this computer).
-Tokens are never kept with the team: a server names the project keys that hold them, and their
-values reach the run as environment variables only. The config the bot gets refers to them as
+Tokens are never kept with the team: a server names the keys that hold them (kept with the connector,
+or else the project's keys), and their values reach the run as environment variables only. The config the bot gets refers to them as
 ${NAME}, so no token is written to a file or shown in a prompt:
 - local servers get each key in their environment;
 - remote servers send the first key as "Authorization: Bearer <value>" (the usual way), and any
@@ -14,7 +15,7 @@ import dataclasses
 import json
 import re
 
-from . import project_keys
+from . import connectors, project_keys
 from .db import Project
 
 NAME = re.compile(r"[^A-Za-z0-9_-]+")
@@ -27,9 +28,18 @@ def _view(project: Project | None) -> dict:
 
 
 def servers(project: Project | None, key: str) -> list[dict]:
-    """The bot's servers that are switched on and complete."""
-    found = (_view(project).get("mcp") or {}).get(key)
+    """The bot's servers that are switched on and complete. "keys" are the ones that come from the
+    project's keys (a connector's own are in "all_keys" too), so a check against the project's keys
+    stays right."""
     out = []
+    for c in connectors.for_bot(project, key):
+        if not connectors._complete(c.transport, c.url, c.command):
+            continue
+        names, held = connectors.keys_of(c), connectors.values_of(c)
+        out.append({"name": c.name, "transport": c.transport, "url": c.url, "command": c.command,
+                    "keys": [k for k in names if not held.get(k)], "all_keys": names, "connector": c.id})
+    seen = {(s["transport"], s["url"], s["command"]) for s in out}
+    found = (_view(project).get("mcp") or {}).get(key)
     for item in found if isinstance(found, list) else []:
         if not isinstance(item, dict) or item.get("enabled") is False:
             continue
@@ -41,9 +51,12 @@ def servers(project: Project | None, key: str) -> list[dict]:
             continue
         if transport not in ("http", "sse", "stdio"):
             continue
+        if (transport, url, command) in seen:  # moved to a connector already
+            continue
         keys = item.get("keys") if isinstance(item.get("keys"), list) else ([item["keyName"]] if item.get("keyName") else [])
+        keys = [str(k) for k in keys if project_keys.NAME.match(str(k))]
         out.append({"name": str(item.get("name") or "server"), "transport": transport, "url": url, "command": command,
-                    "keys": [str(k) for k in keys if project_keys.NAME.match(str(k))]})
+                    "keys": keys, "all_keys": keys})
     return out
 
 
@@ -58,7 +71,8 @@ def apply(stage, project: Project | None, project_id: str, key: str):
     wanted = servers(project, key)
     if not wanted:
         return stage, {}, ""
-    values = project_keys.saved_values(project_id)
+    saved = project_keys.saved_values(project_id)
+    held = {c.id: connectors.values_of(c) for c in connectors.for_bot(project, key)}
     try:
         config = json.loads(stage.mcp_config) if stage.mcp_config else {"mcpServers": {}}
     except ValueError:
@@ -67,7 +81,9 @@ def apply(stage, project: Project | None, project_id: str, key: str):
     env: dict[str, str] = {}
     tools, missing, used = [], [], set(config["mcpServers"])
     for server in wanted:
-        lacking = [k for k in server["keys"] if not values.get(k)]
+        values = {**saved, **held.get(server.get("connector") or "", {})}  # the connector's own first
+        names = server["all_keys"]
+        lacking = [k for k in names if not values.get(k)]
         if lacking:
             missing.append(f"{server['name']} (needs {', '.join(lacking)})")
             continue
@@ -77,18 +93,19 @@ def apply(stage, project: Project | None, project_id: str, key: str):
         used.add(name)
         if server["transport"] == "stdio":
             parts = _split(server["command"])
-            entry = {"command": parts[0], "args": parts[1:], "env": {k: "${" + k + "}" for k in server["keys"]}}
+            entry = {"command": parts[0], "args": parts[1:], "env": {k: "${" + k + "}" for k in names}}
         else:
             headers = {}
-            for i, k in enumerate(server["keys"]):
+            for i, k in enumerate(names):
                 headers["Authorization" if i == 0 else k] = ("Bearer ${" + k + "}") if i == 0 else "${" + k + "}"
             entry = {"type": server["transport"], "url": server["url"], **({"headers": headers} if headers else {})}
         config["mcpServers"][name] = entry
         tools.append(f"mcp__{name}")
-        env.update({k: values[k] for k in server["keys"]})
+        env.update({k: values[k] for k in names})
     note = ""
     if missing:
-        note = ("\n\n[Some of your MCP servers aren't connected yet, because the owner hasn't set their keys: "
+        note = ("\n\n[Some of your MCP servers aren't connected yet, because the owner hasn't set their keys "
+                "(on the Connectors page): "
                 + "; ".join(missing) + ". Work without them, and say so if your task needs them.]")
     if not tools:
         return stage, {}, note

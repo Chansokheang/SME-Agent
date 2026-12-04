@@ -21,7 +21,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin \
  && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @anthropic-ai/claude-code @openai/codex \
+# Playwright's MCP server: the browser of a bot with "Use a browser" on (app/bot_browser.py, same version).
+RUN npm install -g @anthropic-ai/claude-code @openai/codex @playwright/mcp@0.0.86 \
  && pip install --no-cache-dir uv
 
 WORKDIR /app
@@ -35,6 +36,8 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN playwright install --with-deps chromium && chmod -R a+rX /ms-playwright
 
 COPY backend/app ./app
+# What a bot's run starts for its image and browser tools (MCP servers).
+COPY backend/image_mcp.py backend/browser_mcp.py ./
 COPY pipeline /pipeline
 
 # Claude Code refuses some modes as root, and the agent shouldn't run as root anyway.

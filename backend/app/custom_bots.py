@@ -134,7 +134,8 @@ def _identity(project_id: str, project: Project, key: str, me: dict, allowed: di
         "## Your switches (set by the owner in your settings)",
         "- Read the project's files: on",
         f"- Open links in messages: {'on' if allowed['links'] else 'off'}",
-        f"- Web search and opening web pages yourself: {'on' if allowed['web'] else 'off'}",
+        f"- Web search and opening web pages yourself: {'on' if allowed['web'] else 'off'}"
+        + (" (open pages with your browser instead)" if allowed["browser"] and not allowed["web"] else ""),
         f"- Change code (`repo/`, `site/`): {'on' if allowed['code'] else 'off: never change code, only report'}",
         f"- GitHub repository: {github}",
         "- Generate images: " + ("off" if not allowed["images"] else
@@ -333,3 +334,135 @@ def image(project_id: str, key: str, name: str, download: bool = False, session:
     return FileResponse(path, media_type=media, filename=name if download else None,
                         content_disposition_type="attachment" if download else "inline",
                         headers={"Cache-Control": "no-cache"})  # a bot may replace an image under the same name
+
+
+# ---------- its browser ("Use a browser"): the live view, and the owner taking over ----------
+
+def _running(project_id: str, key: str) -> bool:
+    with Session(engine) as s:
+        return s.exec(select(Run).where(Run.project_id == project_id, Run.stage_key == key,
+                                        Run.status == "running")).first() is not None
+
+
+def _bot_or_404(session: Session, project_id: str, key: str) -> Project:
+    project = session.get(Project, project_id)
+    if not project or not look(project, key):
+        raise HTTPException(404, "Bot not found")
+    return project
+
+
+async def reap_browsers() -> None:
+    """Every minute: close the bots' browsers that sat idle (no run, nobody watching)."""
+    while True:
+        await asyncio.sleep(60)
+        await asyncio.to_thread(bot_browser.reap, _running)
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/browser")
+def browser_status(project_id: str, key: str, session: Session = Depends(get_session)):
+    """The bot's browser: open or not, its page, what the bot is waiting for, and its last steps."""
+    project = _bot_or_404(session, project_id, key)
+    running = _running(project_id, key)
+    opened = bot_browser.state(project_id, key) is not None
+    waiting = bot_browser.ask(project_id, key) if running else None
+    return {
+        "open": opened,
+        **(bot_browser.page_info(project_id, key) if opened else {}),
+        "running": running,
+        "ask": waiting,
+        # The owner acts in it when the bot handed it over or isn't running, never alongside the bot.
+        "can_control": opened and (waiting is not None or not running),
+        "steps": bot_browser.steps(project_id, key)[-12:],
+        "problem": browser_problem(project, key),
+        "sites": browser_sites(project, key),
+    }
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/browser/frame")
+async def browser_frame(project_id: str, key: str, session: Session = Depends(get_session)):
+    _bot_or_404(session, project_id, key)
+    try:
+        data = await bot_browser.frame(project_id, key)
+    except Exception:  # noqa: BLE001 - a page busy loading: the next frame comes in a moment
+        data = None
+    if not data:
+        raise HTTPException(404, "The browser is closed.")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+class BrowserInput(BaseModel):
+    kind: str  # click | scroll | type | key | go | back
+    x: float = 0
+    y: float = 0
+    dy: float = 0
+    text: str = ""
+
+
+@router.post("/api/projects/{project_id}/bots/{key}/browser/input")
+async def browser_input(project_id: str, key: str, body: BrowserInput, session: Session = Depends(get_session)):
+    """The owner's click, typing or key in the bot's browser. Never logged: it may be a password."""
+    _bot_or_404(session, project_id, key)
+    if _running(project_id, key) and not bot_browser.ask(project_id, key):
+        raise HTTPException(409, "The bot is using the browser. You can act when it hands it to you, or after it stops.")
+    try:
+        await bot_browser.act(project_id, key, body.kind, x=body.x, y=body.y, text=body.text, dy=body.dy)
+    except ValueError:
+        raise HTTPException(400, "Unknown action")
+    except Exception:  # noqa: BLE001
+        raise HTTPException(409, "The browser didn't take that. Try again in a moment.")
+    return {"ok": True}
+
+
+class BrowserAnswer(BaseModel):
+    id: str
+    answer: str  # done | approved | declined
+    note: str = ""
+
+
+@router.post("/api/projects/{project_id}/bots/{key}/browser/answer")
+def browser_answer(project_id: str, key: str, body: BrowserAnswer, session: Session = Depends(get_session)):
+    """The owner's answer to the bot's hand-over: done, approved or declined."""
+    _bot_or_404(session, project_id, key)
+    if body.answer not in ("done", "approved", "declined"):
+        raise HTTPException(400, "Unknown answer")
+    if not bot_browser.answer(project_id, key, body.id, body.answer, body.note.strip()):
+        raise HTTPException(409, "The bot isn't waiting for that any more.")
+    return {"ok": True}
+
+
+@router.post("/api/projects/{project_id}/bots/{key}/browser/open")
+async def browser_open(project_id: str, key: str, session: Session = Depends(get_session)):
+    """Opens the bot's browser for the owner (to sign in to a site before the bot's task, say)."""
+    project = _bot_or_404(session, project_id, key)
+    if browser_problem(project, key) or not tools(project, key)["browser"]:
+        raise HTTPException(409, browser_problem(project, key) or "Turn on the bot's \"Use a browser\" switch first.")
+    try:
+        await asyncio.to_thread(bot_browser.ensure, project_id, key)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(500, str(exc) or "The browser didn't start.")
+    return {"ok": True}
+
+
+@router.post("/api/projects/{project_id}/bots/{key}/browser/close")
+async def browser_close(project_id: str, key: str, session: Session = Depends(get_session)):
+    _bot_or_404(session, project_id, key)
+    if _running(project_id, key):
+        raise HTTPException(409, "The bot is using the browser. Stop the bot first.")
+    await asyncio.to_thread(bot_browser.close, project_id, key)
+    return {"ok": True}
+
+
+SHOT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(png|jpe?g)$")
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/browser-files/{name}")
+def browser_file(project_id: str, key: str, name: str, download: bool = False, session: Session = Depends(get_session)):
+    """A screenshot the bot took with its browser (its report shows them)."""
+    _bot_or_404(session, project_id, key)
+    path = workspace.workspace_path(project_id) / bot_browser.out_dir(key) / name
+    if not SHOT.match(name) or not path.is_file():
+        raise HTTPException(404, "Screenshot not found")
+    return FileResponse(path, media_type="image/png" if name.lower().endswith(".png") else "image/jpeg",
+                        filename=name if download else None,
+                        content_disposition_type="attachment" if download else "inline",
+                        headers={"Cache-Control": "no-cache"})

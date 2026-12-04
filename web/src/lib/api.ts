@@ -157,6 +157,28 @@ export interface BotImage {
   version?: number;
 }
 
+/** A bot's own browser ("Use a browser"), for its live view. */
+export interface BotBrowser {
+  open: boolean;
+  url?: string;
+  title?: string;
+  tabs?: number;
+  running: boolean;
+  /** What the bot is waiting for the owner to do in it. */
+  ask: { id: string; kind: "take_over" | "approve"; message: string; asked_at: string } | null;
+  /** The owner may click and type in it: the bot handed it over, or isn't running. */
+  can_control: boolean;
+  steps: { at: string; text: string }[];
+  problem: string | null;
+  sites: string[];
+}
+
+export type BrowserInput =
+  | { kind: "click"; x: number; y: number }
+  | { kind: "scroll"; x: number; y: number; dy: number }
+  | { kind: "type" | "key" | "go"; text: string }
+  | { kind: "back" };
+
 export interface BotArtifact {
   ready: boolean;
   /** A save to GitHub waits: it can be approved even if its board is still a draft. */
@@ -172,6 +194,8 @@ export interface BotArtifact {
   images?: BotImage[];
   /** "Generate images" is on but can't work: why, in plain words. */
   image_problem?: string | null;
+  /** "Use a browser" is on but can't work on this computer: why, in plain words. */
+  browser_problem?: string | null;
   repo: RepoInfo | null;
   /** A save to GitHub waiting: one commit, or several in order (`grouped`). */
   push: {
@@ -994,6 +1018,63 @@ export interface OpenAILogin {
   error: string | null;
   account_id: string | null;
 }
+/** A skill in the owner's library: every bot can use it unless its settings turn it off. */
+export interface LibrarySkill {
+  id: string;
+  name: string;
+  description: string;
+  /** The whole SKILL.md. */
+  body: string;
+  enabled: boolean;
+  /** "you": added by the owner; "playbook": saved from a suggestion. */
+  source: "you" | "playbook";
+  updated_at: string;
+}
+
+/** A procedure Stackee saw the bots repeat, drafted as a skill for the owner to save or dismiss. */
+export interface PlaybookSuggestion {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+  why: string;
+  created_at: string;
+}
+
+export interface SkillLibrary {
+  skills: LibrarySkill[];
+  suggestions: PlaybookSuggestion[];
+  /** Looking at recent runs for playbooks by itself (about once a day). */
+  watch: { on: boolean; last_checked: string | null; error: string | null; checking: boolean };
+}
+
+/** A service set up once on the Connectors page (an MCP server). Bots get it when it's attached in their settings. */
+export interface Connector {
+  id: string;
+  name: string;
+  /** A well-known service's logo. */
+  brand: string | null;
+  transport: "http" | "sse" | "stdio";
+  url: string;
+  command: string;
+  /** The key names its tokens travel in. */
+  keys: string[];
+  /** The keys whose value is set (values never come back from the server). */
+  set: string[];
+  /** The bots it's attached to. */
+  used_by: { project_id: string; project: string; bot: string; bot_name: string }[];
+  updated_at: string;
+}
+
+export interface ConnectorDetails {
+  name: string;
+  brand?: string | null;
+  transport: Connector["transport"];
+  url?: string;
+  command?: string;
+  keys?: string[];
+}
+
 export interface OpenAIAccounts {
   computer: { installed: boolean; logged_in: boolean; detail: string | null };
   accounts: OpenAIAccount[];
@@ -2157,6 +2238,27 @@ export const api = {
       ...(download ? { download: "1" } : {}),
       ...(version ? { v: String(version) } : {}),
     })}`,
+  getBotBrowser: (id: string, key: string) => request<BotBrowser>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser`),
+  /** One picture of the bot's browser as it is now (the live view asks again and again). */
+  botBrowserFrameUrl: (id: string, key: string, n: number) =>
+    `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/frame?n=${n}`,
+  botBrowserInput: (id: string, key: string, body: BrowserInput) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/input`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  answerBotBrowser: (id: string, key: string, body: { id: string; answer: "done" | "approved" | "declined"; note?: string }) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/answer`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  openBotBrowser: (id: string, key: string) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/open`, { method: "POST" }),
+  closeBotBrowser: (id: string, key: string) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/close`, { method: "POST" }),
+  /** A screenshot the bot took with its browser, in `docs/bots/<key>/browser/`. */
+  botBrowserFileUrl: (id: string, key: string, file: string) =>
+    `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/browser-files/${encodeURIComponent(file)}`,
   botDownloadUrl: (id: string, key: string, kind: "report" | "board") =>
     `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/download/${kind}`,
   getBotArtifact: (id: string, key: string) =>
@@ -2211,6 +2313,24 @@ export const api = {
   removeClaudeAccount: (id: string) =>
     request<ClaudeAccounts>(`/api/claude/accounts/${id}`, { method: "DELETE" }),
   getOpenAIAccounts: () => request<OpenAIAccounts>("/api/openai/accounts"),
+  getServices: () => request<{ connectors: Connector[] }>("/api/services"),
+  addService: (details: ConnectorDetails) =>
+    request<{ connectors: Connector[] }>("/api/services", { method: "POST", body: JSON.stringify(details) }),
+  changeService: (id: string, details: ConnectorDetails) =>
+    request<{ connectors: Connector[] }>(`/api/services/${id}`, { method: "PUT", body: JSON.stringify(details) }),
+  setServiceValues: (id: string, values: Record<string, string | null>) =>
+    request<{ connectors: Connector[] }>(`/api/services/${id}/values`, { method: "PUT", body: JSON.stringify({ values }) }),
+  removeService: (id: string) => request<{ connectors: Connector[] }>(`/api/services/${id}`, { method: "DELETE" }),
+  getSkillLibrary: () => request<SkillLibrary>("/api/skill-library"),
+  addLibrarySkill: (body: string) => request<SkillLibrary>("/api/skill-library", { method: "POST", body: JSON.stringify({ body }) }),
+  changeLibrarySkill: (id: string, change: { body?: string; enabled?: boolean }) =>
+    request<SkillLibrary>(`/api/skill-library/${id}`, { method: "PUT", body: JSON.stringify(change) }),
+  removeLibrarySkill: (id: string) => request<SkillLibrary>(`/api/skill-library/${id}`, { method: "DELETE" }),
+  savePlaybook: (id: string, body: string) =>
+    request<SkillLibrary>(`/api/skill-library/suggestions/${id}/save`, { method: "POST", body: JSON.stringify({ body }) }),
+  dismissPlaybook: (id: string) => request<SkillLibrary>(`/api/skill-library/suggestions/${id}/dismiss`, { method: "POST" }),
+  lookForPlaybooks: () => request<SkillLibrary & { found: number; note: string | null }>("/api/skill-library/look", { method: "POST" }),
+  setPlaybookWatch: (on: boolean) => request<SkillLibrary>("/api/skill-library-watch", { method: "PUT", body: JSON.stringify({ on }) }),
   getOpenAIModels: () => request<{ models: OpenAIModel[] }>("/api/openai/models"),
   getChatAccess: (projectId: string) => request<ChatAccess>(`/api/projects/${projectId}/access`),
   setChatAccess: (projectId: string, access: ChatAccess) =>

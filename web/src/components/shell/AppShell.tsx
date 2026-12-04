@@ -1,6 +1,6 @@
 "use client";
 
-import { ChatsCircle, DotsThreeOutline, Folders, GearSix, House, Key, Sparkle, Stack, type Icon } from "@phosphor-icons/react";
+import { ChatsCircle, DotsThreeOutline, Folders, GearSix, House, Sparkle, Stack, type Icon } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -14,7 +14,6 @@ export { CHATS_EVENT, ChatAvatar } from "./ChatList";
 /** What the phone's floating menu keeps behind "More". */
 const MORE: { href: string; label: string; icon: Icon }[] = [
   { href: "/templates", label: "Templates", icon: Stack },
-  { href: "/keys", label: "Keys", icon: Key },
   { href: "/settings", label: "Settings", icon: GearSix },
   { href: "/", label: "Stackee home", icon: House },
 ];
@@ -65,7 +64,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
   const waiting = chats?.filter((c) => c.needs_you).length ?? 0;
   const [more, setMore] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const inMore = MORE.some((m) => m.href === pathname);
+  const inMore = MORE.some((m) => m.href === pathname) || pathname.startsWith("/settings");
 
   useEffect(() => setMore(false), [pathname]);
   useEffect(() => {
@@ -196,7 +195,6 @@ function SidebarBody() {
         <NavLink href="/projects" icon={Folders} label="Projects" active={pathname === "/projects" || inProject} />
         <NavLink href="/bots" icon={Sparkle} label="Bots" active={pathname === "/bots"} />
         <NavLink href="/templates" icon={Stack} label="Templates" active={pathname === "/templates"} />
-        <NavLink href="/keys" icon={Key} label="Keys" active={pathname === "/keys"} />
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2">
@@ -223,7 +221,12 @@ function SidebarBody() {
 
       <div className="space-y-1 border-t border-line p-2">
         <NavLink href="/" icon={House} label="Stackee home" active={false} />
-        <NavLink href="/settings" icon={GearSix} label="Settings" active={pathname === "/settings"} />
+        <NavLink
+          href="/settings"
+          icon={GearSix}
+          label="Settings"
+          active={pathname === "/settings" || pathname.startsWith("/settings/")}
+        />
       </div>
     </div>
   );

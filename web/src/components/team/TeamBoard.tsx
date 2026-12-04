@@ -54,6 +54,7 @@ import {
   wouldLoop,
 } from "./agents";
 import BotPicker from "./BotPicker";
+import { attachedServers, useConnectors } from "@/components/connectors/AttachConnectors";
 import BotSettings, { BotActions } from "./BotSettings";
 import { CHATS_EVENT, ChatAvatar } from "@/components/shell/AppShell";
 import LeadConsole, {
@@ -114,6 +115,7 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
   const hasChat = (a: AgentView) => (messages[a.stage.key]?.length ?? 0) > 0;
   /** The project's keys that have a value (names only), to tell whether each MCP server is ready. */
   const [setKeys, setSetKeys] = useState<Set<string> | null>(null);
+  const connectorList = useConnectors();
   // Which bots run on an OpenAI account (Codex): their cards say so. The rest run on Claude.
   const [engines, setEngines] = useState<Record<string, Engine>>({});
   const loadKeys = useCallback(() => {
@@ -1024,7 +1026,7 @@ ${layout}`;
             onDropItem={addItem}
             onAdd={() => setPicking(true)}
             onUsualTeam={() => update((p) => ({ ...p, canvas: usualTeam() }))}
-            mcp={prefs.mcp}
+            mcp={attachedServers(connectorList, prefs.connectors)}
             skills={prefs.skills ?? {}}
             setKeys={setKeys}
             engines={engines}

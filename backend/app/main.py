@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import bot_mcp, bot_skills, custom_bots, local_access, references, source_repo
+from . import bot_mcp, bot_skills, connectors, custom_bots, local_access, references, skill_library, source_repo
 from . import access, api_server, build_team, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
 from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
@@ -60,6 +60,7 @@ async def lifespan(_: FastAPI):
     errors.setup_logging()
     errors.catch_background_errors(asyncio.get_running_loop())
     init_db()
+    connectors.migrate()  # services older teams kept on each bot become connectors
     settings.workspaces_dir.mkdir(parents=True, exist_ok=True)
     with Session(engine) as session:  # projects kept in a folder the owner picked on this computer
         for project in session.exec(select(Project).where(Project.folder != None)):  # noqa: E711
@@ -92,13 +93,21 @@ async def lifespan(_: FastAPI):
     lead.supersede_waiting()
     # APIs on owners' servers: follow their tunnel's address when it changes (server restarts).
     api_server.watch_tunnels()
+    # Bots' browsers ("Use a browser") left idle: closed after a while.
+    reaper = asyncio.create_task(custom_bots.reap_browsers())
+    # Now and then: look at what the bots keep doing, for playbooks to suggest.
+    watcher = asyncio.create_task(skill_library.watch_forever())
     yield
+    reaper.cancel()
+    watcher.cancel()
     site_runner.previews.stop_all()  # no website previews left running after the platform stops
 
 
 app = FastAPI(title="Stackee API", lifespan=lifespan)
 app.include_router(access.router)
 app.include_router(custom_bots.router)  # bots the owner made: their saved output
+app.include_router(skill_library.router)
+app.include_router(connectors.router)  # skills installed once for every bot, and suggested playbooks
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
 app.add_middleware(errors.CatchAll)

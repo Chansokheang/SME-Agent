@@ -2,6 +2,7 @@
 
 import {
   ArrowCounterClockwise,
+  Browser,
   CaretDown,
   CheckCircle,
   CircleNotch,
@@ -24,6 +25,7 @@ import { AGENT_ICONS, type CustomAgent } from "@/components/team/agents";
 import { Badge, btn } from "@/components/ui/kit";
 import { api, type BotArtifact, type BotImage, type BotItem, type StageInfo } from "@/lib/api";
 import { useStageRun } from "@/lib/useStageRun";
+import LiveBrowser, { useBotBrowser } from "./LiveBrowser";
 import RepoConnect from "./RepoConnect";
 
 const STATUS_LABEL: Record<BotItem["status"], string> = { open: "Open", doing: "In progress", done: "Done", wont_do: "Won't do" };
@@ -169,8 +171,17 @@ function WorkPanel({
   onReopen: () => void;
   onRepo: () => void;
 }) {
-  const [tab, setTab] = useState<"board" | "report" | "images">("board");
+  const [tab, setTab] = useState<"board" | "report" | "images" | "browser">("board");
   const images = artifact?.images ?? [];
+  // Its browser ("Use a browser"): watched live, and opened by itself when the bot hands it over.
+  const browser = useBotBrowser(projectId, botKey, Boolean(artifact?.tools.browser));
+  const askId = browser.status?.ask?.id;
+  useEffect(() => {
+    if (askId) setTab("browser");
+  }, [askId]);
+  useEffect(() => {
+    if (running && browser.status?.open && artifact && !artifact.items.length && !artifact.report && !images.length) setTab("browser");
+  }, [running, browser.status?.open, artifact, images.length]);
   const has = Boolean(artifact && (artifact.items.length || artifact.report || images.length));
   // Open where its work is: its images (an image bot), else its report when its board is empty.
   const newest = images[0]?.file;
@@ -291,6 +302,16 @@ function WorkPanel({
           </div>
         )}
 
+        {artifact.tools.browser && artifact.browser_problem && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
+            <Browser size={16} weight="fill" className="mt-0.5 shrink-0" />
+            <p>
+              <span className="font-semibold">It can&apos;t use a browser yet. </span>
+              {artifact.browser_problem}
+            </p>
+          </div>
+        )}
+
         {artifact.tools.github && (
           <section className="mt-5">
             <RepoConnect projectId={projectId} initial={artifact.repo} onChange={onRepo} statusOnly />
@@ -305,6 +326,7 @@ function WorkPanel({
                 ["board", "Task board", artifact.items.length],
                 ["report", "Report", null],
                 ...(images.length || artifact.tools.images ? ([["images", "Images", images.length]] as const) : []),
+                ...(artifact.tools.browser || browser.status?.open ? ([["browser", "Browser", null]] as const) : []),
               ] as const
             ).map(([id, label, count]) => (
               <button
@@ -317,8 +339,21 @@ function WorkPanel({
                   tab === id ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
                 }`}
               >
-                {id === "board" ? <Kanban size={15} /> : id === "images" ? <ImageSquare size={15} /> : <FileText size={15} />}
+                {id === "board" ? (
+                  <Kanban size={15} />
+                ) : id === "images" ? (
+                  <ImageSquare size={15} />
+                ) : id === "browser" ? (
+                  <Browser size={15} />
+                ) : (
+                  <FileText size={15} />
+                )}
                 {label}
+                {id === "browser" && browser.status?.ask ? (
+                  <span className="size-2 rounded-full bg-amber-500" aria-label="Waiting for you" />
+                ) : id === "browser" && running && browser.status?.open ? (
+                  <span className="size-2 animate-pulse rounded-full bg-blue-500" aria-label="In use" />
+                ) : null}
                 {count ? <span className="rounded-full bg-surface-2 px-1.5 text-[11px] text-muted-foreground">{count}</span> : null}
               </button>
             ))}
@@ -343,7 +378,9 @@ function WorkPanel({
           </div>
         </div>
 
-        {tab === "images" ? (
+        {tab === "browser" ? (
+          <LiveBrowser projectId={projectId} botKey={botKey} name={name} status={browser.status} reload={browser.reload} />
+        ) : tab === "images" ? (
           <Gallery projectId={projectId} botKey={botKey} images={images} name={name} />
         ) : tab === "board" ? (
           <Board items={artifact.items} counts={artifact.counts} />
@@ -352,8 +389,13 @@ function WorkPanel({
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               components={{
-                // Its report shows the images it made by their path in its folder (images/<file>.png).
+                // Its report shows the images it made by their path in its folder (images/<file>.png),
+                // and the screenshots it took with its browser (browser/<file>.png).
                 img: ({ src, alt }) => {
+                  const shot = typeof src === "string" ? /(?:^|\/)browser\/([^/?#]+\.(?:png|jpe?g))$/.exec(src)?.[1] : undefined;
+                  if (shot)
+                    // eslint-disable-next-line @next/next/no-img-element -- served by the backend
+                    return <img src={api.botBrowserFileUrl(projectId, botKey, decodeURIComponent(shot))} alt={alt ?? ""} className="max-w-full rounded-lg border border-line" />;
                   const file = typeof src === "string" ? /(?:^|\/)images\/([^/?#]+\.(?:png|jpe?g|webp))$/.exec(src)?.[1] : undefined;
                   const name = file ? decodeURIComponent(file) : "";
                   const version = images.find((i) => i.file === name)?.version;

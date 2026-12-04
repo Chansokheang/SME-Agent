@@ -317,3 +317,50 @@ def add_missing_columns() -> None:
 def get_session():
     with Session(engine) as session:
         yield session
+
+
+class LibrarySkill(SQLModel, table=True):
+    """A skill in the owner's library (skill_library.py): installed once, every bot can use it,
+    unless a bot's settings turn it off. Written by the owner, or saved from a suggested playbook."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    name: str  # lower-case-with-dashes, as in its SKILL.md front matter
+    description: str
+    body: str  # the whole SKILL.md
+    enabled: bool = True
+    source: str = "you"  # you | playbook
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class PlaybookSuggestion(SQLModel, table=True):
+    """A procedure Stackee saw the bots repeat in recent runs, drafted as a skill for the owner to
+    read, edit and save (never installed by itself)."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    name: str
+    description: str
+    body: str
+    why: str = ""  # what it saw repeated, in plain words
+    seen_in: str = ""  # JSON list of "Project: bot" labels
+    status: str = "new"  # new | saved | dismissed
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Connector(SQLModel, table=True):
+    """A service the owner set up once on the Connectors page (an MCP server: remote by URL, or a
+    command run on this computer). Bots don't hold services: the owner attaches a connector to a bot
+    in its settings (team view "connectors": bot key -> connector ids)."""
+
+    id: str = Field(primary_key=True)
+    name: str
+    brand: str | None = None  # a well-known service's logo (notion, linear, ...)
+    transport: str  # http | sse | stdio
+    url: str = ""
+    command: str = ""
+    keys: str = "[]"  # JSON list of the key names its token(s) travel in
+    # Fernet-encrypted JSON {key name: value}. Never returned by the API, logged, written to a
+    # workspace or put on a command line: values reach a run as environment variables only.
+    encrypted_values: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)

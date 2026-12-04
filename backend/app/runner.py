@@ -18,7 +18,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import child_env, codex_runner, openai_accounts
+from . import bot_browser, child_env, codex_runner, openai_accounts
 from .config import settings
 from .stages import Stage
 
@@ -138,6 +138,8 @@ def build_command(stage: Stage, session_id: str, resume: bool) -> list[str]:
 
 
 def tool_summary(name: str, tool_input: dict) -> str:
+    if name.startswith(f"mcp__{bot_browser.SERVER}__"):  # a bot's browser: what it does there, in words
+        return bot_browser.step_text(name.split("__", 2)[2], tool_input if isinstance(tool_input, dict) else {})
     target = (tool_input.get("file_path") or tool_input.get("pattern") or tool_input.get("command")
               or tool_input.get("query") or tool_input.get("url") or "")
     return f"{name} {Path(target).name if 'file_path' in tool_input else target}".strip()
@@ -365,6 +367,9 @@ class RunManager:
             env["GAGESITE_READ_ONLY"] = "1"  # a read-only chat: the end-of-turn check expects no files
         env.update(extra_env)
         env["GAGESITE_PYTHON"] = sys.executable  # has the browser the website self-test needs
+        if f"mcp__{bot_browser.SERVER}" in stage.allowed_tools:
+            # A bot may wait for the owner in its browser (hand_to_owner): up to 15 minutes, plus a margin.
+            env.setdefault("MCP_TOOL_TIMEOUT", str(17 * 60 * 1000))
         if choice and openai_accounts.is_openai(choice[0]):
             self._note_account(handle.run_id, choice[1])
             codex_runner.execute(loop, handle, stage, workspace, prompt, session_id, resume, result, env,

@@ -1,0 +1,101 @@
+import type { Brand } from "@/components/ui/brands";
+import type { Connector, ConnectorDetails } from "@/lib/api";
+
+export type Category = "Developer" | "Data" | "Work" | "Payments" | "Design";
+export const CATEGORIES: Category[] = ["Developer", "Data", "Work", "Payments", "Design"];
+
+/** A well-known service, to connect in one click. Any other MCP server works the same way. */
+export interface CatalogItem {
+  brand: Brand;
+  name: string;
+  does: string;
+  category: Category;
+  transport: Connector["transport"];
+  url?: string;
+  command?: string;
+  /** The key names its token travels in. */
+  keys?: string[];
+}
+
+export const CATALOG: CatalogItem[] = [
+  { brand: "github", name: "GitHub", does: "Issues, pull requests and code", category: "Developer", transport: "http", url: "https://api.githubcopilot.com/mcp/", keys: ["GITHUB_TOKEN"] },
+  { brand: "vercel", name: "Vercel", does: "Projects, deployments and logs", category: "Developer", transport: "http", url: "https://mcp.vercel.com" },
+  { brand: "sentry", name: "Sentry", does: "Errors and slow pages", category: "Developer", transport: "http", url: "https://mcp.sentry.dev/mcp" },
+  { brand: "playwright", name: "Playwright", does: "A browser it drives on this computer", category: "Developer", transport: "stdio", command: "npx @playwright/mcp@latest --headless --isolated" },
+  { brand: "supabase", name: "Supabase", does: "Tables, queries and projects", category: "Data", transport: "http", url: "https://mcp.supabase.com/mcp", keys: ["SUPABASE_ACCESS_TOKEN"] },
+  { brand: "neon", name: "Neon", does: "Postgres databases and branches", category: "Data", transport: "http", url: "https://mcp.neon.tech/mcp", keys: ["NEON_API_KEY"] },
+  { brand: "notion", name: "Notion", does: "Pages, docs and databases", category: "Work", transport: "http", url: "https://mcp.notion.com/mcp" },
+  { brand: "linear", name: "Linear", does: "Issues, projects and cycles", category: "Work", transport: "http", url: "https://mcp.linear.app/mcp" },
+  { brand: "stripe", name: "Stripe", does: "Payments, customers and products", category: "Payments", transport: "http", url: "https://mcp.stripe.com", keys: ["STRIPE_SECRET_KEY"] },
+  { brand: "figma", name: "Figma", does: "Designs, from the Figma desktop app", category: "Design", transport: "http", url: "http://127.0.0.1:3845/mcp" },
+];
+
+export const TRANSPORT: Record<Connector["transport"], string> = { http: "HTTP", sse: "SSE", stdio: "Local" };
+
+const same = (a: string | undefined, b: string | undefined) => (a ?? "").trim() === (b ?? "").trim();
+
+/** The catalog entry a connector was made from (by its logo, or the same address or command). */
+export function catalogFor(c: Pick<Connector, "brand" | "transport" | "url" | "command">): CatalogItem | undefined {
+  return CATALOG.find((i) => i.brand === c.brand) ?? CATALOG.find((i) => i.transport === c.transport && same(i.url, c.url) && same(i.command, c.command));
+}
+
+/** A value that is a token itself, not the name of the key that holds one. */
+export const looksLikeSecret = (text: string) =>
+  /(ghp_|gho_|github_pat_|sk-|sk_live|sk_test|rk_live|xox[abp]-|eyJ)|[A-Za-z0-9_-]{32,}/.test(text);
+
+export const keyList = (text: string) =>
+  [...new Set(text.split(/[\s,]+/).map((k) => k.replace(/[^A-Za-z0-9_]/g, "").toUpperCase()).filter(Boolean))];
+
+/**
+ * Reads an MCP config as providers publish it ({"mcpServers": {...}}, VS Code's {"servers": {...}},
+ * one named server, or a bare server). Token values in env or headers are dropped: only their names
+ * are kept, as the keys the connector needs (set on the Connectors page).
+ */
+export function parseMcpConfig(text: string): { servers: ConnectorDetails[]; dropped: number; error?: string } {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { servers: [], dropped: 0, error: "That isn't valid JSON. Paste the config exactly as the service's docs show it." };
+  }
+  if (!data || typeof data !== "object") return { servers: [], dropped: 0, error: "Paste a JSON object." };
+  const root = data as Record<string, unknown>;
+  const looksLikeServer = (v: unknown) => Boolean(v && typeof v === "object" && ("command" in v || "url" in v || "serverUrl" in v));
+  const entries: [string, Record<string, unknown>][] = looksLikeServer(root)
+    ? [["MCP server", root]]
+    : (Object.entries((root.mcpServers ?? root.servers ?? root) as Record<string, unknown>).filter(([, v]) => looksLikeServer(v)) as [
+        string,
+        Record<string, unknown>,
+      ][]);
+  if (!entries.length) return { servers: [], dropped: 0, error: "No servers found. A server needs a \"command\" or a \"url\"." };
+
+  let dropped = 0;
+  const quote = (a: string) => (/\s/.test(a) ? `"${a}"` : a);
+  const servers = entries.map(([name, s]) => {
+    const env = (s.env ?? {}) as Record<string, unknown>;
+    const headers = (s.headers ?? {}) as Record<string, unknown>;
+    const keys = new Set<string>();
+    for (const [k, v] of Object.entries(env)) {
+      keys.add(k.replace(/[^A-Za-z0-9_]/g, "").toUpperCase());
+      if (typeof v === "string" && v && !/^\$\{?[A-Z0-9_]+\}?$/i.test(v)) dropped++;
+    }
+    for (const [h, v] of Object.entries(headers)) {
+      const named = typeof v === "string" ? v.match(/\$\{?([A-Z0-9_]+)\}?/i) : null;
+      keys.add(named ? named[1].toUpperCase() : `${name}_${h}`.replace(/[^A-Za-z0-9_]/g, "_").toUpperCase());
+      if (!named) dropped++;
+    }
+    const url = (s.url ?? s.serverUrl) as string | undefined;
+    const kind = String(s.type ?? s.transport ?? "").toLowerCase();
+    const details: ConnectorDetails = url
+      ? { name: name.slice(0, 60), transport: kind === "sse" ? "sse" : "http", url }
+      : {
+          name: name.slice(0, 60),
+          transport: "stdio",
+          command: [String(s.command ?? ""), ...((s.args as unknown[]) ?? []).map((a) => quote(String(a)))].join(" ").trim(),
+        };
+    const named = [...keys].filter(Boolean).filter((k) => /^[A-Z][A-Z0-9_]{1,63}$/.test(k));
+    if (named.length) details.keys = named.slice(0, 8);
+    return details;
+  });
+  return { servers, dropped };
+}

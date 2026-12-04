@@ -1,5 +1,6 @@
-import KeysPage from "@/components/dashboard/KeysPage";
+import { redirect } from "next/navigation";
 
+/** Keys moved into Settings. */
 export default function Keys() {
-  return <KeysPage />;
+  redirect("/settings/keys");
 }

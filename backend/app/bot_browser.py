@@ -412,8 +412,11 @@ ASK_SPEC = {
 }
 
 
-def _summary(name: str, args: dict) -> str:
-    """One line for the live view: what the bot does in the browser."""
+def step_text(name: str, args: dict) -> str:
+    """One line for the live view and the chat: what the bot does in the browser."""
+    if name == ASK_TOOL:
+        return ("Asking you to approve: " if args.get("kind") == "approve" else "Waiting for you in the browser: ") \
+            + str(args.get("message") or "")[:150]
     what = str(args.get("element") or args.get("target") or args.get("ref") or "")[:80]
     if name == "browser_navigate":
         return f"Opened {str(args.get('url') or '')[:150]}"
@@ -567,7 +570,7 @@ def serve(argv: list[str]) -> None:
                            + ". Don't open others; say in your report if the task needs one.", error=True)
                 continue
             try:
-                _log_step(project_id, key, _summary(name, args if isinstance(args, dict) else {}))
+                _log_step(project_id, key, step_text(name, args if isinstance(args, dict) else {}))
                 touch(project_id, key)
             except OSError:
                 pass

@@ -15,14 +15,29 @@ from .stages import Stage
 
 # Stage key -> built-in skill id -> its prompt files (as listed in the stage's prompt_files).
 BUILT_IN: dict[str, dict[str, list[str]]] = {
+    "01-scope": {
+        "what-can-go-wrong": ["skills/what-can-go-wrong.md"],
+        "personal-data": ["skills/personal-data.md"],
+    },
+    "02-database": {
+        "design-review": ["skills/design-review.md"],
+        "protect-personal-data": ["skills/protect-personal-data.md"],
+    },
     "03-design": {
         "gpt-taste": ["gpt-taste.md"],
         "enterprise-scale": ["scale.md"],
+        "accessible-ui": ["skills/accessible-ui.md"],
     },
     "04-build": {
         "gpt-taste": ["../03-design/gpt-taste.md", "gpt-taste-build.md"],
         "enterprise-scale": ["../03-design/scale.md"],
         "apple-design": ["apple-design.md"],
+        "accessible-ui": ["../03-design/skills/accessible-ui.md"],
+        "secure-by-default": ["skills/secure-by-default.md"],
+    },
+    "05-deploy": {
+        "launch-checklist": ["skills/launch-checklist.md"],
+        "safe-recovery": ["skills/safe-recovery.md"],
     },
 }
 MAX_OWN = 12  # owner skills per bot
@@ -50,13 +65,16 @@ def _own(bot: dict) -> list[dict]:
 
 def apply(stage: Stage, project: Project | None) -> Stage:
     """The stage with the bot's turned-off built-in skills left out and its own skills added."""
+    from . import skill_library
+
     if project is None:
         return stage
     bot = _bot(project, stage.key)
     built_in = BUILT_IN.get(stage.key, {})
     off = sorted(set(bot.get("skills_off") or []) & set(built_in))
     own = _own(bot)
-    if not off and not own:
+    library = skill_library.prompt_part(project, stage.key)  # the owner's library, for every bot
+    if not off and not own and not library:
         return stage
     drop = {name for skill in off for name in built_in[skill]}
     extra = ""
@@ -64,8 +82,9 @@ def apply(stage: Stage, project: Project | None) -> Stage:
         extra = "\n\n".join(
             ["# Skills the owner added to you\nUse each one when the work calls for it."]
             + [f'<skill name="{s["name"]}">\n{s["body"]}\n</skill>' for s in own])
+    extra = "\n\n".join(part for part in (extra, library) if part)
     # A separate combined prompt file per set of choices, so projects never share one by mistake.
-    tag = hashlib.sha1(json.dumps([off, own]).encode("utf-8")).hexdigest()[:10]
+    tag = hashlib.sha1(json.dumps([off, own, library]).encode("utf-8")).hexdigest()[:10]
     extra = "\n\n".join(part for part in (stage.extra_prompt, extra) if part)  # a custom bot's own prompt stays
     return replace(stage, prompt_files=[f for f in stage.prompt_files if f not in drop], extra_prompt=extra,
                    variant="-".join(part for part in (stage.variant, tag) if part))

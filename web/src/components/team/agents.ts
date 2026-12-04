@@ -7,6 +7,7 @@ import {
   ShoppingCart,
   Sparkle,
   Binoculars,
+  Browser,
   Bug,
   Camera,
   Code,
@@ -113,6 +114,7 @@ export const CUSTOM_TOOLS: Tool[] = [
   { id: "code", name: "Change code", does: "edit the website or the repository", icon: Code, on: false },
   { id: "github", name: "GitHub repository", does: "work on a repository you connect", icon: GithubLogo, on: false },
   { id: "images", name: "Generate images", does: "make pictures with OpenAI (ChatGPT plan or API key)", icon: ImageSquare, on: false },
+  { id: "browser", name: "Use a browser", does: "open sites, click and fill in forms while you watch", icon: Browser, on: false },
 ];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
@@ -277,8 +279,42 @@ const SCALE: BuiltInSkill = {
   description: "Compact, enterprise-grade sizes: 14-16px text, tight spacing, real tables with pagination.",
   source: "Stackee",
 };
+const ACCESSIBLE: BuiltInSkill = {
+  id: "accessible-ui",
+  name: "accessible-ui",
+  description: "Everyone can use it: contrast, visible focus, real labels, 44px tap targets, readable forms.",
+  source: "Stackee",
+};
 export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
-  "03-design": [GPT_TASTE, SCALE],
+  "01-scope": [
+    {
+      id: "what-can-go-wrong",
+      name: "what-can-go-wrong",
+      description: "Walks every flow for cancellations, no-shows, full days, duplicates and refunds.",
+      source: "Stackee",
+    },
+    {
+      id: "personal-data",
+      name: "personal-data",
+      description: "Notices personal details, payments and marketing, and plans a privacy page and consent.",
+      source: "Stackee",
+    },
+  ],
+  "02-database": [
+    {
+      id: "design-review",
+      name: "design-review",
+      description: "Checks the design before it's ready: no duplicates, unique fields, money and time, deletes.",
+      source: "Stackee",
+    },
+    {
+      id: "protect-personal-data",
+      name: "protect-personal-data",
+      description: "Keeps less: no card numbers or plain passwords, sensitive details apart, consent recorded.",
+      source: "Stackee",
+    },
+  ],
+  "03-design": [GPT_TASTE, SCALE, ACCESSIBLE],
   "04-build": [
     GPT_TASTE,
     SCALE,
@@ -287,6 +323,27 @@ export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
       name: "apple-design",
       description: "How it feels: instant presses, springs without bounce, physical dragging, comfort settings.",
       source: "Emil Kowalski, MIT",
+    },
+    ACCESSIBLE,
+    {
+      id: "secure-by-default",
+      name: "secure-by-default",
+      description: "The server checks who may do what, validates every input, and keeps secrets out of the page.",
+      source: "Stackee",
+    },
+  ],
+  "05-deploy": [
+    {
+      id: "launch-checklist",
+      name: "launch-checklist",
+      description: "Before going online: no sample text, real details, working forms, titles and a 404 page.",
+      source: "Stackee",
+    },
+    {
+      id: "safe-recovery",
+      name: "safe-recovery",
+      description: "Fixes a failed launch one cause at a time, and never risks the live data.",
+      source: "Stackee",
     },
   ],
 };
@@ -310,8 +367,14 @@ export interface Prefs {
   needs: Record<string, string[]>;
   /** The OpenAI account ("openai:<id>") each bot makes images with. Unset: chosen for it (backend image_tool.choose). */
   imageAccounts?: Record<string, string>;
-  /** The MCP servers each bot connects to. */
+  /** Skills from the owner's library (ids) each bot doesn't use. Unset: it uses every one that's on. */
+  libraryOff?: Record<string, string[]>;
+  /** The sites each bot may open with its browser ("Use a browser"); unset or empty: any site. */
+  browserSites?: Record<string, string[]>;
+  /** Older teams: the MCP servers each bot kept itself. Moved to connectors (the server does it). */
   mcp: Record<string, McpServer[]>;
+  /** The connectors (ids, set up on the Connectors page) attached to each bot. */
+  connectors?: Record<string, string[]>;
   /** The skills installed on each bot. */
   skills: Record<string, Skill[]>;
   /** Built-in skills the owner turned off, per bot (BUILT_IN_SKILLS ids). */

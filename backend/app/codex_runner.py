@@ -27,7 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import image_tool, openai_accounts
+from . import bot_browser, image_tool, openai_accounts
 from .config import settings
 from .stages import Stage
 
@@ -139,7 +139,7 @@ def mcp_options(mcp_config: str) -> list[str]:
 
 
 # Stackee's own MCP servers whose calls are slow: seconds Codex waits for one (image_tool.SERVER).
-SLOW_SERVERS = {"gagesite-images": 600}
+SLOW_SERVERS = {"gagesite-images": 600, "browser": 17 * 60}  # browser: hand_to_owner waits up to 15 minutes
 
 _windows_mode: str | None = None
 
@@ -257,8 +257,17 @@ def normalize(raw: dict, result, state: dict) -> list[dict]:
             return [{"type": "tool_use", "name": "Bash", "summary": summary}]
         if item_type == "mcp_tool_call":
             name = f"{item.get('server', 'mcp')}.{item.get('tool', '')}"
-            result.steps.append({"t": "tool", "name": name, "summary": name})
-            return [{"type": "tool_use", "name": name, "summary": name}]
+            summary = name
+            if item.get("server") == bot_browser.SERVER:  # a bot's browser: what it does there, in words
+                args = item.get("arguments")
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except ValueError:
+                        args = {}
+                summary = bot_browser.step_text(str(item.get("tool") or ""), args if isinstance(args, dict) else {})
+            result.steps.append({"t": "tool", "name": name, "summary": summary})
+            return [{"type": "tool_use", "name": name, "summary": summary}]
         if item_type == "web_search":
             summary = f"WebSearch {item.get('query', '')}".strip()
             result.steps.append({"t": "tool", "name": "WebSearch", "summary": summary})

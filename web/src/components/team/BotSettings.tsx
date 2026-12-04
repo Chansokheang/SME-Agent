@@ -8,10 +8,11 @@ import { Toggle } from "@/components/ui/motion";
 import { RowMenu } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
 import BotConnectors from "./BotConnectors";
+import BrowserSites from "./BrowserSites";
 import ImageAccount from "./ImageAccount";
 import LookPicker from "./LookPicker";
-import McpServers from "./McpServers";
-import Skills from "./Skills";
+import AttachConnectors, { useConnectors } from "@/components/connectors/AttachConnectors";
+import Skills, { useLibrarySkills } from "./Skills";
 import {
   type AgentView,
   type Approval,
@@ -50,7 +51,6 @@ export default function BotSettings({
   onDisconnect,
   onEdit,
   setKeys = null,
-  onKeysChanged,
   projectName = "",
 }: {
   projectId: string;
@@ -91,6 +91,9 @@ export default function BotSettings({
   // The account it runs on, as its picker reports it: an OpenAI one shows OpenAI's models instead of Claude's.
   const [account, setAccount] = useState("");
   const onOpenAI = account.startsWith("openai:");
+  const library = useLibrarySkills();
+  const connectors = useConnectors();
+  const onConnectors = (prefs.connectors?.[key] ?? []).filter((id) => connectors?.some((c) => c.id === id));
 
   const set = <K extends "models" | "turns" | "notes" | "tools" | "approval">(field: K, value: Prefs[K][string]) =>
     update((p) => ({ ...p, [field]: { ...p[field], [key]: value } }));
@@ -137,7 +140,7 @@ export default function BotSettings({
       )}
 
       {key === "05-deploy" && (
-        <Section title="Connectors" description="Accounts it goes online with.">
+        <Section title="Accounts" description="Where this project goes online.">
           <BotConnectors projectId={projectId} projectName={projectName} />
         </Section>
       )}
@@ -156,17 +159,12 @@ export default function BotSettings({
         </Section>
       )}
 
-      <Section
-        title="Services"
-        description={key === "05-deploy" ? "Other services over MCP." : "Services it can reach over MCP."}
-        hint={`${(prefs.mcp[key] ?? []).filter((m) => m.enabled).length} on`}
-      >
-        <McpServers
-          value={prefs.mcp[key] ?? []}
+      <Section title="Connectors" description="Services it may use. Set them up on the Connectors page." hint={`${onConnectors.length} on`}>
+        <AttachConnectors
+          connectors={connectors}
+          value={onConnectors}
           setKeys={setKeys}
-          projectId={projectId}
-          onKeysChanged={onKeysChanged}
-          onChange={(servers) => update((p) => ({ ...p, mcp: { ...p.mcp, [key]: servers } }))}
+          onChange={(ids) => update((p) => ({ ...p, connectors: { ...p.connectors, [key]: ids } }))}
         />
       </Section>
 
@@ -213,6 +211,14 @@ export default function BotSettings({
                     onChange={(id) => update((p) => ({ ...p, imageAccounts: { ...p.imageAccounts, [key]: id } }))}
                   />
                 )}
+                {tool.id === "browser" && on && agent.custom && (
+                  <BrowserSites
+                    projectId={projectId}
+                    bot={key}
+                    value={prefs.browserSites?.[key] ?? []}
+                    onChange={(sites) => update((p) => ({ ...p, browserSites: { ...p.browserSites, [key]: sites } }))}
+                  />
+                )}
               </li>
             );
           })}
@@ -223,7 +229,11 @@ export default function BotSettings({
       <Section
         title="Skills"
         description="Know-how it follows on every run."
-        hint={`${(BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length + (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length} on`}
+        hint={`${
+          (BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length +
+          library.filter((s) => !(prefs.libraryOff?.[key] ?? []).includes(s.id)).length +
+          (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length
+        } on`}
       >
         <Skills
           value={prefs.skills?.[key] ?? []}
@@ -231,6 +241,9 @@ export default function BotSettings({
           builtIn={BUILT_IN_SKILLS[key] ?? []}
           off={prefs.skillsOff?.[key] ?? []}
           onOffChange={(off) => update((p) => ({ ...p, skillsOff: { ...p.skillsOff, [key]: off } }))}
+          library={library}
+          libraryOff={prefs.libraryOff?.[key] ?? []}
+          onLibraryOffChange={(off) => update((p) => ({ ...p, libraryOff: { ...p.libraryOff, [key]: off } }))}
         />
       </Section>
 
@@ -410,6 +423,7 @@ export function BotActions({
         tools: drop(p.tools),
         helpers: drop(p.helpers),
         mcp: drop(p.mcp),
+        connectors: drop(p.connectors),
         skills: drop(p.skills),
         approval: drop(p.approval),
       };

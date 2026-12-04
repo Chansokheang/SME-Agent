@@ -53,6 +53,8 @@ STAGES: list[Stage] = [
         implemented=True,
         model="opus",
         max_turns=20,
+        # Its default skills (bot_skills.BUILT_IN): the owner can turn each off.
+        prompt_files=["system.md", "skills/what-can-go-wrong.md", "skills/personal-data.md"],
     ),
     Stage(
         key="02-database",
@@ -62,6 +64,7 @@ STAGES: list[Stage] = [
         implemented=True,
         model="opus",
         max_turns=30,
+        prompt_files=["system.md", "skills/design-review.md", "skills/protect-personal-data.md"],
     ),
     Stage(
         key="03-design",
@@ -71,7 +74,7 @@ STAGES: list[Stage] = [
         implemented=True,
         model="opus",
         max_turns=80,
-        prompt_files=["system.md", "design-rules.md", "gpt-taste.md", "scale.md"],
+        prompt_files=["system.md", "design-rules.md", "gpt-taste.md", "scale.md", "skills/accessible-ui.md"],
         # Its only commands: find openly licensed photos, and screenshot its own previews to
         # check them (no other shell, no web browsing).
         allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", "Bash(npm run design-images:*)",
@@ -93,7 +96,8 @@ STAGES: list[Stage] = [
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
         # The design rules (shared with UI Design) plus the small-business overrides, so the built
         # pages keep the approved design's quality instead of drifting to generic defaults.
-        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md"],
+        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md",
+                      "../03-design/skills/accessible-ui.md", "skills/secure-by-default.md"],
     ),
     Stage(
         key="05-deploy",
@@ -103,6 +107,7 @@ STAGES: list[Stage] = [
         implemented=True,
         model="opus",
         max_turns=120,
+        prompt_files=["system.md", "skills/launch-checklist.md", "skills/safe-recovery.md"],
         # Getting ready and fixing a failed attempt: the same fixed commands as building.
         allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", *(f"Bash(npm run site:{name})" for name in SITE_SCRIPTS),
                        *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS)],
@@ -140,7 +145,8 @@ BUILD_ROLES: dict[str, Stage] = {
         allowed_tools=[*_BUILD_READ, "Write", "Edit", *(f"Bash(npm run site:{name})" for name in _DEV_SCRIPTS),
                        *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS)],
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
-        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md", "roles/dev.md"],
+        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md",
+                      "../03-design/skills/accessible-ui.md", "skills/secure-by-default.md", "roles/dev.md"],
     ),
     # "UI + dedicated API": a second developer builds the service/ lane while the Developer
     # builds the site/ lane. It only runs the service's own commands.
@@ -149,7 +155,7 @@ BUILD_ROLES: dict[str, Stage] = {
         implemented=True, model="opus", max_turns=120, role="api_dev",
         allowed_tools=[*_BUILD_READ, "Write", "Edit", *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS)],
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
-        prompt_files=["system.md", "roles/api-dev.md"],
+        prompt_files=["system.md", "skills/secure-by-default.md", "roles/api-dev.md"],
     ),
     "qa": Stage(
         key="04-build", order=4, title="Implementation: QA", description="Reviews each finished task's code.",
@@ -160,7 +166,7 @@ BUILD_ROLES: dict[str, Stage] = {
         allowed_tools=[*_BUILD_READ, "Write", "Bash(npm run site:lint)", "Bash(npm run site:typecheck)",
                        "Bash(npm run site:check)"],
         disallowed_tools=["Edit", "PowerShell", "WebFetch", "WebSearch", "Task"],
-        prompt_files=["system.md", "roles/qa.md"],
+        prompt_files=["system.md", "skills/secure-by-default.md", "roles/qa.md"],
     ),
 }
 

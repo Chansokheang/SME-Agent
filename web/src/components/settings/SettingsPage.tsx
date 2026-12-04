@@ -2,7 +2,7 @@
 
 import { ArrowSquareOut, Check, CircleNotch, Copy, Desktop, Key, Plus, Trash, UserCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import AppShell, { PageHeader } from "@/components/shell/AppShell";
+import { PageHeader } from "@/components/shell/AppShell";
 import { Badge, btn, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
 
@@ -51,10 +51,10 @@ export default function SettingsPage() {
 
   const note = TABS.find((t) => t.id === tab)!.note;
   return (
-    <AppShell>
-      <main className="mx-auto w-full max-w-[960px] px-4 py-6 md:px-8">
+    <>
+      <div>
         <PageHeader
-          title="Settings"
+          title="AI accounts"
           description="The AI accounts your bots run on. Bots use the default Claude account unless their settings pick another, and each account runs one job at a time, so no account makes parallel calls."
         />
         <div role="tablist" aria-label="Kinds of account" className="mt-5 flex gap-5 border-b border-line">
@@ -90,8 +90,8 @@ export default function SettingsPage() {
             </>
           )}
         </div>
-      </main>
-    </AppShell>
+      </div>
+    </>
   );
 }
 

@@ -3,7 +3,7 @@
 import { CircleNotch, Key, PencilSimple, Plus, Trash, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import AppShell, { PageHeader } from "@/components/shell/AppShell";
+import { PageHeader } from "@/components/shell/AppShell";
 import { Badge, btn, FilterTabs, Pagination, RowMenu, SearchBox, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/kit";
 import { api, type SharedKey, type SharedKeys } from "@/lib/api";
 
@@ -62,11 +62,11 @@ export default function KeysPage() {
   };
 
   return (
-    <AppShell>
-      <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
+    <>
+      <div>
         <PageHeader
           title="Keys"
-          description="The API keys and settings your projects and their bots' MCP servers use. Change one here and every project that uses it gets the new value."
+          description="The API keys and settings your projects' websites use. Change one here and every project that uses it gets the new value. Tokens for services your bots reach are kept on Connectors."
           actions={
             <button type="button" onClick={() => setAdding({})} disabled={!data?.projects.length} className={btn.primary}>
               <Plus size={14} weight="bold" /> New key
@@ -183,7 +183,7 @@ export default function KeysPage() {
           </div>
           {rows.length > 0 && <div className="border-t border-line"><Pagination page={page} pageSize={pageSize} total={rows.length} onPage={setPage} onPageSize={setPageSize} noun="keys" /></div>}
         </div>
-      </main>
+      </div>
 
       {current && <EditKey item={current} onClose={() => setEditing(null)} onSaved={setData} />}
       {adding && data && (
@@ -197,7 +197,7 @@ export default function KeysPage() {
           }}
         />
       )}
-    </AppShell>
+    </>
   );
 }
 

@@ -1,5 +1,10 @@
 import SettingsPage from "@/components/settings/SettingsPage";
+import SettingsShell from "@/components/settings/SettingsShell";
 
 export default function Settings() {
-  return <SettingsPage />;
+  return (
+    <SettingsShell>
+      <SettingsPage />
+    </SettingsShell>
+  );
 }

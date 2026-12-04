@@ -1,9 +1,11 @@
 "use client";
 
 import { BookOpenText, Plus, Sparkle, Trash, UploadSimple } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
 import { btn } from "@/components/ui/kit";
+import { api, type LibrarySkill } from "@/lib/api";
 import type { BuiltInSkill, Skill } from "./agents";
 
 /** The front matter of a SKILL.md: its name and when to use it. */
@@ -33,6 +35,22 @@ description: Use when writing any text for the website, so it sounds like the bu
 - Prices in won, written like 12,000원.
 `;
 
+/** The skills in the owner's library that are on (for every bot unless its settings turn one off). */
+export function useLibrarySkills(): LibrarySkill[] {
+  const [library, setLibrary] = useState<LibrarySkill[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .getSkillLibrary()
+      .then((r) => live && setLibrary(r.skills.filter((s) => s.enabled)))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return library;
+}
+
 /**
  * The skills installed on a bot: Claude Code skills (a SKILL.md each) it can pick up when the
  * work calls for them. Added by pasting or uploading a SKILL.md.
@@ -43,6 +61,9 @@ export default function Skills({
   builtIn = [],
   off = [],
   onOffChange,
+  library = [],
+  libraryOff,
+  onLibraryOffChange,
 }: {
   value: Skill[];
   onChange: (skills: Skill[]) => void;
@@ -50,7 +71,13 @@ export default function Skills({
   builtIn?: BuiltInSkill[];
   off?: string[];
   onOffChange?: (off: string[]) => void;
+  /** The owner's library (skills that are on), and the ones (ids) this bot doesn't use. */
+  library?: LibrarySkill[];
+  libraryOff?: string[];
+  onLibraryOffChange?: (off: string[]) => void;
 }) {
+  const showLibrary = Boolean(onLibraryOffChange);
+  const skipped = libraryOff ?? [];
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -105,7 +132,46 @@ export default function Skills({
           </ul>
         </div>
       )}
-      {builtIn.length > 0 && value.length > 0 && <p className="-mb-1.5 text-xs font-medium text-muted-foreground">Your skills</p>}
+      {showLibrary && library.length > 0 && (
+        <div>
+          <div className="mb-1.5 flex h-5 items-center justify-between">
+            <p className="text-xs font-medium text-muted-foreground">From your library</p>
+            <Link href="/skills" className="text-xs font-medium text-accent-foreground hover:underline">
+              Edit library
+            </Link>
+          </div>
+          <ul className="divide-y divide-line rounded-lg border border-line">
+            {library.map((s) => {
+              const on = !skipped.includes(s.id);
+              return (
+                <li key={s.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
+                  <span className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-200 ${on ? "bg-accent text-accent-foreground" : "bg-surface-2 text-faint"}`}>
+                    <BookOpenText size={15} weight={on ? "fill" : "regular"} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className={`truncate font-mono text-[13px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{s.name}</span>
+                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Library</span>
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground" title={s.description}>
+                      {s.description}
+                    </span>
+                  </span>
+                  <Toggle
+                    on={on}
+                    label={`Use ${s.name}`}
+                    onClick={() => onLibraryOffChange?.(on ? [...skipped, s.id] : skipped.filter((x) => x !== s.id))}
+                  />
+                  <span className="size-7 shrink-0" aria-hidden />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {(builtIn.length > 0 || (showLibrary && library.length > 0)) && value.length > 0 && (
+        <p className="-mb-1.5 text-xs font-medium text-muted-foreground">Your skills</p>
+      )}
       {value.length > 0 ? (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {value.map((s) => (
@@ -135,7 +201,7 @@ export default function Skills({
           ))}
         </ul>
       ) : (
-        !adding && builtIn.length === 0 && <p className="text-[13px] text-muted-foreground">None yet.</p>
+        !adding && builtIn.length === 0 && !(showLibrary && library.length > 0) && <p className="text-[13px] text-muted-foreground">None yet.</p>
       )}
 
       {adding ? (
