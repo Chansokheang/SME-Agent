@@ -1,11 +1,42 @@
-# Stackee (prototype)
+<p align="center">
+  <img src="docs/assets/stackee-logo.svg" width="96" height="96" alt="Stackee logo: three offset bricks">
+</p>
 
-Websites for every small shop (가게).
+<h1 align="center">Stackee</h1>
 
-Stackee is an AI website builder for small businesses. The owner talks to it stage by stage, and
-each stage is a Claude Code run (`claude -p`) inside that project's own folder. The owner reviews
-and approves every stage before the next one starts. At the end, the website runs in the owner's
-own accounts (GitHub, database, Vercel, or their own server).
+<p align="center"><b>An AI development team for every small business.</b><br>Prototype.</p>
+
+Stackee builds and looks after software for small businesses with a team of AI bots. The owner
+talks in plain language; a lead bot plans the work, hands it to the right bots, reviews what comes
+back and asks the owner before anything that matters. Everything lands in the owner's own accounts
+(GitHub, database, Vercel, or their own server).
+
+Two ways to use it:
+
+- **Build a website, stage by stage.** Five stages from the first idea to a live site (below). Each
+  stage is a Claude Code run inside the project's own folder, and the owner approves every stage
+  before the next one starts.
+- **Put a team of bots on a project.** Bots on a canvas, wired to a lead (see "Team of bots").
+  Point them at an existing GitHub repository and they review, fix, test and report: one commit per
+  fix, saved only when the owner (or auto-approve) says so.
+
+## Team of bots
+
+- **The lead** plans the owner's request as tasks, runs bots in parallel or in order by the wiring
+  on the canvas, reviews each report, and sends follow-up work to another bot when a report calls
+  for it (up to three rounds before it checks back with the owner).
+- **Custom bots** are made in the app: a job, extra instructions, skills (up to 12, each a
+  `SKILL.md`-style text), MCP connectors, and switches for files, links, web, code, GitHub,
+  **image generation** (OpenAI) and **a real browser** (Playwright, which the owner can watch live
+  and take over for sign-ins, CAPTCHAs and payments).
+- **Accounts per bot**: a Claude subscription or API key, or an OpenAI account through Codex with
+  the OpenAI model picked in the bot's settings.
+- **Approval per bot**: wait for the owner, or approve automatically.
+- **Chat permissions** in the chat box: let bots edit files or only read them, and optionally let
+  them read one folder on this computer outside the project (never change it; key and password
+  files stay off-limits).
+- **GitHub**: Stackee copies the repository, bots change the copy, and saving makes one commit per
+  fix and pushes it with the owner's token. Bots never see the token.
 
 ## The five stages
 
@@ -29,6 +60,10 @@ backend/                 FastAPI app (Python 3.12, SQLModel, uv)
   app/build_team.py        Stage 4 agent team
   app/deploy_runner.py     Stage 5: GitHub -> database -> Vercel
   app/api_server.py        Stage 5: dedicated API on this computer or the owner's server
+  app/lead.py              the lead: plans tasks, runs bots by the wiring, reviews, follows up
+  app/custom_bots.py       bots the owner makes: tools, skills, connectors, images, browser
+  app/source_repo.py       a bot's GitHub repository: copy, bring up to date, commit and push
+  app/local_access.py      chat permissions: read only, and one folder outside the project
 web/                     Next.js app (the Stackee UI)
 pipeline/
   stages/<stage>/          instructions for each stage (system.md, roles, rules)
@@ -80,13 +115,13 @@ Accounts are in **Settings** (sidebar), in two tabs:
 - **API keys**: Anthropic Console keys and OpenAI keys, paid per use.
 
 "This computer's login" is your `claude` sign-in, and "This computer's Codex login" is your
-`codex` sign-in. Pick an account per bot in its settings, and the lead's own account in the Lead
-panel. Each account runs one job at a time.
+`codex` sign-in. Pick an account per bot in its settings. Each account runs one job at a time.
 
 Bots on OpenAI run with the [Codex CLI](https://github.com/openai/codex) (`npm install -g @openai/codex`),
-with the same stage rules, end-of-turn checks and Stitch MCP as Claude runs. The model choice in a
-bot's settings applies to Claude only; set `CODEX_MODEL` to choose the OpenAI model, and `CODEX_BIN`
-if `codex` isn't on your PATH. OpenAI runs show no cost.
+with the same stage rules, end-of-turn checks and Stitch MCP as Claude runs. When a bot's account is
+an OpenAI one, its settings list the OpenAI models Codex offers (read from Codex's own model list,
+which appears after Codex has run once). With none picked, `CODEX_MODEL` or Codex's default applies.
+Set `CODEX_BIN` if `codex` isn't on your PATH. OpenAI runs show no cost.
 
 ## Run everything with Docker on your computer
 Needs only Docker Desktop (or Docker on Linux). One command starts the backend and the web app:
@@ -125,7 +160,7 @@ Stackee has **no sign-in**, so it listens on the server itself only (`BIND_HOST=
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token from `claude setup-token`; becomes "This computer's login" |
 | `ANTHROPIC_API_KEY` | Or an Anthropic Console API key instead of the token |
-| `CODEX_MODEL` | OpenAI model for bots on OpenAI (default: Codex's default) |
+| `CODEX_MODEL` | OpenAI model for bots on OpenAI with no model picked in their settings (default: Codex's default) |
 | `MAX_CONCURRENT_RUNS` | AI runs allowed at once (default 3) |
 | `GAGESITE_UID`, `DOCKER_GID` | Your server user id and Docker group id |
 | `BIND_HOST` | Where Stackee listens (keep `127.0.0.1`) |
