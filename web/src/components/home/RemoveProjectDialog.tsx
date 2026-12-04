@@ -53,7 +53,7 @@ export default function RemoveProjectDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove project</AlertDialogTitle>
             <AlertDialogDescription className="leading-relaxed">
-              <span className="font-medium text-foreground">{project.name}</span> and everything Gagesite made for it will
+              <span className="font-medium text-foreground">{project.name}</span> and everything Stackee made for it will
               be permanently removed. This can&rsquo;t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>

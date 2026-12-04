@@ -1,7 +1,7 @@
 {
   "name": "workspace",
   "private": true,
-  "description": "The only commands Gagesite may run: UI Design searches licensed photos; Implementation builds and tests the website in site/.",
+  "description": "The only commands Stackee may run: UI Design searches licensed photos; Implementation builds and tests the website in site/.",
   "scripts": {
     "site:install": "node .claude/hooks/site.cjs install",
     "site:db": "node .claude/hooks/site.cjs db",

@@ -472,7 +472,7 @@ function MatchStep({
     <div className="space-y-4">
       <p className="flex items-start gap-2 rounded-xl bg-accent/50 px-3.5 py-2.5 text-sm text-accent-foreground">
         <Sparkle size={16} weight="fill" className="mt-0.5 shrink-0" />
-        Gagesite matched {matched} of {shown.length} fields by their names. Check each one: pick the column from your data that
+        Stackee matched {matched} of {shown.length} fields by their names. Check each one: pick the column from your data that
         fills it, or leave it empty.
       </p>
       <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
@@ -534,7 +534,7 @@ function FieldRow({
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
           {column.hint || column.kind}
           {column.choices.length > 0 && <> One of: {column.choices.join(", ")}.</>}
-          {column.auto === "id" && " Left empty, Gagesite makes a new one."}
+          {column.auto === "id" && " Left empty, Stackee makes a new one."}
           {column.auto === "now" && " Left empty, the time of the import."}
         </p>
       </div>

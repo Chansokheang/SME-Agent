@@ -31,7 +31,7 @@ export default function GitHubConnect({
   bare?: boolean;
   /** A repository name to suggest, e.g. "crystal-bank" from the business name. */
   suggestedName?: string;
-  /** False while Gagesite is working (saving waits until it's done). */
+  /** False while Stackee is working (saving waits until it's done). */
   canPush?: boolean;
 }) {
   const [repo, setRepo] = useState("");
@@ -77,7 +77,7 @@ export default function GitHubConnect({
             <p className="mt-1 text-xs text-muted-foreground">
               {github.last_push_at
                 ? `Last saved ${when(github.last_push_at)}${github.last_commit ? ` (version ${github.last_commit})` : ""}`
-                : "Nothing saved yet: Gagesite saves the code after each building round."}
+                : "Nothing saved yet: Stackee saves the code after each building round."}
             </p>
           </div>
         </div>
@@ -91,7 +91,7 @@ export default function GitHubConnect({
           <button
             onClick={() => act("push")}
             disabled={!!busy || !canPush}
-            title={canPush ? "Save the current code to GitHub now" : "Gagesite saves when it finishes this round"}
+            title={canPush ? "Save the current code to GitHub now" : "Stackee saves when it finishes this round"}
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
           >
             {busy === "push" ? <CircleNotch size={15} className="animate-spin" /> : <CloudArrowUp size={15} weight="bold" />}
@@ -134,7 +134,7 @@ export default function GitHubConnect({
 
       <p className="text-sm leading-relaxed text-muted-foreground">
         GitHub keeps your website&apos;s code in a <span className="font-medium text-ink">repository</span>: a folder in your
-        GitHub account that only you can see. After every building round, Gagesite saves a new version there, so you always have
+        GitHub account that only you can see. After every building round, Stackee saves a new version there, so you always have
         the latest code and its full history.
       </p>
 
@@ -146,7 +146,7 @@ export default function GitHubConnect({
               Name the folder for your code
             </label>
             <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-              Your GitHub username, a slash, then a name for the website. If it doesn&apos;t exist yet, Gagesite creates it for
+              Your GitHub username, a slash, then a name for the website. If it doesn&apos;t exist yet, Stackee creates it for
               you, as private.
             </p>
             <input
@@ -165,7 +165,7 @@ export default function GitHubConnect({
           <StepNumber n="b" />
           <div>
             <label htmlFor="gh-token" className="block text-sm font-semibold">
-              Give Gagesite a key to save there
+              Give Stackee a key to save there
             </label>
             <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
               GitHub calls this key a <span className="font-medium text-ink">token</span>.{" "}
@@ -181,7 +181,7 @@ export default function GitHubConnect({
             </p>
             <ul className="mt-2 space-y-1 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] leading-relaxed text-muted-foreground ring-1 ring-line">
               <li>
-                <span className="font-medium text-ink">Token name:</span> Gagesite
+                <span className="font-medium text-ink">Token name:</span> Stackee
               </li>
               <li>
                 <span className="font-medium text-ink">Repository access:</span> All repositories (or, if the folder already
@@ -189,7 +189,7 @@ export default function GitHubConnect({
               </li>
               <li>
                 <span className="font-medium text-ink">Permissions:</span> Contents: Read and write, and Administration: Read and
-                write (only needed so Gagesite can create the folder)
+                write (only needed so Stackee can create the folder)
               </li>
               <li>
                 Press <span className="font-medium text-ink">Generate token</span>, copy it and paste it here:

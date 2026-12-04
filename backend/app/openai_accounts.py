@@ -31,7 +31,7 @@ KEY = re.compile(r"sk-[A-Za-z0-9_\-]{20,}")
 PREFIX = "openai:"
 COMPUTER_ID = "openai:codex"
 COMPUTER = "This computer's Codex login"
-# Credentials a run must not pick up from Gagesite's own environment.
+# Credentials a run must not pick up from Stackee's own environment.
 AUTH_ENV = ("OPENAI_API_KEY", "CODEX_API_KEY")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _status_cache: dict[str, tuple[float, dict]] = {}
@@ -148,7 +148,7 @@ def for_run(account_id: str) -> tuple[str, str, None]:
 
 def run_env(env: dict[str, str], key: str) -> None:
     """Point a Codex run at its account: its own Codex folder, and for an API key the key itself.
-    Nothing from Gagesite's own environment may take its place."""
+    Nothing from Stackee's own environment may take its place."""
     for name in AUTH_ENV:
         env.pop(name, None)
     if key == COMPUTER_ID:
@@ -268,3 +268,30 @@ def cancel_login(login_id: str) -> None:
         else:
             login.process.kill()
     shutil.rmtree(login.folder, ignore_errors=True)
+
+
+MODEL_ID = re.compile(r"^[a-z0-9][a-z0-9.\-]{0,47}$")
+
+
+def models() -> list[dict]:
+    """The OpenAI models Codex offers for picking ({id, name, note}, best first), from the model list
+    Codex keeps (models_cache.json in this computer's Codex folder or an account's). Only its names and
+    descriptions are read, never a login. Empty when Codex hasn't fetched one yet."""
+    caches = [Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "models_cache.json"]
+    if homes_dir().is_dir():
+        caches += [folder / "models_cache.json" for folder in homes_dir().iterdir()]
+    newest: tuple[str, list] = ("", [])
+    for cache in caches:
+        try:
+            data = json.loads(cache.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("models"), list) and str(data.get("fetched_at") or "") >= newest[0]:
+            newest = (str(data.get("fetched_at") or ""), data["models"])
+    out = []
+    for m in sorted((m for m in newest[1] if isinstance(m, dict)), key=lambda m: m.get("priority") or 99):
+        slug = str(m.get("slug") or "")
+        if m.get("visibility") == "list" and MODEL_ID.match(slug):
+            out.append({"id": slug, "name": str(m.get("display_name") or slug)[:40],
+                        "note": str(m.get("description") or "")[:120]})
+    return out

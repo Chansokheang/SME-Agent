@@ -4,6 +4,7 @@ import {
   BookOpenText,
   ChatCircleDots,
   GearSix,
+  OpenAiLogo,
   Plug,
   PencilSimple,
   Plus,
@@ -39,6 +40,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentView, type Canvas, joinNames, LEAD, type McpServer, mcpState, shortDate, type Skill, wouldLoop } from "./agents";
+import ClaudeLogo from "./ClaudeLogo";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 
 /** What can be dropped on the canvas: a bot of this project, or a saved bot from Bots. */
@@ -47,13 +49,21 @@ export const DRAG_TYPE = "application/x-gagesite-bot";
 
 const CARD_W = 232;
 
+/** What a bot thinks with: Claude (the default) or OpenAI (an OpenAI account, run with Codex). */
+export type Engine = "claude" | "openai";
+const ENGINE: Record<Engine, { name: string; icon: React.ComponentType<{ size?: number; weight?: "bold"; style?: React.CSSProperties }>; text: string; bg: string; border: string; ring: string }> = {
+  claude: { name: "Claude", icon: ClaudeLogo, text: "#b4532f", bg: "#fbf1ec", border: "#f1d4c5", ring: "#d97757" },
+  openai: { name: "OpenAI", icon: OpenAiLogo, text: "#0b6b55", bg: "#e9f6f1", border: "#c5e6da", ring: "#10a37f" },
+};
+
 interface Ctx {
   byKey: Record<string, AgentView>;
   mcp: Record<string, McpServer[]>;
   skills: Record<string, Skill[]>;
   setKeys: Set<string> | null;
+  engines: Record<string, Engine>;
   ready: Record<string, boolean>;
-  lead: { projectId: string; watching: number; needsYou: number; working: number };
+  lead: { projectId: string; watching: number; needsYou: number; working: number; busy?: boolean };
   open: (key: string, tab: "chat" | "settings") => void;
   remove: (key: string) => void;
   openLead: () => void;
@@ -62,7 +72,7 @@ interface Ctx {
 const TeamCtx = createContext<Ctx | null>(null);
 
 /**
- * The team as a canvas the owner lays out: the Gagesite lead, the bots they drag in, and the
+ * The team as a canvas the owner lays out: the Stackee lead, the bots they drag in, and the
  * lines they draw. A line hands work on: a bot starts once every bot connected into it is done.
  * Every bot reports to the lead, so those lines aren't drawn.
  */
@@ -85,6 +95,8 @@ export default function TeamCanvas(props: {
   mcp?: Record<string, McpServer[]>;
   skills?: Record<string, Skill[]>;
   setKeys?: Set<string> | null;
+  /** Each bot's engine, from the account it runs on (a bot not listed runs on Claude). */
+  engines?: Record<string, Engine>;
 }) {
   return (
     <ReactFlowProvider>
@@ -111,6 +123,7 @@ function Flow({
   mcp = {},
   skills = {},
   setKeys = null,
+  engines = {},
 }: React.ComponentProps<typeof TeamCanvas>) {
   const flow = useReactFlow();
   const byKey = useMemo(() => Object.fromEntries(agents.map((a) => [a.stage.key, a])), [agents]);
@@ -182,7 +195,7 @@ function Flow({
     );
   }, [canvas.edges, canvas.nodes, byKey]);
 
-  const ctx: Ctx = { byKey, mcp, skills, setKeys, ready, lead, open: onOpen, remove: onRemove, openLead: onLead, cut: onDisconnect };
+  const ctx: Ctx = { byKey, mcp, skills, setKeys, engines, ready, lead, open: onOpen, remove: onRemove, openLead: onLead, cut: onDisconnect };
 
   const valid = (c: Connection | Edge) =>
     Boolean(c.source && c.target) &&
@@ -282,12 +295,16 @@ function Flow({
 
 function LeadNode() {
   const ctx = useContext(TeamCtx)!;
+  const engine = ctx.engines[LEAD] ?? "claude";
+  const busy = Boolean(ctx.lead.busy);
   return (
-    <div className="w-[260px] rounded-2xl border border-line bg-surface p-3.5 shadow-[0_12px_32px_-20px_rgba(14,27,44,0.45)]">
+    <div className={`relative w-[260px] rounded-2xl border bg-surface p-3.5 shadow-[0_12px_32px_-20px_rgba(14,27,44,0.45)] ${busy ? "border-transparent" : "border-line"}`}>
+      {busy && <WorkingRing color={leadColor(ctx.lead.projectId)} engine={engine} />}
+      <EngineTag engine={engine} />
       <div className="flex items-center gap-3">
         <LeadOrb projectId={ctx.lead.projectId} state={ctx.lead.needsYou ? "your_turn" : ctx.lead.working ? "working" : "idle"} size={56} />
         <div className="min-w-0">
-          <p className="text-[15px] font-semibold leading-tight">Gagesite lead</p>
+          <p className="text-[15px] font-semibold leading-tight">Stackee lead</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {ctx.lead.watching ? `Watching ${ctx.lead.watching} bot${ctx.lead.watching === 1 ? "" : "s"}` : "No bots yet"}
             {ctx.lead.needsYou ? ` · ${ctx.lead.needsYou} need${ctx.lead.needsYou === 1 ? "s" : ""} you` : ""}
@@ -317,13 +334,17 @@ function BotNode({ id, selected }: NodeProps) {
   const { look } = agent;
   const status = statusOf(agent, ctx.ready[id], (k) => ctx.byKey[k]?.look.name ?? k);
   const loose = !agent.connected;
+  const engine = ctx.engines[id] ?? "claude";
+  const working = agent.state === "working";
   return (
     <div
-      className={`group relative w-[232px] rounded-2xl border bg-surface p-3 transition-shadow ${loose ? "border-dashed border-line-strong" : "border-line"} ${
+      className={`group relative w-[232px] rounded-2xl border bg-surface p-3 transition-shadow ${working ? "border-transparent" : loose ? "border-dashed border-line-strong" : "border-line"} ${
         selected ? "shadow-[0_0_0_2px_var(--color-primary),0_16px_36px_-22px_rgba(14,27,44,0.5)]" : "shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)] hover:shadow-[0_16px_36px_-20px_rgba(14,27,44,0.5)]"
       }`}
-      style={agent.state === "your_turn" || agent.state === "working" ? { borderColor: `${look.color}88`, boxShadow: selected ? undefined : `0 0 0 3px ${look.color}1a, 0 12px 32px -22px rgba(14,27,44,0.45)` } : undefined}
+      style={agent.state === "your_turn" ? { borderColor: `${look.color}88`, boxShadow: selected ? undefined : `0 0 0 3px ${look.color}1a, 0 12px 32px -22px rgba(14,27,44,0.45)` } : undefined}
     >
+      {working && <WorkingRing color={look.color} engine={engine} />}
+      <EngineTag engine={engine} />
       <Handle id="in-top" type="target" position={Position.Top} style={{ background: look.color }} />
       <Handle id="in-left" type="target" position={Position.Left} style={{ background: look.color, top: "38%" }} />
       <Handle id="in-right" type="target" position={Position.Right} style={{ background: look.color, top: "38%" }} />
@@ -401,6 +422,32 @@ function BotNode({ id, selected }: NodeProps) {
       </p>
       <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: look.color }} />
     </div>
+  );
+}
+
+/** A ring of light running around a card while its bot (or the lead) works: its colour and its engine's. */
+function WorkingRing({ color, engine }: { color: string; engine: Engine }) {
+  const style = { ["--ring-a" as string]: color, ["--ring-b" as string]: ENGINE[engine].ring };
+  return (
+    <>
+      <span aria-hidden className="bot-ring-glow" style={style} />
+      <span aria-hidden className="bot-ring" style={style} />
+    </>
+  );
+}
+
+/** Which AI a card's bot runs on, on the card's top edge: Claude or OpenAI, each in its own colours. */
+function EngineTag({ engine }: { engine: Engine }) {
+  const e = ENGINE[engine];
+  return (
+    <span
+      className="absolute -top-2.5 right-3 inline-flex h-[18px] items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold leading-none tracking-wide"
+      style={{ color: e.text, background: e.bg, borderColor: e.border }}
+      title={engine === "openai" ? "Runs on an OpenAI account (Codex)" : "Runs on Claude"}
+    >
+      <e.icon size={12} weight="bold" style={{ color: e.ring }} />
+      {e.name}
+    </span>
   );
 }
 

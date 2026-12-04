@@ -15,7 +15,7 @@ export default function Home() {
       <Hero />
       <BusinessMarquee />
       <FeatureBento />
-      <ScrubText text="Most website builders hand you a template and wish you luck. Gagesite asks about your business, writes the plan, designs every page, builds and tests the site, and puts it online where you own it. Nothing moves forward until you approve it." />
+      <ScrubText text="Most website builders hand you a template and wish you luck. Stackee asks about your business, writes the plan, designs every page, builds and tests the site, and puts it online where you own it. Nothing moves forward until you approve it." />
       <StageAccordion />
       <ExampleCarousel />
       <StartSection />

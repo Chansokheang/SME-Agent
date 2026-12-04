@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 /**
- * Where a new project's files go, when Gagesite runs on your own computer. It suggests a folder
+ * Where a new project's files go, when Stackee runs on your own computer. It suggests a folder
  * named after the project until you type one or pick one with this computer's folder picker.
- * Returns `local: false` (and renders nothing) when Gagesite runs on a server.
+ * Returns `local: false` (and renders nothing) when Stackee runs on a server.
  */
 export function useProjectFolder(name: string) {
   const [local, setLocal] = useState(false);

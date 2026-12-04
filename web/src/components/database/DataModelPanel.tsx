@@ -55,11 +55,11 @@ export default function DataModelPanel({
   onApprove: () => void;
   onReopen: () => void;
   onConnectionChange: (connection: DbConnection | null) => void;
-  /** Sends a message to Gagesite (used to apply the owner's queued table edits). */
+  /** Sends a message to Stackee (used to apply the owner's queued table edits). */
   onAsk?: (message: string) => Promise<boolean>;
 }) {
   const [tab, setTab] = useState<Tab>("diagram");
-  // Small edits the owner queued on the drafted tables; Gagesite applies them together.
+  // Small edits the owner queued on the drafted tables; Stackee applies them together.
   const [changes, setChanges] = useState<TableChange[]>([]);
   const [applying, setApplying] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
@@ -80,7 +80,7 @@ export default function DataModelPanel({
   const issueCount = hasData ? (schema?.data_issues.filter((i) => i.severity === "warning").length ?? 0) : 0;
   // A simple site without a database: no diagram, tables or data, just where the content lives.
   const simple = schema?.mode === "none";
-  // Owner edits only on a draft Gagesite isn't busy with (approved designs are reopened first).
+  // Owner edits only on a draft Stackee isn't busy with (approved designs are reopened first).
   const canEdit = !approved && !running && !simple && !!onAsk;
 
   const tabs: { key: Tab; label: string; badge?: number }[] = [
@@ -100,7 +100,7 @@ export default function DataModelPanel({
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
         <div className="flex items-center gap-2.5">
           <h2 className="font-display text-lg font-bold tracking-tight">{simple ? "Your content" : "Data model"}</h2>
-          {running && <span className="text-xs text-accent-foreground">Gagesite is working...</span>}
+          {running && <span className="text-xs text-accent-foreground">Stackee is working...</span>}
         </div>
         {!simple && (
           <div className="flex overflow-x-auto rounded-xl bg-surface-2 p-1" role="tablist">
@@ -151,7 +151,7 @@ export default function DataModelPanel({
       >
         {artifact && artifact.errors.length > 0 && (
           <div className="mb-4 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">
-            <p className="font-medium">The design file has problems Gagesite still needs to fix:</p>
+            <p className="font-medium">The design file has problems Stackee still needs to fix:</p>
             <ul className="mt-1 list-disc pl-5">
               {artifact.errors.map((e) => (
                 <li key={e}>{e}</li>
@@ -178,7 +178,7 @@ export default function DataModelPanel({
           ) : (
             <EmptyCard
               icon={Database}
-              title={running ? "Gagesite is drawing your design..." : "No data yet"}
+              title={running ? "Stackee is drawing your design..." : "No data yet"}
               text="Your rows show here once the design has tables, from your uploaded files or your connected database."
             />
           )
@@ -210,7 +210,7 @@ export default function DataModelPanel({
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">Gagesite writes a plain-language summary once the design is ready.</p>
+            <p className="text-sm text-muted-foreground">Stackee writes a plain-language summary once the design is ready.</p>
           )
         ) : (
           <CodeView prisma={artifact.prisma} />
@@ -291,7 +291,7 @@ export default function DataModelPanel({
       <ApprovalBar
         approved={approved}
         approvedAt={approvedAt}
-        // A complete, valid design can be approved without waiting for Gagesite to mark it ready.
+        // A complete, valid design can be approved without waiting for Stackee to mark it ready.
         ready={artifact?.approvable ?? artifact?.ready ?? false}
         openCount={schema?.open_questions.length ?? 0}
         running={running}
@@ -299,7 +299,7 @@ export default function DataModelPanel({
         approveLabel="Approve design"
         approvedLabel="Design approved"
         readyHint="Approving unlocks UI design."
-        draftHint="Gagesite marks the design ready once you're happy with it."
+        draftHint="Stackee marks the design ready once you're happy with it."
         message={
           artifact?.approvable && !artifact.ready ? (
             <>
@@ -392,7 +392,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
         </section>
       )}
 
-      {!files.length && <p className="text-muted-foreground">Gagesite is working out what your website carries.</p>}
+      {!files.length && <p className="text-muted-foreground">Stackee is working out what your website carries.</p>}
     </div>
   );
 }
@@ -401,7 +401,7 @@ function EmptyModel({ running }: { running: boolean }) {
   return (
     <EmptyCard
       icon={TreeStructure}
-      title={running ? "Gagesite is drawing your design..." : "Your diagram appears here"}
+      title={running ? "Stackee is drawing your design..." : "Your diagram appears here"}
       text="Each box is a list the site keeps, like customers or bookings. Lines show how they connect."
     />
   );

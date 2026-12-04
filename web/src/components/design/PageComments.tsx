@@ -206,7 +206,7 @@ export function CommentTray({
           <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-line pt-2.5">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <ChatCenteredText size={14} className="text-primary" />
-              {running ? "Gagesite is working. Send when it finishes." : "Gagesite changes only these sections."}
+              {running ? "Stackee is working. Send when it finishes." : "Stackee changes only these sections."}
             </p>
             <button
               onClick={onSend}

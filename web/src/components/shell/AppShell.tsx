@@ -16,7 +16,7 @@ const MORE: { href: string; label: string; icon: Icon }[] = [
   { href: "/templates", label: "Templates", icon: Stack },
   { href: "/keys", label: "Keys", icon: Key },
   { href: "/settings", label: "Settings", icon: GearSix },
-  { href: "/", label: "Gagesite home", icon: House },
+  { href: "/", label: "Stackee home", icon: House },
 ];
 
 /**
@@ -222,7 +222,7 @@ function SidebarBody() {
       </div>
 
       <div className="space-y-1 border-t border-line p-2">
-        <NavLink href="/" icon={House} label="Gagesite home" active={false} />
+        <NavLink href="/" icon={House} label="Stackee home" active={false} />
         <NavLink href="/settings" icon={GearSix} label="Settings" active={pathname === "/settings"} />
       </div>
     </div>

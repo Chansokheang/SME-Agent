@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ClaudeAccounts } from "@/lib/api";
 
 /**
- * Which Claude account Gagesite's AI runs use. Accounts are added with a token from
+ * Which Claude account Stackee's AI runs use. Accounts are added with a token from
  * `claude setup-token`; with none picked, runs use this computer's own Claude Code login.
- * Switching is always the owner's choice: Gagesite never switches by itself.
+ * Switching is always the owner's choice: Stackee never switches by itself.
  */
 export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "nav" | "sidebar" }) {
   const inSidebar = placement === "sidebar";
@@ -80,7 +80,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title="Which Claude account Gagesite uses"
+        title="Which Claude account Stackee uses"
         className={
           inSidebar
             ? "flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
@@ -110,7 +110,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="font-display text-base font-bold">Claude account</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">Every AI step in Gagesite runs on the account you pick here.</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Every AI step in Stackee runs on the account you pick here.</p>
             </div>
             <button
               onClick={() => setOpen(false)}
@@ -175,7 +175,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
               <p className="text-xs leading-relaxed text-muted-foreground">
                 In a terminal signed in to that account, run{" "}
                 <code className="rounded bg-surface px-1 py-0.5 font-mono text-[11px] text-ink">claude setup-token</code>{" "}
-                and paste the token it prints. Gagesite checks it with one tiny request, then keeps it encrypted.
+                and paste the token it prints. Stackee checks it with one tiny request, then keeps it encrypted.
               </p>
               <input
                 value={name}
@@ -229,7 +229,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
 
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           <p className="mt-3 text-[11px] leading-snug text-faint">
-            Runs started after a switch use the new account; one already running finishes on its account. Gagesite never
+            Runs started after a switch use the new account; one already running finishes on its account. Stackee never
             switches accounts by itself.
           </p>
         </div>

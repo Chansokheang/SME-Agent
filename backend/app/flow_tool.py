@@ -4,7 +4,7 @@
     python flow_tool.py try "@tile:0:More options" "Download" "Original size"
 
 Run inside a rescue folder (data/flow-rescue/<job>/) whose job.json holds the Flow project's
-address. Every call opens that project fresh in Gagesite's signed-in Chrome profile (no window).
+address. Every call opens that project fresh in Stackee's signed-in Chrome profile (no window).
 
 - `look` saves look.png (a screenshot) and look.txt: the visible buttons, menu items and
   inputs (role, name, position), the media tiles (index, position, whether it is a finished

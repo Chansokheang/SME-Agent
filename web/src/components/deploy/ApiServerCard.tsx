@@ -16,14 +16,14 @@ import { Toggle } from "@/components/ui/motion";
 import { api, type ApiServerInfo } from "@/lib/api";
 
 /** "UI + dedicated API": the API alone, in Docker on a server the owner controls, using the
- *  Stage 2 database. Once online, Gagesite's changes to the API go there by themselves. */
+ *  Stage 2 database. Once online, Stackee's changes to the API go there by themselves. */
 export default function ApiServerCard({
   projectId,
   running,
   onAskFix,
 }: {
   projectId: string;
-  /** Gagesite (the chat) is working. */
+  /** Stackee (the chat) is working. */
   running: boolean;
   onAskFix: (message: string) => void;
 }) {
@@ -45,7 +45,7 @@ export default function ApiServerCard({
   useEffect(() => {
     load();
   }, [load]);
-  // Quick while it's going online; slow otherwise, to show an update Gagesite started by itself.
+  // Quick while it's going online; slow otherwise, to show an update Stackee started by itself.
   const going = info?.status === "running";
   useEffect(() => {
     const timer = setInterval(load, going ? 2000 : 15000);
@@ -232,7 +232,7 @@ export default function ApiServerCard({
             <span>
               <span className="block font-medium">Update automatically</span>
               <span className="block text-muted-foreground">
-                When Gagesite finishes a change to your API, the new version
+                When Stackee finishes a change to your API, the new version
                 goes online by itself.
               </span>
             </span>
@@ -265,7 +265,7 @@ export default function ApiServerCard({
               {info.target === "ssh" && (
                 <p className="mt-1 text-xs opacity-80">
                   {info.website_live
-                    ? "Your website online uses this address. If it changes (when your server restarts), Gagesite updates your website."
+                    ? "Your website online uses this address. If it changes (when your server restarts), Stackee updates your website."
                     : "When your website goes online, it uses this address instead of putting a copy of your API on Vercel."}
                 </p>
               )}
@@ -276,9 +276,9 @@ export default function ApiServerCard({
               )}
               {info.out_of_date && (
                 <p className="mt-1 text-xs">
-                  Gagesite changed your API since this version went online.
+                  Stackee changed your API since this version went online.
                   {info.auto_update
-                    ? " It goes online when Gagesite finishes."
+                    ? " It goes online when Stackee finishes."
                     : " Press Update now to put it online."}
                 </p>
               )}
@@ -304,7 +304,7 @@ export default function ApiServerCard({
               <p className="font-medium">No first login yet</p>
               <p className="mt-0.5 text-muted-foreground">
                 Your database starts with no accounts, so nobody can sign in.
-                Gagesite writes a small script that creates your first login;
+                Stackee writes a small script that creates your first login;
                 after that, it&apos;s made each time your API goes online, if
                 it&apos;s missing.
               </p>
@@ -319,8 +319,8 @@ export default function ApiServerCard({
               >
                 <Wrench size={15} weight="bold" />
                 {running
-                  ? "Gagesite is working..."
-                  : "Ask Gagesite to write it"}
+                  ? "Stackee is working..."
+                  : "Ask Stackee to write it"}
               </button>
             </div>
           )}
@@ -335,7 +335,7 @@ export default function ApiServerCard({
               <p className="mb-2 text-sm font-semibold">
                 {going
                   ? info.reason === "change"
-                    ? "Putting Gagesite's change online..."
+                    ? "Putting Stackee's change online..."
                     : "Putting your API online..."
                   : "Your API didn't go online"}
               </p>
@@ -372,8 +372,8 @@ export default function ApiServerCard({
               >
                 <Wrench size={15} weight="bold" />
                 {running
-                  ? "Gagesite is working on it..."
-                  : "Ask Gagesite to fix it"}
+                  ? "Stackee is working on it..."
+                  : "Ask Stackee to fix it"}
               </button>
             </div>
           )}
@@ -415,7 +415,7 @@ export default function ApiServerCard({
             )}
             {running && !going && (
               <span className="text-sm text-muted-foreground">
-                Wait for Gagesite to finish first.
+                Wait for Stackee to finish first.
               </span>
             )}
           </div>
@@ -490,14 +490,14 @@ function SmokeResult({
           className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-surface px-3.5 py-2 font-semibold text-ink shadow-sm transition hover:bg-surface-2 disabled:opacity-50"
         >
           <Wrench size={15} weight="bold" />
-          {running ? "Gagesite is working on it..." : "Ask Gagesite to fix it"}
+          {running ? "Stackee is working on it..." : "Ask Stackee to fix it"}
         </button>
       )}
     </details>
   );
 }
 
-/** Your own server: address, SSH port and user, and Gagesite's key to add there (never a password). */
+/** Your own server: address, SSH port and user, and Stackee's key to add there (never a password). */
 function ServerDetails({
   projectId,
   info,
@@ -594,7 +594,7 @@ function ServerDetails({
       {server?.public_key && (
         <div>
           <p className="text-xs text-muted-foreground">
-            Gagesite signs in with its own key, never a password.{" "}
+            Stackee signs in with its own key, never a password.{" "}
             {server.connected ? (
               <span className="font-medium text-emerald-700 dark:text-emerald-300">
                 Your server accepts it.
@@ -626,7 +626,7 @@ function ServerDetails({
       <p className="text-xs text-muted-foreground">
         Your server needs Docker. Your API gets a free public HTTPS address
         through a Cloudflare tunnel, so no ports need opening. The address
-        changes if your server restarts; Gagesite follows it.
+        changes if your server restarts; Stackee follows it.
       </p>
     </div>
   );

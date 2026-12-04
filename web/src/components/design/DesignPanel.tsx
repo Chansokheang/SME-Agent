@@ -65,7 +65,7 @@ export default function DesignPanel({
   kit: DesignKit | null;
 }) {
   const [tab, setTab] = useState<Tab>("directions");
-  // The direction just clicked: Gagesite records the choice only once it starts on the pages,
+  // The direction just clicked: Stackee records the choice only once it starts on the pages,
   // so this shows it as chosen (and the Pages tab as in progress) right away.
   const [picked, setPicked] = useState<{ id: number; name: string } | null>(null);
   const choose = (direction: DesignArtifact["directions"][number]) => {
@@ -120,7 +120,7 @@ export default function DesignPanel({
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
         <div className="flex items-center gap-2.5">
           <h2 className="font-display text-lg font-bold tracking-tight">Design</h2>
-          {running && <span className="text-xs text-accent-foreground">Gagesite is working...</span>}
+          {running && <span className="text-xs text-accent-foreground">Stackee is working...</span>}
         </div>
         <div className="flex overflow-x-auto rounded-xl bg-surface-2 p-1" role="tablist">
           {tabs.map((t) => (
@@ -194,7 +194,7 @@ export default function DesignPanel({
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">Gagesite writes a short description of the look once every page is done.</p>
+          <p className="text-sm text-muted-foreground">Stackee writes a short description of the look once every page is done.</p>
         )}
       </div>
 
@@ -211,13 +211,13 @@ export default function DesignPanel({
         draftHint={
           status === "choosing"
             ? picked
-              ? `Gagesite is building your components and key pages in the ${picked.name} style.`
+              ? `Stackee is building your components and key pages in the ${picked.name} style.`
               : "Ask for changes in the chat, or use this style to continue."
             : status === "designing"
-              ? `Gagesite is designing your pages (${pagesDone} of ${artifact?.pages.length ?? 0} done).`
+              ? `Stackee is designing your pages (${pagesDone} of ${artifact?.pages.length ?? 0} done).`
               : artifact && artifact.pages.every((p) => p.exists) && !artifact.components_file
                 ? "One step left: create the component library on the Style tab."
-                : "Gagesite marks the design ready once every page is done."
+                : "Stackee marks the design ready once every page is done."
         }
         onApprove={onApprove}
         onReopen={onReopen}
@@ -257,7 +257,7 @@ function DirectionsView({
   running: boolean;
   refreshKey: number;
   approved: boolean;
-  /** Just clicked, before Gagesite has recorded it. */
+  /** Just clicked, before Stackee has recorded it. */
   pickedId: number | null;
   onChoose: (direction: Direction) => void;
 }) {
@@ -278,8 +278,8 @@ function DirectionsView({
         title={running ? "Designing three styles for you..." : "Your styles will appear here"}
         text={
           running
-            ? "Gagesite is drawing three different looks, each with the top of your home page and the main building blocks (buttons, cards, forms), using your logo, colours and notes. They appear one by one; this takes a few minutes."
-            : "Gagesite drafts three different looks on your own content. Pick one, ask for changes, or mix them in the chat."
+            ? "Stackee is drawing three different looks, each with the top of your home page and the main building blocks (buttons, cards, forms), using your logo, colours and notes. They appear one by one; this takes a few minutes."
+            : "Stackee drafts three different looks on your own content. Pick one, ask for changes, or mix them in the chat."
         }
       />
     );
@@ -290,7 +290,7 @@ function DirectionsView({
   const go = (step: number) => setViewing(directions[(index + step + directions.length) % directions.length].id);
   const chosen = chosenId === current.id;
   const original = current.made_with === "stitch" ? current.stitch_original : null;
-  // Stitch's own draft, for reference only: Implementation builds from Gagesite's version.
+  // Stitch's own draft, for reference only: Implementation builds from Stackee's version.
   const stitchDraft = original?.html ?? original?.image;
   const stitchDraftUrl = stitchDraft ? api.stitchOriginalUrl(projectId, stitchDraft) : null;
   const url = api.previewUrl(projectId, `docs/03-design/${current.file}`);
@@ -348,7 +348,7 @@ function DirectionsView({
                       href={stitchDraftUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title="Stitch's original screen, before Gagesite rebuilt it with your content. For reference only."
+                      title="Stitch's original screen, before Stackee rebuilt it with your content. For reference only."
                       className="inline-flex items-center gap-0.5 text-accent-foreground underline-offset-2 hover:underline"
                     >
                       See Stitch&apos;s draft <ArrowSquareOut size={10} />
@@ -514,7 +514,7 @@ function PagesView({
   projectId: string;
   artifact: DesignArtifact;
   running: boolean;
-  /** The direction just chosen, while Gagesite is starting on the pages. */
+  /** The direction just chosen, while Stackee is starting on the pages. */
   pickedName: string | null;
   refreshKey: number;
   approved: boolean;
@@ -551,9 +551,9 @@ function PagesView({
         running={running && (artifact.status === "designing" || !!pickedName)}
         title={
           pickedName
-            ? `Gagesite is designing in the ${pickedName} style...`
+            ? `Stackee is designing in the ${pickedName} style...`
             : artifact.status === "designing"
-              ? "Gagesite is designing your pages..."
+              ? "Stackee is designing your pages..."
               : "Your pages appear here"
         }
         text={

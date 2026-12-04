@@ -206,6 +206,45 @@
 .team-canvas .react-flow__handle.connectingfrom {
   opacity: 1;
 }
+/* A working bot's card: a gradient ring (the bot's colour and its engine's) running around its edge. */
+@property --ring-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: true;
+}
+.bot-ring,
+.bot-ring-glow {
+  position: absolute;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--ring-angle),
+    var(--ring-a) 0deg,
+    var(--ring-b) 90deg,
+    color-mix(in oklab, var(--ring-a) 25%, white) 180deg,
+    var(--ring-b) 270deg,
+    var(--ring-a) 360deg
+  );
+  animation: ring-spin 2.6s linear infinite;
+}
+.bot-ring {
+  inset: -1px;
+  border-radius: 16px;
+  padding: 2px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* The same light, blurred, just outside the card. */
+.bot-ring-glow {
+  inset: -3px;
+  z-index: -1;
+  border-radius: 19px;
+  filter: blur(12px);
+  opacity: 0.45;
+}
+@keyframes ring-spin {
+  to { --ring-angle: 360deg; }
+}
 @media (prefers-reduced-motion: reduce) {
   .team-motion, .team-motion *, [style*="bot-blink"], [style*="bot-bob"] { animation: none !important; }
 }

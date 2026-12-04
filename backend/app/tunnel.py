@@ -1,7 +1,7 @@
-"""Gagesite's public links through Cloudflare quick tunnels (compose profile "tunnel", docs/DEPLOY.md).
+"""Stackee's public links through Cloudflare quick tunnels (compose profile "tunnel", docs/DEPLOY.md).
 
 When the server's own ports can't be reached from the internet, three cloudflared containers each
-give a free https://<random>.trycloudflare.com link: to Caddy's Gagesite port, its preview port
+give a free https://<random>.trycloudflare.com link: to Caddy's Stackee port, its preview port
 and its API port (the previews' own APIs and their docs). Each tunnel reports its link on a small local status page (`/quicktunnel`); this
 module reads them, so the sign-in can pass a session from one link to the other (access.py) and
 the web app knows where previews are. The links change whenever the tunnels restart.

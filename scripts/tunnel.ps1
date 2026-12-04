@@ -1,10 +1,10 @@
-# Opens Gagesite running on your server, through SSH: http://localhost:3000 on this computer
-# then reaches Gagesite on the server, and so do the website previews (3100-3119) and their APIs
-# (4100-4119). Nothing is opened on the server; keep this window open while you use Gagesite.
+# Opens Stackee running on your server, through SSH: http://localhost:3000 on this computer
+# then reaches Stackee on the server, and so do the website previews (3100-3119) and their APIs
+# (4100-4119). Nothing is opened on the server; keep this window open while you use Stackee.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\tunnel.ps1
 #
-# Stop Gagesite on this computer first (it uses the same ports), or pick other local ports.
+# Stop Stackee on this computer first (it uses the same ports), or pick other local ports.
 #   powershell -ExecutionPolicy Bypass -File scripts\tunnel.ps1 -Server 1.2.3.4 -SshPort 22 -User you
 # Or set GAGESITE_SERVER, GAGESITE_SSH_PORT and GAGESITE_SSH_USER once instead of passing them.
 param(
@@ -21,7 +21,7 @@ $ports = @(3000, 8001) + (3100..3119) + (4100..4119)
 $busy = $ports | Where-Object { Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue }
 if ($busy) {
     Write-Host "These ports are already used on this computer: $($busy -join ', ')." -ForegroundColor Yellow
-    Write-Host "Stop Gagesite here (or what uses them) first, then run this again."
+    Write-Host "Stop Stackee here (or what uses them) first, then run this again."
     exit 1
 }
 

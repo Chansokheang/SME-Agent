@@ -1,10 +1,10 @@
 """Google Stitch, an optional extra for UI Design: Google's design AI draws the style options.
 
 The owner chooses per project (docs/03-design-kit.json `design_engine`): "gagesite" (the default,
-Gagesite's own designer only) or "stitch". With Stitch, the UI Design run gets Google's Stitch MCP
+Stackee's own designer only) or "stitch". With Stitch, the UI Design run gets Google's Stitch MCP
 server as extra tools; Claude still writes the design library and key pages Stage 4 builds from.
 
-The Google API key belongs to this Gagesite install (one key, used for every project that chooses
+The Google API key belongs to this Stackee install (one key, used for every project that chooses
 Stitch). It is kept encrypted in data/stitch.json, reaches the run only as the STITCH_API_KEY
 environment variable (the MCP config refers to it as ${STITCH_API_KEY}), and is never returned by
 the API, written to a workspace or shown to the AI.
@@ -80,7 +80,7 @@ def _rpc(api_key: str, method: str, params: dict, rpc_id: int, session_id: str |
             raise StitchError("Google refused this key. Check it is a Stitch API key from stitch.withgoogle.com (Settings → API key).") from None
         raise StitchError(f"Stitch answered {exc.code}. Try again in a minute.") from None
     except (urllib.error.URLError, TimeoutError):
-        raise StitchError("Gagesite couldn't reach Stitch. Check the internet connection and try again.") from None
+        raise StitchError("Stackee couldn't reach Stitch. Check the internet connection and try again.") from None
     if text.lstrip().startswith("{"):
         payload = json.loads(text)
     else:  # event stream: the answer is the last "data:" line
@@ -96,7 +96,7 @@ def check(api_key: str) -> list[str]:
     _, session_id = _rpc(api_key, "initialize", {
         "protocolVersion": "2025-03-26",
         "capabilities": {},
-        "clientInfo": {"name": "Gagesite", "version": "0.1"},
+        "clientInfo": {"name": "Stackee", "version": "0.1"},
     }, 1)
     result, _ = _rpc(api_key, "tools/list", {}, 2, session_id)
     tools = [t.get("name", "") for t in result.get("tools", []) if t.get("name")]

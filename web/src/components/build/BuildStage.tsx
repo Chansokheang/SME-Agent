@@ -291,7 +291,7 @@ export default function BuildStage({
       {confirmReset && (
         <ConfirmDialog
           title="Start the build over?"
-          description={`Gagesite builds your website again from your approved plan, data and design.${approved ? " The step is approved, so it is reopened first and later steps wait for it again." : ""} This can't be undone.`}
+          description={`Stackee builds your website again from your approved plan, data and design.${approved ? " The step is approved, so it is reopened first and later steps wait for it again." : ""} This can't be undone.`}
           rows={[
             ["Cleared", "The website built so far and this conversation"],
             ["Kept", "Your plan, data design, UI design and database rows"],
@@ -312,7 +312,7 @@ export default function BuildStage({
           <ChatColumn
             projectId={projectId}
             title="Implementation"
-            subtitle="Gagesite builds your real website. Try it on the right while it works."
+            subtitle="Stackee builds your real website. Try it on the right while it works."
             messages={run.messages}
             live={run.live}
             liveGroups={liveGroups}
@@ -332,7 +332,7 @@ export default function BuildStage({
               setup?.setup === "landing" ? (
                 <ChatGreeting title="Now let's build your landing page.">
                   <p>
-                    Press Storyboard my landing page on the right. Gagesite first plans the scroll story (the big idea and
+                    Press Storyboard my landing page on the right. Stackee first plans the scroll story (the big idea and
                     what moves in each section) for you to read and change; then it builds the page and checks how it moves.
                   </p>
                 </ChatGreeting>

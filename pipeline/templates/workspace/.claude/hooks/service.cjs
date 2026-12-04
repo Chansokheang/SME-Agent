@@ -1,4 +1,4 @@
-// Runs the API service commands Gagesite may use while building (the service:* scripts in
+// Runs the API service commands Stackee may use while building (the service:* scripts in
 // package.json) for "UI + dedicated API": a TypeScript (Hono + Prisma) or Python (FastAPI +
 // SQLAlchemy) service in service/. The service's .env is loaded for every command.
 const { spawnSync } = require("child_process");
@@ -24,7 +24,7 @@ function dotenv() {
 
 function run(bin, args, extraEnv = {}) {
   // The service gets only the basics a process needs (same list as service_proc.py); the AI's
-  // sign-in and Gagesite's own settings stay out, so the project's .env decides.
+  // sign-in and Stackee's own settings stay out, so the project's .env decides.
   const SAFE = new Set(["PATH", "PATHEXT", "HOME", "USER", "USERNAME", "LOGNAME", "SHELL", "HOSTNAME", "TERM", "TZ",
     "LANG", "LANGUAGE", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "APPDATA",
     "LOCALAPPDATA", "USERPROFILE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",

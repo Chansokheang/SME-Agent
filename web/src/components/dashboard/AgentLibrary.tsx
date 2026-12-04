@@ -34,7 +34,7 @@ interface BotRow {
   bot: SavedAgent;
 }
 
-/** Gagesite's own five bots, listed beside the ones you made. */
+/** Stackee's own five bots, listed beside the ones you made. */
 const BUILT_IN: BotRow[] = Object.entries(AGENTS).map(([key, look]) => ({
   id: key,
   builtIn: true,
@@ -42,7 +42,7 @@ const BUILT_IN: BotRow[] = Object.entries(AGENTS).map(([key, look]) => ({
 }));
 
 /**
- * Bots: every bot that can join a project's team. Gagesite's built-in bots are on every new
+ * Bots: every bot that can join a project's team. Stackee's built-in bots are on every new
  * project; your own bots are defined once here, with their model, instructions and MCP servers,
  * and added to any project.
  */
@@ -166,7 +166,7 @@ export default function AgentLibrary() {
                       </td>
                       <td className={`${tdClass} hidden @lg:table-cell`}>{builtIn ? <Badge tone="blue">Built-in</Badge> : <Badge tone="gray">Custom</Badge>}</td>
                       <td className={`${tdClass} hidden max-w-[240px] truncate text-xs text-muted-foreground @2xl:table-cell`} title={bot.notes}>
-                        {builtIn ? <span className="text-faint">Gagesite&apos;s own</span> : bot.notes?.trim() ? firstLine(bot.notes) : <span className="text-faint">—</span>}
+                        {builtIn ? <span className="text-faint">Stackee&apos;s own</span> : bot.notes?.trim() ? firstLine(bot.notes) : <span className="text-faint">—</span>}
                       </td>
                       <td className={`${tdClass} hidden truncate text-xs text-muted-foreground @3xl:table-cell`}>
                         {builtIn ? <span className="text-faint">Per project</span> : tools.map((t) => t.name).join(", ")}
@@ -176,7 +176,7 @@ export default function AgentLibrary() {
                           </span>
                         )}
                       </td>
-                      <td className={`${tdClass} hidden truncate text-muted-foreground @4xl:table-cell`}>{builtIn ? "Gagesite" : (bot.from ?? "Made here")}</td>
+                      <td className={`${tdClass} hidden truncate text-muted-foreground @4xl:table-cell`}>{builtIn ? "Stackee" : (bot.from ?? "Made here")}</td>
                       <td className={`${tdClass} hidden text-right tabular-nums text-muted-foreground @xl:table-cell`}>
                         {builtIn ? "Every project" : `${used} project${used === 1 ? "" : "s"}`}
                       </td>

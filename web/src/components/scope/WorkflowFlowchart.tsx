@@ -27,7 +27,7 @@ import { api, type Flowchart, type FlowchartInfo, type FlowchartNode } from "@/l
 
 /*
  * Stage 1's workflow flowchart. The requirements come first (the chat); once the plan is ready the
- * owner asks Gagesite to analyse them, and an AI run writes docs/01-flowchart.json: the whole website
+ * owner asks Stackee to analyse them, and an AI run writes docs/01-flowchart.json: the whole website
  * as one graph with steps, decision points and hand-offs. This file only draws it (dagre places the
  * boxes left to right; connectors are right-angle with rounded bends).
  */
@@ -238,7 +238,7 @@ export default function WorkflowFlowchart({
       .catch(() => undefined);
   }, [projectId]);
   useEffect(() => load(), [load]);
-  // While Gagesite works on it, check every few seconds.
+  // While Stackee works on it, check every few seconds.
   useEffect(() => {
     if (!info?.running) return;
     const timer = window.setInterval(load, 3000);
@@ -282,7 +282,7 @@ export default function WorkflowFlowchart({
       <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2 px-5 py-6 text-sm">
         <CircleNotch size={20} className="shrink-0 animate-spin text-primary" />
         <div>
-          <p className="font-semibold">Gagesite is analysing your requirements...</p>
+          <p className="font-semibold">Stackee is analysing your requirements...</p>
           <p className="text-muted-foreground">
             It works out every path through the website, including the decisions along the way. This takes a minute or
             two.
@@ -303,7 +303,7 @@ export default function WorkflowFlowchart({
             <p className="font-semibold">The whole website as one flowchart</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {info.can_generate
-                ? "Your requirements are gathered. Gagesite can now analyse them and draw every path through the website, from opening it to leaving, with the decisions along the way."
+                ? "Your requirements are gathered. Stackee can now analyse them and draw every path through the website, from opening it to leaving, with the decisions along the way."
                 : info.reason}
             </p>
             {(info.failed || info.error || error) && (

@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import bot_mcp, bot_skills, custom_bots, references, source_repo
+from . import bot_mcp, bot_skills, custom_bots, local_access, references, source_repo
 from . import access, api_server, build_team, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
 from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
@@ -72,11 +72,11 @@ async def lifespan(_: FastAPI):
             session.add(run)
             if run.stage_key in STAGES_BY_KEY or custom_bots.is_custom(run.project_id, run.stage_key):  # say so in that stage's chat, instead of a silent missing reply
                 session.add(Message(project_id=run.project_id, stage_key=run.stage_key, role="error", run_id=run.id,
-                                    content="Gagesite restarted before it could answer your last message, so nothing "
+                                    content="Stackee restarted before it could answer your last message, so nothing "
                                             "was changed. Please send it again."))
         # The lead's tasks in progress stopped with it: back to To do, for the lead to pick up again.
         for task in session.exec(select(LeadTask).where(LeadTask.status == "doing")):
-            task.status, task.note = "todo", "Paused: Gagesite restarted. Tell the lead to carry on"
+            task.status, task.note = "todo", "Paused: Stackee restarted. Tell the lead to carry on"
             session.add(task)
         for row in session.exec(select(Deployment).where(Deployment.status == "running")):
             steps = json.loads(row.steps or "[]")
@@ -85,7 +85,7 @@ async def lifespan(_: FastAPI):
                     step["status"], step["detail"] = "failed", "Interrupted"
             row.steps = json.dumps(steps)
             row.status, row.finished_at = "failed", utcnow()
-            row.error = "Gagesite restarted while your website was going online. Nothing is lost: try again."
+            row.error = "Stackee restarted while your website was going online. Nothing is lost: try again."
             session.add(row)
         session.commit()
     # Work waiting on the owner that a newer request already overtook: the owner hears what's next.
@@ -96,7 +96,7 @@ async def lifespan(_: FastAPI):
     site_runner.previews.stop_all()  # no website previews left running after the platform stops
 
 
-app = FastAPI(title="Gagesite API", lifespan=lifespan)
+app = FastAPI(title="Stackee API", lifespan=lifespan)
 app.include_router(access.router)
 app.include_router(custom_bots.router)  # bots the owner made: their saved output
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
@@ -216,7 +216,7 @@ def database_artifact(project_id: str) -> dict:
         "profile": json.loads(profile_raw) if profile_raw else [],
         "errors": errors,
         "ready": data is not None and not errors and data.get("status") == "ready",
-        # The owner may approve a complete, valid design without waiting for Gagesite to mark it ready.
+        # The owner may approve a complete, valid design without waiting for Stackee to mark it ready.
         "approvable": data is not None and not errors and (
             data.get("mode") == "none"
             or (bool(data.get("tables")) and workspace.read_text(project_id, SCHEMA_PRISMA) is not None)),
@@ -548,7 +548,7 @@ def deploy_artifact(project_id: str) -> dict:
         "status": status,
         "settings": settings_list,
         "first_account": bool(((plan or {}).get("first_account") or {}).get("needed")) and deploy_runner.uses_logins(project_id),
-        # Gagesite makes the live site's first login itself and keeps it (encrypted) to show the owner.
+        # Stackee makes the live site's first login itself and keeps it (encrypted) to show the owner.
         "first_login": {
             "email": made["email"] if made else project_keys.planned_login_email(project_id, first_plan.get("role")),
             "created": bool(made and deployment["first_account_email"]),
@@ -634,7 +634,7 @@ def implemented_stage(stage_key: str, project_id: str | None = None):
 
 
 def artifact_reader(project_id: str, stage_key: str):
-    """(read the bot's output, the file its approval is recorded against): Gagesite's own bots' from
+    """(read the bot's output, the file its approval is recorded against): Stackee's own bots' from
     ARTIFACTS, a custom bot's from its folder."""
     return ARTIFACTS[stage_key] if stage_key in ARTIFACTS else custom_bots.reader(stage_key)
 
@@ -896,7 +896,7 @@ class EditTemplate(BaseModel):
     description: str | None = PydanticField(default=None, max_length=500)
 
 
-# Gagesite's own pipeline, always listed first: the five built-in bots, one after another, each
+# Stackee's own pipeline, always listed first: the five built-in bots, one after another, each
 # waiting for the owner's approval. It isn't stored, so it can't be renamed or deleted.
 BUILT_IN_TEMPLATE = "gagesite"
 BUILT_IN_BOTS = [
@@ -917,7 +917,7 @@ def built_in_template() -> Template:
     canvas = {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": (i - 2) * 290, "y": 260} for i, key in enumerate(keys)}},
               "edges": [{"from": "lead" if i == 0 else keys[i - 1], "to": key} for i, key in enumerate(keys)]}
     return Template(
-        id=BUILT_IN_TEMPLATE, name="Gagesite's 5 stages",
+        id=BUILT_IN_TEMPLATE, name="Stackee's 5 stages",
         description="Scope, database, design, build and deploy, one after another. Each bot's work waits for your approval.",
         created_at=utcnow(), source_name=None, start="{}",
         team_config=json.dumps({"mode": "both", "bots": bots, "view": {"canvas": canvas}}))
@@ -930,7 +930,7 @@ _REVIEWER = {"id": "agent-reviewer", "name": "Code reviewer", "color": "#e2533c"
              "does": "analyses the features and reports the bugs"}
 _FIXER = {"id": "agent-fixer", "name": "Bug fixer", "color": "#5b6cff", "icon": "code",
           "does": "fixes the bugs on the reviewer's task board"}
-GITHUB_NOTES = 'You look after the owner\'s GitHub repository. Gagesite copies it into repo/ and does all git work; the note in your message says what it just did.\n\nOn a task to bring the code in or update it: read repo/ and write your report: what the project is, its languages and frameworks, how it\'s organised (the main folders and what they hold), how to run and test it (from its README and config files), and its state (branch, latest commit). Your task board lists the project\'s main parts, one item each (kind "area", status "done", with the folder in file).\n\nOn a task to save changes to GitHub: describe the changes listed in your message in your report, and write push.json with a clear one-line commit message and a short summary for the owner. The owner\'s approval of your work commits and pushes them. Never save changes your task didn\'t ask for, and never change the code yourself.'
+GITHUB_NOTES = 'You look after the owner\'s GitHub repository. Stackee copies it into repo/ and does all git work; the note in your message says what it just did.\n\nOn a task to bring the code in or update it: read repo/ and write your report: what the project is, its languages and frameworks, how it\'s organised (the main folders and what they hold), how to run and test it (from its README and config files), and its state (branch, latest commit). Your task board lists the project\'s main parts, one item each (kind "area", status "done", with the folder in file).\n\nOn a task to save changes to GitHub: describe the changes listed in your message in your report, and write push.json with a clear one-line commit message and a short summary for the owner. The owner\'s approval of your work commits and pushes them. Never save changes your task didn\'t ask for, and never change the code yourself.'
 REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first.\n\n1. Feature analysis: what the project does, feature by feature: what each one is for, how it works, where its code lives, and how complete it is. Each feature is an item on your board, kind "feature" (status "done" when it works, "open" when it\'s unfinished or broken).\n2. Bug report: read the code carefully for bugs and risks: wrong logic, crashes and unhandled errors, security problems (secrets in the code, injection, missing permission checks), data loss, broken edge cases. Each one is an item, kind "bug" or "risk", with a priority (high: breaks something or is unsafe; medium; low), the file and line, what\'s wrong, how to see it happen, and the fix you suggest.\n\nReport only what you can point to in the code, and say how sure you are when you can\'t be certain. Never change the code. Your report starts with a short summary: the project in two lines, how many features, and the bugs by priority.'
 FIX_NOTES = 'Fix the open bugs and risks on the Code reviewer\'s task board (its output.json), most important first. For each one: read the code around it, make the smallest correct fix in repo/, and add an item to your board with the same title, source set to the reviewer\'s item id, status "done" and a note on what you changed, or "wont_do" with the reason when the fix needs the owner\'s decision or is too risky. Change nothing else. Never save to GitHub yourself: when the owner wants the fixes saved, the GitHub bot does it, with their OK.'
 
@@ -989,7 +989,7 @@ def template_out(t: Template) -> dict:
         team, start = {}, {}
     view = team.get("view") if isinstance(team.get("view"), dict) else {}
     made = {c.get("id") for c in view.get("custom") or [] if isinstance(c, dict)}
-    # Gagesite's own bots here; the owner's own (custom) ones come with their look below.
+    # Stackee's own bots here; the owner's own (custom) ones come with their look below.
     bots = [b for b in team.get("bots") or [] if isinstance(b, dict) and isinstance(b.get("key"), str)
             and b["key"] not in made]
     bots.sort(key=lambda b: (not b.get("connected"), b.get("wave") or 99))
@@ -1092,7 +1092,7 @@ def ready_to_go_online(session: Session, project_id: str) -> bool:
         return False
     row = session.get(Deployment, project_id)
     if not (isinstance(plan, dict) and plan.get("status") == "ready") or (row and row.status == "running"):
-        return False  # not ready, or going online right now (Gagesite's work, not the owner's)
+        return False  # not ready, or going online right now (Stackee's work, not the owner's)
     # Online already: only when there are changes to put there.
     return not (row and row.status == "live") or deploy_runner.changes_waiting(project_id)
 
@@ -1146,7 +1146,7 @@ async def tell_lead(project_id: str, body: LeadMessage, session: Session = Depen
     project = get_project(session, project_id)
     if project_keys.looks_secret(body.content):
         raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent or saved. "
-                                 "Add keys under Keys instead: Gagesite keeps them encrypted.")
+                                 "Add keys under Keys instead: Stackee keeps them encrypted.")
     if not project.team_config:
         raise HTTPException(409, "Wire your team on the canvas first, so the lead knows who does what.")
     attached = chat_files.describe(project_id, body.attachments)
@@ -1164,6 +1164,34 @@ class AddOpenAIAccount(BaseModel):
 @app.get("/api/openai/accounts")
 def get_openai_accounts(session: Session = Depends(get_session)):
     return openai_accounts.overview(session)
+
+
+@app.get("/api/openai/models")
+def get_openai_models():
+    """The OpenAI models a bot on an OpenAI account can run on, as Codex lists them."""
+    return {"models": openai_accounts.models()}
+
+
+class AccessBody(BaseModel):
+    mode: Literal["edit", "read"] = "edit"
+    # A loose cap here; local_access.save enforces the real limit with a plain message.
+    folders: list[str] = PydanticField(default_factory=list, max_length=20)
+
+
+@app.get("/api/projects/{project_id}/access")
+def get_access(project_id: str, session: Session = Depends(get_session)):
+    """What the bots may do from the chat: read only or edit, and the folders outside the project they may read."""
+    get_project(session, project_id)
+    return local_access.get(project_id)
+
+
+@app.put("/api/projects/{project_id}/access")
+def set_access(project_id: str, body: AccessBody, session: Session = Depends(get_session)):
+    get_project(session, project_id)
+    try:
+        return local_access.save(project_id, body.mode, body.folders)
+    except local_access.AccessError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.post("/api/openai/accounts")
@@ -1244,13 +1272,13 @@ class CreateProject(BaseModel):
     # What the owner is making: a full website (the five stages) or one landing page (a short
     # brief replaces Plan, Database and UI Design).
     kind: Literal["website", "landing"] = "website"
-    # For a website: how it's built, chosen up front ("unsure": Gagesite recommends after the plan).
+    # For a website: how it's built, chosen up front ("unsure": Stackee recommends after the plan).
     setup: Literal["unsure", "all_in_one", "api_service", "static_external"] = "unsure"
     api_language: Literal["typescript", "python"] = "typescript"
     # A saved pipeline to start from (GET /api/templates): the project gets that team, ready to run,
     # and the template's kind of project in place of `kind`, `setup` and `api_language`.
     template: str | None = PydanticField(default=None, max_length=32)
-    # Gagesite on your own computer (local folders on): the folder on this PC the project's files go in.
+    # Stackee on your own computer (local folders on): the folder on this PC the project's files go in.
     folder: str | None = None
 
 
@@ -1333,7 +1361,7 @@ def switch_to_landing(project_id: str, session: Session = Depends(get_session)):
     short brief replaces the remaining steps. What the plan already holds fills the brief in."""
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     if (workspace.workspace_path(project_id) / site_runner.BUILD_JSON).exists():
         raise HTTPException(409, "The website is already being built.")
     start = {**read_start(project_id), "kind": "landing"}
@@ -1369,7 +1397,7 @@ def submit_landing_brief(project_id: str, body: LandingBrief, session: Session =
     if read_start(project_id).get("kind") != "landing":
         raise HTTPException(409, "This project is a website: it starts with the plan interview.")
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     if (workspace.workspace_path(project_id) / site_runner.BUILD_JSON).exists():
         raise HTTPException(409, "The page is already being built. Ask for changes in Implementation.")
     # A changed brief before the build: the storyboard is redone from it.
@@ -1452,7 +1480,7 @@ class RenameProject(BaseModel):
 
 @app.patch("/api/projects/{project_id}")
 def rename_project(project_id: str, body: RenameProject, session: Session = Depends(get_session)):
-    """Rename a project. Only its name in Gagesite changes: its folder, repository and live site keep theirs."""
+    """Rename a project. Only its name in Stackee changes: its folder, repository and live site keep theirs."""
     project = get_project(session, project_id)
     name = " ".join(body.name.split())
     if not name:
@@ -1469,13 +1497,13 @@ PROJECT_TABLES = (LeadTask, Message, Run, StageState, SourceDatabase, SourceRepo
 
 @app.delete("/api/projects/{project_id}")
 def delete_project(project_id: str, session: Session = Depends(get_session)):
-    """Remove a project from Gagesite: its chats, files and saved connections.
+    """Remove a project from Stackee: its chats, files and saved connections.
 
-    Nothing outside Gagesite is touched: a live website, its database and a GitHub copy stay as they are.
+    Nothing outside Stackee is touched: a live website, its database and a GitHub copy stay as they are.
     """
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Gagesite is still working on this project. Stop it first, then remove the project.")
+        raise HTTPException(409, "Stackee is still working on this project. Stop it first, then remove the project.")
     require_not_deploying(session, project_id)
     job = data_import.jobs.get(project_id)
     if job and job.status == "running":
@@ -1508,7 +1536,7 @@ def delete_project(project_id: str, session: Session = Depends(get_session)):
     return {"ok": True}
 
 
-# ---------- folders on this computer (Gagesite running locally) ----------
+# ---------- folders on this computer (Stackee running locally) ----------
 
 @app.get("/api/local")
 def local_info(name: str = ""):
@@ -1521,7 +1549,7 @@ def local_info(name: str = ""):
 
 def require_local() -> None:
     if not settings.local_folders:
-        raise HTTPException(403, "This works only when Gagesite runs on your own computer.")
+        raise HTTPException(403, "This works only when Stackee runs on your own computer.")
 
 
 @app.post("/api/local/pick-folder")
@@ -1591,7 +1619,7 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
     folder = None
     if body.folder:
         if not settings.local_folders:
-            raise HTTPException(400, "Picking a folder works only when Gagesite runs on your own computer.")
+            raise HTTPException(400, "Picking a folder works only when Stackee runs on your own computer.")
         try:
             folder = workspace.check_folder(body.folder)
         except workspace.FolderError as e:
@@ -1615,7 +1643,7 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
             session.delete(row)
         session.delete(project)
         session.commit()
-        raise HTTPException(400, f"Gagesite couldn't write to that folder: {e.strerror or e}")
+        raise HTTPException(400, f"Stackee couldn't write to that folder: {e.strerror or e}")
     start = {"kind": body.kind, "setup": "landing" if body.kind == "landing" else body.setup,
              "api_language": body.api_language, "created_at": utcnow().isoformat()}
     path = workspace.workspace_path(project.id) / START_JSON
@@ -1696,19 +1724,19 @@ def friendly_run_error(error: str | None, stage_key: str) -> str:
     """What the owner reads when a turn ends badly: plain words, never the tool's own name or output."""
     text = (error or "").lower()
     if "stopped by the owner" in text:
-        return "Stopped. Send a message when you want Gagesite to carry on."
+        return "Stopped. Send a message when you want Stackee to carry on."
     if "max_turns" in text or "maximum number of turns" in text:
         return (
-            "Gagesite paused after a long round of work. Say \"Keep building\" to continue where it stopped."
+            "Stackee paused after a long round of work. Say \"Keep building\" to continue where it stopped."
             if stage_key == BUILD_STAGE
-            else "Gagesite paused after a long round of work. Send a message to continue."
+            else "Stackee paused after a long round of work. Send a message to continue."
         )
     if "usage limit" in text or "rate limit" in text or "overloaded" in text:
-        return "Gagesite is busy right now. Please try again in a few minutes."
+        return "Stackee is busy right now. Please try again in a few minutes."
     if "server restarted" in text:
-        return "Gagesite was interrupted by a restart. Send a message to continue."
+        return "Stackee was interrupted by a restart. Send a message to continue."
     return (
-        "Gagesite stopped before finishing this reply. Send a message to continue"
+        "Stackee stopped before finishing this reply. Send a message to continue"
         + (", or use Start over to build again from the beginning." if stage_key == BUILD_STAGE else ".")
     )
 
@@ -1721,7 +1749,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         raise HTTPException(
             400,
             "This message looks like it contains a secret key, so it wasn't sent or saved. Add keys under "
-            "Keys & settings instead: Gagesite keeps them encrypted and the AI never sees them.",
+            "Keys & settings instead: Stackee keeps them encrypted and the AI never sees them.",
         )
     stage = implemented_stage(stage_key, project_id)
     state = get_stage_state(session, project_id, stage_key)
@@ -1740,11 +1768,11 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     require_not_deploying(session, project_id)  # the code mustn't change while it's being uploaded
     extra_env: dict[str, str] = {}
     if stage_key == DESIGN_STAGE and design_kit.load(project_id).design_engine == "stitch":
-        # Google Stitch draws the style options too: its tools, and its key from Gagesite's settings.
+        # Google Stitch draws the style options too: its tools, and its key from Stackee's settings.
         stitch_key = stitch.key()
         if not stitch_key:
             raise HTTPException(409, "This project uses Google Stitch, but Stitch isn't connected. Connect it under "
-                                     "'Who designs' in the design kit, or switch back to Gagesite's designer.")
+                                     "'Who designs' in the design kit, or switch back to Stackee's designer.")
         stage, extra_env = stitch.design_stage(stage), {stitch.ENV: stitch_key}
     # A landing page is storyboarded first: until the owner approves the storyboard, messages go to
     # the Motion Director (its own conversation each time, carried by the recap), not the builder.
@@ -1757,6 +1785,9 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         stage = landing_stage(stage)
     # The bot's skills as the owner set them: built-in ones turned off, their own added.
     stage = bot_skills.apply(stage, session.get(Project, project_id))
+    stage = lead.with_openai_model(session.get(Project, project_id), stage_key, stage)
+    # The owner's chat permissions: read only, and folders outside the project the bots may read.
+    stage, access_note = local_access.apply(stage, project_id)
     # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).
     stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, project_id), project_id, stage_key)
     extra_env.update(mcp_env)
@@ -1788,7 +1819,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     prompt = content + await read_links_for(project_id, content) + files_note
     if stage_key not in STAGES_BY_KEY:
         prompt += await custom_bots.prepare(project_id, stage_key)
-    prompt += mcp_note
+    prompt += mcp_note + access_note
 
     # A new design: research products like this one and write the design plan first, then the
     # designer draws the styles on it, all in this one run (no separate approval of the plan).
@@ -1809,7 +1840,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         current_hash = hashlib.sha256(instructions.encode("utf-8")).hexdigest()
         if resume and state.prompt_hash != current_hash:
             prompt = (
-                "<updated-instructions>\nGagesite's instructions for this step were updated since this conversation "
+                "<updated-instructions>\nStackee's instructions for this step were updated since this conversation "
                 "started. These replace your earlier instructions wherever they differ; follow them from now on. "
                 "Do not mention this update to the owner.\n\n" + instructions + "\n</updated-instructions>\n\n" + prompt
             )
@@ -1861,7 +1892,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
             pre.append((DESIGN_STRATEGIST, workspace.workspace_path(project_id), strategist_prompt, after_plan))
     if stage_key == BUILD_STAGE and not director_phase:
         site_runner.ensure_site(project_id)  # the starter template, on the first build
-        # While Gagesite changes the site, the preview runs in development mode (changes show at once).
+        # While Stackee changes the site, the preview runs in development mode (changes show at once).
         site_runner.previews.set_working(project_id, True)
 
     read_artifact, _ = artifact_reader(project_id, stage_key)
@@ -1880,7 +1911,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
             ).all()
         lines, size = [], 0
         for m in rows:  # newest first, so the most recent part survives the size limit
-            line = f"{'Owner' if m.role == 'user' else 'Gagesite'}: {m.content.strip()}"
+            line = f"{'Owner' if m.role == 'user' else 'Stackee'}: {m.content.strip()}"
             if size + len(line) > 24000:
                 break
             lines.append(line)
@@ -1918,7 +1949,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
             # Done: a finished website is previewed as its production build (what goes online).
             site_runner.previews.set_working(project_id, False)
         if stage_key == BUILD_STAGE and not result.is_error:
-            asyncio.create_task(after_build(project_id, f"Gagesite: {content[:60]}"))
+            asyncio.create_task(after_build(project_id, f"Stackee: {content[:60]}"))
             # An API running on the owner's server gets the change (when set to update by itself).
             api_server.after_change(project_id)
 
@@ -2006,7 +2037,7 @@ def approve_design_plan(project_id: str, session: Session = Depends(get_session)
     if get_stage_state(session, project_id, DESIGN_STAGE).status != "active":
         raise HTTPException(409, "Open UI Design to change its plan")
     if active_run(session, project_id):
-        raise HTTPException(409, "Gagesite is still working on this project")
+        raise HTTPException(409, "Stackee is still working on this project")
     return {"plan": _set_plan_status(project_id, "approved")}
 
 
@@ -2017,7 +2048,7 @@ def reopen_design_plan(project_id: str, session: Session = Depends(get_session))
     if (workspace.workspace_path(project_id) / "docs" / "03-design" / "directions.json").exists():
         raise HTTPException(409, "The styles are already drawn on this plan. Ask for changes in the chat instead.")
     if active_run(session, project_id):
-        raise HTTPException(409, "Gagesite is still working on this project")
+        raise HTTPException(409, "Stackee is still working on this project")
     return {"plan": _set_plan_status(project_id, "draft")}
 
 
@@ -2091,7 +2122,7 @@ def setup_info(session: Session, project_id: str) -> dict:
         "needs_service": False,
         "locked": (workspace.workspace_path(project_id) / site_runner.BUILD_JSON).exists(),
         "design_skipped": (workspace.workspace_path(project_id) / DESIGN_SKIP_JSON).exists(),
-        # Chosen when the project was created, or left to Gagesite's recommendation.
+        # Chosen when the project was created, or left to Stackee's recommendation.
         "chosen_at_start": read_start(project_id).get("setup") not in (None, "unsure"),
         "recommended": recommended_setup(project_id),
         "recommended_why": recommended_setup(project_id, why=True),
@@ -2134,7 +2165,7 @@ def put_build_setup(project_id: str, body: BuildSetup, session: Session = Depend
 
 
 def recommended_setup(project_id: str, why: bool = False) -> str:
-    """Gagesite's pick for this plan: a dedicated API when other programs must use the data,
+    """Stackee's pick for this plan: a dedicated API when other programs must use the data,
     a landing page for a landing project, otherwise the pages and API together."""
     if read_start(project_id).get("kind") == "landing":
         return "A single landing page." if why else "landing"
@@ -2223,7 +2254,7 @@ def project_look(project_id: str) -> dict | None:
 
 
 def write_other_looks(session: Session, project_id: str) -> None:
-    """What Gagesite's other landing pages already look like, so a new one doesn't repeat them."""
+    """What Stackee's other landing pages already look like, so a new one doesn't repeat them."""
     lines = []
     for other in session.exec(select(Project).order_by(Project.created_at.desc())).all():
         if other.id == project_id or len(lines) >= 12:
@@ -2240,7 +2271,7 @@ def write_other_looks(session: Session, project_id: str) -> None:
     path = workspace.workspace_path(project_id) / OTHER_LOOKS_MD
     path.parent.mkdir(parents=True, exist_ok=True)
     if lines:
-        path.write_text("# Looks Gagesite's other landing pages already use\n\n"
+        path.write_text("# Looks Stackee's other landing pages already use\n\n"
                         "Don't reuse their display font, palette or signature motion.\n\n" + "\n".join(lines) + "\n",
                         encoding="utf-8")
     else:
@@ -2257,7 +2288,7 @@ def choose_direction(project_id: str, body: ChooseDirection, session: Session = 
     """The owner picks one of the Director's looks (with an optional note); the storyboard follows it."""
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     data = read_directions(project_id)
     if not data or not any(isinstance(d, dict) and d.get("id") == body.id for d in data["directions"]):
         raise HTTPException(404, "That direction isn't offered")
@@ -2301,7 +2332,7 @@ def approve_storyboard(project_id: str, session: Session = Depends(get_session))
     """The owner is happy with the storyboard: the builder builds from it next."""
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish the storyboard first")
+        raise HTTPException(409, "Wait for Stackee to finish the storyboard first")
     board = read_storyboard(project_id)
     if not board or not board.get("sections"):
         raise HTTPException(409, "There is no storyboard yet")
@@ -2330,13 +2361,13 @@ def landing_prompts(project_id: str) -> list[dict]:
 
 @app.get("/api/flow")
 def flow_status():
-    """Gagesite's own Google Flow sign-in, used to make landing page videos in the background."""
+    """Stackee's own Google Flow sign-in, used to make landing page videos in the background."""
     return flow_video.worker.status()
 
 
 @app.post("/api/flow/sign-in")
 def flow_sign_in():
-    """Opens a normal Chrome window on Gagesite's Flow profile; the owner signs in there by hand."""
+    """Opens a normal Chrome window on Stackee's Flow profile; the owner signs in there by hand."""
     try:
         flow_video.worker.open_sign_in()
     except flow_video.FlowError as exc:
@@ -2404,7 +2435,7 @@ def skip_design(project_id: str, session: Session = Depends(get_session)):
     if state.status != "active":
         raise HTTPException(409, "Finish the earlier stages first")
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     require_earlier_approved(session, project_id, DESIGN_STAGE)
     root = workspace.workspace_path(project_id)
     if not (root / site_runner.BUILD_JSON).exists():
@@ -2451,7 +2482,7 @@ async def team_start(project_id: str, body: TeamStart | None = None, session: Se
     if read_setup(project_id)["setup"] == "landing" and build_team.load_board(project_id) is None:
         raise HTTPException(409, "A landing page is built by one builder, not a team. Use 'Build my landing page'.")
     if active_run(session, project_id):
-        raise HTTPException(409, "Gagesite is still working on this project")
+        raise HTTPException(409, "Stackee is still working on this project")
     require_not_deploying(session, project_id)
     site_runner.ensure_site(project_id)
     patterns.sync(project_id)
@@ -2501,7 +2532,7 @@ def editable_scope(session: Session, project_id: str) -> dict:
     """The plan file, for a change the owner makes directly (not through Claude)."""
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     if get_stage_state(session, project_id, "01-scope").status == "approved":
         raise HTTPException(409, "The plan is approved. Reopen it to make changes.")
     raw = workspace.read_text(project_id, SCOPE_JSON)
@@ -2545,11 +2576,11 @@ def flowchart_info(session: Session, project_id: str) -> dict:
     ready = artifact["ready"] or state.status == "approved"
     busy = active_run(session, project_id)
     if busy and busy.stage_key != FLOWCHART_RUN:
-        reason = "Gagesite is working on this project. Try again when it finishes."
+        reason = "Stackee is working on this project. Try again when it finishes."
     elif not ready:
-        reason = (f"Gagesite is still gathering your requirements ({open_questions} open "
+        reason = (f"Stackee is still gathering your requirements ({open_questions} open "
                   f"{'question' if open_questions == 1 else 'questions'}). The flowchart can be made once the plan is ready."
-                  if open_questions else "Gagesite is still gathering your requirements. The flowchart can be made once the plan is ready.")
+                  if open_questions else "Stackee is still gathering your requirements. The flowchart can be made once the plan is ready.")
     else:
         reason = ""
     return {
@@ -2630,7 +2661,7 @@ async def upload_chat_file(project_id: str, file: UploadFile = File(...), sessio
         raise HTTPException(413, "Files must be 20 MB or smaller")
     if Path(file.filename or "").suffix.lower() in chat_files.TEXT_KINDS and             project_keys.looks_secret(content.decode("utf-8", errors="replace")):
         raise HTTPException(400, "This file looks like it contains a secret key, so it wasn't attached. Add keys under "
-                                 "Keys & settings instead: Gagesite keeps them encrypted and the AI never sees them.")
+                                 "Keys & settings instead: Stackee keeps them encrypted and the AI never sees them.")
     return chat_files.add(project_id, file.filename or "file", content)
 
 
@@ -2658,7 +2689,7 @@ async def upload_source(project_id: str, file: UploadFile = File(...), session: 
     if get_stage_state(session, project_id, "01-scope").status == "approved":
         raise HTTPException(409, "The plan is approved. Reopen it to add documents.")
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     if Path(file.filename or "").suffix.lower() not in sources.KINDS:
         raise HTTPException(400, "Add a PDF, Word (.docx), PowerPoint (.pptx), image or text file")
     content = await file.read()
@@ -2694,10 +2725,10 @@ async def read_links_for(project_id: str, content: str) -> str:
             try:
                 name = (await asyncio.to_thread(sources.add_link, project_id, url))["name"]
             except link_reader.LinkError as exc:
-                notes.append(f"Gagesite could not open {url}: {exc} Ask the owner for a screenshot or a short description instead.")
+                notes.append(f"Stackee could not open {url}: {exc} Ask the owner for a screenshot or a short description instead.")
                 continue
         notes.append(
-            f"Gagesite opened {url} for you in a real browser and saved it as `{sources.SOURCES_DIR}/{name}.md` (text of the "
+            f"Stackee opened {url} for you in a real browser and saved it as `{sources.SOURCES_DIR}/{name}.md` (text of the "
             f"page and a few pages from its menu, and the list of its screenshots) and `{sources.SOURCES_DIR}/{name}.jpg` "
             f"(the first screen; `{name}-screen-N.jpg` go down the page). Read them before answering, and look at the "
             f"screenshots: they show the design."
@@ -2709,7 +2740,7 @@ async def read_links_for(project_id: str, content: str) -> str:
 def delete_source(project_id: str, filename: str, session: Session = Depends(get_session)):
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     sources.remove(project_id, filename)
     return sources.list_sources(project_id)
 
@@ -2896,7 +2927,7 @@ def reset_stage(project_id: str, stage_key: str, session: Session = Depends(get_
     if stage_key not in RESET_FILES:
         raise HTTPException(400, "This step can't be started over")
     if active_run(session, project_id) or build_team.is_running(project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     state = get_stage_state(session, project_id, stage_key)
     if state.status == "locked":
         raise HTTPException(409, "This step isn't open yet.")
@@ -2924,7 +2955,7 @@ def choose_simple_site(project_id: str, session: Session = Depends(get_session))
     step is approved at once. Reopening it and starting over brings the choices back."""
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     state = get_stage_state(session, project_id, DATA_STAGE)
     if state.status != "active":
         raise HTTPException(409, "This step isn't open right now")
@@ -3404,7 +3435,7 @@ def import_sources(project_id: str, session: Session = Depends(get_session)):
 
 @app.post("/api/projects/{project_id}/data/import/file")
 async def import_upload(project_id: str, file: UploadFile = File(...), session: Session = Depends(get_session)):
-    """Keeps a spreadsheet privately for importing (never shown to Gagesite); removed when the owner closes the import."""
+    """Keeps a spreadsheet privately for importing (never shown to Stackee); removed when the owner closes the import."""
     get_project(session, project_id)
     content = await file.read()
     folder = data_import.import_dir(workspace.uploads_path(project_id))
@@ -3545,7 +3576,7 @@ def create_tables(project_id: str, session: Session = Depends(get_session)):
     get_project(session, project_id)
     connection = saved_connection(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     prisma_text = approved_prisma(session, project_id)
     tables = schema_sql.design_tables(prisma_text)
     try:
@@ -3711,7 +3742,7 @@ ISOLATE_JS = """(function () {
 @app.get("/api/projects/{project_id}/design/stitch/{name}")
 def stitch_original(project_id: str, name: str, session: Session = Depends(get_session)):
     """One of Google Stitch's own screens for a style, as Stitch drew it (UI Design shows it next to
-    Gagesite's version). A page is served sandboxed: it runs on its own, away from Gagesite."""
+    Stackee's version). A page is served sandboxed: it runs on its own, away from Stackee."""
     get_project(session, project_id)
     if not re.fullmatch(r"style-[A-Za-z0-9_-]+\.[a-z]{2,5}", name):
         raise HTTPException(404, "Not found")
@@ -3778,7 +3809,7 @@ def preview_info(project_id: str, session: Session = Depends(get_session)):
 def preview_start(project_id: str, session: Session = Depends(get_session)):
     build_open(session, project_id)
     if not (site_runner.site_path(project_id) / "package.json").exists():
-        raise HTTPException(409, "There is no website to preview yet. Ask Gagesite to start building.")
+        raise HTTPException(409, "There is no website to preview yet. Ask Stackee to start building.")
     return site_runner.previews.start(project_id)
 
 
@@ -3895,9 +3926,9 @@ async def push_github(project_id: str, session: Session = Depends(get_session)):
     if not session.get(GitHubConnection, project_id):
         raise HTTPException(409, "Connect GitHub first")
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     try:
-        await save_to_github(project_id, "Gagesite: save the website")
+        await save_to_github(project_id, "Stackee: save the website")
     except github.GitHubError as exc:
         raise HTTPException(400, str(exc)) from None
     session.expire_all()
@@ -4011,7 +4042,7 @@ def valid_key_name(raw: str, secret: bool) -> str:
     if not project_keys.NAME.match(name):
         raise HTTPException(400, "Use capital letters, digits and _ only, starting with a letter (e.g. MODEL_API_KEY).")
     if name in project_keys.RESERVED:
-        raise HTTPException(400, f"{name} is set by Gagesite itself.")
+        raise HTTPException(400, f"{name} is set by Stackee itself.")
     if name.startswith("NEXT_PUBLIC_") and secret:
         raise HTTPException(400, "Names starting with NEXT_PUBLIC_ are shown to every visitor, so they can't hold a secret.")
     return name
@@ -4191,14 +4222,14 @@ def first_login(project_id: str, session: Session = Depends(get_session)):
     get_project(session, project_id)
     login = project_keys.first_login(project_id)
     if not login:
-        raise HTTPException(404, "Gagesite didn't make a login for this website")
+        raise HTTPException(404, "Stackee didn't make a login for this website")
     return {"email": login["email"], "password": login["password"]}
 
 
 def deploy_blocker(session: Session, project_id: str, artifact: dict) -> str | None:
     """What still stands between the website and going online, or None: one press puts it online."""
     if artifact["status"] != "ready":
-        return "Gagesite hasn't finished getting your website ready yet"
+        return "Stackee hasn't finished getting your website ready yet"
     if not session.get(GitHubConnection, project_id):
         return "Save your code to GitHub first"
     if not session.get(VercelConnection, project_id):
@@ -4241,7 +4272,7 @@ def go_online(project_id: str, body: GoOnlineBody, session: Session = Depends(ge
     if get_stage_state(session, project_id, DEPLOY_STAGE).status == "locked":
         raise HTTPException(409, "Approve the website first")
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     artifact = deploy_artifact(project_id)
     if artifact["deployment"]["status"] == "running":
         raise HTTPException(409, "Your website is already going online")
@@ -4258,7 +4289,7 @@ def go_online(project_id: str, body: GoOnlineBody, session: Session = Depends(ge
     else:
         owner = None
     if artifact["first_account"] and not artifact["deployment"]["first_account_email"]:
-        # Gagesite makes the first login (a strong password unless the owner chose one) and keeps it,
+        # Stackee makes the first login (a strong password unless the owner chose one) and keeps it,
         # so it can show it in Deployment afterwards.
         owner = owner or {"email": artifact["first_login"]["email"], "name": "Owner", "password": ""}
         owner["password"] = owner.get("password") or project_keys.new_password()
@@ -4278,7 +4309,7 @@ def paused_site(session: Session, project_id: str) -> tuple[Deployment, str]:
         raise HTTPException(409, "Your website isn't online yet")
     connection = session.get(VercelConnection, project_id)
     if not connection:
-        raise HTTPException(409, "Connect your Vercel account first: Gagesite needs it to do this")
+        raise HTTPException(409, "Connect your Vercel account first: Stackee needs it to do this")
     return row, secrets_store.decrypt(connection.encrypted_token)
 
 
@@ -4378,7 +4409,7 @@ def save_api_server(project_id: str, body: ApiServerBody, session: Session = Dep
 
 @app.post("/api/projects/{project_id}/api-server/ssh-key")
 def api_server_ssh_key(project_id: str, session: Session = Depends(get_session)):
-    """Gagesite's SSH key for the owner's server (made once): only the public half, to add on the server."""
+    """Stackee's SSH key for the owner's server (made once): only the public half, to add on the server."""
     require_api_service(session, project_id)
     return {"public_key": api_server.ensure_ssh_key(project_id)}
 
@@ -4388,7 +4419,7 @@ def deploy_api_server(project_id: str, session: Session = Depends(get_session)):
     """Puts the API, as it is now, on the owner's server (only the API: the website is untouched)."""
     require_api_service(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Wait for Gagesite to finish first")
+        raise HTTPException(409, "Wait for Stackee to finish first")
     if not session.get(DatabaseConnection, project_id):
         raise HTTPException(409, "Connect your database in Stage 2 first: your API keeps its data there")
     if not session.get(ApiServer, project_id):

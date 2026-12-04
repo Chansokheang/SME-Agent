@@ -1,6 +1,6 @@
 """The skills on a bot, as the owner set them on the team canvas.
 
-Some stages come with built-in skills: prompt files Gagesite adds by default (gpt-taste's motion, the
+Some stages come with built-in skills: prompt files Stackee adds by default (gpt-taste's motion, the
 compact enterprise scale, apple-design's feel). The owner can turn each off for a bot, and add their
 own SKILL.md skills. Both travel in the project's team settings (team_config: each bot's
 `skills_off` and `skills`), and `apply` turns them into the stage a run uses.

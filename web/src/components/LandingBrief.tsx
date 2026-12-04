@@ -174,7 +174,7 @@ export default function LandingBrief({
             ? "Your page is being built from this brief. To change something now, ask for it in Implementation."
             : saved
               ? "Your brief. Change anything and press Update: the storyboard is then made again from it."
-              : "About two minutes. This replaces the plan, data and design steps: Gagesite storyboards the page from it, you approve the storyboard, then it's built. Only the first two are needed."}
+              : "About two minutes. This replaces the plan, data and design steps: Stackee storyboards the page from it, you approve the storyboard, then it's built. Only the first two are needed."}
         </p>
 
         <fieldset

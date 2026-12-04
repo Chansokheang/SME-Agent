@@ -49,8 +49,8 @@ export default function PlanView({
         <p className="font-semibold">{running ? "Researching and planning your design..." : "No design plan yet"}</p>
         <p className="max-w-md text-sm text-muted-foreground">
           {running
-            ? "Gagesite is studying the leading products like your website, then plans which ones it follows and how they fit together. This takes a few minutes."
-            : "Send a message in the chat (for example \"Let's start the design\") and Gagesite researches products like your website and plans the design."}
+            ? "Stackee is studying the leading products like your website, then plans which ones it follows and how they fit together. This takes a few minutes."
+            : "Send a message in the chat (for example \"Let's start the design\") and Stackee researches products like your website and plans the design."}
         </p>
       </div>
     );
@@ -65,7 +65,7 @@ export default function PlanView({
       {/* What the plan is, in one paragraph, and the one decision the owner makes here. */}
       <header className="space-y-3">
         <p className="text-xs font-medium text-muted-foreground">
-          {running && !isApproved ? "Gagesite is drawing the styles on this plan..." : "What every style follows"}
+          {running && !isApproved ? "Stackee is drawing the styles on this plan..." : "What every style follows"}
         </p>
         <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">Layout plan</h2>
         <p className="text-[15px] leading-relaxed text-ink">{plan.summary}</p>

@@ -117,7 +117,7 @@ export default function ScopePanel({
       lockedNote: approved
         ? "The plan is approved. Reopen it to change your details."
         : running
-          ? "You can edit these once Gagesite finishes."
+          ? "You can edit these once Stackee finishes."
           : "",
       // The form closes by itself if Claude starts working or the plan gets approved.
       open: detailsOpen && editable,
@@ -142,7 +142,7 @@ export default function ScopePanel({
   );
 
   const status = running
-    ? "Gagesite is updating the plan"
+    ? "Stackee is updating the plan"
     : approved
       ? "Approved"
       : scope?.status === "ready"
@@ -256,7 +256,7 @@ export default function ScopePanel({
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Gagesite writes a short summary once the plan is ready.
+                Stackee writes a short summary once the plan is ready.
               </p>
             )}
           </div>
@@ -292,7 +292,7 @@ export default function ScopePanel({
         approveLabel="Approve plan"
         approvedLabel="Plan approved"
         readyHint="Approving unlocks database design."
-        draftHint="Gagesite marks the plan ready once the main questions are answered."
+        draftHint="Stackee marks the plan ready once the main questions are answered."
         message={
           artifact && scope ? (
             <ApproveMessage
@@ -324,7 +324,7 @@ function ApproveMessage({
     .filter((r) => !r.done)
     .map((r) => r.label);
   if (artifact.errors.length)
-    return <>The plan file has a problem Gagesite still needs to fix.</>;
+    return <>The plan file has a problem Stackee still needs to fix.</>;
   if (missing.length) {
     return (
       <>
@@ -332,8 +332,8 @@ function ApproveMessage({
           To approve, only add {missing.join(", ")}.
         </span>{" "}
         {missing.includes("the business name")
-          ? "Tell Gagesite in the chat, or type it under 5.1 Your details."
-          : "Tell Gagesite in the chat."}{" "}
+          ? "Tell Stackee in the chat, or type it under 5.1 Your details."
+          : "Tell Stackee in the chat."}{" "}
         Everything else can wait.
       </>
     );
@@ -402,7 +402,7 @@ function EmptyScope() {
           Your plan starts here
         </p>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          As you chat, Gagesite writes the plan here: goals, features, how the
+          As you chat, Stackee writes the plan here: goals, features, how the
           site works and what it costs.
         </p>
       </div>
@@ -788,7 +788,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               <p className="text-xs text-faint">
                 Suggestions only: add the keys you want under Keys & settings in
                 the sidebar, with any names you like, never in the chat. Values
-                are stored encrypted and Gagesite&apos;s AI never sees them.
+                are stored encrypted and Stackee&apos;s AI never sees them.
               </p>
             </>
           ),
@@ -1124,7 +1124,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ),
         sub(
           "your-assumptions",
-          "Choices Gagesite made for you",
+          "Choices Stackee made for you",
           scope.assumptions.length,
           () => (
             <>
@@ -1280,7 +1280,7 @@ function DetailsBlock({
       <DetailsTable details={details} />
       <p className="text-xs text-faint">
         {editing.lockedNote ||
-          "These appear on your website. Use Edit to type them in, or give them to Gagesite in the chat."}
+          "These appear on your website. Use Edit to type them in, or give them to Stackee in the chat."}
       </p>
     </>
   );

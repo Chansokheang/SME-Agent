@@ -1,4 +1,4 @@
-// Runs the website commands Gagesite may use while building (the site:* scripts in package.json).
+// Runs the website commands Stackee may use while building (the site:* scripts in package.json).
 // Each runs inside site/ itself: `npm --prefix site install` would add the workspace folder as
 // a dependency of the website.
 const { spawnSync } = require("child_process");

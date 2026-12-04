@@ -170,7 +170,7 @@ export default function Dashboard() {
     load();
   }, [load]);
 
-  // While Gagesite can't be reached, keep trying, so the list comes back by itself once it's up.
+  // While Stackee can't be reached, keep trying, so the list comes back by itself once it's up.
   const offline = Boolean(error);
   useEffect(() => {
     if (!offline) return;
@@ -186,7 +186,7 @@ export default function Dashboard() {
         const team = teamOf(detail, project.team);
         const done = team.filter((m) => m.state === "done").length;
         const now = team.find((m) => m.state === "working") ?? team.find((m) => m.state === "your_turn");
-        // With a team, only its bots count (Gagesite's and the owner's own): a step nobody on it does
+        // With a team, only its bots count (Stackee's and the owner's own): a step nobody on it does
         // isn't waiting for anything.
         const steps = [...detail.stages, ...(detail.bots ?? [])];
         const counted = project.team?.length ? steps.filter((s) => team.some((m) => m.key === s.key)) : detail.stages;
@@ -249,7 +249,7 @@ export default function Dashboard() {
       <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
         <PageHeader
           title="Projects"
-          description="Each project has its own team of bots, run by the Gagesite lead."
+          description="Each project has its own team of bots, run by the Stackee lead."
           actions={
             <button type="button" onClick={() => setCreating(true)} className={btn.primary}>
               <Plus size={14} weight="bold" /> New project
@@ -441,7 +441,7 @@ export default function Dashboard() {
                       ) : rows.length === 0 ? (
                         <>
                           <p className="text-sm font-medium">No projects yet</p>
-                          <p className="mt-1 text-[13px] text-muted-foreground">Create one and the Gagesite lead puts a team of bots on it.</p>
+                          <p className="mt-1 text-[13px] text-muted-foreground">Create one and the Stackee lead puts a team of bots on it.</p>
                           <button type="button" onClick={() => setCreating(true)} className={`mt-4 ${btn.primary}`}>
                             <Plus size={14} weight="bold" /> New project
                           </button>
@@ -588,7 +588,7 @@ function NewProjectDialog({
             <p className="mt-0.5 text-[13px] text-muted-foreground">
               {picked
                 ? `It starts with the team from “${picked.name}”, already wired and set up.`
-                : "It starts with Gagesite’s five built-in bots. You can change the team afterwards."}
+                : "It starts with Stackee’s five built-in bots. You can change the team afterwards."}
             </p>
           </div>
           <button type="button" onClick={onClose} className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface-2" aria-label="Close">

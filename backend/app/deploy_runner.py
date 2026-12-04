@@ -118,7 +118,7 @@ def changes_waiting(project_id: str) -> bool:
         known, live_at = row.online_hash, row.live_at
     now = online_fingerprint(project_id)
     if known is None:
-        # Online before Gagesite kept fingerprints: adopt this one when nothing changed since.
+        # Online before Stackee kept fingerprints: adopt this one when nothing changed since.
         site = site_runner.site_path(project_id)
         newest = _tree_signature(site)[2] / 1e9
         if live_at and newest <= live_at.replace(tzinfo=live_at.tzinfo or __import__("datetime").timezone.utc).timestamp():
@@ -234,7 +234,7 @@ class Job:
             session.add(row)
             session.commit()
         if fields.get("build_log"):
-            # Gagesite reads this when the owner asks it to fix a failed attempt.
+            # Stackee reads this when the owner asks it to fix a failed attempt.
             (workspace.workspace_path(self.project_id) / DEPLOY_LOG).write_text(fields["build_log"], encoding="utf-8")
 
     def step(self, key: str, status: str, detail: str = "") -> None:
@@ -315,13 +315,13 @@ class Job:
             if result.get("readyState") != "READY":
                 log = vercel.build_log(vc_token, started["id"])
                 self.save(build_log=log)
-                self.fail("build", "Vercel couldn't build the website. Ask Gagesite to fix it, then try again.")
+                self.fail("build", "Vercel couldn't build the website. Ask Stackee to fix it, then try again.")
             self.step("build", "done")
 
             url = vercel.public_url(vc_token, project, result)
             self.step("check", "running", url)
             if not self.answers(url):
-                self.fail("check", "The website is online but its first page shows an error. Ask Gagesite to look at it.",
+                self.fail("check", "The website is online but its first page shows an error. Ask Stackee to look at it.",
                           url=url)
             if vercel.behind_login(url):
                 self.fail("check", "The website is online, but Vercel only shows it to people signed in to your Vercel "
@@ -368,10 +368,10 @@ class Job:
     def push_code(self, repo: str, token: str) -> None:
         self.step("code", "running", repo)
         try:
-            pushed = github.push(self.site, repo, token, "Gagesite: going online")
+            pushed = github.push(self.site, repo, token, "Stackee: going online")
             if self.has_service:  # the API service in its own repository, e.g. me/shop-api
                 service_repo = github.connect(f"{repo}-api", token)["repo"]
-                github.push(self.service, service_repo, token, "Gagesite: going online")
+                github.push(self.service, service_repo, token, "Stackee: going online")
         except github.GitHubError as exc:
             self.fail("code", str(exc))
         with Session(engine) as session:
@@ -407,18 +407,18 @@ class Job:
                 output = (pushed.stdout + pushed.stderr).lower()
                 if "data loss" in output or "will be lost" in output:
                     self.fail("database", "Your database already has tables that differ from the website's, and changing "
-                                          "them would delete data. Nothing was changed. Ask Gagesite how to bring them together.")
+                                          "them would delete data. Nothing was changed. Ask Stackee how to bring them together.")
                 if "p1001" in output or "can't reach" in output or "timed out" in output:
                     self.fail("database", "Your database couldn't be reached. Check it's running, then try again.")
                 if "p1000" in output or "authentication" in output:
                     self.fail("database", "Your database refused the password. Connect it again with the current one.")
-                self.fail("database", "Your database's tables couldn't be created. Ask Gagesite to look at it.")
+                self.fail("database", "Your database's tables couldn't be created. Ask Stackee to look at it.")
             if (self.site / PRODUCTION_SCRIPT).exists():
                 self.step("database", "running", "Adding your content" + (" and your account" if self.owner else ""))
                 generated = self.npx("prisma", "generate", "--schema", schema_arg, env=env)
                 if generated.returncode != 0:
                     self.save(build_log=self.clean(generated.stdout + generated.stderr, env))
-                    self.fail("database", "The website's database code couldn't be prepared. Ask Gagesite to look at it.")
+                    self.fail("database", "The website's database code couldn't be prepared. Ask Stackee to look at it.")
                 script = folder / Path(PRODUCTION_SCRIPT).name
                 script.write_text(private_client_script((self.site / PRODUCTION_SCRIPT).read_text(encoding="utf-8")),
                                   encoding="utf-8")
@@ -427,7 +427,7 @@ class Job:
                 filled = self.npx("tsx", script.relative_to(self.site).as_posix(), env={**env, **owner_env})
                 if filled.returncode != 0:
                     self.save(build_log=self.clean(filled.stdout + filled.stderr, {**env, **owner_env}))
-                    self.fail("database", "Adding your content to the database failed. Ask Gagesite to fix it, then try again.")
+                    self.fail("database", "Adding your content to the database failed. Ask Stackee to fix it, then try again.")
                 if self.owner:
                     self.save(first_account_email=self.owner["email"])
             self.step("database", "done", "Tables ready" + (", your account created" if self.owner else ""))
@@ -452,12 +452,12 @@ class Job:
             made = self.run_in_service([python, "scripts/db.py"], env)
             if made.returncode != 0:
                 self.save(build_log=self.clean(made.stdout + made.stderr, env))
-                self.fail("database", "Your API service's tables couldn't be created. Ask Gagesite to look at it.")
+                self.fail("database", "Your API service's tables couldn't be created. Ask Stackee to look at it.")
             if (self.service / "scripts" / "production.py").exists():
                 filled = self.run_in_service([python, "scripts/production.py"], {**env, **owner_env})
                 if filled.returncode != 0:
                     self.save(build_log=self.clean(filled.stdout + filled.stderr, {**env, **owner_env}))
-                    self.fail("database", "Adding your content to the database failed. Ask Gagesite to fix it.")
+                    self.fail("database", "Adding your content to the database failed. Ask Stackee to fix it.")
             schema = None
         else:
             # The same safe route as the website's own database, run from the service's folder.
@@ -499,10 +499,10 @@ class Job:
             self.fail("service", str(exc))
         if result.get("readyState") != "READY":
             self.save(build_log=vercel.build_log(token, started["id"]))
-            self.fail("service", "Vercel couldn't build your API service. Ask Gagesite to fix it, then try again.")
+            self.fail("service", "Vercel couldn't build your API service. Ask Stackee to fix it, then try again.")
         url = vercel.live_url(project, result)
         if not self.answers(url + "/health"):
-            self.fail("service", "Your API service is online but doesn't answer. Ask Gagesite to look at it.")
+            self.fail("service", "Your API service is online but doesn't answer. Ask Stackee to look at it.")
         self.save(service_url=url)
         self.step("service", "done", url)
         return url
@@ -546,7 +546,7 @@ class Job:
     def answers(url: str) -> bool:
         for _ in range(6):
             try:
-                urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Gagesite"}), timeout=30)
+                urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Stackee"}), timeout=30)
                 return True
             except urllib.error.HTTPError as exc:
                 if exc.code < 500:

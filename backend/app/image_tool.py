@@ -1,0 +1,402 @@
+"""Image generation for bots the owner made: the "Generate images" switch in a bot's settings.
+
+A bot with the switch on gets one more tool, `generate_images` (prompt, size, count, quality), from a
+small MCP server Stackee starts for its run (`backend/image_mcp.py`, this module's `serve`). The
+server calls OpenAI's Images API with one of the owner's OpenAI accounts and saves the PNGs in the
+bot's folder, `docs/bots/<bot>/images/`, with `images.json` listing each one and the prompt it came
+from. The bot's work view shows them, with download.
+
+Two ways, chosen by `choose`:
+- A bot that runs on an OpenAI account (Codex) uses Codex's own image tool (`image_gen`), on that
+  account: a ChatGPT plan's image allowance, or an API key's billing. Codex saves each image under its
+  CODEX_HOME's `generated_images/`; after the run Stackee copies the new ones into the bot's folder
+  (`harvest`). With the switch off, custom bots on Codex don't get that tool (codex_runner).
+- Otherwise (a bot on Claude, or an API key picked for images in its settings, view "imageAccounts"),
+  the `generate_images` MCP tool below, which needs an API key: only an API key can call the Images
+  API. Which key: the one picked, else the bot's own account when that's an API key, else the first
+  API key saved in Stackee.
+
+The key never reaches the bot: the server is Stackee's own code and reads the encrypted key itself;
+its command line has only the account's id. Errors come back to the bot as plain sentences
+(no key, a key OpenAI refused, a prompt it refused, quota, a failed request), for its report.
+"""
+
+import base64
+import hashlib
+import json
+import re
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+SERVER = "gagesite-images"
+TOOL = "generate_images"
+URL = "https://api.openai.com/v1/images/generations"
+# Newest first. gpt-image-1 was shut down on 2026-10-23; OpenAI points to the 2.5 models. An account
+# without access to one (not yet verified, or the model gone) falls back to the next.
+MODELS = ("gpt-image-2.5-flare", "gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini")
+SIZES = ("1024x1024", "1536x1024", "1024x1536", "auto")
+QUALITIES = ("low", "medium", "high", "auto")
+MAX_COUNT = 4
+FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(png|jpe?g|webp)$")
+CODEX = "codex"  # choose(): the bot makes images with Codex's own tool, on the account it runs on
+# Marks a Codex run whose bot may make images (in Stage.allowed_tools; Claude ignores it).
+CODEX_TOOL = "CodexImageGeneration"
+_SECRET = re.compile(r"sk-[A-Za-z0-9_*\-]{3,}")
+LAUNCHER = Path(__file__).resolve().parents[1] / "image_mcp.py"
+
+
+def folder(key: str) -> str:
+    return f"docs/bots/{key}/images"
+
+
+def manifest(key: str) -> str:
+    return f"{folder(key)}/images.json"
+
+
+# ---------- which account ----------
+
+def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, str | None]:
+    """(how the bot makes images: an API-key account {id, name, hint}, or {id: "codex", name} for Codex's own
+    tool on the account it runs on; or None and why it can't, in plain words)."""
+    from sqlmodel import Session, select
+
+    from . import openai_accounts
+    from .db import OpenAIAccount, engine
+
+    picked = str((view.get("imageAccounts") or {}).get(key) or "")
+    with Session(engine) as session:
+        saved = session.exec(select(OpenAIAccount).order_by(OpenAIAccount.created_at)).all()
+    keys = [a for a in saved if (a.kind or "api_key") == "api_key"]
+    by_id = {openai_accounts.PREFIX + a.id: a for a in saved}
+
+    def public(a) -> dict:
+        return {"id": openai_accounts.PREFIX + a.id, "name": a.name, "hint": a.hint}
+
+    if picked:
+        account = by_id.get(picked)
+        if not account:
+            return None, ("The OpenAI account picked for images was removed. Pick another one under "
+                          "Generate images in this bot's settings.")
+        if (account.kind or "api_key") != "api_key":
+            return None, (f'"{account.name}" is a ChatGPT sign-in, and ChatGPT sign-ins can\'t make images through '
+                          "OpenAI's API. Pick an OpenAI API key under Generate images in this bot's settings.")
+        return public(account), None
+    own = by_id.get(bot_account or "")
+    if openai_accounts.is_openai(bot_account):  # runs on Codex: its own image tool, on that account
+        return {"id": CODEX, "name": own.name if own else openai_accounts.COMPUTER, "hint": ""}, None
+    if own and (own.kind or "api_key") == "api_key":
+        return public(own), None
+    if keys:
+        return public(keys[0]), None
+    return None, ("This bot runs on Claude, which can't make images itself, and no OpenAI API key is saved. "
+                  "Either run this bot on your ChatGPT/Codex sign-in (its Account setting) to use your ChatGPT "
+                  "plan, or add an OpenAI API key (from platform.openai.com) in Stackee's Settings, under OpenAI.")
+
+
+def mcp_entry(workspace: Path, key: str, account_id: str) -> dict:
+    """The MCP server for a run (Claude's --mcp-config format). No secret in it: only the account's id."""
+    return {"command": sys.executable,
+            "args": [str(LAUNCHER), "--workspace", str(workspace), "--bot", key, "--account", account_id]}
+
+
+# ---------- what it made ----------
+
+def listed(workspace: Path, key: str) -> list[dict]:
+    """The images in the bot's folder, newest first, each with the prompt it came from."""
+    path = workspace / manifest(key)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = []
+    out = []
+    for item in data if isinstance(data, list) else []:
+        name = str(item.get("file") or "") if isinstance(item, dict) else ""
+        if FILE.match(name) and (workspace / folder(key) / name).is_file():
+            out.append({"file": name, "path": f"{folder(key)}/{name}", "prompt": str(item.get("prompt") or "")[:4000],
+                        "size": str(item.get("size") or ""), "quality": str(item.get("quality") or ""),
+                        "model": str(item.get("model") or ""), "created_at": str(item.get("created_at") or ""),
+                        # Changes when the file is replaced under the same name: the page asks for it again.
+                        "version": int((workspace / folder(key) / name).stat().st_mtime)})
+    return list(reversed(out))[:200]
+
+
+def harvest(workspace: Path, key: str, codex_home: Path, since: float, prompts: list[str]) -> list[str]:
+    """After a Codex run: copy the images Codex made (in CODEX_HOME/generated_images, since `since`) into
+    the bot's folder, unless the bot already copied them there, and list every image in its folder that
+    images.json doesn't have yet. `prompts` are the prompts seen in the run, in order. Returns the new files."""
+    source = codex_home / "generated_images"
+    target = workspace / folder(key)
+    pictures = (".png", ".jpg", ".jpeg", ".webp")
+    made = sorted((p for p in source.rglob("*") if p.is_file() and p.suffix.lower() in pictures
+                   and p.stat().st_mtime >= since - 2), key=lambda p: p.stat().st_mtime) if source.is_dir() else []
+    if not made and not target.is_dir():
+        return []
+    target.mkdir(parents=True, exist_ok=True)
+
+    def digest(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    have = {digest(p): p.name for p in target.iterdir() if p.is_file() and FILE.match(p.name)}
+    prompt_of: dict[str, str] = {}  # file name in the folder -> the prompt seen in the run
+    for i, picture in enumerate(made):
+        prompt = prompts[i] if i < len(prompts) else ""
+        found = have.get(digest(picture))
+        if found:  # the bot copied it in already
+            prompt_of.setdefault(found, prompt)
+            continue
+        stamp = datetime.fromtimestamp(picture.stat().st_mtime, timezone.utc).strftime("%Y%m%d-%H%M%S")
+        slug = re.sub(r"[^a-z0-9]+", "-", prompt.lower()).strip("-")[:40].strip("-") or "codex-image"
+        name, n = f"{stamp}-{slug}{picture.suffix.lower()}", 2
+        while (target / name).exists():
+            name, n = f"{stamp}-{slug}-{n}{picture.suffix.lower()}", n + 1
+        shutil.copy2(picture, target / name)
+        have[digest(target / name)] = name
+        prompt_of[name] = prompt
+    try:
+        data = json.loads((workspace / manifest(key)).read_text(encoding="utf-8"))
+        data = [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
+    except (OSError, ValueError):
+        data = []
+    known = {str(d.get("file")): d for d in data}
+    new = []
+    for picture in sorted((p for p in target.iterdir() if p.is_file() and FILE.match(p.name)),
+                          key=lambda p: p.stat().st_mtime):
+        entry = known.get(picture.name)
+        if entry is not None:  # listed by the bot: add the prompt seen in the run if it left it out
+            if not entry.get("prompt") and prompt_of.get(picture.name):
+                entry["prompt"] = prompt_of[picture.name]
+            entry.setdefault("model", "Codex image tool")
+            continue
+        new.append(picture.name)
+        data.append({"file": picture.name, "prompt": prompt_of.get(picture.name, ""), "model": "Codex image tool",
+                     "created_at": datetime.fromtimestamp(picture.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")})
+    (workspace / manifest(key)).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    return new
+
+
+def _note(workspace: Path, key: str, entries: list[dict]) -> None:
+    path = workspace / manifest(key)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data = data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        data = []
+    path.write_text(json.dumps(data + entries, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+# ---------- making them ----------
+
+class ImageError(Exception):
+    pass
+
+
+def _clean(text: str) -> str:
+    return _SECRET.sub("sk-...", re.sub(r"\s+", " ", text or "")).strip()[:400]
+
+
+def _key(account_id: str) -> tuple[str, str]:
+    """(the account's API key, its name). Read here, never passed to the bot."""
+    from sqlmodel import Session
+
+    from . import openai_accounts, secrets_store
+    from .db import OpenAIAccount, engine
+
+    with Session(engine) as session:
+        account = session.get(OpenAIAccount, account_id.removeprefix(openai_accounts.PREFIX))
+        if not account:
+            raise ImageError("The OpenAI account for images was removed from Stackee. Ask the owner to pick "
+                             "another one in your settings.")
+        if (account.kind or "api_key") != "api_key" or not account.encrypted_key:
+            raise ImageError(f'"{account.name}" is a ChatGPT sign-in, which can\'t make images through OpenAI\'s '
+                             "API. Ask the owner to pick an OpenAI API key in your settings.")
+        try:
+            return secrets_store.decrypt(account.encrypted_key), account.name
+        except Exception:
+            raise ImageError(f'Stackee couldn\'t read the saved key of "{account.name}". Ask the owner to add the '
+                             "key again in Settings.") from None
+
+
+def _call(key: str, name: str, body: dict) -> tuple[dict | None, str | None]:
+    """One request. (the answer, None) or (None, "model") when this model isn't open to the account."""
+    request = urllib.request.Request(URL, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            return json.load(response), None
+    except urllib.error.HTTPError as exc:
+        try:
+            error = json.loads(exc.read().decode("utf-8", errors="replace")).get("error") or {}
+        except (ValueError, AttributeError, OSError):
+            error = {}
+        code, message = str(error.get("code") or ""), _clean(str(error.get("message") or ""))
+        lowered = message.lower()
+        if exc.code == 401:
+            raise ImageError(f'OpenAI didn\'t accept the key of "{name}" (wrong, revoked or expired). Ask the owner to '
+                             "add a working key in Stackee's Settings, under OpenAI.") from None
+        if code in ("moderation_blocked", "content_policy_violation") or "safety system" in lowered:
+            raise ImageError("OpenAI refused this prompt (its safety system blocked it). Nothing was made "
+                             "from it. Rewrite the prompt without what it objected to"
+                             + (f" ({message})" if message else "") + ", or tell the owner.") from None
+        if code == "model_not_found" or (exc.code in (400, 403, 404) and ("model" in lowered or "verif" in lowered)):
+            return None, message or "model"
+        if exc.code == 429:
+            if code == "insufficient_quota" or "quota" in lowered or "billing" in lowered:
+                raise ImageError(f'The OpenAI account "{name}" is out of credit or over its spending limit. The owner '
+                                 "can add credit at platform.openai.com.") from None
+            raise ImageError("OpenAI is rate-limiting this account right now. Wait a minute, then try once more.") from None
+        if exc.code == 400:
+            raise ImageError(f"OpenAI turned the request down: {message or 'bad request'}.") from None
+        if exc.code >= 500:
+            raise ImageError(f"OpenAI had a problem making the image ({exc.code}). Try once more in a minute.") from None
+        raise ImageError(f"OpenAI answered with an error ({exc.code}){': ' + message if message else ''}.") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ImageError("Stackee couldn't reach OpenAI (no connection, or it took over 5 minutes). Try once more "
+                         "later.") from None
+
+
+def generate(workspace: Path, key: str, account_id: str, prompt: str, size: str = "1024x1024", count: int = 1,
+             quality: str = "medium") -> list[dict]:
+    """Make the images and save them in the bot's folder. Returns what was saved; raises ImageError."""
+    prompt = (prompt or "").strip()
+    if not prompt:
+        raise ImageError("Give a prompt: what the image should show.")
+    if len(prompt) > 30000:
+        raise ImageError("The prompt is too long: keep it under 30,000 characters.")
+    if size not in SIZES:
+        raise ImageError(f"Size must be one of {', '.join(SIZES)}.")
+    if quality not in QUALITIES:
+        raise ImageError(f"Quality must be one of {', '.join(QUALITIES)}.")
+    try:
+        count = int(count)
+    except (TypeError, ValueError):
+        raise ImageError("Count must be a whole number.") from None
+    if not 1 <= count <= MAX_COUNT:
+        raise ImageError(f"Count must be 1 to {MAX_COUNT}.")
+    secret, name = _key(account_id)
+    answer, problems = None, []
+    for model in MODELS:
+        body = {"model": model, "prompt": prompt, "n": count, "size": size, "quality": quality,
+                "output_format": "png"}
+        answer, problem = _call(secret, name, body)
+        if answer is not None:
+            break
+        problems.append(problem)
+    if answer is None:
+        said = "; ".join(dict.fromkeys(p.rstrip(".") for p in problems))[:500]  # each reason once
+        raise ImageError(f'The OpenAI account "{name}" can\'t use any of OpenAI\'s image models '
+                         f"({', '.join(MODELS)}): {said}. Image models may need the organization verified at "
+                         "platform.openai.com (Settings > Organization > General).")
+    pictures = [d.get("b64_json") for d in answer.get("data") or [] if isinstance(d, dict) and d.get("b64_json")]
+    if not pictures:
+        raise ImageError("OpenAI answered without an image. Try once more, or change the prompt.")
+    target = workspace / folder(key)
+    target.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    slug = re.sub(r"[^a-z0-9]+", "-", prompt.lower()).strip("-")[:40].strip("-") or "image"
+    saved = []
+    for i, data in enumerate(pictures, 1):
+        file = f"{stamp}-{slug}{f'-{i}' if len(pictures) > 1 else ''}.png"
+        n = 2
+        while (target / file).exists():  # another image made in the same second
+            file = f"{stamp}-{slug}-{i}-{n}.png"
+            n += 1
+        (target / file).write_bytes(base64.b64decode(data))
+        saved.append({"file": file, "prompt": prompt, "size": answer.get("size") or size,
+                      "quality": answer.get("quality") or quality, "model": model,
+                      "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    _note(workspace, key, saved)
+    return saved
+
+
+# ---------- the MCP server (stdio, one JSON-RPC message per line) ----------
+
+TOOL_SPEC = {
+    "name": TOOL,
+    "description": (
+        "Make images with OpenAI's image model and save them as PNG files in your folder "
+        "(docs/bots/<you>/images/). Returns the saved paths. Each image costs the owner money: make only "
+        "what your task needs, usually 1."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "prompt": {"type": "string", "description": "What the image shows, in detail: subject, style, "
+                       "composition, colours, any text to render in quotes."},
+            "size": {"type": "string", "enum": list(SIZES), "default": "1024x1024",
+                     "description": "1024x1024 square, 1536x1024 landscape, 1024x1536 portrait, or auto."},
+            "count": {"type": "integer", "minimum": 1, "maximum": MAX_COUNT, "default": 1,
+                      "description": "How many variations of this prompt."},
+            "quality": {"type": "string", "enum": list(QUALITIES), "default": "medium",
+                        "description": "low is quickest and cheapest; high for final images."},
+        },
+        "required": ["prompt"],
+    },
+}
+
+
+def _answer(message_id, result=None, error=None) -> None:
+    reply = {"jsonrpc": "2.0", "id": message_id}
+    reply.update({"error": error} if error else {"result": result})
+    sys.stdout.write(json.dumps(reply) + "\n")
+    sys.stdout.flush()
+
+
+def _text(text: str, is_error: bool = False) -> dict:
+    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+
+
+def run_tool(workspace: Path, key: str, account_id: str, arguments: dict) -> dict:
+    started = time.time()
+    try:
+        saved = generate(workspace, key, account_id, str(arguments.get("prompt") or ""),
+                         str(arguments.get("size") or "1024x1024"), arguments.get("count") or 1,
+                         str(arguments.get("quality") or "medium"))
+    except ImageError as exc:
+        return _text(f"No image was made. {exc}", True)
+    except Exception as exc:  # anything unexpected: say so plainly, never a traceback with paths
+        return _text(f"No image was made: Stackee's image tool failed ({type(exc).__name__}). Tell the owner.", True)
+    lines = [f"Saved {len(saved)} image{'s' if len(saved) > 1 else ''} ({saved[0]['model']}, {saved[0]['size']}, "
+             f"quality {saved[0]['quality']}, {time.time() - started:.0f}s):"]
+    lines += [f"- {folder(key)}/{s['file']}" for s in saved]
+    lines.append("They show in your work view for the owner. List each in report.md with the prompt you used; "
+                 "you can look at one with Read to check it.")
+    return _text("\n".join(lines))
+
+
+def serve(argv: list[str]) -> None:
+    args = dict(zip(argv[::2], argv[1::2]))
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stdin.reconfigure(encoding="utf-8")
+    workspace, key, account_id = Path(args.get("--workspace", ".")), args.get("--bot", ""), args.get("--account", "")
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        method, message_id = message.get("method"), message.get("id")
+        if message_id is None:
+            continue  # a notification (initialized, cancelled): nothing to answer
+        if method == "initialize":
+            version = (message.get("params") or {}).get("protocolVersion") or "2025-03-26"
+            _answer(message_id, {"protocolVersion": version, "capabilities": {"tools": {}},
+                                 "serverInfo": {"name": SERVER, "version": "1.0"}})
+        elif method == "tools/list":
+            _answer(message_id, {"tools": [TOOL_SPEC]})
+        elif method == "tools/call":
+            params = message.get("params") or {}
+            if params.get("name") != TOOL:
+                _answer(message_id, error={"code": -32602, "message": f"Unknown tool {params.get('name')}"})
+            else:
+                _answer(message_id, run_tool(workspace, key, account_id, params.get("arguments") or {}))
+        elif method == "ping":
+            _answer(message_id, {})
+        else:
+            _answer(message_id, error={"code": -32601, "message": f"Method not found: {method}"})

@@ -1,4 +1,4 @@
-"""Which Claude account Gagesite's AI runs use.
+"""Which Claude account Stackee's AI runs use.
 
 The owner adds accounts with a long-lived token from `claude setup-token` (a Claude subscription) or
 an API key from the Anthropic Console (paid per use), and picks one. Every run then gets it in its
@@ -29,7 +29,7 @@ API_KEY_ENV = "ANTHROPIC_API_KEY"
 OTHER_AUTH_ENV = (API_KEY_ENV, "ANTHROPIC_AUTH_TOKEN")
 _SECRET = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")
 _computer_cache: tuple[float, dict] | None = None
-# Gagesite started with CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY set (e.g. in Docker, from .env):
+# Stackee started with CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY set (e.g. in Docker, from .env):
 # that is this computer's login. Read once at start; runs get it only through run_env, like any account.
 SERVER_TOKEN = (os.environ.get(TOKEN_ENV) or os.environ.get(API_KEY_ENV) or "").strip() or None
 
@@ -154,7 +154,7 @@ def run_env(env: dict[str, str], choice: tuple[str, str, str | None] | None = No
     _, label, token = choice or for_run()
     if token:  # nothing else may take precedence over the chosen account
         _use(env, token)
-    elif SERVER_TOKEN:  # this computer's login is the token or key Gagesite was started with
+    elif SERVER_TOKEN:  # this computer's login is the token or key Stackee was started with
         _use(env, SERVER_TOKEN)
     else:
         env.pop(TOKEN_ENV, None)  # the computer's login, exactly as Claude Code would use it

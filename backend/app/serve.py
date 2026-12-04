@@ -1,4 +1,4 @@
-"""Runs Gagesite's backend and starts it again if it stops unexpectedly.
+"""Runs Stackee's backend and starts it again if it stops unexpectedly.
 
     uv run --project backend python backend/app/serve.py --port 8001      (from the repository root)
 
@@ -17,7 +17,7 @@ GIVE_UP_AFTER = 5  # unexpected stops within a minute
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Gagesite's backend and restart it if it crashes.")
+    parser = argparse.ArgumentParser(description="Run Stackee's backend and restart it if it crashes.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default="8001")
     args = parser.parse_args()
@@ -34,10 +34,10 @@ def main() -> int:
         now = time.monotonic()
         stops = [t for t in stops if now - t < 60] + [now]
         if len(stops) >= GIVE_UP_AFTER:
-            print(f"Gagesite's backend stopped {GIVE_UP_AFTER} times within a minute (exit {code}). "
+            print(f"Stackee's backend stopped {GIVE_UP_AFTER} times within a minute (exit {code}). "
                   "Not starting it again: check data/logs/gagesite.log.", file=sys.stderr, flush=True)
             return code
-        print(f"Gagesite's backend stopped unexpectedly (exit {code}). Starting it again in 2 seconds.",
+        print(f"Stackee's backend stopped unexpectedly (exit {code}). Starting it again in 2 seconds.",
               file=sys.stderr, flush=True)
         try:
             time.sleep(2)

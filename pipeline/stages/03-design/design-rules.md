@@ -25,7 +25,7 @@ with the work. Design each website from these criteria, in this order:
    STYLE (colours, type, shape, density, imagery) comes from here and from the business
    itself; the three styles you propose differ in style, while every page keeps the
    layout its kind calls for.
-Gagesite researches a missing guide before you start, so most kinds have one. When a
+Stackee researches a missing guide before you start, so most kinds have one. When a
 page's kind or the website's kind still has no guide (`missing` in the index), use what
 you know of the leading products of that kind the same way, and name them in
 `inspired_by`: never fall back to a generic template look.

@@ -282,7 +282,7 @@ function EditKey({ item, onClose, onSaved }: { item: SharedKey; onClose: () => v
         placeholder={item.secret ? "Paste the key" : "Value"}
         className={`${input} mt-1 font-mono`}
       />
-      <p className="mt-1 text-[11px] text-faint">Saved encrypted on this computer. Gagesite never shows it again, only its last 4 characters.</p>
+      <p className="mt-1 text-[11px] text-faint">Saved encrypted on this computer. Stackee never shows it again, only its last 4 characters.</p>
 
       <p className="mb-1.5 mt-4 text-xs font-medium text-muted-foreground">Set it in</p>
       <ProjectPicks

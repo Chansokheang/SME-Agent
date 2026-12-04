@@ -23,7 +23,7 @@ export default function StartSection() {
           Start with your business name
         </h2>
         <p className="mt-6 max-w-xl text-lg text-white/75">
-          Open your dashboard, name the project and pick its folder. Gagesite puts a team of bots on it, and you add,
+          Open your dashboard, name the project and pick its folder. Stackee puts a team of bots on it, and you add,
           customize or detach bots to fit what you are making.
         </p>
 

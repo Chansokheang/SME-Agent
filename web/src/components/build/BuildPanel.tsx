@@ -71,7 +71,7 @@ export default function BuildPanel({
     api
       .getPreview(projectId)
       .then(setPreview)
-      // Gagesite's server isn't answering: say so instead of showing a stale "Live".
+      // Stackee's server isn't answering: say so instead of showing a stale "Live".
       .catch(() => setPreview({ status: "offline", url: null, log: [] }));
   }, [projectId]);
 
@@ -225,8 +225,8 @@ export default function BuildPanel({
         readyHint="Approving unlocks putting your website online."
         draftHint={
           pages.length
-            ? `Gagesite is building your website (${done} of ${pages.length} pages done).`
-            : "Gagesite lists every page first, then builds them one by one."
+            ? `Stackee is building your website (${done} of ${pages.length} pages done).`
+            : "Stackee lists every page first, then builds them one by one."
         }
         onApprove={onApprove}
         onReopen={onReopen}
@@ -270,8 +270,8 @@ function PreviewView({
     return (
       <EmptyCard
         icon={Hammer}
-        title={running ? "Gagesite is setting up your website..." : "Your website appears here"}
-        text="Once the first pages are built, you can click through your real website here while Gagesite works on the rest."
+        title={running ? "Stackee is setting up your website..." : "Your website appears here"}
+        text="Once the first pages are built, you can click through your real website here while Stackee works on the rest."
       />
     );
   }
@@ -297,7 +297,7 @@ function PreviewView({
             title={
               preview?.mode === "production"
                 ? "The finished website, built exactly as it will be online."
-                : "The website as Gagesite builds it: changes show at once."
+                : "The website as Stackee builds it: changes show at once."
             }
           >
             <StatusChip status={status} mode={preview?.mode} />
@@ -415,16 +415,16 @@ function PreviewView({
               ) : status === "offline" ? (
                 <>
                   <WifiSlash size={28} weight="duotone" className="mx-auto text-amber-500" />
-                  <p className="mt-3 font-semibold">Gagesite isn&apos;t reachable</p>
+                  <p className="mt-3 font-semibold">Stackee isn&apos;t reachable</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Your website is safe. The preview comes back on its own once Gagesite is running again.
+                    Your website is safe. The preview comes back on its own once Stackee is running again.
                   </p>
                 </>
               ) : status === "failed" ? (
                 <>
                   <Warning size={28} weight="fill" className="mx-auto text-amber-500" />
                   <p className="mt-3 font-semibold">The preview didn&apos;t start</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Ask Gagesite to fix it, or try again.</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Ask Stackee to fix it, or try again.</p>
                   {preview?.log.length ? (
                     <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-surface p-3 text-left text-[11px] text-muted-foreground">
                       {preview.log.slice(-12).join("\n")}
@@ -488,7 +488,7 @@ function PagesView({
     return (
       <EmptyCard
         icon={Hammer}
-        title={running ? "Gagesite is planning the build..." : "Your pages appear here"}
+        title={running ? "Stackee is planning the build..." : "Your pages appear here"}
         text="Every page of your plan, checked off as it is built, with a picture of how it looks."
       />
     );
@@ -554,8 +554,8 @@ function CheckSummary({ check, running }: { check: BuildCheck; running: boolean 
       <p className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900">
         <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-emerald-600" />
         {check.final
-          ? `Final test passed: Gagesite built the finished website the way it will run online and tested every page${check.api ? ` and all ${check.api} API addresses` : ""}, logged out and with each test account.`
-          : "Gagesite tested every finished page: each one opened without errors, logged out and with each test account."}
+          ? `Final test passed: Stackee built the finished website the way it will run online and tested every page${check.api ? ` and all ${check.api} API addresses` : ""}, logged out and with each test account.`
+          : "Stackee tested every finished page: each one opened without errors, logged out and with each test account."}
       </p>
     );
   }
@@ -565,8 +565,8 @@ function CheckSummary({ check, running }: { check: BuildCheck; running: boolean 
       <p className="flex items-start gap-2 font-semibold">
         <Warning size={16} weight="fill" className="mt-0.5 shrink-0 text-amber-600" />
         {running
-          ? `Gagesite's test found ${check.problems.length} problem${check.problems.length === 1 ? "" : "s"} and is fixing them.`
-          : `Gagesite's test found ${check.problems.length} problem${check.problems.length === 1 ? "" : "s"}. Ask Gagesite to fix them.`}
+          ? `Stackee's test found ${check.problems.length} problem${check.problems.length === 1 ? "" : "s"} and is fixing them.`
+          : `Stackee's test found ${check.problems.length} problem${check.problems.length === 1 ? "" : "s"}. Ask Stackee to fix them.`}
       </p>
       <ul className="mt-1.5 space-y-1 pl-6 text-[13px] text-amber-900">
         {shown.map((p, i) => (
@@ -605,7 +605,7 @@ function SummaryView({ artifact }: { artifact: BuildArtifact }) {
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">Gagesite writes a plain summary of your website once it is built.</p>
+        <p className="text-sm text-muted-foreground">Stackee writes a plain summary of your website once it is built.</p>
       )}
     </div>
   );

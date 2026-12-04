@@ -18,7 +18,7 @@ export interface LiveGroup {
 type Agent = { run_id?: string; role?: string; title?: string; task?: string; lane?: string };
 
 function agentLabel(a: Agent) {
-  const name = a.role === "dev" && a.lane === "ui" ? "UI Developer" : ROLE_LABEL[a.role as keyof typeof ROLE_LABEL] ?? "Gagesite";
+  const name = a.role === "dev" && a.lane === "ui" ? "UI Developer" : ROLE_LABEL[a.role as keyof typeof ROLE_LABEL] ?? "Stackee";
   const task = a.title || a.task;
   return task ? `${name} · ${task}` : name;
 }

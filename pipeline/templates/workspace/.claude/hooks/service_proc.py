@@ -62,13 +62,13 @@ def healthy(url: str, timeout: float = 5) -> bool:
 
 
 # Windows: a console of its own (hidden). uvicorn --reload restarts by sending Ctrl+C, which reaches
-# EVERY process on the same console: without this it also shut down Gagesite's backend.
+# EVERY process on the same console: without this it also shut down Stackee's backend.
 ISOLATED = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
 
 
 # The website and its service get only the basics a process needs from this environment; everything
-# else (the AI's sign-in, Gagesite's own settings such as CORS_ORIGINS, DATABASE_URL or its folders)
-# stays out, so the project's .env decides. Same list as Gagesite's backend/app/child_env.py.
+# else (the AI's sign-in, Stackee's own settings such as CORS_ORIGINS, DATABASE_URL or its folders)
+# stays out, so the project's .env decides. Same list as Stackee's backend/app/child_env.py.
 SAFE_NAMES = {
     "PATH", "PATHEXT", "HOME", "USER", "USERNAME", "LOGNAME", "SHELL", "HOSTNAME", "TERM", "TZ", "LANG",
     "LANGUAGE", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "APPDATA",

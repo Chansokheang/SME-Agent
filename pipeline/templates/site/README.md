@@ -1,6 +1,6 @@
 # Website
 
-Built with Gagesite: Next.js (App Router), TypeScript, Tailwind CSS, Prisma.
+Built with Stackee: Next.js (App Router), TypeScript, Tailwind CSS, Prisma.
 
 ## Run it locally
 

@@ -1,4 +1,4 @@
-"""Keeping Gagesite up when something unexpected goes wrong.
+"""Keeping Stackee up when something unexpected goes wrong.
 
 - Every unexpected error in a request becomes a plain JSON answer the web app can show (with a short
   reference to find it in the log), instead of a bare "Internal Server Error" the browser can't read.
@@ -100,7 +100,7 @@ class CatchAll:
             if started:
                 return  # the answer had already begun; nothing more can be sent on it
             body = json.dumps({
-                "detail": f"Something went wrong on Gagesite's side (error {ref}). Nothing was lost: try again. "
+                "detail": f"Something went wrong on Stackee's side (error {ref}). Nothing was lost: try again. "
                           "If it keeps happening, the backend log has the details.",
             }).encode()
             await send({"type": "http.response.start", "status": 500,

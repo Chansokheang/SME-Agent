@@ -51,7 +51,7 @@ export default function AgentsTable({
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-muted-foreground">
-          {agents.length} on the team{offTeam.length ? ` · ${offTeam.length} detached` : ""}. Every bot reports to the Gagesite lead.
+          {agents.length} on the team{offTeam.length ? ` · ${offTeam.length} detached` : ""}. Every bot reports to the Stackee lead.
         </p>
         <button type="button" onClick={onAdd} className={btn.secondary}>
           <Plus size={13} weight="bold" /> Add bot

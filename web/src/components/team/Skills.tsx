@@ -46,7 +46,7 @@ export default function Skills({
 }: {
   value: Skill[];
   onChange: (skills: Skill[]) => void;
-  /** Skills Gagesite gives this bot by default, and the ones the owner turned off. */
+  /** Skills Stackee gives this bot by default, and the ones the owner turned off. */
   builtIn?: BuiltInSkill[];
   off?: string[];
   onOffChange?: (off: string[]) => void;
@@ -135,7 +135,7 @@ export default function Skills({
           ))}
         </ul>
       ) : (
-        !adding && builtIn.length === 0 && <p className="text-[13px] text-muted-foreground">No skills on this bot yet.</p>
+        !adding && builtIn.length === 0 && <p className="text-[13px] text-muted-foreground">None yet.</p>
       )}
 
       {adding ? (

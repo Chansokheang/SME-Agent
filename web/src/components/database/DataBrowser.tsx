@@ -103,7 +103,7 @@ export default function DataBrowser({
 
       <p className="flex items-center gap-1.5 text-xs text-faint">
         <LockSimple size={13} />
-        Only you see these rows. Gagesite only ever sees column names and masked samples. Passwords and keys are never shown.
+        Only you see these rows. Stackee only ever sees column names and masked samples. Passwords and keys are never shown.
       </p>
     </div>
   );
@@ -334,7 +334,7 @@ function TableData({
 
 /** Only real data shows here, so explain why the website preview can show records when this is empty. */
 const SAMPLE_NOTE =
-  "The website preview uses sample records Gagesite made up so its pages look real. They stay in the preview: they never show here and never go online.";
+  "The website preview uses sample records Stackee made up so its pages look real. They stay in the preview: they never show here and never go online.";
 
 /** Nothing to browse yet: a plain page, no table names. */
 function NoData({ connected }: { connected: boolean }) {

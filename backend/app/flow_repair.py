@@ -1,4 +1,4 @@
-"""Gagesite's Flow repair agent: when a Flow step fails after the clip was made (Flow changed
+"""Stackee's Flow repair agent: when a Flow step fails after the clip was made (Flow changed
 its page), an agent looks at the project, rescues the clip with a path of clicks, and the path
 it found is kept (data/flow-learned.json) and reused by the worker from then on.
 
@@ -107,7 +107,7 @@ def repair(job) -> None:
         return
     job.repaired = True
     original_error = job.error
-    job.status, job.step, job.error = "repairing", "Flow's page changed: Gagesite's repair agent is fetching your clip", ""
+    job.status, job.step, job.error = "repairing", "Flow's page changed: Stackee's repair agent is fetching your clip", ""
     folder = _folder(job)
     env = {k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS}
     claude_accounts.run_env(env)

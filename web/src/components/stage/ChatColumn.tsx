@@ -36,6 +36,7 @@ type Pending = {
 };
 import type { LiveTurn } from "@/lib/useStageRun";
 import type { LiveGroup } from "@/lib/useTeamLive";
+import AccessPicker from "./AccessPicker";
 
 export default function ChatColumn({
   title,
@@ -73,12 +74,12 @@ export default function ChatColumn({
   composerAccessory?: React.ReactNode;
   /** A short prompt shown just above the composer (e.g. "file uploaded, tell Claude"). */
   notice?: React.ReactNode;
-  /** A small control at the top right while Gagesite is idle (e.g. "Start over"). */
+  /** A small control at the top right while Stackee is idle (e.g. "Start over"). */
   headerAction?: React.ReactNode;
   onSend: (text: string, files?: ChatFile[]) => Promise<boolean>;
   /** Lets the owner attach files to a message (button, paste a screenshot, or drop files). */
   projectId?: string;
-  /** Ends the run Gagesite is working on (the send button becomes Stop while it works). */
+  /** Ends the run Stackee is working on (the send button becomes Stop while it works). */
   onStop?: () => void;
   stopping?: boolean;
 }) {
@@ -155,7 +156,7 @@ export default function ChatColumn({
           {running && (
             <span className="hidden items-center gap-2 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground sm:flex">
               <LiveDot />
-              Gagesite is working
+              Stackee is working
             </span>
           )}
           {!running && headerAction}
@@ -346,6 +347,7 @@ export default function ChatColumn({
                     />
                   </>
                 )}
+                {projectId && !approved && <AccessPicker projectId={projectId} />}
                 {composerAccessory}
                 <span className="hidden truncate text-xs text-faint sm:inline">Enter to send, Shift + Enter for a new line</span>
               </div>
@@ -354,8 +356,8 @@ export default function ChatColumn({
                   type="button"
                   onClick={onStop}
                   disabled={stopping}
-                  aria-label="Stop Gagesite"
-                  title="Stop. What Gagesite already wrote is kept."
+                  aria-label="Stop Stackee"
+                  title="Stop. What Stackee already wrote is kept."
                   className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition duration-200 hover:border-danger/40 hover:bg-danger-soft hover:text-danger active:scale-95 disabled:cursor-wait disabled:opacity-60 [animation:rise-in_160ms_ease-out]"
                 >
                   {stopping ? (

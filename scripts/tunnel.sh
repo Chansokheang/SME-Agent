@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Opens Gagesite running on your server, through SSH (macOS / Linux). See scripts/tunnel.ps1.
+# Opens Stackee running on your server, through SSH (macOS / Linux). See scripts/tunnel.ps1.
 #   sh scripts/tunnel.sh [user@server] [ssh port]
 #   (or set GAGESITE_SSH_TARGET=user@server and GAGESITE_SSH_PORT once)
 TARGET="${1:-$GAGESITE_SSH_TARGET}"

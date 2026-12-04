@@ -88,7 +88,7 @@ def build(scope: dict) -> tuple[dict, str]:
         "data_issues": [],
         "assumptions": [
             "The owner chose no database: the site's content ships with it in files, forms are emailed, and there is no admin page.",
-            "Changing content later (a price, the opening hours) means asking Gagesite to update the site.",
+            "Changing content later (a price, the opening hours) means asking Stackee to update the site.",
         ],
         "open_questions": [],
     }

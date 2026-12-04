@@ -1,4 +1,4 @@
-# Gagesite's backend: FastAPI + Claude Code CLI, plus everything the AI runs use on the projects:
+# Stackee's backend: FastAPI + Claude Code CLI, plus everything the AI runs use on the projects:
 # Node (Claude Code, the Codex CLI for bots on OpenAI, and the generated Next.js sites), Python (generated Python APIs), git (saving to
 # GitHub), Chromium (the self-test and screenshots) and the Docker CLI (APIs put on "this computer").
 # Build context is the repo root (see compose.yml) so the pipeline/ folder can be copied.

@@ -323,9 +323,9 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
         <AddSecret
           help={
             keys ? (
-              <>Create a key at console.anthropic.com (Settings, API keys) and paste it. The organization needs credit. Gagesite checks it with one tiny request, then keeps it encrypted on this computer.</>
+              <>Create a key at console.anthropic.com (Settings, API keys) and paste it. The organization needs credit. Stackee checks it with one tiny request, then keeps it encrypted on this computer.</>
             ) : (
-              <>In a terminal signed in to that Claude account, run <code className={code}>claude setup-token</code> and paste the token it prints. Gagesite checks it with one tiny request, then keeps it encrypted on this computer.</>
+              <>In a terminal signed in to that Claude account, run <code className={code}>claude setup-token</code> and paste the token it prints. Stackee checks it with one tiny request, then keeps it encrypted on this computer.</>
             )
           }
           placeholder={keys ? "API key (sk-ant-api...)" : "Token (sk-ant-oat...)"}
@@ -466,7 +466,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
               }}
             >
               <p className="text-[13px] text-muted-foreground">
-                Name the account, then Gagesite asks Codex for a sign-in code. You open a link on any device, sign in to ChatGPT there and type the code.
+                Name the account, then Stackee asks Codex for a sign-in code. You open a link on any device, sign in to ChatGPT there and type the code.
               </p>
               <div className="flex flex-wrap gap-2">
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. the email it signs in with" maxLength={60} aria-label="Account name" className={`${input} max-w-[320px]`} />
@@ -563,7 +563,7 @@ function OpenAIKeysSection({ data, setData }: { data: OpenAIAccounts | null; set
       />
       {adding && (
         <AddSecret
-          help="Create a key at platform.openai.com/api-keys and paste it here. Gagesite checks it with one request, then keeps it encrypted; it never shows it again."
+          help="Create a key at platform.openai.com/api-keys and paste it here. Stackee checks it with one request, then keeps it encrypted; it never shows it again."
           placeholder="API key (sk-...)"
           label="API key"
           checking="Checking the key..."

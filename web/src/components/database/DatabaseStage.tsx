@@ -251,7 +251,7 @@ export default function DatabaseStage({
             disabled={run.running}
             className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:opacity-40"
           >
-            Ask Gagesite to use it
+            Ask Stackee to use it
           </button>
         )}
         <button
@@ -272,7 +272,7 @@ export default function DatabaseStage({
       {confirmReset && (
         <ConfirmDialog
           title="Start the database design over?"
-          description={`You choose a starting point again and Gagesite designs the database from there.${approved ? " The step is approved, so it is reopened first and later steps wait for it again." : ""} This can't be undone.`}
+          description={`You choose a starting point again and Stackee designs the database from there.${approved ? " The step is approved, so it is reopened first and later steps wait for it again." : ""} This can't be undone.`}
           rows={[
             ["Cleared", "The database design and this conversation"],
             ["Kept", "Your plan, uploaded files and any connected database"],

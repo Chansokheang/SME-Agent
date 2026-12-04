@@ -25,7 +25,7 @@ const CHOICES: { key: Choice; icon: Icon; title: string; text: string }[] = [
     key: "plan",
     icon: ListChecks,
     title: "Start from my plan",
-    text: "Nothing to upload. Gagesite designs from the plan you approved.",
+    text: "Nothing to upload. Stackee designs from the plan you approved.",
   },
   {
     key: "files",
@@ -37,7 +37,7 @@ const CHOICES: { key: Choice; icon: Icon; title: string; text: string }[] = [
     key: "connect",
     icon: Database,
     title: "Connect my existing database",
-    text: "Supabase, Neon or any Postgres. Read only: Gagesite designs around what's already in it.",
+    text: "Supabase, Neon or any Postgres. Read only: Stackee designs around what's already in it.",
   },
   {
     key: "none",
@@ -106,7 +106,7 @@ export default function DataStart({
           Where should your database design start?
         </h2>
         <p className="mx-auto mt-2 max-w-xl text-[15px] leading-relaxed text-muted-foreground">
-          Your plan is enough on its own. If you already keep records somewhere, Gagesite can design around them.
+          Your plan is enough on its own. If you already keep records somewhere, Stackee can design around them.
         </p>
       </div>
 
@@ -161,7 +161,7 @@ export default function DataStart({
           <Warning size={18} weight="fill" className="mt-0.5 shrink-0 text-amber-500" />
           <span>
             <span className="font-semibold">Your plan says your data is already in a database.</span> Starting from the plan means
-            Gagesite guesses its tables. Connect it instead (read only) and the design follows your real tables and fields.
+            Stackee guesses its tables. Connect it instead (read only) and the design follows your real tables and fields.
           </span>
         </div>
       )}
@@ -267,7 +267,7 @@ export default function DataStart({
                 </ul>
               )}
               <p className="mt-3 text-xs leading-relaxed text-faint">
-                Gagesite only sees column names, counts and masked samples. Your actual rows stay on this server.
+                Stackee only sees column names, counts and masked samples. Your actual rows stay on this server.
               </p>
             </div>
           </motion.div>

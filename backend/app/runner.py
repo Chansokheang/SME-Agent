@@ -120,9 +120,11 @@ def build_command(stage: Stage, session_id: str, resume: bool) -> list[str]:
         # Only the workspace's own settings (its Stop hook), not the host user's plugins/hooks.
         "--setting-sources", "project",
         "--strict-mcp-config",
-        # Only the servers Gagesite gives this stage (none for most).
+        # Only the servers Stackee gives this stage (none for most).
         *(["--mcp-config", stage.mcp_config] if stage.mcp_config else []),
         "--append-system-prompt-file", str(stage_prompt_file(stage)),
+        # Folders outside the project the owner lets bots read (local_access; writing there is refused).
+        *[part for folder in stage.add_dirs for part in ("--add-dir", folder)],
         "--model", stage.model,
         "--max-turns", str(stage.max_turns),
         "--permission-mode", "acceptEdits",
@@ -300,7 +302,7 @@ class RunManager:
             from . import errors
 
             errors.log.exception("Saving the result of run %s failed", handle.run_id)
-            errors.mark_run_failed(handle.run_id, "Gagesite couldn't save this run's result. Please send your message again.")
+            errors.mark_run_failed(handle.run_id, "Stackee couldn't save this run's result. Please send your message again.")
             result.is_error = True
         finally:
             handle.publish({"type": "done", "status": "failed" if result.is_error else "succeeded"})
@@ -358,6 +360,9 @@ class RunManager:
         env.pop("GAGESITE_ROLE", None)
         if stage.role:
             env["GAGESITE_ROLE"] = stage.role  # the end-of-turn check checks this role's work
+        env.pop("GAGESITE_READ_ONLY", None)
+        if stage.read_only:
+            env["GAGESITE_READ_ONLY"] = "1"  # a read-only chat: the end-of-turn check expects no files
         env.update(extra_env)
         env["GAGESITE_PYTHON"] = sys.executable  # has the browser the website self-test needs
         if choice and openai_accounts.is_openai(choice[0]):

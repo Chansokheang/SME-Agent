@@ -129,7 +129,7 @@ export default function ConnectView({
 
       <p className="flex items-start gap-2 rounded-2xl bg-surface-2 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
         <ShieldCheck size={16} className="mt-px shrink-0 text-primary" />
-        The connection string is stored encrypted and is never shown to Gagesite, written into your project files or displayed
+        The connection string is stored encrypted and is never shown to Stackee, written into your project files or displayed
         again. It is only used to set up your tables and import your data when the site goes live.
       </p>
     </div>

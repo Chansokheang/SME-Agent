@@ -1,10 +1,10 @@
 """Importing the owner's own rows into their connected database (Stage 2's Data tab).
 
 The owner picks a source (a spreadsheet they upload, or a table of their existing database), a
-table of the design, and which source column fills which field. Gagesite checks every row first
+table of the design, and which source column fills which field. Stackee checks every row first
 (types, required fields, choices, links to other tables, duplicates) and only then adds them.
 Imports only ever ADD rows: nothing is changed or deleted, and a row whose unique value is already
-there is skipped. Only the owner sees the rows; Gagesite (the stage AI) never does.
+there is skipped. Only the owner sees the rows; Stackee (the stage AI) never does.
 """
 
 import datetime as dt
@@ -144,7 +144,7 @@ class Column:
     choices: list[str] = field(default_factory=list)  # enum values (database enum or the design's)
     label: str = ""
     hint: str = ""
-    auto: str = ""  # what Gagesite fills in when left empty: "id" | "now" | ""
+    auto: str = ""  # what Stackee fills in when left empty: "id" | "now" | ""
 
     @property
     def kind(self) -> str:

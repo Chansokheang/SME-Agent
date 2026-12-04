@@ -1,6 +1,6 @@
 """An existing database the owner already has (Supabase, Neon, any Postgres), used as a SOURCE.
 
-Gagesite designs around it the same way as around uploaded spreadsheets: it reads only the
+Stackee designs around it the same way as around uploaded spreadsheets: it reads only the
 structure, row counts and a few masked samples per column (never the rows themselves), over a
 read-only connection. The rows are copied into the site's own database at launch.
 """

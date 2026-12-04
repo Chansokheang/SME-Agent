@@ -341,8 +341,8 @@ function OpenLink({ href, children }: { href: string; children: React.ReactNode 
   );
 }
 
-// GitHub's token page with the name and the one permission Gagesite needs already filled in.
-const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?description=Gagesite&scopes=repo";
+// GitHub's token page with the name and the one permission Stackee needs already filled in.
+const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?description=Stackee&scopes=repo";
 
 function GitHubForm({
   projectId,
@@ -527,7 +527,7 @@ function VercelForm({
         <Step n={1}>
           <OpenLink href="https://vercel.com/account/settings/tokens">Create a token on Vercel</OpenLink>
           <p className="text-xs text-muted-foreground">
-            Name it Gagesite, keep the scope on your account, press Create and copy it. No account yet?{" "}
+            Name it Stackee, keep the scope on your account, press Create and copy it. No account yet?{" "}
             <a href="https://vercel.com/signup" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
               Sign up free
             </a>

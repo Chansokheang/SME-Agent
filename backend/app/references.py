@@ -27,7 +27,7 @@ NAMES = {
 
 
 def docs_for(stage: str) -> list[tuple[str, str]]:
-    """A bot's documents: Gagesite's own bots' fixed ones, or a bot the owner made: its report and task board."""
+    """A bot's documents: Stackee's own bots' fixed ones, or a bot the owner made: its report and task board."""
     if stage in DOCS:
         return DOCS[stage]
     return [(f"docs/bots/{stage}/report.md", "Report"), (f"docs/bots/{stage}/output.json", "Task board")]

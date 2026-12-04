@@ -292,11 +292,11 @@ The owner chose how the site is built:
 
 ## Keys & settings (`docs/keys.json`)
 The keys the website reads (a model's address and key, a payment or email service key)
-are listed in `docs/keys.json`: under `keys`, the ones the OWNER defined in Gagesite's
+are listed in `docs/keys.json`: under `keys`, the ones the OWNER defined in Stackee's
 "Keys & settings" (they choose the names) and the ones going online needs, each with its
 `name`, `purpose`, whether it is `secret` and whether it is `set`; under `suggested`, keys
 the plan proposed that the owner hasn't added. That file never holds a value, and you
-never see one: the owner enters values in "Keys & settings", and Gagesite gives them to
+never see one: the owner enters values in "Keys & settings", and Stackee gives them to
 the running website itself (the preview and the live site). Never ask for a value, never
 write one into code, `.env`, seed data or a doc, and never try to read one.
 - **Every key under `keys` is used, without being asked.** The owner added it because
@@ -337,7 +337,7 @@ write one into code, `.env`, seed data or a doc, and never try to read one.
   `/v1/chat/completions` endpoint unless the plan or the owner says otherwise.
 - **AI work that needs a GPU** (the plan's `gpu_work`, or the owner asks now for a feature
   that runs or trains a model itself: their own chatbot model, recognising things in
-  photos, speech to text, generating images, predictions from their data): Gagesite's team
+  photos, speech to text, generating images, predictions from their data): Stackee's team
   can put the model online, train or fine-tune it on the owner's data, or run it for the
   website on its GPU servers. If the owner hasn't heard this yet, tell them once in plain
   words when you build that feature. Either way, build it against the model's address

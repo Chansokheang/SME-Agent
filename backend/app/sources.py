@@ -53,7 +53,7 @@ def list_sources(project_id: str) -> list[dict]:
     path = workspace.workspace_path(project_id) / SOURCES_DIR
     if not path.is_dir():
         return []
-    # Websites Gagesite read from links: one entry each (their .md and .jpg are not listed apart).
+    # Websites Stackee read from links: one entry each (their .md and .jpg are not listed apart).
     links = link_reader.load_index(path)
     def belongs_to_link(p: Path) -> bool:
         # link-<site>.md / .jpg, its item pages' screenshots (link-<site>-item-N-M.jpg) and the rest of

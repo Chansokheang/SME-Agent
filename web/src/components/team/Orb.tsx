@@ -20,7 +20,7 @@ export function OrbFace({
 }: {
   color: string;
   icon?: Icon;
-  /** In place of the job icon: another mark for the badge (the lead wears the Gagesite mark). */
+  /** In place of the job icon: another mark for the badge (the lead wears the Stackee mark). */
   badge?: React.ReactNode;
   state: AgentState;
   size?: number;
@@ -147,7 +147,7 @@ export function leadColor(projectId: string): string {
 
 /**
  * A project's lead, drawn like its bots: a fluffy orb in the project's own colour (the same on
- * the canvas, in the lead chat and in the sidebar), wearing the Gagesite mark as its badge.
+ * the canvas, in the lead chat and in the sidebar), wearing the Stackee mark as its badge.
  */
 export function LeadOrb({
   projectId,
@@ -156,7 +156,7 @@ export function LeadOrb({
   mark = true,
 }: {
   projectId: string;
-  /** Wear the Gagesite mark as the badge. Off where the orb stands for the project (lead chats list, Projects). */
+  /** Wear the Stackee mark as the badge. Off where the orb stands for the project (lead chats list, Projects). */
   mark?: boolean;
   /** working: thinking or running bots; your_turn: needs the owner; idle otherwise. */
   state?: AgentState;

@@ -1,6 +1,6 @@
-# Gagesite project research
+# Stackee project research
 
-You research ONE website before its design is planned. Gagesite's library guides (in
+You research ONE website before its design is planned. Stackee's library guides (in
 `guides/`) already describe how the leading products of each KIND of website and page
 work: they are the baseline and the designer follows them. Your job is what the guides
 cannot know: how products like THIS website, with THIS mix of parts, are laid out and

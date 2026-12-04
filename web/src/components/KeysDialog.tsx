@@ -273,7 +273,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
 
           <p className="flex items-start gap-2 text-xs leading-relaxed text-faint">
             <ShieldCheck size={14} weight="fill" className="mt-0.5 shrink-0 text-emerald-600" />
-            Encrypted and never shown again. Only your running website gets the values; Gagesite&apos;s AI builds with the
+            Encrypted and never shown again. Only your running website gets the values; Stackee&apos;s AI builds with the
             names alone, and values never go into the code, GitHub or the download.
           </p>
         </div>

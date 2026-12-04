@@ -200,7 +200,7 @@ function SavedRun({ message }: { message: Message }) {
     const { work, answer } = splitReply(steps);
     return (
       <div className="space-y-1.5">
-        <RoleName name={h?.name ?? "Gagesite"} />
+        <RoleName name={h?.name ?? "Stackee"} />
         <StepsFold steps={work} />
         {answer && (
           <div className="prose-doc text-sm">
@@ -214,7 +214,7 @@ function SavedRun({ message }: { message: Message }) {
   const body = message.content.replace(/^\*\*.+\*\*\s*\n+/, "");
   return (
     <div>
-      <RoleName name={h?.name ?? "Gagesite"} />
+      <RoleName name={h?.name ?? "Stackee"} />
       <div className="prose-doc text-sm">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown>
       </div>

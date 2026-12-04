@@ -8,7 +8,7 @@ const STAGES = [
   {
     icon: ChatCircleText,
     title: "Describe",
-    text: "Chat about your business, share your menu, price list or current site, and approve the plan Gagesite writes.",
+    text: "Chat about your business, share your menu, price list or current site, and approve the plan Stackee writes.",
     image: "describe",
   },
   {

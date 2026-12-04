@@ -322,7 +322,7 @@ def prepare_project_research(project_id: str) -> tuple:
         "", "## Its pages", *pages,
         "", "## What it must do", *features,
         "",
-        "## Guides Gagesite already has (in guides/): the baseline. Read them first.",
+        "## Guides Stackee already has (in guides/): the baseline. Read them first.",
         *[f"- guides/{g.name}" for g in sorted((folder / "guides").glob("*.md"))],
     ])
     (folder / "brief.md").write_text(brief, encoding="utf-8")

@@ -8,7 +8,7 @@ import type { AgentView } from "./agents";
 export type DrawerTab = "chat" | "settings";
 
 /**
- * The side panel every chat opens in (a bot's, and the Gagesite lead's): the same width, the
+ * The side panel every chat opens in (a bot's, and the Stackee lead's): the same width, the
  * same header, so moving between them feels like one place.
  */
 export function DrawerShell({
@@ -99,7 +99,7 @@ export function DrawerTabButton({ active, onClick, icon, label }: { active: bool
 
 /**
  * A bot's side panel: its own chat (the stage's page) and its settings in tabs, opened over the
- * team without leaving it. Approval isn't here: the Gagesite lead asks for it.
+ * team without leaving it. Approval isn't here: the Stackee lead asks for it.
  */
 export default function StageDrawer({
   projectId,
@@ -131,7 +131,7 @@ export default function StageDrawer({
       avatar={<OrbFace color={look.color} icon={look.icon} state={agent.state} size={38} />}
       title={look.name}
       chip={<StateChip state={agent.state} color={look.color} />}
-      subtitle={`${agent.custom ? look.does : stage.title} · reports to the Gagesite lead`}
+      subtitle={`${agent.custom ? look.does : stage.title} · reports to the Stackee lead`}
       actions={actions}
       tabs={
         <>

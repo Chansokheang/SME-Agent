@@ -52,7 +52,7 @@ export default function DeployPanel({
   suggestedName: string;
   approved: boolean;
   approvedAt: string | null;
-  /** Gagesite (the chat) is working. */
+  /** Stackee (the chat) is working. */
   running: boolean;
   busy: boolean;
   onGitHubChange: (github: GitHubInfo | null) => void;
@@ -71,7 +71,7 @@ export default function DeployPanel({
   const [error, setError] = useState<string | null>(null);
 
   const needsAccount = artifact.first_account && !deployment.first_account_email;
-  // Gagesite makes the first login: the owner may change its email, nothing else is needed.
+  // Stackee makes the first login: the owner may change its email, nothing else is needed.
   const loginEmail = owner.email || artifact.first_login?.email || "";
   const ownerOk = !needsAccount || loginEmail.includes("@");
   // Only when something needs the owner: a required setting, a saved one, or one with a problem. All
@@ -150,7 +150,7 @@ export default function DeployPanel({
                     className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-surface px-3.5 py-2 font-semibold text-ink shadow-sm transition hover:bg-surface-2 disabled:opacity-50"
                   >
                     <Wrench size={15} weight="bold" />
-                    {running ? "Gagesite is working on it..." : "Ask Gagesite to fix it"}
+                    {running ? "Stackee is working on it..." : "Ask Stackee to fix it"}
                   </button>
                 </div>
               )}
@@ -164,8 +164,8 @@ export default function DeployPanel({
               {artifact.status !== "ready" && (
                 <p className="rounded-2xl bg-accent/60 px-4 py-3 text-sm text-accent-foreground">
                   {running
-                    ? "Gagesite is getting your website ready to go online. Meanwhile, you can connect your accounts below."
-                    : "Gagesite hasn't finished getting your website ready. Ask it to continue in the chat."}
+                    ? "Stackee is getting your website ready to go online. Meanwhile, you can connect your accounts below."
+                    : "Stackee hasn't finished getting your website ready. Ask it to continue in the chat."}
                 </p>
               )}
 
@@ -195,7 +195,7 @@ export default function DeployPanel({
                   n={number("account")}
                   done={ownerOk}
                   title="Your login online"
-                  subtitle="Gagesite creates it for you when the website goes online and shows it here, so you can sign in straight away."
+                  subtitle="Stackee creates it for you when the website goes online and shows it here, so you can sign in straight away."
                 >
                   <label className="block text-sm">
                     <span className="mb-1 block font-medium">Sign-in email</span>
@@ -208,7 +208,7 @@ export default function DeployPanel({
                     />
                   </label>
                   <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                    The same email as your test account in the preview. Change it to your own if you like. Gagesite
+                    The same email as your test account in the preview. Change it to your own if you like. Stackee
                     makes a strong password and shows it here once the website is online; you can change it later in
                     your website.
                   </p>
@@ -252,7 +252,7 @@ export default function DeployPanel({
                 {allDone && deployment.status === "live" && !going && (
                   <span className="text-sm text-muted-foreground">
                     {nothingNew
-                      ? "Everything is online. Changes you make with Gagesite show up here."
+                      ? "Everything is online. Changes you make with Stackee show up here."
                       : "You have changes that aren't online yet."}
                   </span>
                 )}
@@ -481,7 +481,7 @@ function Item({
   );
 }
 
-/** The live site's first login, made by Gagesite: email, and the password on request, with copy. */
+/** The live site's first login, made by Stackee: email, and the password on request, with copy. */
 export function FirstLogin({
   projectId,
   email,
@@ -543,7 +543,7 @@ export function FirstLogin({
             )}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">You chose this password yourself, so Gagesite didn&apos;t keep it.</p>
+          <p className="text-xs text-muted-foreground">You chose this password yourself, so Stackee didn&apos;t keep it.</p>
         )}
         {error && <p className="text-xs text-danger">{error}</p>}
         <p className="pt-1 text-xs leading-relaxed text-muted-foreground">

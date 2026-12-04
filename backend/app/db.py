@@ -93,7 +93,7 @@ class Run(SQLModel, table=True):
 
 
 class ClaudeAccount(SQLModel, table=True):
-    """A Claude account Gagesite can run on, added with a token from `claude setup-token` (a Claude
+    """A Claude account Stackee can run on, added with a token from `claude setup-token` (a Claude
     subscription) or an API key from the Anthropic Console (paid per use).
     The one marked active runs every AI run; with none active, the computer's own login does."""
 
@@ -208,7 +208,7 @@ class Deployment(SQLModel, table=True):
     # JSON list of {key, label, status: pending|running|done|skipped|failed, detail}
     steps: str = "[]"
     error: str | None = None
-    # Last lines of Vercel's build output when building failed, for Gagesite to fix.
+    # Last lines of Vercel's build output when building failed, for Stackee to fix.
     build_log: str | None = None
     deployment_id: str | None = None
     started_at: datetime | None = None
@@ -235,10 +235,10 @@ class ApiServer(SQLModel, table=True):
     Vercel), and how the last attempt to put it there went. Only the API: the website is untouched."""
 
     project_id: str = Field(primary_key=True, foreign_key="project.id")
-    # this_pc (Docker on the computer running Gagesite, for trying it) | ssh (the owner's server, later)
+    # this_pc (Docker on the computer running Stackee, for trying it) | ssh (the owner's server, later)
     target: str = "this_pc"
     port: int = 4800  # where the API answers on that machine
-    # After a change Gagesite makes to the API, put the new version online by itself.
+    # After a change Stackee makes to the API, put the new version online by itself.
     auto_update: bool = True
     url: str | None = None
     # idle | running | live | failed | stopped
@@ -250,7 +250,7 @@ class ApiServer(SQLModel, table=True):
     reason: str | None = None  # why the last attempt started: "owner" | "change"
     # Fernet-encrypted token-signing secret, stable across updates so signed-in users stay signed in.
     encrypted_secret: str | None = None
-    # target "ssh": the owner's server. Gagesite signs in with its own key (never a password); the
+    # target "ssh": the owner's server. Stackee signs in with its own key (never a password); the
     # owner adds ssh_public_key to the server once. The private key is Fernet-encrypted, never shown.
     ssh_host: str | None = None
     ssh_port: int | None = None

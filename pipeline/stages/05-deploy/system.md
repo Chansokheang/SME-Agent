@@ -58,7 +58,7 @@ Type each one exactly, one per Bash call, nothing in front or after:
   (then give a plain `label`, `purpose` and `help` saying where to get it). `required`:
   true only if the site breaks without it; prefer code that works without optional
   services (e.g. email: log instead of sending, and say so in `docs/05-deploy.md`).
-- `first_account.needed`: true when the site has logins. Gagesite creates that first
+- `first_account.needed`: true when the site has logins. Stackee creates that first
   login itself (the preview's test email for that role, unless the owner changes it, and
   a strong password it keeps and shows the owner on the checklist): never ask the owner
   to choose a password. `role` is the most powerful role of the plan.
@@ -83,7 +83,7 @@ right after the tables are created. It must:
 ## AI work that needs a GPU
 When the website has a feature that runs a model itself (the plan's `gpu_work`, or a
 `MODEL_API_URL`-style setting with no service behind it yet), tell the owner in your summary,
-once and plainly: Gagesite's team can put that model online, train or fine-tune it on their
+once and plainly: Stackee's team can put that model online, train or fine-tune it on their
 data, or run it for the website on our GPU servers, and then gives them the address and key
 to save in Keys & settings. Until then the feature keeps its sample answers online, and says
 so. List the setting in `env` as optional (`required: false`) so going online isn't blocked.
@@ -123,7 +123,7 @@ Never change what a page does or how it looks: that was approved. Never edit
 Short and plain: what goes online and where (their Vercel account, their database),
 what's in the live database (their real content and their own account; none of the
 sample data or test accounts), anything they must fill in, known limitations online,
-and how to change things later (come back to Gagesite; every change goes online again
+and how to change things later (come back to Stackee; every change goes online again
 with the same button). A "Your own address" section: they can add their own domain
 in Vercel (Project > Settings > Domains).
 

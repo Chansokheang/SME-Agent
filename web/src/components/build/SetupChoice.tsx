@@ -123,7 +123,7 @@ export default function SetupChoice({
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {setup.design_skipped
-          ? "You skipped UI Design, so Gagesite builds a landing page and designs it here."
+          ? "You skipped UI Design, so Stackee builds a landing page and designs it here."
           : setup.chosen_at_start
             ? "You chose this when you started. You can still change it until the build starts."
             : "Visitors see the same site either way. Not sure? Keep the recommended one."}
@@ -319,7 +319,7 @@ const SMALL_BUTTON =
   "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50";
 
 /**
- * The landing page's hero video. Gagesite makes it with Google Flow in the background (the
+ * The landing page's hero video. Stackee makes it with Google Flow in the background (the
  * owner's own Flow account, signed in once), or the owner uploads a clip they made themselves.
  * Until there is one, the page shows a matching still design.
  */
@@ -462,11 +462,11 @@ export function LandingVideo({
                 {video
                   ? "The page plays it at the top. Make or upload another to replace it."
                   : prompts.length
-                    ? "Gagesite makes it with Google Flow using your Flow credits, or upload a clip you made. Until then the page shows a matching still design."
-                    : "Gagesite writes the video prompts while it builds the page; then it can make the video with Google Flow. You can also upload a clip you made."}
+                    ? "Stackee makes it with Google Flow using your Flow credits, or upload a clip you made. Until then the page shows a matching still design."
+                    : "Stackee writes the video prompts while it builds the page; then it can make the video with Google Flow. You can also upload a clip you made."}
               </p>
 
-              {/* Google Flow: Gagesite's own sign-in, made once. */}
+              {/* Google Flow: Stackee's own sign-in, made once. */}
               {flow && !flow.signed_in && (
                 <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
                   {!flow.chrome_found ? (
@@ -482,7 +482,7 @@ export function LandingVideo({
                       and press Check.
                     </>
                   ) : (
-                    "To make videos automatically, sign in to Google Flow once. Gagesite opens a Chrome window for it and never sees your password."
+                    "To make videos automatically, sign in to Google Flow once. Stackee opens a Chrome window for it and never sees your password."
                   )}
                   {flow.chrome_found && (
                     <div className="mt-2 flex flex-wrap gap-2">

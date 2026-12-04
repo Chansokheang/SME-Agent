@@ -1,12 +1,12 @@
-"""Packs Gagesite's data for moving it to another computer (see docs/DEPLOY.md):
+"""Packs Stackee's data for moving it to another computer (see docs/DEPLOY.md):
 
     python scripts/pack_data.py gagesite-data.tar.gz
 
 Inside, laid out as the server's ./data folder expects:
-- app.db: a consistent copy of the database (taken with SQLite's backup, safe while Gagesite runs);
+- app.db: a consistent copy of the database (taken with SQLite's backup, safe while Stackee runs);
 - secret.key: the key that unlocks everything saved encrypted (database addresses, tokens, SSH keys).
   Without it the copied connections can't be read. KEEP THE ARCHIVE PRIVATE.
-- the research Gagesite saved (pattern-research/, project-research/, stitch.json);
+- the research Stackee saved (pattern-research/, project-research/, stitch.json);
 - workspaces/<project>/: each project's files, without what the server rebuilds by itself (installed
   packages, build output, Python environments, logs and port notes of this computer).
 """

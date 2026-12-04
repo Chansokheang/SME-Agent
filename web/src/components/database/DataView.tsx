@@ -33,7 +33,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
           <p className="mt-4 font-display text-lg font-bold">Nothing to import</p>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
             The design comes from your plan. If you keep customers, bookings or products in a spreadsheet, add it
-            with the paperclip below the chat and Gagesite will design around it.
+            with the paperclip below the chat and Stackee will design around it.
           </p>
         </div>
       </div>
@@ -108,7 +108,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
 
       <p className="flex items-center gap-1.5 text-xs text-faint">
         <LockSimple size={13} />
-        Gagesite only sees column names and masked samples. Your rows stay on this server until import.
+        Stackee only sees column names and masked samples. Your rows stay on this server until import.
       </p>
     </div>
   );

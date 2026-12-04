@@ -1,8 +1,8 @@
-# Gagesite (prototype)
+# Stackee (prototype)
 
 Websites for every small shop (가게).
 
-Gagesite is an AI website builder for small businesses. The owner talks to it stage by stage, and
+Stackee is an AI website builder for small businesses. The owner talks to it stage by stage, and
 each stage is a Claude Code run (`claude -p`) inside that project's own folder. The owner reviews
 and approves every stage before the next one starts. At the end, the website runs in the owner's
 own accounts (GitHub, database, Vercel, or their own server).
@@ -13,12 +13,12 @@ own accounts (GitHub, database, Vercel, or their own server).
 |---|---|---|
 | 1. Feature Analysis & Scope | Chat interview. The owner can attach documents (menu, price list, PDF) and links. A live plan updates as they talk. | `01-scope.json`, `01-scope.md` |
 | 2. Database Design | Design from the plan, or from the owner's Excel / CSV / SQL file or an existing Postgres. Data is profiled (Claude sees column statistics, never raw rows). ERD, a Data tab, and import into the owner's database. "No database" is also an option. | `02-schema.json`, Prisma schema |
-| 3. UI Design | The owner adds a logo, colours, photos, style notes, an optional 3D model. Gagesite's designer, or optionally Google Stitch, draws 3 styles. The owner picks one, then agrees the design library and key pages. | `03-design-kit.json`, `03-design/` |
+| 3. UI Design | The owner adds a logo, colours, photos, style notes, an optional 3D model. Stackee's designer, or optionally Google Stitch, draws 3 styles. The owner picks one, then agrees the design library and key pages. | `03-design-kit.json`, `03-design/` |
 | 4. Implementation | An agent team (Advisor, Developer, API developer, QA) builds the Next.js website, plus a dedicated Python or TypeScript API when needed, with a live preview. | `site/`, `service/` |
 | 5. Deployment | Code to the owner's GitHub, tables to their Postgres, website to their Vercel. A dedicated API can run on Vercel or on the owner's own server in Docker, with an automatic address, auto-update and a live smoke test. | live website and API |
 
 When an idea needs its own AI model (vision, speech, a custom chatbot, predictions), Stage 1
-offers Gagesite's GPU services: deploy, train or run the model for the owner.
+offers Stackee's GPU services: deploy, train or run the model for the owner.
 
 ## Layout
 ```
@@ -29,7 +29,7 @@ backend/                 FastAPI app (Python 3.12, SQLModel, uv)
   app/build_team.py        Stage 4 agent team
   app/deploy_runner.py     Stage 5: GitHub -> database -> Vercel
   app/api_server.py        Stage 5: dedicated API on this computer or the owner's server
-web/                     Next.js app (the Gagesite UI)
+web/                     Next.js app (the Stackee UI)
 pipeline/
   stages/<stage>/          instructions for each stage (system.md, roles, rules)
   patterns/                design research: page types, site types
@@ -44,9 +44,9 @@ workspaces/<project-id>/ generated, not in git: one folder per project
 ```
 
 ## Database
-Gagesite keeps its own data in **SQLite**: `data/app.db` (projects, stages, runs, deployments,
+Stackee keeps its own data in **SQLite**: `data/app.db` (projects, stages, runs, deployments,
 settings). Saved passwords, tokens and keys are encrypted with `data/secret.key`. Don't lose that
-key, and never share it. The websites Gagesite builds use the owner's own database, usually
+key, and never share it. The websites Stackee builds use the owner's own database, usually
 PostgreSQL (Supabase, Neon or any Postgres), connected in Stage 2.
 
 ## How a stage run works
@@ -96,16 +96,16 @@ docker compose -f compose.local.yml up -d --build
 ```
 Open http://localhost:3000. Stop it with `docker compose -f compose.local.yml down`.
 
-- Stop Gagesite first if it runs outside Docker: both use ports 3000 and 8001.
+- Stop Stackee first if it runs outside Docker: both use ports 3000 and 8001.
 - It uses the same `data/` and `workspaces/` folders, so your projects, accounts and keys are there.
   Project folders you pick live in `~/Gagesite Projects` (set `GAGESITE_PROJECTS` in `.env` to change it).
 - Claude: put `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` in `.env`,
   or add accounts (tokens or API keys) in Settings.
   The container has no other Claude login, and no Codex login: add ChatGPT accounts or OpenAI keys in Settings.
 - A project previewed outside Docker before has packages built for Windows: delete its
-  `node_modules` folder once and Gagesite installs them again for Linux.
+  `node_modules` folder once and Stackee installs them again for Linux.
 - Project folders inside `~/Gagesite Projects` work both in and outside Docker. A folder picked
-  elsewhere (e.g. `D:\Work\shop`) only opens when Gagesite runs outside Docker.
+  elsewhere (e.g. `D:\Work\shop`) only opens when Stackee runs outside Docker.
 - "Choose a folder" opens no window in Docker: type the folder name instead.
 
 ## Run with Docker (server)
@@ -118,7 +118,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 Then open it from your computer through the SSH tunnel (`scripts/tunnel.ps1` or `scripts/tunnel.sh`).
-Gagesite has **no sign-in**, so it listens on the server itself only (`BIND_HOST=127.0.0.1`).
+Stackee has **no sign-in**, so it listens on the server itself only (`BIND_HOST=127.0.0.1`).
 
 ## Settings (`.env`, Docker only)
 | Name | Meaning |
@@ -128,7 +128,7 @@ Gagesite has **no sign-in**, so it listens on the server itself only (`BIND_HOST
 | `CODEX_MODEL` | OpenAI model for bots on OpenAI (default: Codex's default) |
 | `MAX_CONCURRENT_RUNS` | AI runs allowed at once (default 3) |
 | `GAGESITE_UID`, `DOCKER_GID` | Your server user id and Docker group id |
-| `BIND_HOST` | Where Gagesite listens (keep `127.0.0.1`) |
+| `BIND_HOST` | Where Stackee listens (keep `127.0.0.1`) |
 | `PUBLIC_API_URL` | The backend address as the browser sees it |
 
 Owners' own keys (GitHub, Vercel, database, Stitch, email and so on) are entered in the app and

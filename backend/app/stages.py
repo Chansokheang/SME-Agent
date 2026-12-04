@@ -19,6 +19,12 @@ class Stage:
     description: str
     implemented: bool = False
     model: str = "sonnet"
+    # The OpenAI model when the bot runs on an OpenAI account (Codex). Empty: Codex's default.
+    openai_model: str = ""
+    # The owner's chat permissions (local_access): folders outside the project it may read, and
+    # whether this run may change no file at all.
+    add_dirs: list[str] = field(default_factory=list)
+    read_only: bool = False
     max_turns: int = 30
     allowed_tools: list[str] = field(default_factory=lambda: ["Read", "Write", "Edit", "Glob", "Grep"])
     # Tools refused outright. Stages read and write files only: no shells, no web, no sub-agents.

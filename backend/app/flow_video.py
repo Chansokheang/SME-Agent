@@ -1,8 +1,8 @@
-"""Google Flow, driven in the background: makes a landing page's hero video with the Gagesite
+"""Google Flow, driven in the background: makes a landing page's hero video with the Stackee
 owner's own Flow account and credits (Flow has no API).
 
-- Gagesite keeps its own Chrome profile in data/flow-browser/. The owner signs in to Google ONCE
-  in a normal Chrome window Gagesite opens on that profile (`open_sign_in`): Gagesite never sees
+- Stackee keeps its own Chrome profile in data/flow-browser/. The owner signs in to Google ONCE
+  in a normal Chrome window Stackee opens on that profile (`open_sign_in`): Stackee never sees
   or types the password, and nothing is automated while they sign in.
 - Afterwards a single worker thread takes one video request at a time: it opens Flow with that
   profile (Playwright, no window), types the prompt, starts the generation, waits for the clip,
@@ -201,7 +201,7 @@ class FlowError(Exception):
 
 
 class _flow_browser:
-    """Flow in the background, with Gagesite's own signed-in Chrome profile."""
+    """Flow in the background, with Stackee's own signed-in Chrome profile."""
 
     def __enter__(self):
         from playwright.sync_api import sync_playwright

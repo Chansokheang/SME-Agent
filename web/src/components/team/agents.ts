@@ -112,6 +112,7 @@ export const CUSTOM_TOOLS: Tool[] = [
   { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
   { id: "code", name: "Change code", does: "edit the website or the repository", icon: Code, on: false },
   { id: "github", name: "GitHub repository", does: "work on a repository you connect", icon: GithubLogo, on: false },
+  { id: "images", name: "Generate images", does: "make pictures with OpenAI (ChatGPT plan or API key)", icon: ImageSquare, on: false },
 ];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
@@ -257,7 +258,7 @@ export interface Skill {
   enabled: boolean;
 }
 
-/** Skills Gagesite gives a bot by default (backend: bot_skills.BUILT_IN). The owner can turn each off. */
+/** Skills Stackee gives a bot by default (backend: bot_skills.BUILT_IN). The owner can turn each off. */
 export interface BuiltInSkill {
   id: string;
   name: string;
@@ -274,7 +275,7 @@ const SCALE: BuiltInSkill = {
   id: "enterprise-scale",
   name: "enterprise-scale",
   description: "Compact, enterprise-grade sizes: 14-16px text, tight spacing, real tables with pagination.",
-  source: "Gagesite",
+  source: "Stackee",
 };
 export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
   "03-design": [GPT_TASTE, SCALE],
@@ -293,6 +294,8 @@ export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
 export interface Prefs {
   helpers: Record<string, string[]>;
   models: Record<string, Model>;
+  /** The OpenAI model per bot, used when it runs on an OpenAI account (Codex). Unset: Codex's default. */
+  openai?: Record<string, string>;
   turns: Record<string, number>;
   notes: Record<string, string>;
   tools: Record<string, Record<string, boolean>>;
@@ -305,6 +308,8 @@ export interface Prefs {
    * it; an empty list means it starts right away, side by side with the others.
    */
   needs: Record<string, string[]>;
+  /** The OpenAI account ("openai:<id>") each bot makes images with. Unset: chosen for it (backend image_tool.choose). */
+  imageAccounts?: Record<string, string>;
   /** The MCP servers each bot connects to. */
   mcp: Record<string, McpServer[]>;
   /** The skills installed on each bot. */
@@ -333,7 +338,7 @@ export interface Canvas {
 
 export const emptyCanvas = (): Canvas => ({ nodes: { [LEAD]: { x: 0, y: 0 } }, edges: [] });
 
-/** Gagesite's usual team: the five built-in bots, one after another. Only when the owner asks for it. */
+/** Stackee's usual team: the five built-in bots, one after another. Only when the owner asks for it. */
 export function usualTeam(): Canvas {
   const keys = Object.keys(AGENTS);
   return {

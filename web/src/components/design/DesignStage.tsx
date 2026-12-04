@@ -65,7 +65,7 @@ export default function DesignStage({
     onDone: onStageChange,
   });
   const approved = stage.status === "approved";
-  // Started once a style exists (or Gagesite is drawing one). Stopped before anything was drawn:
+  // Started once a style exists (or Stackee is drawing one). Stopped before anything was drawn:
   // the start form comes back with what the owner already added, so they can go again.
   // A design plan counts too: it comes before the styles, and the owner must see it to approve it.
   const drawn = !!artifact && (artifact.directions.length > 0 || !!artifact.status || !!artifact.has_plan);

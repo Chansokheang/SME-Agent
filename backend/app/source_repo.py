@@ -4,7 +4,7 @@
 The platform copies the repository into the workspace's `repo/` and does every git operation itself,
 so no bot sees the token or runs git. A bot asks to save its changes by writing
 `docs/bots/<bot>/push.json` ({"message", "summary"}); approving that bot's work commits and pushes
-them. Separate from GitHubConnection, which is where Gagesite saves a website it built.
+them. Separate from GitHubConnection, which is where Stackee saves a website it built.
 """
 
 import asyncio
@@ -159,12 +159,25 @@ def save_changes(project_id: str, key: str) -> None:
         if not row.can_push:
             raise HTTPException(409, "This token can only read the repository. Connect it again with a token "
                                      "that can save to it (Contents: Read and write).")
-        try:
-            token = secrets_store.decrypt(row.encrypted_token)
+        token = secrets_store.decrypt(row.encrypted_token)
+        copy = copy_path(project_id)
+
+        def send() -> str:
             if asked["grouped"]:
-                commit = github.commit_each(copy_path(project_id), row.branch, asked["commits"], token)[-1]
-            else:
-                commit = github.commit_push(copy_path(project_id), row.branch, asked["message"], token)
+                return github.commit_each(copy, row.branch, asked["commits"], token)[-1]
+            return github.commit_push(copy, row.branch, asked["message"], token)
+
+        try:
+            try:
+                commit = send()
+            except github.GitHubError as exc:
+                if "newer changes" not in str(exc):
+                    raise
+                # GitHub moved on since the copy was made: bring those commits in (the waiting changes
+                # stay on top, or the copy is left as it was if they clash), then save once more.
+                github.pull(copy, row.branch, token)
+                row.pulled_at = utcnow()
+                commit = send()
         except github.GitHubError as exc:
             row.last_error = str(exc)
             session.add(row)
@@ -193,10 +206,10 @@ async def prepare(project_id: str, key: str) -> str:
         commit = row.last_commit
         if not (copy / ".git").is_dir():
             commit = await asyncio.to_thread(github.clone, copy, row.repo, row.branch, token)
-            notes.append(f"Gagesite copied it in (commit {commit}).")
+            notes.append(f"Stackee copied it in (commit {commit}).")
         elif not github.changes(copy):
             commit = await asyncio.to_thread(github.pull, copy, row.branch, token)
-            notes.append(f"Gagesite brought the copy up to date with GitHub (commit {commit}).")
+            notes.append(f"Stackee brought the copy up to date with GitHub (commit {commit}).")
         with Session(engine) as session:
             saved = session.get(SourceRepo, project_id)
             saved.pulled_at, saved.last_commit, saved.last_error = utcnow(), commit, None
@@ -205,7 +218,7 @@ async def prepare(project_id: str, key: str) -> str:
             session.refresh(saved)
             _write_state(project_id, saved)
     except github.GitHubError as exc:
-        notes.append(f"Gagesite couldn't update the copy from GitHub: {exc}")
+        notes.append(f"Stackee couldn't update the copy from GitHub: {exc}")
     changed = github.changes(copy)
     if changed:
         listed = "\n".join(changed[:60]) + (f"\n... and {len(changed) - 60} more" if len(changed) > 60 else "")

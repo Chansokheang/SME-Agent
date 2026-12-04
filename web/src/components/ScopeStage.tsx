@@ -92,7 +92,7 @@ export default function ScopeStage({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [unread, setUnread] = useState<string[]>([]);
-  // A website being opened from a link in the owner's message (before the message goes to Gagesite).
+  // A website being opened from a link in the owner's message (before the message goes to Stackee).
   const [reading, setReading] = useState<string | null>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -175,7 +175,7 @@ export default function ScopeStage({
         onClick={() => attachRef.current?.click()}
         disabled={uploading || run.running}
         aria-label="Add a document to the plan"
-        title="Add a document for the plan to keep (menu, price list, brochure...). To show Gagesite something just for this message, use the paperclip."
+        title="Add a document for the plan to keep (menu, price list, brochure...). To show Stackee something just for this message, use the paperclip."
         className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
       >
         {uploading ? (
@@ -215,7 +215,7 @@ export default function ScopeStage({
                     unreadable
                       ? "Couldn't read the text in this file. Save it as a PDF and add it again."
                       : d.kind === "link"
-                        ? `Website read by Gagesite: ${d.title ? `${d.title}, ` : ""}${d.url}`
+                        ? `Website read by Stackee: ${d.title ? `${d.title}, ` : ""}${d.url}`
                         : d.file
                   }
                   className={`inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${
@@ -265,7 +265,7 @@ export default function ScopeStage({
                 disabled={run.running}
                 className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:opacity-40"
               >
-                Ask Gagesite to read {unread.length === 1 ? "it" : "them"}
+                Ask Stackee to read {unread.length === 1 ? "it" : "them"}
               </button>
             )}
             <button
@@ -308,12 +308,12 @@ export default function ScopeStage({
         <ChatColumn
           projectId={projectId}
           title="Feature analysis"
-          subtitle="Tell Gagesite about your business. It writes the plan as you talk."
+          subtitle="Tell Stackee about your business. It writes the plan as you talk."
           messages={run.messages}
           live={run.live}
           error={run.error}
           approved={approved}
-          placeholder="Describe your business, answer Gagesite's questions, or paste a link to a website..."
+          placeholder="Describe your business, answer Stackee's questions, or paste a link to a website..."
           onSend={send}
           onStop={run.stop}
           stopping={run.stopping}
@@ -398,7 +398,7 @@ function Welcome({
       </h2>
       <p className="mt-1.5 max-w-[56ch] text-[15px] leading-relaxed text-muted-foreground">
         What does your business do, and what should the website help with?
-        Gagesite asks a few questions and fills in the plan as you go.
+        Stackee asks a few questions and fills in the plan as you go.
       </p>
       <div className="mt-5 grid gap-2">
         {EXAMPLES.map((example) => (
@@ -422,7 +422,7 @@ function Welcome({
             <span className="font-medium text-ink">
               Have a menu, price list or brochure?
             </span>{" "}
-            Add it (PDF, Word, PowerPoint or a photo) and Gagesite reads it, so
+            Add it (PDF, Word, PowerPoint or a photo) and Stackee reads it, so
             you type less. Already have a website, or like someone else&apos;s?
             Paste its link in the chat.
           </span>

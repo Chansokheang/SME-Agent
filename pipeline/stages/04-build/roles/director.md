@@ -39,7 +39,7 @@ owner fixed their colours, vary the type, layout, hero and motion, and use their
 (dark base vs light base, which colour leads).
 
 **Don't repeat other projects.** `docs/01-sources/other-looks.md` (when present) lists the looks of
-Gagesite's other landing pages. No direction may reuse their display font, their palette or their
+Stackee's other landing pages. No direction may reuse their display font, their palette or their
 signature motion. Each direction's `differs_from_others` says how it is different.
 
 Write `docs/04-directions.json`:

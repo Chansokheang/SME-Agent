@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { api, PUBLIC, type PreviewAccess } from "./api";
 
-/** Keeps a fresh preview ticket while Gagesite is open on its tunnel link (null anywhere else). */
+/** Keeps a fresh preview ticket while Stackee is open on its tunnel link (null anywhere else). */
 export function usePreviewAccess(): PreviewAccess | null {
   const [access, setAccess] = useState<PreviewAccess | null>(null);
   useEffect(() => {

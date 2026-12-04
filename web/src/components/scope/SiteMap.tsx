@@ -5,7 +5,7 @@ import WorkflowFlowchart from "@/components/scope/WorkflowFlowchart";
 import type { Scope, ScopeFlow } from "@/lib/api";
 
 /*
- * The whole website on one screen. On top, the workflow flowchart Gagesite generates on request once
+ * The whole website on one screen. On top, the workflow flowchart Stackee generates on request once
  * the requirements are gathered. Below, from the plan itself: who does what, which pages each task
  * touches, and which things change status. Every box jumps to its details in the Plan view.
  */
@@ -167,7 +167,7 @@ export default function SiteMap({
                       ))}
                     </div>
                     <p className="mt-1.5 text-xs text-faint">
-                      Fine for pages people just read (About, Privacy). If one should be part of a task, tell Gagesite.
+                      Fine for pages people just read (About, Privacy). If one should be part of a task, tell Stackee.
                     </p>
                   </div>
                 )}

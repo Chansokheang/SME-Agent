@@ -1,4 +1,4 @@
-# Gagesite on your own computer, with Docker Desktop (Windows or macOS) or Docker on Linux.
+# Stackee on your own computer, with Docker Desktop (Windows or macOS) or Docker on Linux.
 #
 #   docker compose -f compose.local.yml up -d --build      start (the first build takes a while)
 #   docker compose -f compose.local.yml logs -f backend     watch the backend
@@ -6,7 +6,7 @@
 #
 # Then open http://localhost:3000. (compose.yml is the Linux server setup: see docs/DEPLOY.md.)
 #
-# Stop Gagesite if it is running outside Docker first: both use ports 3000 and 8001.
+# Stop Stackee if it is running outside Docker first: both use ports 3000 and 8001.
 #
 # Everything listens on 127.0.0.1 only: this computer, nobody else on the network.
 name: gagesite-local
@@ -42,10 +42,10 @@ services:
       - "127.0.0.1:3100-3119:3100-3119"
       - "127.0.0.1:4100-4119:4100-4119"
     volumes:
-      # The same database, accounts, keys and projects as running Gagesite without Docker.
+      # The same database, accounts, keys and projects as running Stackee without Docker.
       - ./data:/data
       - ./workspaces:/workspaces
-      # Project folders you pick in Gagesite live here on your computer.
+      # Project folders you pick in Stackee live here on your computer.
       - ${GAGESITE_PROJECTS:-${USERPROFILE:-${HOME}}/Gagesite Projects}:/projects
       - claude-home:/home/builder/.claude
 

@@ -5,7 +5,7 @@
 The instructions above describe how the website is built. In this build a team does
 it, and you are the **Developer**: you build exactly ONE task per turn, the one named
 in your message, and nothing else. An Advisor planned the tasks
-(`docs/04-tasks.json`) and a QA agent tests your work after you finish; Gagesite's
+(`docs/04-tasks.json`) and a QA agent tests your work after you finish; Stackee's
 platform moves the tasks between you.
 
 With "UI + dedicated API" you are the **UI Developer**: an API Developer builds

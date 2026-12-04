@@ -3,12 +3,12 @@
 It plays the same part as `claude -p` in runner.py and publishes the same events, so the browser,
 the run history and the lead see no difference. Where Codex differs:
 
-- Gagesite's instructions for the step (and the workspace's CLAUDE.md) go in the first message of
+- Stackee's instructions for the step (and the workspace's CLAUDE.md) go in the first message of
   a conversation, inside <gagesite-instructions>; later messages resume the same Codex thread.
 - Codex picks its own conversation ids (the thread id), which become the stage's session id.
   A stage last run on Claude can't be resumed by Codex (nor the other way round): the run starts a
   fresh conversation with a recap, as after switching Claude accounts.
-- Codex has no Stop hook, so Gagesite runs the workspace's end-of-turn check itself after each
+- Codex has no Stop hook, so Stackee runs the workspace's end-of-turn check itself after each
   turn, and sends what it finds back into the same thread until the work passes (the check limits
   the rounds itself).
 - Runs are sandboxed to the workspace (workspace-write); steps that use a shell also get network
@@ -23,10 +23,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
-from . import openai_accounts
+from . import image_tool, openai_accounts
 from .config import settings
 from .stages import Stage
 
@@ -37,7 +38,7 @@ RECAP_INTRO = (
     "you answer, and carry on as if nothing happened. Do not mention this to the owner.\n</conversation-restarted>"
 )
 CHECK_INTRO = (
-    "<end-of-turn-check>\nGagesite checked your work before ending the turn and found problems. Fix them now, then "
+    "<end-of-turn-check>\nStackee checked your work before ending the turn and found problems. Fix them now, then "
     "finish your turn. Do not mention this check to the owner.\n\n{problems}\n</end-of-turn-check>"
 )
 MAX_CHECK_ROUNDS = 8  # the check also limits itself; this is only a backstop
@@ -48,7 +49,7 @@ _SHELL = re.compile(r'^"?[^"\s]*?(powershell|pwsh|cmd|bash|sh)(\.exe)?"?(\s+-(?!
 
 
 def is_thread(session_id: str | None) -> bool:
-    """Codex thread ids are time-ordered UUIDs (version 7); Gagesite's Claude sessions are version 4."""
+    """Codex thread ids are time-ordered UUIDs (version 7); Stackee's Claude sessions are version 4."""
     try:
         return uuid.UUID(session_id or "").version == 7
     except ValueError:
@@ -78,8 +79,18 @@ def _tool_rules(stage: Stage) -> str:
     else:
         run = "Use the shell only to read, search and write files in this folder: don't install or run anything else."
     web = " You may search the web." if _uses_web(stage) else " Don't browse the web."
-    return (f"<tool-rules>\n{run}{web} Never read or change files outside this folder, and never read `.uploads/` "
-            "unless the owner's message names a file in it.\n</tool-rules>")
+    images = ""
+    if _makes_images(stage):
+        images = (" You may make images with your built-in image generation tool, and copy each file it saves (under "
+                  "your CODEX_HOME's `generated_images` folder) into your folder's `images/`: that is the one place "
+                  "outside this folder you may read.")
+    return (f"<tool-rules>\n{run}{web}{images} Never read or change files outside this folder, and never read "
+            "`.uploads/` unless the owner's message names a file in it.\n</tool-rules>")
+
+
+def _makes_images(stage: Stage) -> bool:
+    """A bot the owner made with "Generate images" on, running on Codex: it keeps Codex's image tool."""
+    return image_tool.CODEX_TOOL in stage.allowed_tools
 
 
 def _uses_web(stage: Stage) -> bool:
@@ -122,8 +133,13 @@ def mcp_options(mcp_config: str) -> list[str]:
                 options += ["-c", f"{base}.args={_toml(server['args'])}"]
             if server.get("env"):
                 options += ["-c", f"{base}.env_vars={_toml(list(server['env']))}"]
+        if name in SLOW_SERVERS:  # a call can take minutes (Codex waits 60 seconds by default)
+            options += ["-c", f"{base}.tool_timeout_sec={SLOW_SERVERS[name]}", "-c", f"{base}.startup_timeout_sec=30"]
     return options
 
+
+# Stackee's own MCP servers whose calls are slow: seconds Codex waits for one (image_tool.SERVER).
+SLOW_SERVERS = {"gagesite-images": 600}
 
 _windows_mode: str | None = None
 
@@ -152,14 +168,19 @@ def sandbox_options() -> list[str]:
 def build_command(stage: Stage, workspace: Path, thread_id: str | None) -> list[str]:
     options = [
         "--json", "--skip-git-repo-check", "--ignore-user-config",
-        "--sandbox", "workspace-write", "-C", str(workspace), *sandbox_options(),
+        # A read-only chat (local_access): Codex may read but change nothing.
+        "--sandbox", "read-only" if stage.read_only else "workspace-write", "-C", str(workspace), *sandbox_options(),
     ]
-    if settings.codex_model:
-        options += ["-m", settings.codex_model]
+    model = stage.openai_model or settings.codex_model
+    if model:
+        options += ["-m", model]
     if _uses_shell(stage):
         options += ["-c", "sandbox_workspace_write.network_access=true"]
     if _uses_web(stage):
         options += ["-c", 'web_search="live"']
+    if stage.prompt_dir == "custom" and not _makes_images(stage):
+        # Codex can make images by itself: a bot the owner made only may with its "Generate images" switch on.
+        options += ["-c", "features.image_generation=false"]
     options += mcp_options(stage.mcp_config)
     command = [openai_accounts.codex_binary(), "exec", *options]
     return command + (["resume", thread_id, "-"] if thread_id else ["-"])
@@ -184,14 +205,51 @@ def _short(command: str) -> str:
     return (first[:140] + (" ..." if len(first) > 140 or "\n" in command.strip() else "")).replace("\\\\", "\\")
 
 
+def _prompt_in(item) -> str:
+    """The prompt of an image Codex made, wherever its event keeps it."""
+    if isinstance(item, dict):
+        for name in ("prompt", "revised_prompt"):
+            if isinstance(item.get(name), str) and item[name].strip():
+                return item[name].strip()
+        for value in item.values():
+            if isinstance(value, str) and value.lstrip().startswith("{"):
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    continue
+            if isinstance(value, (dict, list)) and (found := _prompt_in(value)):
+                return found
+    elif isinstance(item, list):
+        for value in item:
+            if found := _prompt_in(value):
+                return found
+    return ""
+
+
 def normalize(raw: dict, result, state: dict) -> list[dict]:
     """Map one Codex JSON event to the UI's events, collecting the result as runner.normalize does."""
     kind = raw.get("type")
     if kind == "thread.started":
         result.session_id = raw.get("thread_id")
-        return [{"type": "init", "session_id": result.session_id, "model": settings.codex_model or "OpenAI (Codex)"}]
+        return [{"type": "init", "session_id": result.session_id,
+                 "model": state.get("model") or settings.codex_model or "OpenAI (Codex)"}]
     item = raw.get("item") or {}
     item_type = item.get("type")
+    if "image" in str(item_type or "") and kind in ("item.started", "item.completed"):
+        # Codex's own image tool (a bot with "Generate images" on): show it, and keep its prompt for images.json.
+        prompt = _prompt_in(item)
+        shown = state.setdefault("images_shown", set())
+        if kind == "item.completed":
+            prompts = getattr(result, "image_prompts", None)
+            if prompts is None:
+                prompts = result.image_prompts = []
+            prompts.append(prompt)
+            if item.get("id") in shown:
+                return []
+        shown.add(item.get("id"))
+        summary = f"Image {prompt[:120]}".strip()
+        result.steps.append({"t": "tool", "name": "Image", "summary": summary})
+        return [{"type": "tool_use", "name": "Image", "summary": summary}]
     if kind == "item.started":
         if item_type == "command_execution":
             summary = _short(item.get("command", ""))
@@ -235,7 +293,7 @@ def normalize(raw: dict, result, state: dict) -> list[dict]:
 
 def _turn(loop, handle, stage, workspace, text, thread_id, result, env) -> None:
     """One `codex exec` turn: start (or resume `thread_id`), stream its events, note any failure."""
-    state: dict = {}
+    state: dict = {"model": stage.openai_model}
     stderr_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
     process = subprocess.Popen(
         build_command(stage, workspace, thread_id), cwd=workspace, env=env, stdin=subprocess.PIPE,
@@ -298,6 +356,7 @@ def execute(loop, handle, stage: Stage, workspace: Path, prompt: str, session_id
     openai_accounts.run_env(env, key)
     env["NO_COLOR"] = "1"
     thread = session_id if resume and is_thread(session_id) else None
+    started = time.time()
 
     def fresh(carried_on: bool) -> str:
         recap = recap_for() if carried_on and recap_for else ""
@@ -320,6 +379,16 @@ def execute(loop, handle, stage: Stage, workspace: Path, prompt: str, session_id
         rounds += 1
         loop.call_soon_threadsafe(handle.publish, {"type": "tool_use", "name": "Check", "summary": "Checking the work"})
         _turn(loop, handle, stage, workspace, CHECK_INTRO.format(problems=problems), result.session_id, result, env)
+    if _makes_images(stage):
+        # Images Codex made are kept in its own folder: copy them into the bot's (even after a failed turn).
+        home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
+        try:
+            new = image_tool.harvest(workspace, stage.key, home, started, getattr(result, "image_prompts", []))
+        except OSError:
+            new = []
+        if new:
+            loop.call_soon_threadsafe(handle.publish, {"type": "tool_use", "name": "Images",
+                                                       "summary": f"Saved {len(new)} image(s) to its folder"})
     if handle.stopped:
         result.is_error, result.error = True, "Stopped by the owner"
 

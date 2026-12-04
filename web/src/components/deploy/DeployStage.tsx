@@ -121,7 +121,7 @@ export default function DeployStage({
               <section className="rounded-3xl border border-primary/40 bg-accent/40 p-5">
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   Your website goes online in <span className="font-medium text-ink">your own</span> Vercel account, with its data
-                  in your own database. First, Gagesite checks everything works online and lists what you&apos;ll need. It takes
+                  in your own database. First, Stackee checks everything works online and lists what you&apos;ll need. It takes
                   about 5 to 10 minutes.
                 </p>
                 <button

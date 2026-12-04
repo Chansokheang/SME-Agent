@@ -235,7 +235,7 @@ export default function McpServers({
           })}
         </ul>
       ) : (
-        !mode && <p className="text-[13px] text-muted-foreground">None yet. Optional: extra tools this bot can use while it works.</p>
+        !mode && <p className="text-[13px] text-muted-foreground">None yet.</p>
       )}
       {removed && (
         <p className="anim-in flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-xs text-muted-foreground">

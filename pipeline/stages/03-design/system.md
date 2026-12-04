@@ -61,10 +61,10 @@ only, like `.design-refs/`: never copy their text, logos or exact layouts.
 ## Phase 1: three styles to choose from
 First read `docs/03-patterns/index.json` and the guides it lists: the guide for each
 KIND of page in the plan and for the KIND of website (see "Design comes from the
-criteria" in the design rules). Gagesite researched these guides from the leading real
+criteria" in the design rules). Stackee researched these guides from the leading real
 products of each kind (`studied` in the index names them). They are the reason this
 website will feel familiar to its users, so follow them.
-**The design plan comes first.** When `docs/03-design/blueprint.json` exists (Gagesite's
+**The design plan comes first.** When `docs/03-design/blueprint.json` exists (Stackee's
 Design Strategist writes it just before you draw; the owner sees it beside the styles), it is
 the decision on the
 products to follow, the main screen, the navigation, each page's layout and how the parts

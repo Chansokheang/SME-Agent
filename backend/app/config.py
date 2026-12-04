@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     # Platform-private files (combined stage prompts...). A Docker volume in production.
     data_dir: Path = REPO_ROOT / "data"
     workspaces_dir: Path = REPO_ROOT / "workspaces"
-    # Gagesite running on your own computer: each project can live in a folder you pick on this PC.
+    # Stackee running on your own computer: each project can live in a folder you pick on this PC.
     # Set LOCAL_FOLDERS=true only there, never on a server other people can reach.
     local_folders: bool = False
     # Where a new project's folder is suggested when local folders are on.
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     secret_key_file: Path = REPO_ROOT / "data" / "secret.key"
 
     # Opened from the internet (compose profile "public"): the one password that signs people in,
-    # and the public port Gagesite answers on (the sign-in page lives there). See app/access.py.
+    # and the public port Stackee answers on (the sign-in page lives there). See app/access.py.
     gagesite_password: str = ""
     public_port: int = 0
     # Public links through Cloudflare quick tunnels (compose profile "tunnel"): the local status

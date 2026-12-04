@@ -119,7 +119,7 @@ export default function TemplatesPage() {
                 <h2 className="mt-4 truncate font-semibold tracking-tight">{t.name}</h2>
                 <p className="mt-0.5 truncate text-[12px] text-faint">
                   {t.builtin ? (
-                    "Comes with Gagesite"
+                    "Comes with Stackee"
                   ) : (
                     <>
                       From {t.source_name ?? "a project"} ·{" "}

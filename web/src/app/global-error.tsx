@@ -10,7 +10,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
       <body style={{ margin: 0, fontFamily: "system-ui, sans-serif", background: "#f5f8fc", color: "#0e1b2c" }}>
         <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 16 }}>
           <div style={{ maxWidth: 440, textAlign: "center" }}>
-            <h1 style={{ fontSize: 18, margin: 0 }}>Gagesite ran into a problem</h1>
+            <h1 style={{ fontSize: 18, margin: 0 }}>Stackee ran into a problem</h1>
             <p style={{ fontSize: 14, color: "#5b6b80", lineHeight: 1.5 }}>
               Your projects and their files are safe. Reload to carry on.
               {error.digest ? ` (ref ${error.digest})` : ""}

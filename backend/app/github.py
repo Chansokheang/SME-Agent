@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 
 from . import child_env
 import urllib.error
@@ -17,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 API = "https://api.github.com"
-AUTHOR = ("Gagesite", "gagesite@users.noreply.github.com")
+AUTHOR = ("Stackee", "gagesite@users.noreply.github.com")
 
 
 class GitHubError(Exception):
@@ -33,7 +34,7 @@ def _api(method: str, path: str, token: str, body: dict | None = None) -> dict:
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "Gagesite",
+            "User-Agent": "Stackee",
         },
     )
     with urllib.request.urlopen(request, timeout=20) as response:
@@ -92,7 +93,7 @@ def _create(repo: str, token: str) -> dict:
     try:
         me = _api("GET", "/user", token)
         path = "/user/repos" if me.get("login", "").lower() == owner.lower() else f"/orgs/{owner}/repos"
-        return _api("POST", path, token, {"name": name, "private": True, "description": "Website built with Gagesite"})
+        return _api("POST", path, token, {"name": name, "private": True, "description": "Website built with Stackee"})
     except urllib.error.HTTPError:
         raise GitHubError(
             f"The repository {repo} doesn't exist, and this token can't create it. "
@@ -109,8 +110,16 @@ def _git(site: Path, *args: str, token: str | None = None) -> subprocess.Complet
             "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
             "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
         })
-    return subprocess.run([shutil.which("git") or "git", *args], cwd=site, env=env, capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", timeout=180)
+    # --no-optional-locks: a status check (the page polls the copy's card) must never hold the
+    # index lock while a save is adding and committing. If another git still holds it, wait briefly.
+    command = [shutil.which("git") or "git", "--no-optional-locks", *args]
+    for attempt in range(4):
+        result = subprocess.run(command, cwd=site, env=env, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=180)
+        if result.returncode == 0 or "index.lock" not in result.stderr or attempt == 3:
+            return result
+        time.sleep(0.5 * (attempt + 1))
+    return result
 
 
 def check_source(repo: str, token: str) -> dict:
@@ -136,6 +145,10 @@ def _fail(result: subprocess.CompletedProcess, what: str) -> None:
     if result.returncode == 0:
         return
     output = (result.stderr or result.stdout).lower()
+    if "workflow" in output and "scope" in output:
+        raise GitHubError(f"GitHub refused to {what}: they change a workflow file (.github/workflows), and the "
+                          "token doesn't have the workflow permission. Give the token that permission, or leave "
+                          "workflow files out of the save.")
     if "403" in output or "permission" in output or "denied" in output:
         raise GitHubError(f"GitHub refused to {what}: the token needs access to this repository.")
     if "not found" in output and "branch" in output or "remote branch" in output:
@@ -246,7 +259,9 @@ def commit_each(dest: Path, branch: str, commits: list[dict], token: str) -> lis
         committed = _git(dest, "commit", "-m", commit["message"]) if added.returncode == 0 else added
         if committed.returncode != 0:
             undo()
-            raise GitHubError(f"The commit “{commit['message']}” couldn't be prepared for saving.")
+            said = [line.strip() for line in (committed.stderr or committed.stdout).splitlines() if line.strip()]
+            why = f" Git said: {said[-1][:200]}" if said else ""
+            raise GitHubError(f"The commit “{commit['message']}” couldn't be prepared for saving.{why}")
         made.append(_git(dest, "rev-parse", "--short", "HEAD").stdout.strip())
     sent = _git(dest, "push", "origin", f"HEAD:{branch}", token=token)
     if sent.returncode != 0:
@@ -276,7 +291,7 @@ def push(site: Path, repo: str, token: str, message: str) -> dict:
         output = sent.stderr.lower()
         if "rejected" in output or "fetch first" in output or "non-fast-forward" in output:
             raise GitHubError(
-                "The repository already has changes that aren't from Gagesite. Use an empty repository, "
+                "The repository already has changes that aren't from Stackee. Use an empty repository, "
                 "or bring those changes into this project first."
             )
         if "403" in output or "permission" in output:

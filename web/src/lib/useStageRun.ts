@@ -137,7 +137,7 @@ export function useStageRun({
 
   // "Still working" is only true while it lasts: once the run ends (or new replies arrive), drop it.
   useEffect(() => {
-    if (!live) setError((e) => (e?.startsWith("Gagesite is still working") ? null : e));
+    if (!live) setError((e) => (e?.startsWith("Stackee is still working") ? null : e));
   }, [live, messages]);
 
   const send = useCallback(
@@ -170,7 +170,7 @@ export function useStageRun({
     [follow, live, loadMessages, projectId, stageKey],
   );
 
-  /** End the run Gagesite is working on; what it already wrote is kept. */
+  /** End the run Stackee is working on; what it already wrote is kept. */
   const stop = useCallback(async () => {
     const runId = runIdRef.current;
     if (!runId) return;

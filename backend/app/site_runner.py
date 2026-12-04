@@ -1,6 +1,6 @@
 """Stage 4's website: the starter template, the live preview and the page screenshots.
 
-The generated website lives in <workspace>/site. Gagesite (the stage AI) writes its code;
+The generated website lives in <workspace>/site. Stackee (the stage AI) writes its code;
 this module copies the starter template in, runs `next dev` so the owner can try the site
 while it is being built, and runs the website self-test (.claude/hooks/site_check.py: logs in
 with the test accounts, opens every finished page, saves docs/04-screens/<slug>.jpg and
@@ -116,7 +116,7 @@ class Preview:
     project_id: str
     port: int
     status: str = "starting"  # installing | building | starting | running | stopped | failed
-    # "dev" while Gagesite works on the site (changes show at once); "production" once the build is
+    # "dev" while Stackee works on the site (changes show at once); "production" once the build is
     # finished, so the owner reviews exactly what goes online (next build + next start).
     mode: str = "dev"
     process: subprocess.Popen | None = None
@@ -138,7 +138,7 @@ class PreviewManager:
     def __init__(self) -> None:
         self.previews: dict[str, Preview] = {}
         self.lock = threading.Lock()
-        # Projects Gagesite is building right now: their preview stays in dev mode.
+        # Projects Stackee is building right now: their preview stays in dev mode.
         self.working: set[str] = set()
 
     def wanted_mode(self, project_id: str) -> str:

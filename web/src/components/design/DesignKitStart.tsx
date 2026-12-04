@@ -30,12 +30,12 @@ const TAGS: { value: PhotoTag; label: string }[] = [
   { value: "menu", label: "Menu / products" },
   { value: "about", label: "About us" },
   { value: "gallery", label: "Gallery" },
-  { value: "other", label: "Gagesite decides" },
+  { value: "other", label: "Stackee decides" },
 ];
 
 const IMAGES = "image/png,image/jpeg,image/webp,image/svg+xml,image/gif";
 
-/** First screen of Stage 3: everything optional. Gives Gagesite the owner's brand before it designs. */
+/** First screen of Stage 3: everything optional. Gives Stackee the owner's brand before it designs. */
 export default function DesignKitStart({
   projectId,
   kit,
@@ -155,7 +155,7 @@ export default function DesignKitStart({
         </h2>
         <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
           Everything here is optional. Add what you have, skip the rest, and
-          Gagesite picks what fits your business.
+          Stackee picks what fits your business.
         </p>
       </header>
 
@@ -163,7 +163,7 @@ export default function DesignKitStart({
         <Row
           title="Logo"
           done={Boolean(kit.logo)}
-          hint="No logo? Gagesite sets your name as a clean wordmark."
+          hint="No logo? Stackee sets your name as a clean wordmark."
           action={
             <UploadButton
               label={kit.logo ? "Replace" : "Upload"}
@@ -193,7 +193,7 @@ export default function DesignKitStart({
           hint={
             colors.length
               ? "Click a swatch to change it."
-              : "Your brand colours, up to 4. Otherwise Gagesite picks a palette."
+              : "Your brand colours, up to 4. Otherwise Stackee picks a palette."
           }
           action={
             <button
@@ -466,14 +466,14 @@ export default function DesignKitStart({
           className={`min-w-0 text-sm text-muted-foreground ${stitchMissing ? "" : "hidden @lg:block"}`}
         >
           {stitchMissing ? (
-            "Connect Google Stitch above, or choose Gagesite's designer."
+            "Connect Google Stitch above, or choose Stackee's designer."
           ) : summary.length ? (
             <>
               <span className="font-medium text-ink">Using your </span>
               {summary.join(", ")}.
             </>
           ) : (
-            "Nothing added: Gagesite decides everything. That's fine."
+            "Nothing added: Stackee decides everything. That's fine."
           )}
         </p>
         <button
@@ -558,8 +558,8 @@ function GrowingTextarea({
 }
 
 /**
- * Who draws the style options. Gagesite's own designer is the default; Google Stitch is an
- * extra: it draws the three styles, Gagesite still builds the design library from the chosen one.
+ * Who draws the style options. Stackee's own designer is the default; Google Stitch is an
+ * extra: it draws the three styles, Stackee still builds the design library from the chosen one.
  */
 function DesignerCard({
   engine,
@@ -606,7 +606,7 @@ function DesignerCard({
   }[] = [
     {
       value: "gagesite",
-      title: "Gagesite's designer",
+      title: "Stackee's designer",
       tag: "Recommended",
       text: "Draws the three styles from your plan and what you added here. Nothing to set up.",
     },
@@ -621,7 +621,7 @@ function DesignerCard({
     <section className="px-5 py-4">
       <h3 className="text-sm font-semibold leading-6">Who draws the styles</h3>
       <p className="text-[13px] leading-relaxed text-muted-foreground">
-        Either way, Gagesite builds the final pages, so your website works the
+        Either way, Stackee builds the final pages, so your website works the
         same.
       </p>
       <div
@@ -715,7 +715,7 @@ function DesignerCard({
                   key, and create a key.
                 </li>
                 <li>
-                  Paste it below and press Connect. Gagesite checks it with
+                  Paste it below and press Connect. Stackee checks it with
                   Google and keeps it encrypted.
                 </li>
               </ol>
@@ -747,7 +747,7 @@ function DesignerCard({
           {error && <p className="mt-2 text-xs text-danger">{error}</p>}
           <p className="mt-2 text-xs leading-relaxed text-faint">
             Your plan, colours and notes are sent to Google to draw the styles.
-            If Stitch doesn&apos;t answer, Gagesite draws the styles itself.
+            If Stitch doesn&apos;t answer, Stackee draws the styles itself.
           </p>
         </div>
       )}

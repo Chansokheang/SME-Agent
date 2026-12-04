@@ -8,6 +8,7 @@ import {
   DownloadSimple,
   FileText,
   GithubLogo,
+  ImageSquare,
   Kanban,
   SealCheck,
   Sparkle,
@@ -21,7 +22,7 @@ import StageLayout from "@/components/stage/StageLayout";
 import { ChatGreeting } from "@/components/stage/StartPanel";
 import { AGENT_ICONS, type CustomAgent } from "@/components/team/agents";
 import { Badge, btn } from "@/components/ui/kit";
-import { api, type BotArtifact, type BotItem, type StageInfo } from "@/lib/api";
+import { api, type BotArtifact, type BotImage, type BotItem, type StageInfo } from "@/lib/api";
 import { useStageRun } from "@/lib/useStageRun";
 import RepoConnect from "./RepoConnect";
 
@@ -112,7 +113,7 @@ export default function CustomBotStage({
           stopping={run.stopping}
           emptyState={
             <ChatGreeting title={`${name} is ready`}>
-              The Gagesite lead hands it work along the lines you drew on the team. You can also write to it
+              The Stackee lead hands it work along the lines you drew on the team. You can also write to it
               here. It keeps a report and a task board on the right, which you can download.
             </ChatGreeting>
           }
@@ -168,11 +169,16 @@ function WorkPanel({
   onReopen: () => void;
   onRepo: () => void;
 }) {
-  const [tab, setTab] = useState<"board" | "report">("board");
-  const has = Boolean(artifact && (artifact.items.length || artifact.report));
+  const [tab, setTab] = useState<"board" | "report" | "images">("board");
+  const images = artifact?.images ?? [];
+  const has = Boolean(artifact && (artifact.items.length || artifact.report || images.length));
+  // Open where its work is: its images (an image bot), else its report when its board is empty.
+  const newest = images[0]?.file;
   useEffect(() => {
-    if (artifact && !artifact.items.length && artifact.report) setTab("report");
-  }, [artifact]);
+    if (!artifact) return;
+    if (newest) setTab((t) => (t === "board" && !artifact.items.length ? "images" : t));
+    else if (!artifact.items.length && artifact.report) setTab("report");
+  }, [artifact, newest]);
 
   if (!artifact)
     return (
@@ -275,6 +281,16 @@ function WorkPanel({
           </div>
         )}
 
+        {artifact.tools.images && artifact.image_problem && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
+            <ImageSquare size={16} weight="fill" className="mt-0.5 shrink-0" />
+            <p>
+              <span className="font-semibold">It can&apos;t make images yet. </span>
+              {artifact.image_problem}
+            </p>
+          </div>
+        )}
+
         {artifact.tools.github && (
           <section className="mt-5">
             <RepoConnect projectId={projectId} initial={artifact.repo} onChange={onRepo} statusOnly />
@@ -288,6 +304,7 @@ function WorkPanel({
               [
                 ["board", "Task board", artifact.items.length],
                 ["report", "Report", null],
+                ...(images.length || artifact.tools.images ? ([["images", "Images", images.length]] as const) : []),
               ] as const
             ).map(([id, label, count]) => (
               <button
@@ -300,7 +317,7 @@ function WorkPanel({
                   tab === id ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
                 }`}
               >
-                {id === "board" ? <Kanban size={15} /> : <FileText size={15} />}
+                {id === "board" ? <Kanban size={15} /> : id === "images" ? <ImageSquare size={15} /> : <FileText size={15} />}
                 {label}
                 {count ? <span className="rounded-full bg-surface-2 px-1.5 text-[11px] text-muted-foreground">{count}</span> : null}
               </button>
@@ -326,11 +343,27 @@ function WorkPanel({
           </div>
         </div>
 
-        {tab === "board" ? (
+        {tab === "images" ? (
+          <Gallery projectId={projectId} botKey={botKey} images={images} name={name} />
+        ) : tab === "board" ? (
           <Board items={artifact.items} counts={artifact.counts} />
         ) : artifact.report ? (
           <article className="prose-doc mt-5 text-[14px]">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.report}</ReactMarkdown>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                // Its report shows the images it made by their path in its folder (images/<file>.png).
+                img: ({ src, alt }) => {
+                  const file = typeof src === "string" ? /(?:^|\/)images\/([^/?#]+\.(?:png|jpe?g|webp))$/.exec(src)?.[1] : undefined;
+                  const name = file ? decodeURIComponent(file) : "";
+                  const version = images.find((i) => i.file === name)?.version;
+                  // eslint-disable-next-line @next/next/no-img-element -- served by the backend
+                  return <img src={file ? api.botImageUrl(projectId, botKey, name, false, version) : (src as string)} alt={alt ?? ""} className="max-w-full rounded-lg border border-line" />;
+                },
+              }}
+            >
+              {artifact.report}
+            </ReactMarkdown>
           </article>
         ) : (
           <Empty text={`${name} hasn't written a report yet.`} />
@@ -435,6 +468,40 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
         })}
       </ul>
     </div>
+  );
+}
+
+/** The images it made, newest first: each with its prompt, to open full size or download. */
+function Gallery({ projectId, botKey, images, name }: { projectId: string; botKey: string; images: BotImage[]; name: string }) {
+  if (!images.length) return <Empty text={`${name} hasn't made any images yet.`} />;
+  return (
+    <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+      {images.map((img) => {
+        const src = api.botImageUrl(projectId, botKey, img.file, false, img.version);
+        const when = img.created_at ? new Date(img.created_at) : null;
+        return (
+          <li key={img.file} className="overflow-hidden rounded-xl border border-line bg-surface">
+            <a href={src} target="_blank" rel="noreferrer" className="block bg-surface-2" title="Open full size">
+              {/* eslint-disable-next-line @next/next/no-img-element -- served by the backend, any size */}
+              <img src={src} alt={img.prompt.slice(0, 120)} loading="lazy" className="aspect-square w-full object-contain" />
+            </a>
+            <div className="space-y-2 p-3">
+              <p className="line-clamp-4 text-[13px] leading-snug text-ink/90" title={img.prompt}>
+                {img.prompt}
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] text-faint">
+                  {[img.size, img.quality && `${img.quality} quality`, img.model, when && when.toLocaleString()].filter(Boolean).join(" · ")}
+                </span>
+                <a href={api.botImageUrl(projectId, botKey, img.file, true, img.version)} download={img.file} className={`${btn.ghost} shrink-0`}>
+                  <DownloadSimple size={14} /> PNG
+                </a>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

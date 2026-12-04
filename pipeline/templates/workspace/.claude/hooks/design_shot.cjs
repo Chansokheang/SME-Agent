@@ -1,5 +1,5 @@
 // npm run design-shot -- directions/1.html ...  ->  design_shot.py with the platform's Python
-// (it has the headless browser). Gagesite sets GAGESITE_PYTHON for every run.
+// (it has the headless browser). Stackee sets GAGESITE_PYTHON for every run.
 const { spawnSync } = require("child_process");
 const path = require("path");
 

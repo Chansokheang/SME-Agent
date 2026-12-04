@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 
 OPENVERSE = "https://api.openverse.org/v1/images/"
-USER_AGENT = "Gagesite/0.1 (website builder prototype)"
+USER_AGENT = "Stackee/0.1 (website builder prototype)"
 
 
 # Photos that would look wrong on someone else's business: other brands, signage and packaging,

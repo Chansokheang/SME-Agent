@@ -18,7 +18,7 @@ const when = (at: string | null) =>
 
 /**
  * The GitHub repository the project's bots work on (those with their "GitHub repository" switch on).
- * Gagesite keeps the token encrypted on the server and does every git operation itself; it's never
+ * Stackee keeps the token encrypted on the server and does every git operation itself; it's never
  * shown again here, and no bot sees it. Saving back to GitHub happens only when the owner approves
  * the work of the bot that asked for it.
  */
@@ -103,8 +103,8 @@ export default function RepoConnect({
           <p className="text-sm font-semibold">{changing ? "Change the repository" : "Connect a GitHub repository"}</p>
         </div>
         <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-          Gagesite copies it in for the bots with their GitHub switch on. They read it and report; saving
-          changes back to GitHub waits for your approval every time.
+          Stackee copies it in for the bots with their GitHub switch on. They read it and report; changes
+          are saved back to GitHub when their work is approved, by you or by the lead on auto-approve.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <label className="block text-[13px] font-medium">
@@ -170,58 +170,72 @@ export default function RepoConnect({
 
   return (
     <div className={card}>
-      <div className="flex flex-wrap items-start gap-3">
+      {/* The repository gets the full width; its actions sit in the footer, so nothing squeezes the name. */}
+      <div className="flex items-center gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink text-white">
           <GithubLogo size={18} weight="fill" />
         </span>
         <div className="min-w-0 flex-1">
-          <a href={info.url ?? undefined} target="_blank" rel="noreferrer" className="block truncate text-sm font-semibold hover:underline">
+          <a
+            href={info.url ?? undefined}
+            target="_blank"
+            rel="noreferrer"
+            title={info.repo ?? undefined}
+            className="block truncate text-sm font-semibold hover:underline"
+          >
             {info.repo}
           </a>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <GitBranch size={12} /> {info.branch}
             </span>
-            {info.last_commit && <span className="font-mono">{info.last_commit}</span>}
-            <span>{info.can_push ? "Can save changes back" : "Read-only token"}</span>
+            {info.last_commit && <span className="font-mono text-faint">{info.last_commit}</span>}
+            <span className={info.can_push ? "text-emerald-700" : ""}>{info.can_push ? "Can save back" : "Read-only"}</span>
           </p>
         </div>
-        {!statusOnly && <div className="flex shrink-0 items-center gap-1">
+        {!statusOnly && (
           <button
             type="button"
-            onClick={() => act("pull")}
-            disabled={busy !== ""}
-            title={info.change_count ? "Bring in GitHub's newer changes, keeping the changes that wait to be saved" : "Bring the copy up to date with GitHub"}
-            className={btn.secondary}
-          >
-            {busy === "pull" ? <CircleNotch size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />}
-            Update
-          </button>
-          <button type="button" onClick={() => setEditing(true)} disabled={busy !== ""} className={btn.ghost}>
-            Change
-          </button>
-          <button
-            type="button"
-            onClick={() => window.confirm("Disconnect the repository? Gagesite forgets its token and removes its copy.") && act("disconnect")}
+            onClick={() => window.confirm("Disconnect the repository? Stackee forgets its token and removes its copy.") && act("disconnect")}
             disabled={busy !== "" || info.change_count > 0}
             title={info.change_count ? "Save the changes first" : "Disconnect"}
             aria-label="Disconnect"
-            className={btn.ghost}
+            className="grid size-8 shrink-0 place-items-center rounded-md text-faint transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
           >
             {busy === "disconnect" ? <CircleNotch size={14} className="animate-spin" /> : <LinkBreak size={14} />}
           </button>
-        </div>}
+        )}
       </div>
-      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-3 text-xs text-muted-foreground">
-        <span>{info.cloned ? "Copied in" : "Not copied yet: it's copied before a bot's next run"}</span>
-        {info.pulled_at && <span>Updated {when(info.pulled_at)}</span>}
-        {info.pushed_at && <span>Last saved to GitHub {when(info.pushed_at)}</span>}
-        <span className={info.change_count ? "font-medium text-amber-700" : ""}>
-          {info.change_count
-            ? `${info.change_count} change${info.change_count === 1 ? "" : "s"} not saved to GitHub`
-            : "No unsaved changes"}
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-3">
+        <span
+          title={info.pulled_at ? `Updated ${when(info.pulled_at)}` : undefined}
+          className={`min-w-0 flex-1 truncate text-xs ${info.change_count ? "font-medium text-amber-700" : "text-muted-foreground"}`}
+        >
+          {!info.cloned
+            ? "Copied before the next run"
+            : info.change_count
+              ? `${info.change_count} change${info.change_count === 1 ? "" : "s"} not saved`
+              : "Up to date"}
         </span>
+        {!statusOnly && (
+          <span className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => act("pull")}
+              disabled={busy !== ""}
+              title={info.change_count ? "Bring in GitHub's newer changes, keeping the changes that wait to be saved" : "Bring the copy up to date with GitHub"}
+              className={btn.line}
+            >
+              {busy === "pull" ? <CircleNotch size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />}
+              Update
+            </button>
+            <button type="button" onClick={() => setEditing(true)} disabled={busy !== ""} className={btn.ghost}>
+              Change
+            </button>
+          </span>
+        )}
       </div>
+      {info.pushed_at && <p className="mt-1.5 text-[11px] text-faint">Last saved to GitHub {when(info.pushed_at)}</p>}
       {!compact && info.change_count > 0 && (
         <ul className="mt-2 max-h-36 overflow-y-auto rounded-lg bg-surface-2/70 px-3 py-2 font-mono text-[11.5px] leading-5 text-muted-foreground">
           {info.changes.map((line) => (

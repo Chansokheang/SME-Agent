@@ -1,4 +1,4 @@
-"""Gagesite's connection to an owner's server over SSH: its own key (never a password), held in
+"""Stackee's connection to an owner's server over SSH: its own key (never a password), held in
 memory only, and the server's key remembered on first use (a different one later is refused)."""
 
 import io
@@ -31,7 +31,7 @@ class Server:
         with Session(engine) as session:
             row = session.get(ApiServer, project_id)
         if not row or not (row.ssh_host and row.ssh_user and row.encrypted_ssh_key):
-            raise SshError("Add your server's address and user, and Gagesite's key on the server, first.")
+            raise SshError("Add your server's address and user, and Stackee's key on the server, first.")
         self.project_id = project_id
         self.host, self.port, self.user = row.ssh_host, row.ssh_port or 22, row.ssh_user
         self.known = row.ssh_host_key
@@ -52,17 +52,17 @@ class Server:
             client.connect(self.host, port=self.port, username=self.user, pkey=self._key, timeout=20,
                            allow_agent=False, look_for_keys=False, banner_timeout=20, auth_timeout=20)
         except paramiko.BadHostKeyException:
-            raise SshError("Your server's identity changed since Gagesite last connected. If you reinstalled it, "
-                           "ask Gagesite to forget the old one; otherwise, don't continue.") from None
+            raise SshError("Your server's identity changed since Stackee last connected. If you reinstalled it, "
+                           "ask Stackee to forget the old one; otherwise, don't continue.") from None
         except paramiko.SSHException as exc:
             if "not found in known_hosts" in str(exc):
-                raise SshError("Your server's identity changed since Gagesite last connected.") from None
+                raise SshError("Your server's identity changed since Stackee last connected.") from None
             if "Authentication failed" in str(exc) or isinstance(exc, paramiko.AuthenticationException):
-                raise SshError("Your server didn't accept Gagesite's key. Add it to ~/.ssh/authorized_keys for "
+                raise SshError("Your server didn't accept Stackee's key. Add it to ~/.ssh/authorized_keys for "
                                f"{self.user}, then try again.") from None
-            raise SshError(f"Gagesite couldn't talk to your server ({exc}).") from None
+            raise SshError(f"Stackee couldn't talk to your server ({exc}).") from None
         except OSError:
-            raise SshError(f"Gagesite couldn't reach {self.host} on port {self.port}. Check the address and that "
+            raise SshError(f"Stackee couldn't reach {self.host} on port {self.port}. Check the address and that "
                            "SSH is open.") from None
         if policy.seen and not self.known:
             with Session(engine) as session:
@@ -93,7 +93,7 @@ class Server:
         folders = sorted({posixpath.dirname(posixpath.join(folder, name)) for name in files} | {folder})
         code, output = self.run(f"rm -rf {shlex.quote(folder)} && mkdir -p " + " ".join(shlex.quote(f) for f in folders))
         if code != 0:
-            raise SshError(f"Gagesite couldn't make the folder ~/{folder} on your server: {output.strip()[-300:]}")
+            raise SshError(f"Stackee couldn't make the folder ~/{folder} on your server: {output.strip()[-300:]}")
         sftp = self.client.open_sftp()
         try:
             home = sftp.normalize(".")

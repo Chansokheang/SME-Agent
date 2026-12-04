@@ -73,7 +73,7 @@ import NewAgentDialog from "./NewAgentDialog";
 import { leadColor, OrbFace } from "./Orb";
 import StageDrawer, { type DrawerTab } from "./StageDrawer";
 import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
-import TeamCanvas, { type DropItem } from "./TeamCanvas";
+import TeamCanvas, { type DropItem, type Engine } from "./TeamCanvas";
 
 /** Is a stage's work ready for approval? Asked only of the step that's waiting for the owner. */
 async function stageReady(projectId: string, key: string): Promise<boolean> {
@@ -101,7 +101,7 @@ async function stageReady(projectId: string, key: string): Promise<boolean> {
  * A project's home: the team on a canvas the owner lays out. Bots come in from the Add bot
  * panel, lines hand work from the lead (or one bot) to the next, every bot reports to the lead,
  * and the lead asks for approval (or approves, for bots set to). The layout and settings are a
- * preview kept in this browser; Gagesite's five steps still run one after another on the server.
+ * preview kept in this browser; Stackee's five steps still run one after another on the server.
  */
 export default function TeamBoard({ projectId, chatOnly = false }: {
   projectId: string;
@@ -114,6 +114,8 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
   const hasChat = (a: AgentView) => (messages[a.stage.key]?.length ?? 0) > 0;
   /** The project's keys that have a value (names only), to tell whether each MCP server is ready. */
   const [setKeys, setSetKeys] = useState<Set<string> | null>(null);
+  // Which bots run on an OpenAI account (Codex): their cards say so. The rest run on Claude.
+  const [engines, setEngines] = useState<Record<string, Engine>>({});
   const loadKeys = useCallback(() => {
     api
       .getKeys(projectId)
@@ -183,6 +185,12 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
       api
         .getLead(projectId)
         .then(setLead)
+        .catch(() => undefined);
+      api
+        .getBotAccounts(projectId)
+        .then((b) =>
+          setEngines(Object.fromEntries(Object.entries(b.accounts).map(([k, v]) => [k, v.startsWith("openai:") ? "openai" : "claude"]))),
+        )
         .catch(() => undefined);
       const open = [
         ...d.stages.filter((s) => s.status !== "locked").map((s) => s.key),
@@ -448,7 +456,7 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
   // The lead always plans the work itself and follows the wiring ("both"): there's no other mode to pick.
   const leadMode: LeadMode = "both";
   const teamConfig = useMemo(() => {
-    // Every bot on the team, Gagesite's and the owner's own, with the bots wired straight into it:
+    // Every bot on the team, Stackee's and the owner's own, with the bots wired straight into it:
     // the server runs them all, each starting once the bots before it are approved.
     return JSON.stringify({
         mode: leadMode,
@@ -732,7 +740,7 @@ ${layout}`;
           : { label: "No team yet", tone: "gray" as const };
   const who = (key: string) =>
     key === LEAD
-      ? { name: "Gagesite lead", color: leadColor(projectId) }
+      ? { name: "Stackee lead", color: leadColor(projectId) }
       : {
           name: byKey[key]?.look.name ?? key,
           color: byKey[key]?.look.color ?? "#64748b",
@@ -822,7 +830,7 @@ ${layout}`;
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold">{detail.project.name}</h1>
             <p className="truncate text-xs text-muted-foreground">
-              Gagesite lead and {connected.length} bot
+              Stackee lead and {connected.length} bot
               {connected.length === 1 ? "" : "s"}
               {working.length ? ` · ${joinNames(working.map((w) => w.look.name))} ${working.length > 1 ? "are" : "is"} working` : ""}
             </p>
@@ -915,11 +923,14 @@ ${layout}`;
             />
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 md:justify-self-end">
-            <span className="mr-1.5 hidden sm:block">
-              <Badge tone={status.tone} pulse={status.tone === "blue"}>
-                {status.label}
-              </Badge>
-            </span>
+            {/* "Working" shows on the canvas already (the floating status and the cards' rings). */}
+            {status.label !== "Working" && (
+              <span className="mr-1.5 hidden sm:block">
+                <Badge tone={status.tone} pulse={status.tone === "blue"}>
+                  {status.label}
+                </Badge>
+              </span>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -999,6 +1010,7 @@ ${layout}`;
               watching: agents.length,
               needsYou: needsYou && onTeam.has(needsYou.stage.key) ? 1 : 0,
               working: working.length,
+              busy: leadBusy,
             }}
             banner={banner}
             onMove={(positions) =>
@@ -1015,6 +1027,7 @@ ${layout}`;
             mcp={prefs.mcp}
             skills={prefs.skills ?? {}}
             setKeys={setKeys}
+            engines={engines}
           />
         ) : view === "tasks" ? (
           <div className="h-full overflow-y-auto px-4 py-5 md:px-6">
@@ -1064,7 +1077,7 @@ ${layout}`;
               }}
             />
             <p className="mt-3 text-xs text-faint">
-              Bots you make run like Gagesite&apos;s own: the lead hands them
+              Bots you make run like Stackee&apos;s own: the lead hands them
               work along the lines you drew, and each keeps a report and a task
               board you can download from its chat.
             </p>

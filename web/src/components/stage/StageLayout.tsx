@@ -129,7 +129,7 @@ export default function StageLayout({
               )}
             </span>
             <span className="text-[11px] font-medium tracking-wide text-faint [writing-mode:vertical-rl] group-hover:text-accent-foreground">
-              {chatBusy ? "Gagesite is working" : "Chat"}
+              {chatBusy ? "Stackee is working" : "Chat"}
             </span>
           </button>
           {handle}

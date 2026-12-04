@@ -39,7 +39,7 @@ export default function StartOverButton({
           title={`Start ${stageName} over?`}
           description={
             <>
-              Gagesite starts this step again from the beginning, without the current version.
+              Stackee starts this step again from the beginning, without the current version.
               {approved && " The step is approved, so it is reopened first and later steps wait for it again."} This
               can&apos;t be undone.
             </>

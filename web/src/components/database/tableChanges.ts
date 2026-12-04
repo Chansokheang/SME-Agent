@@ -1,6 +1,6 @@
 import type { DatabaseSchema } from "@/lib/api";
 
-/** Kinds of field an owner can add, in their words, with the type Gagesite should use. */
+/** Kinds of field an owner can add, in their words, with the type Stackee should use. */
 export const FIELD_KINDS = [
   { key: "text", label: "Text", type: "String" },
   { key: "number", label: "Number", type: "Int" },
@@ -10,7 +10,7 @@ export const FIELD_KINDS = [
 ] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number]["key"];
 
-/** One small edit the owner queued on the drafted design, applied later by Gagesite. */
+/** One small edit the owner queued on the drafted design, applied later by Stackee. */
 export type TableChange =
   | { kind: "rename-table"; table: string; label: string }
   | { kind: "rename-field"; table: string; field: string; to: string }
@@ -42,7 +42,7 @@ function tableName(schema: DatabaseSchema | null, table: string) {
   return label && label !== table ? `${label} (${table})` : table;
 }
 
-/** One line per change, in plain words: shown in the tray and sent to Gagesite. */
+/** One line per change, in plain words: shown in the tray and sent to Stackee. */
 export function describeChange(c: TableChange, schema: DatabaseSchema | null) {
   const t = tableName(schema, c.table);
   switch (c.kind) {

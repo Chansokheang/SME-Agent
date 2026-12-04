@@ -33,9 +33,9 @@ import {
   type ProjectDetail,
 } from "@/lib/api";
 import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
-import { BotAccount } from "./BotSettings";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
+import AccessPicker from "@/components/stage/AccessPicker";
 
 /** Something the lead said in this browser: where it passed a message, or why it couldn't. */
 export interface LeadNote {
@@ -169,7 +169,7 @@ interface LeadProps {
 }
 
 /**
- * The Gagesite lead, opened like any bot: its chat on the left (you, the lead, and every bot's
+ * The Stackee lead, opened like any bot: its chat on the left (you, the lead, and every bot's
  * reports), the team on the right (who's working, who waits for you, what's ready to approve).
  */
 export default function LeadConsole(props: LeadProps) {
@@ -183,10 +183,10 @@ export default function LeadConsole(props: LeadProps) {
 
   return (
     <DrawerShell
-      label="Gagesite lead"
+      label="Stackee lead"
       color={leadColor(props.projectId)}
       avatar={<LeadOrb projectId={props.projectId} state={needsYou.length ? "your_turn" : working.length || lead?.busy ? "working" : "idle"} size={40} />}
-      title="Gagesite lead"
+      title="Stackee lead"
       chip={
         needsYou.length ? (
           <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2 text-[11px] font-semibold text-amber-700">
@@ -329,7 +329,7 @@ function PermissionSwitch({
               </ul>
             </div>
             <p className="border-t border-line bg-surface-2/60 px-3.5 py-2 text-[11px] leading-snug text-muted-foreground">
-              Always asks you first: putting the site online, saving to GitHub, and facts only you know.
+              On auto-approve the lead decides, saving to GitHub and going online included. It still asks you before running commands on your computer, using your accounts or keys somewhere new, and for facts only you know.
             </p>
           </motion.div>
         )}
@@ -426,7 +426,7 @@ export function LeadChat({
         id: "hello",
         at: time(detail.project.created_at),
         who: "lead",
-        text: `Hi, I'm the Gagesite lead for ${detail.project.name}. Tell me about your business. I hand each part to the bots you connected, keep an eye on all of them, and bring you what needs you.`,
+        text: `Hi, I'm the Stackee lead for ${detail.project.name}. Tell me about your business. I hand each part to the bots you connected, keep an eye on all of them, and bring you what needs you.`,
       },
     ];
     // The lead's own chat (server): the owner, the lead, and what passed between it and the bots.
@@ -453,7 +453,7 @@ export function LeadChat({
       else if (kind === "to_bot" || kind === "from_bot") {
         // The whole task or report went through; the chat shows it in brief, the rest on request.
         // An older task, stored without its brief: its title line, without the "from the lead" preamble.
-        const short = brief || gist(m.content.replace(/^Your task from the Gagesite lead:\s*/, ""));
+        const short = brief || gist(m.content.replace(/^Your task from the Stackee lead:\s*/, ""));
         const full = short.length < m.content.trim().length - 2 ? m.content : undefined;
         if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind, text: short, full });
         else list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: short, full, refs: messageFiles(m).filter(isReference) });
@@ -629,7 +629,7 @@ export function LeadChat({
     <LeadProject.Provider value={projectId}>
     <section
       className="relative flex h-full min-h-0 flex-col bg-canvas"
-      aria-label="Conversation with the Gagesite lead"
+      aria-label="Conversation with the Stackee lead"
     >
       <header className={`mx-auto w-full max-w-[868px] px-6 pb-2 pt-5 ${bare ? "max-lg:hidden" : ""}`}>
         <div className={`flex flex-wrap items-end gap-3 ${bare ? "justify-end" : "justify-between"}`}>
@@ -640,17 +640,6 @@ export function LeadChat({
             </p>
           </div>
         </div>
-        <p className="mt-1.5 text-[11px] text-faint">
-          The lead breaks your message into tasks, decides the small things itself, and hands finished work on along the lines you drew.
-        </p>
-        <details className="group mt-1.5">
-          <summary className="w-fit cursor-pointer list-none text-[11px] text-faint hover:text-ink">
-            The account the lead thinks on <span className="inline-block transition group-open:rotate-90">›</span>
-          </summary>
-          <div className="mt-2 max-w-[380px]">
-            <BotAccount projectId={detail.project.id} bot="lead" />
-          </div>
-        </details>
       </header>
 
       <div
@@ -739,6 +728,8 @@ export function LeadChat({
             const key = a.stage.key;
             const off = !onTeam.has(key);
             const isReady = ready[key] && !off;
+            // The lead holds this bot's work for the owner (saving to GitHub always asks), even on auto.
+            const heldForYou = lead?.state.status === "waiting_owner" && lead.state.bot === key;
             return (
               <div
                 key={`y-${key}`}
@@ -752,8 +743,14 @@ export function LeadChat({
                     {off
                       ? "has work waiting, but it isn't on your team. Add it and connect it so I can hand it work."
                       : isReady
-                        ? approval[key] === "auto"
-                          ? "finished. I'm approving it automatically, as you set."
+                        ? heldForYou && lead?.state.question === "approve"
+                          ? approval[key] === "auto"
+                            ? "finished, but I couldn't save its changes to GitHub (the reason is above). Approve to try again."
+                            : "finished, and its changes are ready to save to GitHub. Approve to save them."
+                          : heldForYou
+                            ? "finished. This step needs your OK."
+                            : approval[key] === "auto"
+                              ? "finished. I'm approving it automatically, as you set."
                           : "finished and reported. Its work is ready for your approval."
                         : "is waiting for your reply. Answer here and I'll pass it on."}
                   </p>
@@ -778,7 +775,7 @@ export function LeadChat({
                         ) : (
                           <SealCheck size={14} weight="bold" />
                         )}{" "}
-                        Approve
+                        {heldForYou && lead?.state.question === "approve" ? "Approve and save" : "Approve"}
                       </button>
                     ) : (
                       <button
@@ -989,6 +986,7 @@ export function LeadChat({
                 {onApproval && people.length > 0 && (
                   <PermissionSwitch bots={people} approval={approval} onChange={onApproval} />
                 )}
+                <AccessPicker projectId={projectId} />
                 <input
                   ref={fileInput}
                   type="file"
@@ -1472,7 +1470,7 @@ function WithMentions({ text, people }: { text: string; people: AgentView[] }) {
   const tags = [
     ...people.map((a) => ({ name: a.look.name, color: a.look.color })),
     { name: "Human", color: HUMAN },
-    { name: "Gagesite lead", color: leadTint },
+    { name: "Stackee lead", color: leadTint },
     { name: "Lead", color: leadTint },
   ].sort((a, b) => b.name.length - a.name.length);
   const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1662,7 +1660,7 @@ function FeedItem({
         <LeadAvatar />
         <div className="min-w-0 flex-1 pt-0.5">
           <p className="mb-0.5 text-[11px] text-faint">
-            <span className="font-semibold text-ink">Gagesite lead</span> · {stamp(item.at)}
+            <span className="font-semibold text-ink">Stackee lead</span> · {stamp(item.at)}
           </p>
           <div
             className={`text-[15px] leading-relaxed ${
@@ -1698,23 +1696,16 @@ function FeedItem({
                 ))}
               </span>
             )}
-            {forOwner && item.bot && (
-              <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                {/* What the lead asks about, one click away: the bot's work (for the builder, the website). */}
-                {showWork && item.kind !== "permit" && (
-                  <button
-                    type="button"
-                    onClick={() => item.bot && onReview(item.bot.stage.key)}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-300 bg-surface px-2.5 text-xs font-semibold text-ink shadow-xs transition hover:bg-amber-100 active:scale-[0.97]"
-                  >
-                    <Eye size={13} weight="bold" />
-                    {item.bot.stage.key === "04-build" ? "View the website" : `See ${item.bot.look.name}'s work`}
-                  </button>
-                )}
-                <span className="text-[11px] text-amber-700">
-                  {item.kind === "permit" ? "Needs your OK" : "For"} · {item.bot.look.name}
-                </span>
-              </span>
+            {forOwner && item.bot && showWork && item.kind !== "permit" && (
+              // What the lead asks about, one click away: the bot's work (for the builder, the website).
+              <button
+                type="button"
+                onClick={() => item.bot && onReview(item.bot.stage.key)}
+                className="mt-1.5 inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-300 bg-surface px-2.5 text-xs font-semibold text-ink shadow-xs transition hover:bg-amber-100 active:scale-[0.97]"
+              >
+                <Eye size={13} weight="bold" />
+                {item.bot.stage.key === "04-build" ? "View the website" : `See ${item.bot.look.name}'s work`}
+              </button>
             )}
             {onAnswer && item.kind === "permit" && (
               <span className="anim-in mt-2 flex flex-wrap gap-2">

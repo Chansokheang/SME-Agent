@@ -1,5 +1,5 @@
 """Bots the owner makes on the team view ("New bot", or added from the bot library). They run like
-Gagesite's own bots: the lead hands them tasks, each has its own chat, and its work can be approved.
+Stackee's own bots: the lead hands them tasks, each has its own chat, and its work can be approved.
 
 Everything about one comes from the team view the owner saved (team_config "view"): its name and job
 (`custom`), its instructions (`notes`), its switches (`tools`), its model and turns. There is no code
@@ -10,19 +10,24 @@ it) and the owner can read and download:
 - `report.md`: the report, for people.
 - `output.json`: {"status": "ready" | "draft", "summary", "items": [...]}: its task board (findings,
   tasks, ideas), each item with an id, a title, a status and a priority.
+- `images/`: the images it made with the "Generate images" switch (image_tool.py), and `images.json`
+  listing each with its prompt.
+- `browser/`: screenshots it took with the "Use a browser" switch (bot_browser.py), which its report shows.
 """
 
+import asyncio
 import hashlib
 import json
 import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
-from sqlmodel import Session
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
+from sqlmodel import Session, select
 
-from . import source_repo, workspace
-from .db import Project, engine, get_session
+from . import bot_browser, image_tool, source_repo, workspace
+from .db import Project, Run, engine, get_session
 from .stages import Stage
 
 router = APIRouter()
@@ -31,7 +36,8 @@ PROMPT_DIR = "custom"
 MODELS = ("opus", "sonnet", "haiku")
 DEFAULT_TURNS, MAX_TURNS = 60, 250
 # The switches in a bot's settings, and their defaults (web/team/agents.ts CUSTOM_TOOLS).
-TOOL_DEFAULTS = {"files": True, "links": True, "web": False, "code": False, "github": False}
+TOOL_DEFAULTS = {"files": True, "links": True, "web": False, "code": False, "github": False, "images": False,
+                 "browser": False}
 STATUSES = ("open", "doing", "done", "wont_do")
 PRIORITIES = ("high", "medium", "low")
 # Without "Change code", a bot can't touch the code (its own folder and notes stay writable).
@@ -89,7 +95,26 @@ def _clean(value, limit: int) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
 
 
-def _identity(project_id: str, project: Project, key: str, me: dict, allowed: dict[str, bool]) -> str:
+def image_account(project: Project | None, key: str) -> tuple[dict | None, str | None]:
+    """How the bot makes images (image_tool.choose): an API key ({id, name, hint}), or Codex's own image tool
+    on the account it runs on ({id: "codex", name}); or None and the reason in plain words."""
+    from . import claude_accounts
+
+    return image_tool.choose(_view(project), key, claude_accounts.bot_accounts(project).get(key))
+
+
+def browser_sites(project: Project | None, key: str) -> list[str]:
+    """The sites the owner lets the bot open with its browser (view "browserSites"); empty: any."""
+    return bot_browser.clean_sites((_view(project).get("browserSites") or {}).get(key))
+
+
+def browser_problem(project: Project | None, key: str) -> str | None:
+    """Why the bot can't use its browser though its switch is on. None: it can (or the switch is off)."""
+    return bot_browser.problem() if tools(project, key)["browser"] else None
+
+
+def _identity(project_id: str, project: Project, key: str, me: dict, allowed: dict[str, bool],
+              images: tuple[dict | None, str | None] = (None, None)) -> str:
     view = _view(project)
     name, does = _clean(me.get("name"), 80) or "Your bot", _clean(me.get("does"), 300)
     notes = str((view.get("notes") or {}).get(key) or "").strip()[:8000]
@@ -103,7 +128,7 @@ def _identity(project_id: str, project: Project, key: str, me: dict, allowed: di
         github = "on, but no repository is connected yet"
     lines = [
         "# Who you are",
-        f'You are "{name}", a bot the owner made in Gagesite' + (f": you {does}" if does else "") + ".",
+        f'You are "{name}", a bot the owner made in Stackee' + (f": you {does}" if does else "") + ".",
         f"Your id is `{key}` and your folder is `{folder(key)}/`.",
         "",
         "## Your switches (set by the owner in your settings)",
@@ -112,6 +137,16 @@ def _identity(project_id: str, project: Project, key: str, me: dict, allowed: di
         f"- Web search and opening web pages yourself: {'on' if allowed['web'] else 'off'}",
         f"- Change code (`repo/`, `site/`): {'on' if allowed['code'] else 'off: never change code, only report'}",
         f"- GitHub repository: {github}",
+        "- Generate images: " + ("off" if not allowed["images"] else
+                                 f"on (your own built-in image generation tool, on \"{images[0]['name']}\")"
+                                 if images[0] and images[0]["id"] == image_tool.CODEX else
+                                 f"on (the `{image_tool.TOOL}` tool, OpenAI account \"{images[0]['name']}\")" if images[0]
+                                 else f"on, but it can't work yet: {images[1]}"),
+        "- Use a browser: " + ("off" if not allowed["browser"] else
+                               f"on, but it can't work yet: {bot_browser.problem()}" if bot_browser.problem() else
+                               "on (the `browser_*` tools and `hand_to_owner`" + (
+                                   f"; only these sites: {', '.join(browser_sites(project, key))})"
+                                   if browser_sites(project, key) else "; any site)")),
     ]
     if notes:
         lines += ["", "## The owner's instructions for you",
@@ -140,23 +175,48 @@ def stage(project_id: str, key: str) -> Stage | None:
         can += ["WebFetch", "WebSearch"]
     else:
         cannot += ["WebFetch", "WebSearch"]
-    extra = _identity(project_id, project, key, me, allowed)
+    images = image_account(project, key) if allowed["images"] else (None, None)
+    servers = {}
+    if images[0] and images[0]["id"] == image_tool.CODEX:
+        can.append(image_tool.CODEX_TOOL)  # Codex keeps its own image tool for this run (codex_runner)
+    elif images[0]:
+        servers[image_tool.SERVER] = image_tool.mcp_entry(workspace.workspace_path(project_id), key, images[0]["id"])
+        can.append(f"mcp__{image_tool.SERVER}")
+    if allowed["browser"] and not bot_browser.problem():
+        servers[bot_browser.SERVER] = bot_browser.mcp_entry(workspace.workspace_path(project_id), project_id, key,
+                                                            browser_sites(project, key))
+        can.append(f"mcp__{bot_browser.SERVER}")
+    mcp_config = json.dumps({"mcpServers": servers}) if servers else ""
+    extra = _identity(project_id, project, key, me, allowed, images)
     return Stage(
         key=key, order=50, title=_clean(me.get("name"), 80) or "Your bot", description=_clean(me.get("does"), 300),
         implemented=True, model=model if model in MODELS else "sonnet",
         max_turns=turns if isinstance(turns, int) and 5 <= turns <= MAX_TURNS else DEFAULT_TURNS,
         allowed_tools=can, disallowed_tools=cannot, prompt_files=["system.md"], prompt_dir=PROMPT_DIR,
-        extra_prompt=extra,
+        extra_prompt=extra, mcp_config=mcp_config,
         # One combined prompt file per project and settings: two projects' bots never share one.
         variant=hashlib.sha1(f"{project_id}\n{extra}".encode("utf-8")).hexdigest()[:10],
     )
 
 
 async def prepare(project_id: str, key: str) -> str:
-    """Added to a custom bot's message: the repository's state, when its GitHub switch is on."""
-    if not tools(_project(project_id), key)["github"]:
-        return ""
-    return await source_repo.prepare(project_id, key)
+    """Added to a custom bot's message: the repository's state, when its GitHub switch is on, and
+    why it can't make images, when its "Generate images" switch is on but has no usable account."""
+    project = _project(project_id)
+    allowed = tools(project, key)
+    note = ""
+    if allowed["images"]:
+        account, problem = image_account(project, key)
+        if not account:
+            note = ("\n\n[Your \"Generate images\" switch is on, but you can't make images in this run: "
+                    f"{problem} "
+                    "Do the rest of your task, and say this plainly in your reply and your report.]")
+    if browser_problem(project, key):
+        note += ("\n\n[Your \"Use a browser\" switch is on, but you have no browser in this run: "
+                 f"{browser_problem(project, key)} Do the rest of your task, and say this plainly in your reply and report.]")
+    if not allowed["github"]:
+        return note
+    return await source_repo.prepare(project_id, key) + note
 
 
 # ---------- its saved output ----------
@@ -218,18 +278,21 @@ def artifact(project_id: str, key: str) -> dict:
         "report": report.read_text(encoding="utf-8", errors="replace")[:200_000] if report.is_file() else "",
         "updated_at": report.stat().st_mtime if report.is_file() else None,
         "tools": allowed,
+        "images": image_tool.listed(root, key),
+        "image_problem": image_account(_project(project_id), key)[1] if allowed["images"] else None,
+        "browser_problem": browser_problem(_project(project_id), key),
         "repo": source_repo.info(project_id) if allowed["github"] else None,
         "push": push,
     }
 
 
 def reader(key: str):
-    """(read the output, the file approval is recorded against), as main.ARTIFACTS has for Gagesite's bots."""
+    """(read the output, the file approval is recorded against), as main.ARTIFACTS has for Stackee's bots."""
     return (lambda project_id: artifact(project_id, key)), output_file(key)
 
 
 def push_waiting(project_id: str, key: str) -> bool:
-    """The bot asked to save changes to GitHub: only the owner's approval does that."""
+    """The bot asked to save changes to GitHub: approving its work does that (the owner, or the lead on auto-approve)."""
     if not tools(_project(project_id), key)["github"]:
         return False
     asked = source_repo.push_request(project_id, key)
@@ -255,3 +318,18 @@ def download(project_id: str, key: str, kind: str, session: Session = Depends(ge
     name = re.sub(r"[^A-Za-z0-9]+", "-", f"{project.name} {look(project, key).get('name') or key}").strip("-").lower()
     return FileResponse(path, media_type="text/markdown" if kind == "report" else "application/json",
                         filename=f"{name or 'bot'}-{kind}{Path(relative).suffix}")
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/images/{name}")
+def image(project_id: str, key: str, name: str, download: bool = False, session: Session = Depends(get_session)):
+    """One image a custom bot made, to show (or with ?download=1, to save)."""
+    project = session.get(Project, project_id)
+    if not project or not look(project, key) or not image_tool.FILE.match(name):
+        raise HTTPException(404, "Image not found")
+    path = workspace.workspace_path(project_id) / image_tool.folder(key) / name
+    if not path.is_file():
+        raise HTTPException(404, "Image not found")
+    media = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(path.suffix.lower(), "image/png")
+    return FileResponse(path, media_type=media, filename=name if download else None,
+                        content_disposition_type="attachment" if download else "inline",
+                        headers={"Cache-Control": "no-cache"})  # a bot may replace an image under the same name

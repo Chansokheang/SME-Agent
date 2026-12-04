@@ -26,13 +26,13 @@ export default function BotPicker({
   onDelete,
   onClose,
 }: {
-  /** This project's bots: Gagesite's five and the ones you added. */
+  /** This project's bots: Stackee's five and the ones you added. */
   bots: AgentView[];
   onTeam: Set<string>;
   saved: SavedAgent[];
   onAdd: (item: DropItem) => void;
   onCreate: () => void;
-  /** Deletes a bot you added to this project (not one of Gagesite's). */
+  /** Deletes a bot you added to this project (not one of Stackee's). */
   onDelete: (key: string) => void;
   onClose: () => void;
 }) {
@@ -72,7 +72,7 @@ export default function BotPicker({
 
       <ScrollArea className="min-h-0 flex-1">
       <div className="space-y-5 p-3">
-        <Group title="Gagesite bots" count={builtIn.length}>
+        <Group title="Stackee bots" count={builtIn.length}>
           {builtIn.map((b) => (
             <Row
               key={b.stage.key}

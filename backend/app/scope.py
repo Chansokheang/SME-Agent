@@ -113,7 +113,7 @@ class OwnerTime(BaseModel):
 class Milestone(BaseModel):
     step: str
     when: str = ""  # e.g. "Week 1"
-    who: str = ""  # "You", "Gagesite", "Together"
+    who: str = ""  # "You", "Stackee", "Together"
 
 
 class Launch(BaseModel):

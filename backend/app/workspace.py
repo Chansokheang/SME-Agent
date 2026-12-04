@@ -70,11 +70,11 @@ def has_own_folder(project_id: str) -> bool:
 
 
 class FolderError(ValueError):
-    """A picked folder Gagesite can't use, with the reason in plain words."""
+    """A picked folder Stackee can't use, with the reason in plain words."""
 
 
 def check_folder(raw: str) -> Path:
-    """The folder a new project's files go into, on this computer: new, or empty, and not Gagesite's own."""
+    """The folder a new project's files go into, on this computer: new, or empty, and not Stackee's own."""
     from .config import REPO_ROOT
 
     text = (raw or "").strip().strip('"')
@@ -83,7 +83,7 @@ def check_folder(raw: str) -> Path:
     if _host_root():  # in Docker: only folders inside the mounted projects folder exist here
         path = inside(text)
         if not (path == settings.projects_root or settings.projects_root in path.parents):
-            raise FolderError(f"Gagesite runs in Docker, so a project's folder goes inside {host_root_display()}.")
+            raise FolderError(f"Stackee runs in Docker, so a project's folder goes inside {host_root_display()}.")
     path = inside(text).expanduser()
     if not path.is_absolute():
         raise FolderError(r"Use a full path, like D:\Projects\my-shop.")
@@ -97,7 +97,7 @@ def check_folder(raw: str) -> Path:
             blocked.append(Path(os.environ[env]).resolve())
     for root in blocked:
         if path == root or root in path.parents:
-            raise FolderError("That folder belongs to Gagesite or to the system. Pick another one.")
+            raise FolderError("That folder belongs to Stackee or to the system. Pick another one.")
     if any(path == other.resolve() or other.resolve() in path.parents or path in other.resolve().parents
            for other in _folders.values()):
         raise FolderError("Another project already uses that folder, or one inside or around it.")
@@ -205,7 +205,7 @@ def purge_uploads(project_id: str) -> int:
     return count
 
 
-# What the owner downloads is the website itself: its code and README. Nothing of Gagesite's own
+# What the owner downloads is the website itself: its code and README. Nothing of Stackee's own
 # working files (the plan, QA verdicts, agent reports, instructions), no secrets, no build output.
 CODE_DIRS = ("site", "service")
 CODE_EXCLUDES = {"node_modules", ".next", ".next-build", ".next-check", ".git", ".vercel", ".claude",

@@ -1,4 +1,4 @@
-"""Gagesite's self-test of the website being built (Stage 4): `npm run site:check`.
+"""Stackee's self-test of the website being built (Stage 4): `npm run site:check`.
 
 Opens the website in a real browser the way the owner would: logs in with every test
 account in docs/04-build.json, opens every finished page as each of them (and logged out),

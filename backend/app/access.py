@@ -1,14 +1,14 @@
-"""Sign-in for Gagesite opened from the internet (compose profile "public", deploy/Caddyfile).
+"""Sign-in for Stackee opened from the internet (compose profile "public", deploy/Caddyfile).
 
-Gagesite itself has no accounts. When it is opened on a public port, Caddy asks this module before
+Stackee itself has no accounts. When it is opened on a public port, Caddy asks this module before
 every request (`/auth/check`): without a valid session cookie the browser is sent to a small
 sign-in page that asks for the one shared password (GAGESITE_PASSWORD in .env). The cookie is
 signed with a key derived from the password and the server's own secret, so changing the password
 signs everyone out. Opened through the SSH tunnel (localhost), nothing here is involved.
 
-Through Cloudflare quick tunnels (tunnel.py) Gagesite, its previews and the previews' APIs have three
+Through Cloudflare quick tunnels (tunnel.py) Stackee, its previews and the previews' APIs have three
 different links, and a browser never shares cookies between them. A preview or API link without a
-session goes to `/auth/handoff` on Gagesite's link: once signed in there, it gets a one-minute
+session goes to `/auth/handoff` on Stackee's link: once signed in there, it gets a one-minute
 ticket that `/__gagesite/enter` on that link turns into a session of its own.
 """
 import hashlib
@@ -85,7 +85,7 @@ def _locked(address: str) -> bool:
 
 
 def _side_links() -> set[str]:
-    """The tunnel links that sign in through Gagesite's link: previews and their APIs."""
+    """The tunnel links that sign in through Stackee's link: previews and their APIs."""
     return {host for host in (tunnel.hostname("preview"), tunnel.hostname("api")) if host}
 
 
@@ -106,16 +106,16 @@ def check(request: Request):
         return Response(status_code=204)
     uri = request.headers.get("x-forwarded-uri", "/")
     if uri.startswith("/api/"):
-        return JSONResponse({"detail": "Sign in to Gagesite again"}, status_code=401)
+        return JSONResponse({"detail": "Sign in to Stackee again"}, status_code=401)
     host = request.headers.get("x-forwarded-host", "")
     scheme = request.headers.get("x-forwarded-proto", "http")
     app = tunnel.hostname("app")
     if app and _host(request) in _side_links():
-        # The preview or API link: sign in (or already signed in) on Gagesite's link, then come back.
+        # The preview or API link: sign in (or already signed in) on Stackee's link, then come back.
         return RedirectResponse(f"https://{app}/auth/handoff?next={quote(f'https://{host}{uri}', safe='')}", 302)
     login = f"/auth/login?next={quote(f'{scheme}://{host}{uri}', safe='')}"
     if settings.public_port and ":" in host:
-        # A preview port: the sign-in page lives on Gagesite's own port of this host. (A tunnel
+        # A preview port: the sign-in page lives on Stackee's own port of this host. (A tunnel
         # link has no port: its sign-in page is on the link itself.)
         login = f"{scheme}://{host.split(':')[0]}:{settings.public_port}{login}"
     return RedirectResponse(login, status_code=302)
@@ -126,7 +126,7 @@ def _page(next_url: str, message: str = "") -> HTMLResponse:
     missing = "" if settings.gagesite_password else (
         '<p class="err">No password is set on the server yet: add GAGESITE_PASSWORD to .env and restart.</p>')
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Gagesite</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Stackee</title>
 <style>
 :root{{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}}
 body{{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f6f7f9;color:#14171f}}
@@ -139,7 +139,7 @@ button{{margin-top:14px;width:100%;height:42px;border:0;border-radius:12px;backg
 button:hover{{background:#1b55b3}} .err{{color:#b42318;margin:12px 0 0}}
 </style></head><body>
 <form method="post" action="/auth/login">
-<h1>Gagesite</h1><p>Enter the password to open Gagesite.</p>
+<h1>Stackee</h1><p>Enter the password to open Stackee.</p>
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
 <input type="hidden" name="next" value="{html.escape(next_url)}">
@@ -180,7 +180,7 @@ def _enter_url(link: str, path: str) -> str:
 
 @router.get("/auth/handoff")
 def handoff(request: Request, next: str = "/"):
-    """On Gagesite's link: passes this browser's session to the preview or API link as a short ticket."""
+    """On Stackee's link: passes this browser's session to the preview or API link as a short ticket."""
     if not _valid(request.cookies.get(COOKIE)):
         back = "/auth/handoff?next=" + quote(next, safe="")
         return RedirectResponse("/auth/login?next=" + quote(back, safe=""), 302)
@@ -194,7 +194,7 @@ def handoff(request: Request, next: str = "/"):
 def enter(request: Request, ticket: str = "", next: str = "/"):
     """On a preview or API link: a valid ticket becomes a session for this link (or one is there already).
 
-    The cookie is partitioned (CHIPS) and SameSite=None: inside Gagesite's preview frame the preview
+    The cookie is partitioned (CHIPS) and SameSite=None: inside Stackee's preview frame the preview
     link is a third-party site, where phone browsers drop ordinary cookies but keep partitioned ones.
     """
     target = next if next.startswith("/") and not next.startswith("//") and "\\" not in next else "/"
@@ -203,7 +203,7 @@ def enter(request: Request, ticket: str = "", next: str = "/"):
         return response
     host = _host(request)
     if not host or not _valid_ticket(ticket, host):
-        return HTMLResponse("This link has expired. Open it again from Gagesite.", status_code=403)
+        return HTMLResponse("This link has expired. Open it again from Stackee.", status_code=403)
     expires = int(time.time()) + SESSION_DAYS * 86400
     response.headers.append("Set-Cookie", f"{COOKIE}={_sign(expires)}; Max-Age={SESSION_DAYS * 86400}; Path=/; "
                                           "HttpOnly; Secure; SameSite=None; Partitioned")

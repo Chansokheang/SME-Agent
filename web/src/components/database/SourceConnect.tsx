@@ -92,7 +92,7 @@ export default function SourceConnect({
         )}
         <p className="mt-4 flex items-start gap-1.5 text-xs leading-relaxed text-faint">
           <LockSimple size={13} className="mt-px shrink-0" />
-          Read only: nothing in this database changes. Gagesite only sees its structure, row counts and masked samples.
+          Read only: nothing in this database changes. Stackee only sees its structure, row counts and masked samples.
         </p>
       </div>
     );
@@ -141,7 +141,7 @@ export default function SourceConnect({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-start gap-1.5 text-xs leading-relaxed text-faint">
           <LockSimple size={13} className="mt-px shrink-0" />
-          Read only. Stored encrypted and never shown to Gagesite.
+          Read only. Stored encrypted and never shown to Stackee.
         </p>
         <button
           disabled={busy || !url.trim()}

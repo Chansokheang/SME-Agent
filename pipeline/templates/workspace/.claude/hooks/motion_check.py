@@ -1,4 +1,4 @@
-"""Gagesite's motion check of a landing page (Stage 4): `npm run site:motion`.
+"""Stackee's motion check of a landing page (Stage 4): `npm run site:motion`.
 
 The self-test checks that pages WORK; this shows how the page MOVES. It opens the running
 website like a visitor (motion on), scrolls down it in small wheel steps the way a person does,

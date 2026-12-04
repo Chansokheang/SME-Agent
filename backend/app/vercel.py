@@ -24,7 +24,7 @@ def _call(method: str, path: str, token: str, body: dict | bytes | None = None, 
     request = urllib.request.Request(API + path, data=data, method=method, headers={
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/octet-stream" if isinstance(body, bytes) else "application/json",
-        "User-Agent": "Gagesite",
+        "User-Agent": "Stackee",
         **(headers or {}),
     })
     try:
@@ -164,7 +164,7 @@ def behind_login(url: str) -> bool:
     of the website. Vercel protects the account-named addresses (name-account.vercel.app) by default."""
     opener = urllib.request.build_opener(_NoRedirect)
     try:
-        opener.open(urllib.request.Request(url, headers={"User-Agent": "Gagesite"}), timeout=20)
+        opener.open(urllib.request.Request(url, headers={"User-Agent": "Stackee"}), timeout=20)
         return False
     except urllib.error.HTTPError as exc:
         where = exc.headers.get("Location") or ""

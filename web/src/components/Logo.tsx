@@ -1,5 +1,5 @@
 /**
- * Gagesite mark: a browser window whose top is a striped shop awning, with a doorway below.
+ * Stackee mark: three offset bricks, a stack that hints at an S, in the app's own near-black and greys.
  * Keep in sync with src/app/icon.svg (the favicon).
  */
 export default function Logo({ size = 32, className = "" }: { size?: number; className?: string }) {
@@ -12,16 +12,10 @@ export default function Logo({ size = 32, className = "" }: { size?: number; cla
       className={className}
       xmlns="http://www.w3.org/2000/svg"
     >
-      <rect x="6" y="10" width="52" height="46" rx="10" fill="#2266D4" />
-      <rect x="11" y="24" width="42" height="27" rx="5" fill="#E5F0FD" />
-      <path d="M11 22 h10.5 v3 a5.25 5.25 0 0 1 -10.5 0 Z" fill="#FFFFFF" />
-      <path d="M21.5 22 h10.5 v3 a5.25 5.25 0 0 1 -10.5 0 Z" fill="#7FB0F0" />
-      <path d="M32 22 h10.5 v3 a5.25 5.25 0 0 1 -10.5 0 Z" fill="#FFFFFF" />
-      <path d="M42.5 22 h10.5 v3 a5.25 5.25 0 0 1 -10.5 0 Z" fill="#7FB0F0" />
-      <circle cx="13" cy="16" r="1.7" fill="#E5F0FD" />
-      <circle cx="18" cy="16" r="1.7" fill="#E5F0FD" />
-      <circle cx="23" cy="16" r="1.7" fill="#E5F0FD" />
-      <path d="M27 51 V42 a5 5 0 0 1 10 0 V51 Z" fill="#2266D4" />
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="#171717" />
+      <rect x="22" y="14" width="28" height="10" rx="5" fill="#FFFFFF" />
+      <rect x="14" y="27" width="28" height="10" rx="5" fill="#A1A1A1" />
+      <rect x="22" y="40" width="28" height="10" rx="5" fill="#FFFFFF" />
     </svg>
   );
 }

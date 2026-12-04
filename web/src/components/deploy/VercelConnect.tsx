@@ -74,7 +74,7 @@ export default function VercelConnect({
     >
       <p className="text-sm leading-relaxed text-muted-foreground">
         Vercel is the service that keeps your website online. It runs in <span className="font-medium text-ink">your own</span>{" "}
-        account, so the website stays yours even without Gagesite.
+        account, so the website stays yours even without Stackee.
       </p>
       <ol className="mt-3 space-y-2.5 text-sm leading-relaxed">
         <Step n="a">
@@ -88,7 +88,7 @@ export default function VercelConnect({
           <a href={TOKEN_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
             Open Vercel&apos;s token page <ArrowSquareOut size={11} className="inline" />
           </a>{" "}
-          and create a token: name it <span className="font-medium text-ink">Gagesite</span>, choose your own account as the
+          and create a token: name it <span className="font-medium text-ink">Stackee</span>, choose your own account as the
           scope, and an expiry you&apos;re comfortable with.
         </Step>
         <Step n="c">

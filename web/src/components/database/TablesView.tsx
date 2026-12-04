@@ -30,7 +30,7 @@ function connectionsOf(table: DbTable, schema: DatabaseSchema, labelOf: (name: s
 
 /**
  * List of tables on the left, the selected table's fields on the right. When `onQueue` is given,
- * the owner can queue small edits (rename, add, remove, required); Gagesite applies them together.
+ * the owner can queue small edits (rename, add, remove, required); Stackee applies them together.
  */
 export default function TablesView({
   schema,
@@ -183,7 +183,7 @@ export default function TablesView({
                     (c): c is Extract<TableChange, { kind: "required" }> => c.kind === "required",
                   );
                   const required = requiredChange ? requiredChange.required : column.required;
-                  // The identifier and links hold the design together: those stay as Gagesite made them.
+                  // The identifier and links hold the design together: those stay as Stackee made them.
                   const locked = column.primary || !!column.references;
                   return (
                     <li
@@ -264,7 +264,7 @@ export default function TablesView({
                               </button>
                               <button
                                 onClick={() =>
-                                  // Back to how Gagesite drew it: drop the change instead of queueing a no-op.
+                                  // Back to how Stackee drew it: drop the change instead of queueing a no-op.
                                   requiredChange && !required === column.required
                                     ? onUndo?.(requiredChange)
                                     : onQueue({ kind: "required", table: table.name, field: column.name, required: !required })

@@ -1,4 +1,4 @@
-Photos on Gagesite's home page, from Unsplash (Unsplash License: free to use, no credit required).
+Photos on Stackee's home page, from Unsplash (Unsplash License: free to use, no credit required).
 Kept here so the page never depends on another site to show them.
 
 hero.jpg  https://unsplash.com/photos/1559925393-8be0ec4767c8

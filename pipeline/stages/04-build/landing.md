@@ -256,7 +256,7 @@ Small things the visitor can play with, built with real content, never as gimmic
 Each one works by keyboard and touch, and the page still makes sense without it.
 
 ### `video`
-A full-screen video hero, made with Google Flow (Google's AI video tool). Gagesite makes it
+A full-screen video hero, made with Google Flow (Google's AI video tool). Stackee makes it
 in the background with the owner's Flow account when they press "Make with Google Flow"
 (or they upload a clip of their own). The wide clip lands in `site/public/media/hero.mp4`
 and the optional phone clip in `site/public/media/hero-portrait.mp4`.
@@ -301,7 +301,7 @@ and the optional phone clip in `site/public/media/hero-portrait.mp4`.
   looks finished either way. Check at request time (`dynamic = "force-dynamic"` on the
   page, or read the folder in a route), so a video added later shows without a rebuild. With `prefers-reduced-motion`, show the poster only.
 - Mention in `docs/04-build.md` whether the video is in yet.
-- **Video that plays with the scroll** (when the storyboard asks for it): Gagesite also turns
+- **Video that plays with the scroll** (when the storyboard asks for it): Stackee also turns
   every hero clip into a frame sequence, `public/media/hero-frames/0001.webp` and onward, with
   `frames.json` giving `count`, `fps`, `width`, `height` and `pattern`. Draw it on a
   `<canvas>` (cover-fit, device-pixel-ratio aware) inside a pinned section of 200 to 300% of

@@ -1,12 +1,12 @@
-# Gagesite on a Linux server (see docs/DEPLOY.md).
+# Stackee on a Linux server (see docs/DEPLOY.md).
 #
-# Host networking: Gagesite starts website previews (ports 3100+) and their APIs (4100+) while it
+# Host networking: Stackee starts website previews (ports 3100+) and their APIs (4100+) while it
 # works, and shows them at http://localhost:<port>. On the host's network those ports are the
 # server's own, so an SSH tunnel (scripts/tunnel.ps1) brings all of them to your computer. It also
 # avoids Docker's default network, which on some servers can't look up addresses.
 #
-# Nothing listens on the internet: BIND_HOST=127.0.0.1 (the default) keeps Gagesite on the server
-# itself. Gagesite has no sign-in, so keep it that way unless you know who can reach the server.
+# Nothing listens on the internet: BIND_HOST=127.0.0.1 (the default) keeps Stackee on the server
+# itself. Stackee has no sign-in, so keep it that way unless you know who can reach the server.
 name: gagesite
 
 services:
@@ -51,8 +51,8 @@ services:
     depends_on:
       - backend
 
-  # Opened from the internet, with a password (COMPOSE_PROFILES=public in .env). Gagesite stays on
-  # 127.0.0.1; Caddy answers on PUBLIC_PORT (Gagesite), PREVIEW_PORT (website previews) and
+  # Opened from the internet, with a password (COMPOSE_PROFILES=public in .env). Stackee stays on
+  # 127.0.0.1; Caddy answers on PUBLIC_PORT (Stackee), PREVIEW_PORT (website previews) and
   # API_PORT (the previews' own APIs and their docs), and lets a request through only with a session from the sign-in page (backend/app/access.py).
   public:
     image: caddy:2.8.4-alpine

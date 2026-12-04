@@ -11,7 +11,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const DIR = path.join(ROOT, "docs", "03-design", "imagery");
 const LIST = path.join(ROOT, "docs", "03-design", "imagery.json");
 const API = "https://api.openverse.org/v1/images/";
-const AGENT = "Gagesite/0.1 (website builder)";
+const AGENT = "Stackee/0.1 (website builder)";
 const MAX_BYTES = 6 * 1024 * 1024;
 const MIN_WIDTH = 1200;
 // Photos that would look wrong on someone else's site: brands, signage, text, art, events.

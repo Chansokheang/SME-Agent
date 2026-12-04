@@ -16,7 +16,7 @@ export interface PreviewAccess {
 }
 
 /** A website preview's address in the browser: http://localhost:<port> as it is, through the
- * preview port when Gagesite is opened on a public address, or through the preview link (with a
+ * preview port when Stackee is opened on a public address, or through the preview link (with a
  * ticket) when it is opened on the tunnel link. */
 export function previewAddress(url: string, path = "/", access?: PreviewAccess | null): string {
   const page = path.startsWith("/") ? path : `/${path}`;
@@ -58,7 +58,7 @@ export interface Project {
   created_at: string;
   /** The website's address while it is online; only in the project list. */
   live_url?: string | null;
-  /** The folder on this computer the project lives in, when Gagesite runs locally and one was picked. */
+  /** The folder on this computer the project lives in, when Stackee runs locally and one was picked. */
   folder?: string | null;
   /** The bots wired on its team canvas, in order; only in the project list. Empty: no team yet. */
   team?: { key: string; name: string }[];
@@ -66,7 +66,7 @@ export interface Project {
   needs_you?: boolean;
 }
 
-/** Gagesite running on your own computer: projects can live in folders you pick on it. */
+/** Stackee running on your own computer: projects can live in folders you pick on it. */
 export interface LocalInfo {
   local_folders: boolean;
   projects_root: string | null;
@@ -145,6 +145,18 @@ export interface DeployQuick {
   changes?: boolean;
 }
 
+export interface BotImage {
+  file: string;
+  path: string;
+  prompt: string;
+  size: string;
+  quality: string;
+  model: string;
+  created_at: string;
+  /** The file's time: part of its address, so a replaced image isn't shown from the browser's cache. */
+  version?: number;
+}
+
 export interface BotArtifact {
   ready: boolean;
   /** A save to GitHub waits: it can be approved even if its board is still a draft. */
@@ -156,6 +168,10 @@ export interface BotArtifact {
   report: string;
   updated_at: number | null;
   tools: Record<string, boolean>;
+  /** Images it made with "Generate images", newest first, each with the prompt it came from. */
+  images?: BotImage[];
+  /** "Generate images" is on but can't work: why, in plain words. */
+  image_problem?: string | null;
   repo: RepoInfo | null;
   /** A save to GitHub waiting: one commit, or several in order (`grouped`). */
   push: {
@@ -309,7 +325,7 @@ export interface SourceDoc {
   size: number;
   /** Word/PowerPoint only: whether a readable text copy could be made. */
   text_ready: boolean | null;
-  /** A website Gagesite read from a link: its address and page title. */
+  /** A website Stackee read from a link: its address and page title. */
   url?: string;
   title?: string;
 }
@@ -380,7 +396,7 @@ export interface ImportColumn {
   hint: string;
   kind: string;
   required: boolean;
-  /** Filled in by Gagesite when left empty: a new id, or the current time. */
+  /** Filled in by Stackee when left empty: a new id, or the current time. */
   auto: "" | "id" | "now";
   has_default: boolean;
   primary: boolean;
@@ -801,13 +817,13 @@ export interface DesignKit {
   model?: string | null;
   /** Show the model as a 3D showcase on the home page. */
   showcase_3d?: boolean;
-  /** Who draws the style options: Gagesite's own designer, or Google Stitch as well. */
+  /** Who draws the style options: Stackee's own designer, or Google Stitch as well. */
   design_engine?: DesignEngine;
 }
 
 export type DesignEngine = "gagesite" | "stitch";
 
-/** Google Stitch, connected once for this Gagesite (the key itself is never sent back). */
+/** Google Stitch, connected once for this Stackee (the key itself is never sent back). */
 export interface StitchStatus {
   connected: boolean;
   hint: string | null;
@@ -839,13 +855,13 @@ export interface DesignArtifact {
     id: number;
     name: string;
     summary: string;
-    /** The style Gagesite would pick, when it offers several. */
+    /** The style Stackee would pick, when it offers several. */
     recommended?: boolean;
     /** Who drew it: "stitch" when Google Stitch did. */
     made_with?: DesignEngine;
     /** Google Stitch's own screen for this style, as Stitch drew it (file names). */
     stitch_original?: { image?: string; html?: string } | null;
-    /** The real products whose layout and flow this style follows (from Gagesite's research). */
+    /** The real products whose layout and flow this style follows (from Stackee's research). */
     inspired_by?: string[];
     /** One sentence: which patterns come from them. */
     borrowed?: string;
@@ -935,7 +951,7 @@ export interface ProjectKeys {
   suggestions: { name: string; purpose: string; secret: boolean }[];
 }
 
-/** The Claude accounts Gagesite can run on. Tokens never leave the server; only the last 4 characters. */
+/** The Claude accounts Stackee can run on. Tokens never leave the server; only the last 4 characters. */
 export interface ClaudeAccount {
   id: string;
   name: string;
@@ -984,6 +1000,19 @@ export interface OpenAIAccounts {
   logins: OpenAILogin[];
 }
 export const OPENAI_COMPUTER = "openai:codex";
+
+/** What the bots may do from the chat, per project: change files or only read, and folders outside the project they may read. */
+export interface ChatAccess {
+  mode: "edit" | "read";
+  folders: string[];
+}
+
+/** An OpenAI model a bot on an OpenAI account can run on, as Codex lists them (best first). */
+export interface OpenAIModel {
+  id: string;
+  name: string;
+  note: string;
+}
 
 /** How the lead runs the team: follow the wiring, decide itself, or route messages and follow the wiring. */
 export type LeadMode = "sequence" | "lead" | "both";
@@ -1062,7 +1091,7 @@ export interface SharedKeys {
   projects: { id: string; name: string }[];
 }
 
-/** Stage 1's workflow flowchart (docs/01-flowchart.json), made by Gagesite once the requirements are in. */
+/** Stage 1's workflow flowchart (docs/01-flowchart.json), made by Stackee once the requirements are in. */
 export interface FlowchartNode {
   id: string;
   type: "start" | "step" | "decision" | "end";
@@ -1107,7 +1136,7 @@ function errorText(detail: unknown): string | undefined {
 
 /** The backend couldn't be reached at all (stopped, restarting, or the network is down). */
 export const OFFLINE_MESSAGE =
-  "Can't reach Gagesite right now. Check that it's running, then try again. Nothing you did was lost.";
+  "Can't reach Stackee right now. Check that it's running, then try again. Nothing you did was lost.";
 
 /** fetch, with a plain message instead of "Failed to fetch" when the backend can't be reached. */
 async function safeFetch(input: string, init?: RequestInit): Promise<Response> {
@@ -1135,19 +1164,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(
       errorText(body.detail) ??
         (response.status >= 500
-          ? `Something went wrong on Gagesite's side (${response.status}). Try again in a moment.`
+          ? `Something went wrong on Stackee's side (${response.status}). Try again in a moment.`
           : `Request failed (${response.status})`),
     );
   }
   try {
     return (await response.json()) as T;
   } catch {
-    throw new Error("Gagesite sent back an answer this page couldn't read. Try again.");
+    throw new Error("Stackee sent back an answer this page couldn't read. Try again.");
   }
 }
 
 export interface PreviewInfo {
-  /** "offline" is set by the app itself when Gagesite's server doesn't answer. */
+  /** "offline" is set by the app itself when Stackee's server doesn't answer. */
   status:
     | "installing"
     | "building"
@@ -1156,7 +1185,7 @@ export interface PreviewInfo {
     | "stopped"
     | "failed"
     | "offline";
-  /** "dev" while Gagesite builds (changes show at once); "production" once finished: the real build. */
+  /** "dev" while Stackee builds (changes show at once); "production" once finished: the real build. */
   mode?: "dev" | "production";
   /** Where the running website answers, e.g. http://localhost:3100. */
   url: string | null;
@@ -1236,7 +1265,7 @@ export interface BuildSetup {
   design_skipped?: boolean;
   /** The owner chose the setup when creating the project. */
   chosen_at_start?: boolean;
-  /** Gagesite's recommendation for this plan, and why. */
+  /** Stackee's recommendation for this plan, and why. */
   recommended?: BuildSetup["setup"];
   recommended_why?: string;
   /** The landing page's hero video, once uploaded or made. */
@@ -1369,7 +1398,7 @@ export interface VideoPrompt {
   seconds: number;
 }
 
-/** Gagesite's own Google Flow sign-in (used to make landing page videos in the background). */
+/** Stackee's own Google Flow sign-in (used to make landing page videos in the background). */
 export interface FlowStatus {
   chrome_found: boolean;
   signing_in: boolean;
@@ -1451,7 +1480,7 @@ export interface ApiServerInfo {
   /** The Stage 2 database the API uses (never its address). */
   database: { provider: string; host: string; database: string } | null;
   target: "this_pc" | "ssh";
-  /** Your own server: where Gagesite signs in with its own key (the public half is shown to add there). */
+  /** Your own server: where Stackee signs in with its own key (the public half is shown to add there). */
   server: {
     host: string | null;
     ssh_port: number | null;
@@ -1478,7 +1507,7 @@ export interface ApiServerInfo {
   reason: "owner" | "change" | null;
   live_at: string | null;
   finished_at: string | null;
-  /** Gagesite changed the API since this version went online. */
+  /** Stackee changed the API since this version went online. */
   out_of_date: boolean;
   /** The first login the API's production script made (password shown on request, like the website's). */
   first_account_email: string | null;
@@ -1501,18 +1530,18 @@ export interface DeploySetting {
   help: string;
   required: boolean;
   filled: boolean;
-  /** Saved, but its service refused it (Gagesite tested it), in plain words. */
+  /** Saved, but its service refused it (Stackee tested it), in plain words. */
   problem?: string | null;
 }
 
 export interface DeployArtifact {
-  /** docs/05-deploy.json exists: Gagesite has looked at the website for going online. */
+  /** docs/05-deploy.json exists: Stackee has looked at the website for going online. */
   exists: boolean;
   status: "preparing" | "ready" | null;
   settings: DeploySetting[];
   /** The website has logins: the owner chooses their own first account. */
   first_account: boolean;
-  /** The live site's first login: Gagesite makes it (and keeps it to show) instead of asking. */
+  /** The live site's first login: Stackee makes it (and keeps it to show) instead of asking. */
   first_login?: { email: string; created: boolean; kept: boolean };
   has_database: boolean;
   markdown: string | null;
@@ -1537,7 +1566,7 @@ export interface DeployArtifact {
 
 /** A project's pipeline saved for reuse: a new project made from it starts with the same team. */
 export interface Template {
-  /** Gagesite's own five-stage pipeline: always there, can't be renamed or deleted. */
+  /** Stackee's own five-stage pipeline: always there, can't be renamed or deleted. */
   builtin?: boolean;
   id: string;
   name: string;
@@ -2123,6 +2152,11 @@ export const api = {
     `${API_URL}/api/projects/${id}/preview/${path}`,
   downloadUrl: (id: string) => `${API_URL}/api/projects/${id}/download`,
   /** A custom bot's output: its report (Markdown) or its task board (JSON). */
+  botImageUrl: (id: string, key: string, file: string, download = false, version?: number) =>
+    `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/images/${encodeURIComponent(file)}?${new URLSearchParams({
+      ...(download ? { download: "1" } : {}),
+      ...(version ? { v: String(version) } : {}),
+    })}`,
   botDownloadUrl: (id: string, key: string, kind: "report" | "board") =>
     `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/download/${kind}`,
   getBotArtifact: (id: string, key: string) =>
@@ -2177,6 +2211,10 @@ export const api = {
   removeClaudeAccount: (id: string) =>
     request<ClaudeAccounts>(`/api/claude/accounts/${id}`, { method: "DELETE" }),
   getOpenAIAccounts: () => request<OpenAIAccounts>("/api/openai/accounts"),
+  getOpenAIModels: () => request<{ models: OpenAIModel[] }>("/api/openai/models"),
+  getChatAccess: (projectId: string) => request<ChatAccess>(`/api/projects/${projectId}/access`),
+  setChatAccess: (projectId: string, access: ChatAccess) =>
+    request<ChatAccess>(`/api/projects/${projectId}/access`, { method: "PUT", body: JSON.stringify(access) }),
   addOpenAIAccount: (name: string, key: string) =>
     request<OpenAIAccounts>("/api/openai/accounts", { method: "POST", body: JSON.stringify({ name, key }) }),
   removeOpenAIAccount: (id: string) => request<OpenAIAccounts>(`/api/openai/accounts/${id}`, { method: "DELETE" }),

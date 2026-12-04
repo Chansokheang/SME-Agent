@@ -6,8 +6,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
 import { RowMenu } from "@/components/ui/kit";
-import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts } from "@/lib/api";
+import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
 import BotConnectors from "./BotConnectors";
+import ImageAccount from "./ImageAccount";
 import LookPicker from "./LookPicker";
 import McpServers from "./McpServers";
 import Skills from "./Skills";
@@ -87,6 +88,9 @@ export default function BotSettings({
   const from = edges.filter((e) => e.to === key);
   const to = edges.filter((e) => e.from === key);
   const onTeam = Boolean(prefs.canvas?.nodes[key]);
+  // The account it runs on, as its picker reports it: an OpenAI one shows OpenAI's models instead of Claude's.
+  const [account, setAccount] = useState("");
+  const onOpenAI = account.startsWith("openai:");
 
   const set = <K extends "models" | "turns" | "notes" | "tools" | "approval">(field: K, value: Prefs[K][string]) =>
     update((p) => ({ ...p, [field]: { ...p[field], [key]: value } }));
@@ -94,7 +98,7 @@ export default function BotSettings({
   return (
     <div>
       {agent.custom && onEdit && (
-        <Section title="Bot" description="Its name, what it does, and how it looks on the team.">
+        <Section title="Bot" description="Name, job and look.">
           <div className="flex items-center gap-3.5">
             <span
               className="grid size-[60px] shrink-0 place-items-center rounded-2xl transition-colors duration-200"
@@ -133,7 +137,7 @@ export default function BotSettings({
       )}
 
       {key === "05-deploy" && (
-        <Section title="Connectors" description="The accounts it puts your website online with. Connect each once: it's used on every run.">
+        <Section title="Connectors" description="Accounts it goes online with.">
           <BotConnectors projectId={projectId} projectName={projectName} />
         </Section>
       )}
@@ -141,8 +145,8 @@ export default function BotSettings({
       {agent.custom && (
         <Section
           title="GitHub repository"
-          description="A repository it works on, shared by this project's bots with the GitHub switch on. Connecting turns the switch on for this bot. Saving changes back always waits for your approval."
-          hint={(toolPrefs.github ?? false) ? "switch on" : "switch off"}
+          description="The repo it works on. Saved back on approval."
+          hint={(toolPrefs.github ?? false) ? "on" : "off"}
         >
           <RepoConnect
             projectId={projectId}
@@ -154,11 +158,7 @@ export default function BotSettings({
 
       <Section
         title="Services"
-        description={
-          key === "05-deploy"
-            ? "Other services it can reach over MCP. GitHub and Vercel aren't needed here: connect them under Connectors above."
-            : "Services it can reach while it works: pick a well-known one (Notion, Linear, Supabase, Stripe...), add your own by its MCP address or command, or paste a config. Set a service's token right here."
-        }
+        description={key === "05-deploy" ? "Other services over MCP." : "Services it can reach over MCP."}
         hint={`${(prefs.mcp[key] ?? []).filter((m) => m.enabled).length} on`}
       >
         <McpServers
@@ -170,7 +170,7 @@ export default function BotSettings({
         />
       </Section>
 
-      <Section title="Extra instructions" description="Added to its own instructions on every run. A brief idea is enough: Enhance writes it out.">
+      <Section title="Extra instructions" description="Added to every run.">
         <textarea
           value={notes}
           onChange={(e) => set("notes", e.target.value)}
@@ -182,12 +182,12 @@ export default function BotSettings({
         <Enhance projectId={projectId} bot={key} name={look.name} does={look.does} brief={notes} color={look.color} onUse={(text) => set("notes", text)} />
       </Section>
 
-      <Section title="Tools" description="What it may use. Some are needed for its job and stay on.">
+      <Section title="Tools" description="What it may use.">
         <ul className="divide-y divide-line rounded-lg border border-line">
           {tools.map((tool) => {
             const on = tool.required ? true : (toolPrefs[tool.id] ?? tool.on);
             return (
-              <li key={tool.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
+              <li key={tool.id} className="row-hover flex flex-wrap items-center gap-3 px-3 py-2.5">
                 <Tile icon={tool.icon} on={on} color={look.color} soft={look.soft} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{tool.name}</span>
@@ -205,6 +205,14 @@ export default function BotSettings({
                   disabled={tool.required}
                   onClick={() => set("tools", { ...toolPrefs, [tool.id]: !on })}
                 />
+                {tool.id === "images" && on && agent.custom && (
+                  <ImageAccount
+                    projectId={projectId}
+                    bot={key}
+                    value={prefs.imageAccounts?.[key] ?? ""}
+                    onChange={(id) => update((p) => ({ ...p, imageAccounts: { ...p.imageAccounts, [key]: id } }))}
+                  />
+                )}
               </li>
             );
           })}
@@ -214,7 +222,7 @@ export default function BotSettings({
 
       <Section
         title="Skills"
-        description="Know-how it follows on every run. Turn a default off, use the defaults again, or add your own SKILL.md."
+        description="Know-how it follows on every run."
         hint={`${(BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length + (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length} on`}
       >
         <Skills
@@ -227,7 +235,7 @@ export default function BotSettings({
       </Section>
 
 
-      <Section title="Helpers" description="Smaller bots that work under it on part of its job." hint={`${attached.length + builtIn.length} on this bot`}>
+      <Section title="Helpers" description="Smaller bots working under it." hint={`${attached.length + builtIn.length} on this bot`}>
         <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
           {builtIn.map((m) => (
             <li key={m.name} className="flex items-center gap-3 px-3 py-2.5">
@@ -269,11 +277,27 @@ export default function BotSettings({
         </ul>
       </Section>
 
-      <Section title="Account" description="The account it runs on. Each account runs one job at a time, so bots on different accounts can work side by side.">
-        <BotAccount projectId={projectId} bot={key} />
+      <Section title="Account" description="One job at a time per account.">
+        <BotAccount projectId={projectId} bot={key} onChosen={setAccount} />
       </Section>
 
-      <Section title="Model" description="The Claude model it runs on.">
+      {onOpenAI ? (
+        <Section title="Model" description="The OpenAI model.">
+          <OpenAIModels
+            value={prefs.openai?.[key] ?? ""}
+            color={look.color}
+            onChange={(id) =>
+              update((p) => {
+                const next = { ...(p.openai ?? {}) };
+                if (id) next[key] = id;
+                else delete next[key];
+                return { ...p, openai: next };
+              })
+            }
+          />
+        </Section>
+      ) : (
+      <Section title="Model" description="The Claude model.">
         <div className="grid grid-cols-3 gap-2">
           {MODELS.map((m) => (
             <button
@@ -292,8 +316,9 @@ export default function BotSettings({
           ))}
         </div>
       </Section>
+      )}
 
-      <Section title="Turns per run" description="How many steps it may take before it stops and reports back.">
+      <Section title="Turns per run" description="Steps before it reports back.">
         <div className="flex items-center gap-4">
         <input
           type="range"
@@ -311,7 +336,7 @@ export default function BotSettings({
         <p className="mt-1 text-[11px] text-faint">Usually {look.turns}</p>
       </Section>
 
-      <Section title="When its work is ready" description="Either way it reports to the Gagesite lead when it finishes.">
+      <Section title="When its work is ready" description="It reports to the lead either way.">
         <div role="radiogroup" aria-label="When its work is ready" className="divide-y divide-line overflow-hidden rounded-lg border border-line">
           {APPROVAL.map((a) => {
             const on = approval === a.id;
@@ -343,13 +368,13 @@ export default function BotSettings({
         </div>
       </Section>
 
-      <Section title="Wiring" description="Who hands it work, and who it hands work to. Draw or remove lines on the canvas, or remove them here." hint={agent.connected ? `step ${agent.wave}` : onTeam ? "not connected" : "not on the team"}>
+      <Section title="Wiring" description="Who it gets work from and hands to." hint={agent.connected ? `step ${agent.wave}` : onTeam ? "not connected" : "not on the team"}>
         {!onTeam ? (
-          <p className="text-xs text-muted-foreground">Add it to the team from Add bot, then connect it on the canvas.</p>
+          <p className="text-xs text-muted-foreground">Add it to the team, then wire it on the canvas.</p>
         ) : (
           <div className="space-y-2.5">
-            <ConnRow label="Gets work from" keys={from.map((e) => e.from)} who={who} onCut={(k) => onDisconnect(k, key)} empty="Nobody yet: drag from the lead's dot, or another bot's, to this bot." />
-            <ConnRow label="Hands work to" keys={to.map((e) => e.to)} who={who} onCut={(k) => onDisconnect(key, k)} empty="Nobody: the lead gets its report and you decide what's next." />
+            <ConnRow label="Gets work from" keys={from.map((e) => e.from)} who={who} onCut={(k) => onDisconnect(k, key)} empty="Nobody yet: draw a line on the canvas." />
+            <ConnRow label="Hands work to" keys={to.map((e) => e.to)} who={who} onCut={(k) => onDisconnect(key, k)} empty="Nobody: it reports to the lead." />
           </div>
         )}
       </Section>
@@ -379,6 +404,7 @@ export function BotActions({
       return {
         ...p,
         models: drop(p.models),
+        openai: drop(p.openai),
         turns: drop(p.turns),
         notes: drop(p.notes),
         tools: drop(p.tools),
@@ -460,7 +486,7 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
             <ArrowCounterClockwise size={12} /> Back to my idea
           </button>
         )}
-        {!ready && !busy && <span className="text-[11px] text-faint">Write a few words, then let Enhance turn them into instructions.</span>}
+        {!ready && !busy && <span className="text-[11px] text-faint">A few words is enough.</span>}
       </div>
       {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
       {draft && (
@@ -493,13 +519,119 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
   );
 }
 
+/** "GPT-6.2-Astra" reads "6.2 Astra" on a card, the way the Claude cards say "Opus". */
+function shortName(name: string) {
+  return name.replace(/^gpt[-\s]*/i, "").replace(/-/g, " ").trim() || name;
+}
+
+/** The first phrase of OpenAI's description, like the Claude cards' notes: "Most capable", "Fast". */
+function tagline(note: string) {
+  const head = note
+    .replace(/^our\s+/i, "")
+    .split(/,|\.|;|\s(?:for|that|with|and|which)\s/i)[0]
+    .replace(/\s+model$/i, "")
+    .trim();
+  return head ? head[0].toUpperCase() + head.slice(1) : note;
+}
+
+/**
+ * The OpenAI models Codex offers, for a bot on an OpenAI account: the newest three as cards, older
+ * ones in a list. Nothing picked: Codex's own default.
+ */
+function OpenAIModels({ value, color, onChange }: { value: string; color: string; onChange: (id: string) => void }) {
+  const [models, setModels] = useState<OpenAIModel[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .getOpenAIModels()
+      .then((r) => live && setModels(r.models))
+      .catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (error) return <p className="text-xs text-danger">Couldn&apos;t load OpenAI&apos;s models. {error}</p>;
+  if (!models) return <p className="text-xs text-muted-foreground">Loading models…</p>;
+  if (models.length === 0)
+    return (
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        It uses Codex&apos;s default model. The list of models appears here after Codex has run once on this computer.
+      </p>
+    );
+
+  const top = models.slice(0, 3);
+  const older = models.slice(3);
+  // A model Codex no longer lists still shows, so the choice isn't lost silently.
+  const unknown = value && !models.some((m) => m.id === value) ? value : "";
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-3 gap-2">
+        {top.map((m) => {
+          const on = value === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onChange(on ? "" : m.id)}
+              aria-pressed={on}
+              title={`${m.name}: ${m.note}`}
+              className="min-w-0 rounded-lg border px-3 py-2 text-left transition-[background-color,border-color,transform] duration-150 hover:bg-surface-2 active:scale-[0.98]"
+              style={on ? { borderColor: color, background: `${color}0d` } : { borderColor: "var(--color-line)" }}
+            >
+              <span className="block truncate text-sm font-semibold" style={{ color: on ? color : "var(--color-ink)" }}>
+                {shortName(m.name)}
+              </span>
+              <span className="block truncate text-[11px] text-muted-foreground">{tagline(m.note)}</span>
+            </button>
+          );
+        })}
+      </div>
+      {(older.length > 0 || unknown) && (
+        <select
+          value={older.some((m) => m.id === value) || unknown ? value : ""}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label="Older OpenAI models"
+          className="h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-sm outline-none focus:border-primary"
+        >
+          <option value="">Older models…</option>
+          {unknown && <option value={unknown}>{unknown} (no longer listed)</option>}
+          {older.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}: {m.note}
+            </option>
+          ))}
+        </select>
+      )}
+      <p className="text-[11px] text-faint">
+        {value ? "Click the chosen model again to go back to Codex's default." : "Nothing picked: it uses Codex's default model."}
+      </p>
+    </div>
+  );
+}
+
 /** Which account the bot runs on: the default, this computer's login, or one of the saved accounts. */
-export function BotAccount({ projectId, bot }: { projectId: string; bot: string }) {
+export function BotAccount({
+  projectId,
+  bot,
+  onChosen,
+}: {
+  projectId: string;
+  bot: string;
+  /** The account it runs on now ("" = the default; "openai:..." = OpenAI with Codex). */
+  onChosen?: (account: string) => void;
+}) {
   const [claude, setClaude] = useState<ClaudeAccounts | null>(null);
   const [openai, setOpenai] = useState<OpenAIAccounts | null>(null);
   const [chosen, setChosen] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onChosen?.(chosen);
+  }, [chosen, onChosen]);
 
   useEffect(() => {
     let live = true;
@@ -530,6 +662,8 @@ export function BotAccount({ projectId, bot }: { projectId: string; bot: string 
     setError(null);
     try {
       await api.setBotAccount(projectId, bot, value || null);
+      // The team view redraws the bot's card (Claude or OpenAI).
+      window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
     } catch (e) {
       setChosen(previous);
       setError((e as Error).message);
@@ -575,8 +709,7 @@ export function BotAccount({ projectId, bot }: { projectId: string; bot: string 
       </div>
       {chosen.startsWith("openai:") && (
         <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-          Runs on OpenAI with Codex. Its earlier Claude conversation carries on as a recap, and the model choice below
-          applies to Claude only.
+          Runs on OpenAI with Codex. Its earlier Claude conversation carries on as a recap.
         </p>
       )}
       <p className="mt-1.5 text-[11px] text-faint">
@@ -601,7 +734,7 @@ function ConnRow({ label, keys, who, onCut, empty }: { label: string; keys: stri
             const w = who(k);
             return (
               <span key={k} className="inline-flex h-7 items-center gap-1.5 rounded-md border pl-2 pr-1 text-xs font-medium" style={{ borderColor: `${w.color}55`, color: w.color, background: `${w.color}0f` }}>
-                {k === LEAD ? "Gagesite lead" : w.name}
+                {k === LEAD ? "Stackee lead" : w.name}
                 <button type="button" onClick={() => onCut(k)} aria-label={`Disconnect ${w.name}`} className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-surface hover:text-danger">
                   <X size={11} weight="bold" />
                 </button>
@@ -634,7 +767,7 @@ function Tile({ icon: Mark, on, color, soft }: { icon: Icon; on: boolean; color:
 
 function Section({ title, description, hint, children }: { title: string; description?: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-4 border-b border-line py-7 md:grid-cols-[260px_minmax(0,1fr)] md:gap-10">
+    <section className="grid gap-3 border-b border-line py-6 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
       <div>
         <div className="flex min-h-6 flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-ink">{title}</h3>

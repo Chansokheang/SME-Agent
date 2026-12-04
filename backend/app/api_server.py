@@ -1,16 +1,16 @@
 """Stage 5, "UI + dedicated API": the API service on a server the owner controls, in Docker.
 
 Only the API goes there. The API uses the database the owner connected in Stage 2. After that,
-every change Gagesite makes to the API is put online by itself (when the owner leaves "update
-automatically" on): Gagesite compares the code with what is online and runs the same steps again.
+every change Stackee makes to the API is put online by itself (when the owner leaves "update
+automatically" on): Stackee compares the code with what is online and runs the same steps again.
 
 Targets:
-- this_pc: Docker on the computer running Gagesite, to try it. The API answers on
+- this_pc: Docker on the computer running Stackee, to try it. The API answers on
   http://localhost:<port> only (not the local network).
-- ssh: the owner's own server, reached with Gagesite's own SSH key. The API listens on the server
+- ssh: the owner's own server, reached with Stackee's own SSH key. The API listens on the server
   itself only (127.0.0.1:<port>); a Cloudflare quick tunnel next to it gives it a public HTTPS
   address with no open ports and no account. The tunnel is never restarted by an update, so the
-  address stays the same; when the server restarts, the address changes and Gagesite notices
+  address stays the same; when the server restarts, the address changes and Stackee notices
   (watch_tunnels), saves the new one and points the live website at it.
 
 Secrets (the database address, the token-signing secret): on this computer they travel only
@@ -128,7 +128,7 @@ def compose_file(project_id: str, port: int, target: str) -> str:
     if target == "this_pc":
         # Values come from the docker command's environment (never written here). Reachable from
         # this computer only; host.docker.internal reaches a database running on it.
-        return f"""# Made by Gagesite: your API, running in Docker.
+        return f"""# Made by Stackee: your API, running in Docker.
 name: {name}
 services:
   api:
@@ -151,7 +151,7 @@ services:
     # The tunnel uses HTTP/2 over TCP 443: many networks block QUIC (UDP), its default.
     # The build uses the server's own network: on some servers Docker's default network can't look
     # up addresses (it inherits a DNS server only the host reaches), so installing packages fails.
-    return f"""# Made by Gagesite: your API, running in Docker, online through a Cloudflare tunnel.
+    return f"""# Made by Stackee: your API, running in Docker, online through a Cloudflare tunnel.
 name: {name}
 services:
   api:
@@ -280,12 +280,12 @@ class OwnServer:
         folder = shlex.quote(self.folder)
         code, output = self.server.run(f"cat > {folder}/compose.yml", stdin=compose)
         if code != 0:
-            raise SshError(f"Gagesite couldn't write to ~/{self.folder} on your server: {output.strip()[-300:]}")
+            raise SshError(f"Stackee couldn't write to ~/{self.folder} on your server: {output.strip()[-300:]}")
         # Only the owner's user can read it; single quotes keep values exactly as they are.
         lines = "".join(f"{key}='{value}'\n" for key, value in env.items())
         code, output = self.server.run(f"umask 077 && cat > {folder}/.env && chmod 600 {folder}/.env", stdin=lines)
         if code != 0:
-            raise SshError("Gagesite couldn't save your API's settings on your server.")
+            raise SshError("Stackee couldn't save your API's settings on your server.")
 
     def compose(self, *args: str, timeout: int = 900, extra_env: dict[str, str] | None = None) -> tuple[int, str]:
         command = f"cd {shlex.quote(self.folder)} && docker compose -f compose.yml " + " ".join(map(shlex.quote, args))
@@ -462,7 +462,7 @@ class Job:
         self.step("build", "running", "The first time takes a few minutes")
         code, output = where.compose("build", "api")
         if code != 0:
-            self.fail("build", "Your API couldn't be built. Ask Gagesite to look at it.", output)
+            self.fail("build", "Your API couldn't be built. Ask Stackee to look at it.", output)
         self.step("build", "done")
 
         # Missing tables in the Stage 2 database, created from inside the new image.
@@ -473,21 +473,21 @@ class Job:
             low = output.lower()
             if "data loss" in low or "will be lost" in low:
                 self.fail("database", "Your database already has tables that differ from your API's, and changing them "
-                                      "would delete data. Nothing was changed. Ask Gagesite how to bring them together.",
+                                      "would delete data. Nothing was changed. Ask Stackee how to bring them together.",
                           output)
             if any(k in low for k in ("could not connect", "connection refused", "timeout", "p1001", "can't reach")):
                 self.fail("database", "Your database couldn't be reached from your API. Check it's running, then try "
                                       "again.", output)
             if "password authentication" in low or "p1000" in low:
                 self.fail("database", "Your database refused the password. Connect it again in Stage 2.", output)
-            self.fail("database", "Your API's tables couldn't be created. Ask Gagesite to look at it.", output)
+            self.fail("database", "Your API's tables couldn't be created. Ask Stackee to look at it.", output)
         self.step("database", "done", "Tables ready")
 
         # The first login, created by the API's own production script only when it's missing (so an
         # update never changes it, and a password changed by the owner stays changed).
         script = account_script(self.project_id)
         if not script:
-            self.step("account", "skipped", "Gagesite hasn't written the script that makes it yet")
+            self.step("account", "skipped", "Stackee hasn't written the script that makes it yet")
         else:
             self.step("account", "running")
             login = owner_login(self.project_id)
@@ -498,7 +498,7 @@ class Job:
             code, output = where.compose("run", "--rm", "--no-deps", "-T", *owner, "api", *command, timeout=300,
                                          extra_env={"OWNER_PASSWORD": login["password"]})
             if code != 0:
-                self.fail("account", "Your first login couldn't be created. Ask Gagesite to look at it.", output)
+                self.fail("account", "Your first login couldn't be created. Ask Stackee to look at it.", output)
             self.save(first_account_email=login["email"])
             self.step("account", "done", login["email"])
 
@@ -509,7 +509,7 @@ class Job:
             if "port is already allocated" in output or "address already in use" in output.lower():
                 self.fail("start", f"Port {port} is already used by something else. Pick another port, then try "
                                    "again.", output)
-            self.fail("start", "Your API couldn't be started. Ask Gagesite to look at it.", output)
+            self.fail("start", "Your API couldn't be started. Ask Stackee to look at it.", output)
         self.step("start", "done")
 
         if target == "ssh":
@@ -524,7 +524,7 @@ class Job:
         self.step("check", "running", url)
         if not answers(url + "/health", tries=45):
             _, logs = where.compose("logs", "--tail", "80", "api", timeout=60)
-            self.fail("check", "Your API started but doesn't answer. Ask Gagesite to look at it.", logs)
+            self.fail("check", "Your API started but doesn't answer. Ask Stackee to look at it.", logs)
         self.step("check", "done", url)
         self.save(url=url, files_hash=code_hash(files), live_at=utcnow())
 
@@ -545,7 +545,7 @@ class Job:
 
 
 def ensure_ssh_key(project_id: str) -> str:
-    """Gagesite's own SSH key for this project's server (made once): returns the public half, which
+    """Stackee's own SSH key for this project's server (made once): returns the public half, which
     the owner adds to the server's ~/.ssh/authorized_keys. The private half stays encrypted here."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -604,7 +604,7 @@ def needs_update(project_id: str, row: ApiServer | None) -> bool:
 
 
 def after_change(project_id: str) -> bool:
-    """After Gagesite finished changing the project: when the API is on a server, set to update by
+    """After Stackee finished changing the project: when the API is on a server, set to update by
     itself and its code differs from what is online, put the new version there."""
     try:
         with Session(engine) as session:
@@ -655,7 +655,7 @@ def check_tunnel(project_id: str) -> None:
 
 
 def watch_tunnels(every: int = 300) -> None:
-    """Runs for as long as Gagesite does: every few minutes, checks each API on an owner's server."""
+    """Runs for as long as Stackee does: every few minutes, checks each API on an owner's server."""
 
     def loop() -> None:
         while True:
@@ -678,7 +678,7 @@ def view(project_id: str) -> dict:
         connection = session.get(DatabaseConnection, project_id)
     running = is_running(project_id)
     status = row.status if row else "idle"
-    if status == "running" and not running:  # Gagesite restarted mid-way
+    if status == "running" and not running:  # Stackee restarted mid-way
         status = "failed"
     target = row.target if row else "this_pc"
     shown = row and status in ("live", "running", "failed")
@@ -698,7 +698,7 @@ def view(project_id: str) -> dict:
         "website_live": website_live(project_id),
         "steps": json.loads(row.steps) if row else [],
         "error": row.error if row and status == "failed" else (
-            "Gagesite was restarted while this was running. Try again." if row and row.status == "running" and not running
+            "Stackee was restarted while this was running. Try again." if row and row.status == "running" and not running
             else None),
         "log": row.log if row and status == "failed" else None,
         "reason": row.reason if row else None,

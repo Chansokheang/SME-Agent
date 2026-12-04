@@ -1,6 +1,6 @@
 """Reads a website the owner links in the Stage 1 chat (their current site, or one they like).
 
-The stage AI has no web access, so Gagesite opens the link itself: a headless browser renders the
+The stage AI has no web access, so Stackee opens the link itself: a headless browser renders the
 page (JavaScript apps included), saves a screenshot, and writes a plain-text copy of what is on it
 (title, menu, headings, buttons, tables, forms and text) plus the same for a few pages from its
 menu. Both land in docs/01-sources/ next to the owner's documents, where the AI reads them.
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-USER_AGENT = "Mozilla/5.0 (compatible; Gagesite/0.1; website builder prototype)"
+USER_AGENT = "Mozilla/5.0 (compatible; Stackee/0.1; website builder prototype)"
 URL_PATTERN = re.compile(r"https?://[^\s<>\"'()]+", re.IGNORECASE)
 MAX_LINKS_PER_MESSAGE = 2
 EXTRA_PAGES = 4  # pages from the site's own menu, read as text only
@@ -73,7 +73,7 @@ def check_public(url: str) -> str:
     for info in infos:
         address = ipaddress.ip_address(info[4][0])
         if not address.is_global:
-            raise LinkError("That address points to a private or local network, which Gagesite doesn't open.")
+            raise LinkError("That address points to a private or local network, which Stackee doesn't open.")
     return urllib.parse.urlunparse(parsed._replace(fragment=""))
 
 
@@ -311,7 +311,7 @@ def save(folder: Path, result: LinkResult, asked_url: str) -> dict:
     read_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     note = (
         f"# Website: {result.title or asked_url}\n\n"
-        f"Gagesite opened {asked_url} on {read_at} and copied what it shows, so you can use it for the plan.\n"
+        f"Stackee opened {asked_url} on {read_at} and copied what it shows, so you can use it for the plan.\n"
         + ("" if result.rendered else "Only the raw page could be fetched (no JavaScript), so parts may be missing.\n")
         + (f"A screenshot of the first screen is in `{name}.jpg`" if result.screenshot else "")
         + ("; going down the page: " + ", ".join(f"`{name}-screen-{n}.jpg`" for n in range(2, len(result.more_screens) + 2))

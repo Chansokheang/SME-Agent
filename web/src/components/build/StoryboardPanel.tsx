@@ -70,7 +70,7 @@ export default function StoryboardPanel({
             {running
               ? chosen
                 ? `Storyboarding your page in "${chosen.name}"...`
-                : "Gagesite is preparing a few different looks..."
+                : "Stackee is preparing a few different looks..."
               : "No storyboard yet"}
           </h3>
           <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">

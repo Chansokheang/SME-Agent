@@ -183,7 +183,7 @@ def info(project_id: str) -> dict | None:
         state = "paused"  # the platform restarted mid-build
     message = job.message if job else saved.get("message", "")
     if not job and saved.get("state") == "running":
-        message = "Gagesite was restarted during the build. Press Resume to carry on where it stopped."
+        message = "Stackee was restarted during the build. Press Resume to carry on where it stopped."
     tasks = [{
         "id": t.get("id"), "title": t.get("title", ""), "kind": t.get("kind", "page"), "pages": t.get("pages", []),
         "status": t.get("status", "todo"), "attempts": t.get("attempts", 0), "acceptance": t.get("acceptance", []),
@@ -267,6 +267,7 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
         stage = landing_stage(stage)
     with Session(engine) as session:
         stage = bot_skills.apply(stage, session.get(Project, job.project_id))
+        stage = lead.with_openai_model(session.get(Project, job.project_id), STAGE, stage)
         # The MCP servers the owner connected to the Build team, for each of its agents.
         stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, job.project_id), job.project_id, STAGE)
     prompt += mcp_note
@@ -415,7 +416,7 @@ async def run_job(job: Job) -> None:
                 names = ", ".join(t.get("title", t["id"]) for t in blocked) or "some tasks"
                 remember(job, board, "blocked",
                          f"Stuck on {names}: fixing failed {MAX_ATTEMPTS} times. Read the problems on the task, "
-                         "then press Try again, or tell Gagesite what to change.")
+                         "then press Try again, or tell Stackee what to change.")
                 return
             if two_lanes(pid, board):
                 await run_lanes(job, board)
@@ -480,7 +481,7 @@ def friendly(error: str) -> str:
     if "max_turns" in text or "maximum number of turns" in text:
         return "A step took longer than allowed. Press Resume to carry on."
     if "usage limit" in text or "rate limit" in text or "overloaded" in text:
-        return "Gagesite is busy right now. Press Resume in a few minutes."
+        return "Stackee is busy right now. Press Resume in a few minutes."
     return "A step stopped before finishing. Press Resume to carry on."
 
 
@@ -502,7 +503,7 @@ async def work_on(job: Job, board: dict, task: dict, lane: str = "") -> None:
                 bug["dev_note"] = str(answer.get("note", ""))[:500]
         set_status(task, "built")
         save_board(pid, board)
-        asyncio.create_task(job.after_dev(pid, f"Gagesite: {task.get('title', task['id'])}"))
+        asyncio.create_task(job.after_dev(pid, f"Stackee: {task.get('title', task['id'])}"))
         if job.pause_requested:
             return
 

@@ -6,7 +6,7 @@
 *.key
 .claude/settings.local.json
 
-# ---- Gagesite's own data: database, encryption key, saved research, API server keys ----
+# ---- Stackee's own data: database, encryption key, saved research, API server keys ----
 /data/
 *.db
 *.db-journal

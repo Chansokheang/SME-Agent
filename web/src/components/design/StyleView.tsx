@@ -822,7 +822,7 @@ function ChangeBox({
             exit={{ opacity: 0 }}
             className="mt-2 text-xs text-accent-foreground"
           >
-            Sent. Gagesite updates this component and every page that uses it.
+            Sent. Stackee updates this component and every page that uses it.
           </motion.p>
         )}
       </AnimatePresence>
@@ -847,7 +847,7 @@ function LibraryMissing({
         <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-primary shadow-sm">
           {running ? <CircleNotch size={26} className="animate-spin" /> : <Stack size={26} weight="duotone" />}
         </span>
-        <p className="mt-4 font-display text-lg font-bold">{running ? "Gagesite is working..." : "Your component library"}</p>
+        <p className="mt-4 font-display text-lg font-bold">{running ? "Stackee is working..." : "Your component library"}</p>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
           Every button, form, card and section your site uses, in one place. Change one and it changes on every page.
         </p>

@@ -1210,6 +1210,8 @@ def main() -> None:
         payload = json.load(sys.stdin)
     except json.JSONDecodeError:
         payload = {}
+    if os.environ.get("GAGESITE_READ_ONLY") == "1":
+        sys.exit(0)  # the owner set the chat to read only: no files were meant to change, so nothing to check
     # Claude may be continuing because of this hook already. Give it a few rounds to fix
     # everything (fixing one problem often reveals the next), but never loop forever.
     rounds_file = ROOT / ".claude" / "hooks" / ".stop-rounds"

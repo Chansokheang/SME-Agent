@@ -10,7 +10,7 @@ const TAG_LABEL: Record<PhotoTag, string> = {
   menu: "Menu / products",
   about: "About us",
   gallery: "Gallery",
-  other: "Gagesite decides",
+  other: "Stackee decides",
 };
 
 /** What the owner gave Stage 3 at the start, read-only, so they can check it while choosing. */
@@ -22,12 +22,12 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        What you gave Gagesite before it designed. Every style follows it.
-        {nothing && " You left everything empty, so Gagesite chose the look itself."}
+        What you gave Stackee before it designed. Every style follows it.
+        {nothing && " You left everything empty, so Stackee chose the look itself."}
       </p>
 
       <div className="grid gap-3 @2xl:grid-cols-2">
-        <Row icon={Palette} title="Colours" empty="None: Gagesite picked a palette">
+        <Row icon={Palette} title="Colours" empty="None: Stackee picked a palette">
           {kit.colors.length > 0 && (
             <div className="flex flex-wrap gap-3">
               {kit.colors.map((color) => (
@@ -39,7 +39,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
             </div>
           )}
         </Row>
-        <Row icon={ImageIcon} title="Logo" empty="None: Gagesite uses a wordmark of your name">
+        <Row icon={ImageIcon} title="Logo" empty="None: Stackee uses a wordmark of your name">
           {kit.logo && (
             <img
               src={api.previewUrl(projectId, `brand/${kit.logo}`)}
@@ -57,7 +57,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
         {kit.avoid && <p className="whitespace-pre-wrap text-sm leading-relaxed">{kit.avoid}</p>}
       </Row>
 
-      <Row icon={Images} title="Photos" empty="None: Gagesite uses openly licensed photos and labelled placeholders">
+      <Row icon={Images} title="Photos" empty="None: Stackee uses openly licensed photos and labelled placeholders">
         {kit.photos.length > 0 && (
           <ul className="grid grid-cols-3 gap-2 @2xl:grid-cols-5">
             {kit.photos.map((photo) => (
@@ -96,7 +96,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
 
       <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
         <ChatCircleText size={15} className="mt-px shrink-0 text-primary" />
-        To change any of this, tell Gagesite in the chat, for example &ldquo;use #1f3a5f as the main colour&rdquo; or
+        To change any of this, tell Stackee in the chat, for example &ldquo;use #1f3a5f as the main colour&rdquo; or
         &ldquo;avoid dark backgrounds&rdquo;.
       </p>
     </div>

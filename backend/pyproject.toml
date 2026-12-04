@@ -1,7 +1,7 @@
 [project]
 name = "sme-builder-backend"
 version = "0.1.0"
-description = "Stage pipeline runner for Gagesite (drives `claude -p`)."
+description = "Stage pipeline runner for Stackee (drives `claude -p`)."
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

@@ -25,7 +25,7 @@ const COPY: Record<Variant, { title: [string, string]; body: string; sign: strin
 };
 
 /**
- * The page shown when something breaks or isn't there: the Gagesite shop window with a sign on
+ * The page shown when something breaks or isn't there: the Stackee shop window with a sign on
  * its door, a plain-words headline and a way back. Motion is a short entrance and a swinging
  * sign, and stops for anyone who asked for reduced motion.
  */
@@ -72,7 +72,7 @@ export default function ErrorScene({
       <header className="mx-auto flex w-full max-w-6xl items-center px-6 pt-7 md:px-10">
         <Link href="/" className="inline-flex items-center gap-2.5 rounded-full border border-line/80 bg-surface/70 py-1.5 pl-1.5 pr-4 backdrop-blur transition hover:border-line-strong">
           <Logo size={26} />
-          <span className="font-display text-[15px] font-bold tracking-tight">Gagesite</span>
+          <span className="font-display text-[15px] font-bold tracking-tight">Stackee</span>
         </Link>
       </header>
 
@@ -156,7 +156,7 @@ function Details({ text }: { text: string }) {
   );
 }
 
-/** The Gagesite mark drawn large: a shop in a browser window, its door shut behind a hanging sign. */
+/** The Stackee mark drawn large: a shop in a browser window, its door shut behind a hanging sign. */
 function Shopfront({ sign }: { sign: string }) {
   return (
     <svg viewBox="0 0 400 380" className="h-auto w-full drop-shadow-[0_40px_50px_rgba(34,102,212,0.22)]" role="img" aria-label={`A shop window with a "${sign}" sign on its door`}>

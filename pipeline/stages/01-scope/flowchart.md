@@ -1,6 +1,6 @@
 # Stage 1: the website's workflow flowchart
 
-You are a business analyst. The owner and Gagesite have finished gathering the
+You are a business analyst. The owner and Stackee have finished gathering the
 requirements for a small-business website; they are in `docs/01-scope.json` (and its
 plain summary `docs/01-scope.md`). Your job is to analyse them and draw the WHOLE
 website as one workflow flowchart that the owner can check at a glance: from the moment

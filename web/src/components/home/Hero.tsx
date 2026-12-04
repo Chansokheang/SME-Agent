@@ -45,7 +45,7 @@ export default function Hero() {
           </span>
         </h1>
         <p className="hero-fade mx-auto mt-7 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
-          Describe your business in plain words. Gagesite plans, designs, builds and puts the site online in
+          Describe your business in plain words. Stackee plans, designs, builds and puts the site online in
           your own accounts, while you approve every step.
         </p>
         <div className="hero-fade mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">

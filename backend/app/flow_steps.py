@@ -2,7 +2,7 @@
 
 Flow (flow.google.com, late 2026) is an AI assistant per project: a prompt box ("What do you
 want to create?"), a Start generation button, and per-project Agent settings (confirm before
-generating, the video shape, how many clips, the video model). Each Gagesite video gets its own
+generating, the video shape, how many clips, the video model). Each Stackee video gets its own
 new Flow project, set to: the clip's shape, one clip, and no extra confirmation (the owner
 already confirmed by pressing "Make with Google Flow"). Other Flow projects keep their settings.
 

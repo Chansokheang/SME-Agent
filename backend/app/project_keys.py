@@ -4,7 +4,7 @@ Values are encrypted in the project's Deployment row (`encrypted_settings`, the 
 uses for the live website's settings), so a key entered once works in the preview and online.
 The AI never sees a value: the workspace gets only `docs/keys.json` with names, what each is for
 and whether it is set. The running website gets the values through its environment, from
-processes Gagesite starts itself (the preview and the live site), never from the AI's own runs.
+processes Stackee starts itself (the preview and the live site), never from the AI's own runs.
 """
 
 import json
@@ -19,7 +19,7 @@ KEYS_JSON = "docs/keys.json"
 SCOPE_JSON = "docs/01-scope.json"
 DEPLOY_JSON = "docs/05-deploy.json"
 NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
-# Set by Gagesite itself; the owner never enters these.
+# Set by Stackee itself; the owner never enters these.
 RESERVED = {"DATABASE_URL", "AUTH_SECRET", "NEXTAUTH_SECRET", "AUTH_TRUST_HOST", "AUTH_URL", "NEXTAUTH_URL",
             "NODE_ENV", "VERCEL", "VERCEL_URL", "VERCEL_ENV", "NEXT_RUNTIME", "NEXT_DIST_DIR", "PORT",
             "API_URL", "NEXT_PUBLIC_API_URL", "SERVICE_JWT_SECRET", "ALLOWED_ORIGINS", "PATH"}
@@ -131,7 +131,7 @@ FIRST_LOGIN = "__first_login__"  # the live site's first account, kept with the 
 
 
 def first_login(project_id: str) -> dict | None:
-    """{"email", "name", "password"} of the first account Gagesite made on the live site, or None."""
+    """{"email", "name", "password"} of the first account Stackee made on the live site, or None."""
     data = saved_values(project_id).get(FIRST_LOGIN)
     return data if isinstance(data, dict) and data.get("email") else None
 
@@ -169,7 +169,7 @@ _CHECKS: dict[str, tuple[float, str | None]] = {}
 
 
 def service_problems(project_id: str) -> dict[str, str]:
-    """{setting name: what is wrong, in plain words} for settings Gagesite can test (cached 5 min)."""
+    """{setting name: what is wrong, in plain words} for settings Stackee can test (cached 5 min)."""
     import hashlib, time, urllib.error, urllib.request
     saved = saved_values(project_id)
     names = {k["name"] for k in declared(project_id)}
@@ -203,7 +203,7 @@ def service_problems(project_id: str) -> dict[str, str]:
                     "from Project Settings > API Keys." if status in (401, 403) else
                     f"Supabase storage answered with an error ({status}). Check the key and the project address.")
             except Exception:
-                problem = "Gagesite couldn't reach your Supabase project. Check the address (https://xxxx.supabase.co)."
+                problem = "Stackee couldn't reach your Supabase project. Check the address (https://xxxx.supabase.co)."
             _CHECKS[cache_key] = (time.time(), problem)
         if problem:
             problems["SUPABASE_SERVICE_ROLE_KEY"] = problem
@@ -253,7 +253,7 @@ def supabase_project_url(project_id: str) -> str | None:
 
 
 def fill_from_connections(project_id: str) -> None:
-    """Settings Gagesite already knows from the owner's connections, so they aren't asked twice:
+    """Settings Stackee already knows from the owner's connections, so they aren't asked twice:
     SUPABASE_URL from the Supabase database connected in Database Design. Only fills an empty one."""
     names = {k["name"] for k in declared(project_id)}
     if "SUPABASE_URL" in names and not saved_values(project_id).get("SUPABASE_URL"):
@@ -282,7 +282,7 @@ def write_manifest(project_id: str) -> None:
     keys = [{k: v for k, v in key.items() if k != "hint"} for key in overview(project_id)]
     path = workspace.workspace_path(project_id) / KEYS_JSON
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"version": 1, "note": "Managed by Gagesite. Values are never in the workspace.",
+    path.write_text(json.dumps({"version": 1, "note": "Managed by Stackee. Values are never in the workspace.",
                                 "keys": keys, "suggested": suggestions(project_id)},
                                indent=2, ensure_ascii=False), encoding="utf-8")
 

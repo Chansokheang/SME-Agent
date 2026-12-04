@@ -1,0 +1,108 @@
+"use client";
+
+import { WarningCircle } from "@phosphor-icons/react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api, type OpenAIAccount } from "@/lib/api";
+
+/**
+ * Under a bot's "Generate images" switch: how it makes images, and why it can't when it can't. Mirrors
+ * backend image_tool.choose: an API key picked here; else, for a bot running on an OpenAI account, Codex's
+ * own image tool on that account (a ChatGPT plan's allowance); else the first API key saved.
+ */
+export default function ImageAccount({
+  projectId,
+  bot,
+  value,
+  onChange,
+}: {
+  projectId: string;
+  bot: string;
+  /** "openai:<id>", or "" to let Stackee choose. */
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [accounts, setAccounts] = useState<OpenAIAccount[] | null>(null);
+  const [runsOn, setRunsOn] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      Promise.all([api.getOpenAIAccounts().catch(() => null), api.getBotAccounts(projectId).catch(() => null)]).then(([o, b]) => {
+        if (!live) return;
+        setAccounts(o?.accounts ?? []);
+        setRunsOn(b?.accounts[bot] ?? "");
+      });
+    load();
+    // The bot's own account changed in these settings: it may be the one that pays for images.
+    const heard = (e: MessageEvent) => e.origin === window.location.origin && e.data?.type === "gagesite:stage-changed" && load();
+    window.addEventListener("message", heard);
+    return () => {
+      live = false;
+      window.removeEventListener("message", heard);
+    };
+  }, [projectId, bot]);
+
+  if (!accounts) return <div className="ml-11 basis-full text-xs text-faint">Loading OpenAI accounts…</div>;
+
+  const keys = accounts.filter((a) => a.kind === "api_key");
+  const byId = (id: string) => accounts.find((a) => `openai:${a.id}` === id);
+  const picked = value ? byId(value) : undefined;
+  const own = byId(runsOn);
+  // A bot running on OpenAI makes images with Codex's own tool, on that account.
+  const codex = runsOn.startsWith("openai:") ? (own?.name ?? "this computer's Codex login") : null;
+  const auto = keys[0];
+  let using: OpenAIAccount | undefined;
+  let problem: string | null = null;
+  if (value) {
+    if (!picked) problem = "The account picked for images was removed. Pick another one.";
+    else if (picked.kind !== "api_key") problem = `"${picked.name}" is a ChatGPT sign-in, which can't make images through OpenAI's API. Pick an API key.`;
+    else using = picked;
+  } else if (!codex && auto) using = auto;
+  else if (!codex)
+    problem = "This bot runs on Claude, which can't make images itself, and no OpenAI API key is saved. Run it on your ChatGPT/Codex sign-in (Account, below) to use your ChatGPT plan, or add an API key.";
+
+  return (
+    <div className="ml-11 basis-full space-y-1.5">
+      {keys.length > 0 && (
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label="OpenAI account for images"
+          className="h-8 w-full rounded-lg border border-line bg-surface px-2 text-[13px] outline-none focus:border-primary"
+        >
+          <option value="">{codex ? "Codex's own image tool (on the account it runs on)" : `Automatic${auto ? ` (${auto.name})` : ""}`}</option>
+          {value && !picked && <option value={value}>Removed account</option>}
+          {picked && picked.kind !== "api_key" && <option value={value}>{picked.name} (ChatGPT sign-in)</option>}
+          {keys.map((a) => (
+            <option key={a.id} value={`openai:${a.id}`}>
+              {a.name} (API key …{a.hint})
+            </option>
+          ))}
+        </select>
+      )}
+      {problem ? null : !value && codex ? (
+        <p className="text-[11px] text-faint">
+          Images use Codex&apos;s own image tool on {codex}: with a ChatGPT sign-in they count against your ChatGPT plan&apos;s
+          limits, with an API key they are billed to it. They are saved in the bot&apos;s folder and show in its work.
+        </p>
+      ) : null}
+      {problem ? (
+        <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2.5 py-2 text-xs leading-snug text-amber-900">
+          <WarningCircle size={14} weight="fill" className="mt-px shrink-0" />
+          <span>
+            {problem} It can&apos;t make images until then.{" "}
+            <Link href="/settings" className="font-medium underline">
+              Add a key in Settings
+            </Link>
+          </span>
+        </p>
+      ) : using ? (
+        <p className="text-[11px] text-faint">
+          Images use {using.name} (key …{using.hint}) with OpenAI&apos;s image model, billed to that account. They are saved in the
+          bot&apos;s folder and show in its work.
+        </p>
+      ) : null}
+    </div>
+  );
+}

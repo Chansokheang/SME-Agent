@@ -3,7 +3,7 @@
 //
 // Stitch's tools answer with download links, not the files; UI Design can't browse, so this
 // fetches one link into docs/03-design/stitch/<name>.html (or .png/.jpg/.webp for an image).
-// Only Google's own hosts are allowed. Stitch's key (STITCH_API_KEY, set by Gagesite for the run)
+// Only Google's own hosts are allowed. Stitch's key (STITCH_API_KEY, set by Stackee for the run)
 // is sent only to googleapis.com and is never printed.
 const fs = require("fs");
 const path = require("path");
@@ -30,7 +30,7 @@ async function main() {
   if (url.protocol !== "https:" || !GOOGLE.test(url.hostname)) fail("Only Stitch's own download links (Google hosts) can be saved.");
   const name = rawName.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "screen";
 
-  const headers = { "User-Agent": "Gagesite/0.1 (website builder)" };
+  const headers = { "User-Agent": "Stackee/0.1 (website builder)" };
   if (/(^|\.)googleapis\.com$/i.test(url.hostname) && process.env.STITCH_API_KEY) {
     headers["X-Goog-Api-Key"] = process.env.STITCH_API_KEY;
   }

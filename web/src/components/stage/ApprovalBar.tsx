@@ -34,7 +34,7 @@ export default function ApprovalBar({
   /** Replaces the default status text (a stage that knows exactly what is still required). */
   message?: React.ReactNode;
 }) {
-  // Inside the team view the Gagesite lead asks for approval, so the step only says where it stands.
+  // Inside the team view the Stackee lead asks for approval, so the step only says where it stands.
   const embedded = useSearchParams().get("embed") === "1";
   if (approved) {
     return (
@@ -67,7 +67,7 @@ export default function ApprovalBar({
       <p className="text-sm text-muted-foreground">
         {embedded && ready ? (
           <>
-            <span className="font-semibold text-ink">Ready.</span> It reported to the Gagesite lead, who asks for your approval.
+            <span className="font-semibold text-ink">Ready.</span> It reported to the Stackee lead, who asks for your approval.
           </>
         ) : message ? (
           message
