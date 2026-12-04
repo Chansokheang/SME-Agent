@@ -960,10 +960,12 @@ The recent conversation in your chat:
 {lean}
 
 Answer with JSON only:
-{{"note": "<to the owner: 1 to 3 short, plain sentences on what {name} made and anything worth a look before approving. No markdown, no lists.>",
+{{"note": "<to the owner: 1 to 3 short, plain sentences on what {name} made and anything worth a look before approving. No markdown, no lists. Don't repeat button names from the report (like \"Approve design\"): the owner approves right here in the chat.>",
   "open": "<every question the report says the bot still needs answered before its work is really finished, short and numbered, one per line. Empty when there are none.>",
   "answer": "<your answers to the open questions you can settle yourself, numbered like them, complete enough for the bot to finish with: options, defaults, wording, layout, structure and small trade-offs (pick the sensible choice), anything the owner's words, the plan or the conversation above already answer, and anything Stackee already gave the bot (a web page Stackee opened for it, with its screenshots, is something it can look at itself). Empty when you can settle none.>",
-  "questions": "<only the open questions only the owner can answer, short and numbered, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Empty otherwise.>"}}"""
+  "questions": "<only the open questions only the owner can answer, short and numbered like the open ones, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Empty otherwise.>"}}
+
+Each open question goes in "answer" or in "questions", never both: if you ask the owner, don't also answer it."""
 
 # The chat shows the plan's features as a card under the lead's note about the Scope analyst's work.
 SCOPE_CARD = ("Right under your note, the chat shows the plan's feature list as a card. Don't list or describe the "
@@ -971,6 +973,17 @@ SCOPE_CARD = ("Right under your note, the chat shows the plan's feature list as 
 
 AUTO_LEAN = ("The owner set {name} to approve automatically: they want its work to go on without them. Settle its "
              "preference questions yourself too; put only the true business facts and permissions in \"questions\".")
+
+
+def _numbered(text: str) -> list[tuple[int, str]]:
+    """The lines of a numbered list as (number, text); a line without a number gets 0."""
+    out: list[tuple[int, str]] = []
+    for line in text.splitlines():
+        line = line.strip().removeprefix("- ")
+        if line:
+            m = re.match(r"^(\d+)[.)]\s*(.*)$", line)
+            out.append((int(m.group(1)), m.group(2)) if m else (0, line))
+    return out
 
 
 def _review(project: Project, name: str, title: str, reply: str, auto: bool = False, card: bool = False) -> dict:
@@ -985,6 +998,9 @@ def _review(project: Project, name: str, title: str, reply: str, auto: bool = Fa
     if not note:
         raise RuntimeError("The lead wrote no review")
     answer, owner = str(found.get("answer") or "").strip()[:4000], str(found.get("questions") or "").strip()[:2000]
+    asked = {n for n, _ in _numbered(owner) if n}
+    if asked and answer:  # a question the owner is asked isn't also settled: the owner's call wins
+        answer = "\n".join(f"{n}. {t}" if n else t for n, t in _numbered(answer) if n not in asked)
     return {"note": note, "open": str(found.get("open") or "").strip()[:2000] or owner or answer,
             "answer": answer, "questions": owner}
 
@@ -1323,13 +1339,20 @@ def _newer_for(session: Session, task: LeadTask) -> LeadTask | None:
     ).order_by(LeadTask.position, LeadTask.id)).first()
 
 
+OWNER_ONLY = "Only you can answer these:"
+SETTLED = "I've settled the rest myself"
+
+
 def _open_questions(session: Session, project_id: str, key: str) -> str:
     """The numbered questions in the lead's last request to the owner about `key`'s work."""
     asked = session.exec(select(Message).where(
         Message.project_id == project_id, Message.stage_key == LEAD,
         Message.steps.contains(f'"kind": "ask", "bot": "{key}"'),
     ).order_by(Message.id.desc())).first()
-    lines = [ln.strip() for ln in (asked.content if asked else "").splitlines()]
+    text = asked.content if asked else ""
+    if OWNER_ONLY in text:  # the questions, not the answers the lead settled itself after them
+        text = text.split(OWNER_ONLY, 1)[1].lstrip("\n").split("\n\n", 1)[0]
+    lines = [ln.strip() for ln in text.splitlines()]
     return "\n".join(ln for ln in lines if re.match(r"^\d+[.)]\s", ln))
 
 
@@ -1522,12 +1545,39 @@ def _answer(project_id: str, task_id: int, answer: str, text: str, files: list[s
 
 def _resume(project_id: str, task_id: int, text: str, files: list[str]) -> None:
     """A waiting task goes back to To do, and its bot hears `text` next."""
-    settled = _settled.pop(task_id, None)
+    settled = _settled.pop(task_id, None) or _decided_in_chat(project_id, task_id)
     _next_text[task_id] = text + (f"\n\nThe rest I settled myself (the lead): {settled}" if settled else "")
     if files:
         _files[task_id] = files
     _questions.pop(task_id, None)
     _set_task(task_id, "todo", "Your answer is on its way")
+
+
+DECIDED = "I decided these for you"
+
+
+def _decided_in_chat(project_id: str, task_id: int) -> str:
+    """What the lead decided for the owner ("Let the lead decide") about a waiting task's bot, read back
+    from its latest question in the chat: kept there too, so a restart doesn't lose it."""
+    with Session(engine) as session:
+        task = session.get(LeadTask, task_id)
+        if not task:
+            return ""
+        asked = session.exec(select(Message).where(
+            Message.project_id == project_id, Message.stage_key == LEAD,
+            Message.steps.contains(f'"kind": "ask", "bot": "{task.bot}"'),
+        ).order_by(Message.id.desc())).first()
+    text = asked.content if asked else ""
+    found: list[str] = []
+    for head in (DECIDED, SETTLED):
+        if head not in text:
+            continue
+        part = text.split(head, 1)[1].split(f"\n\n{OWNER_ONLY}", 1)[0].split("\n\nAnswer here", 1)[0]
+        for line in part.splitlines()[1:]:  # under the heading's own line
+            line = line.strip()
+            if line:
+                found.append(line[2:].strip() if line.startswith("- ") else line)
+    return "\n".join(found)
 
 
 DECIDE_PROMPT = """You are the Stackee lead for "{project}". {name} asked the owner the questions below, and the
@@ -1551,8 +1601,8 @@ goes in one list only, never both. Answer with this JSON only:
   "questions": "<the questions only the owner can answer, one per line, numbered as above; empty when none>"}}"""
 
 
-def _decide_answers(project_id: str) -> dict:
-    """The lead's answers to the questions a waiting bot left the owner, and the ones only the owner can answer."""
+def _decide_target(project_id: str) -> dict:
+    """The bot the lead waits on for the owner's answers: its key, task and open questions."""
     with Session(engine) as session:
         project = session.get(Project, project_id)
         now = state(project) if project else {}
@@ -1560,6 +1610,16 @@ def _decide_answers(project_id: str) -> dict:
         task = _task_for(project_id, key, "waiting") if key else None
         questions = _open_questions(session, project_id, key) if task else ""
     if not project or not task or not questions:
+        raise ValueError("No questions are waiting for you right now.")
+    return {"key": key, "task": task, "questions": questions}
+
+
+def _decide_answers(project_id: str, target: dict) -> dict:
+    """The lead's answers to the questions a waiting bot left the owner, and the ones only the owner can answer."""
+    key, task, questions = target["key"], target["task"], target["questions"]
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+    if not project:
         raise ValueError("No questions are waiting for you right now.")
     name = _names(config(project)["bots"]).get(key, key)
     found = _json(_brain(project, DECIDE_PROMPT.format(
@@ -1575,19 +1635,22 @@ def _decide_answers(project_id: str) -> dict:
 async def decide_for_owner(project_id: str) -> None:
     """The owner pressed "Let the lead decide" under a bot's questions: the lead answers what it can. With
     nothing left the bot carries on; otherwise the owner hears what was decided and what only they can answer."""
+    target = _decide_target(project_id)  # before "thinking": it looks for the lead waiting on the owner
     save_state(project_id, status="thinking", detail="Deciding for you")
     try:
-        got = await asyncio.to_thread(_decide_answers, project_id)
+        got = await asyncio.to_thread(_decide_answers, project_id, target)
     except Exception:
-        _sync_state(project_id)
+        save_state(project_id, status="waiting_owner", bot=target["key"], question="ask", detail=None)
         raise
     key, task, name = got["key"], got["task"], got["name"]
-    # As bullets: the chat's numbered lines are the questions still open.
-    decided = "\n".join(f"- {line.strip()}" for line in got["answers"].splitlines() if line.strip())
+    # As bullets without the questions' numbers: the chat's numbered lines are the questions still open.
+    decided = "\n".join(f"- {t}" for _, t in _numbered(got["answers"]))
     if got["left"]:
-        _settled[task] = "\n".join(x for x in (_settled.get(task), got["answers"]) if x)
+        before = _settled.get(task) or _decided_in_chat(project_id, task)
+        _settled[task] = "\n".join(x for x in (before, got["answers"]) if x)
+        decided = "\n".join(f"- {t}" for _, t in _numbered(_settled[task]))
         _questions[task] = "ask"
-        say(project_id, f"I decided these for you (tell me if you'd rather differently):\n{decided}\n\n"
+        say(project_id, f"{DECIDED} (tell me if you'd rather differently):\n{decided}\n\n"
                         f"Only you can answer these:\n{got['left']}\n\nAnswer here and I'll pass it on to {name}.",
             kind="ask", bot=key)
         save_state(project_id, status="waiting_owner", bot=key, question="ask", detail=None)
@@ -1846,7 +1909,8 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                     return
                 if pushing:  # the save failed: the owner sees why and can try again from here
                     _set_task(task, "waiting", "Couldn't save to GitHub")
-                    save_state(project_id, status="waiting_owner", bot=target["key"], question="approve", detail=None)
+                    save_state(project_id, status="waiting_owner", bot=target["key"], question="approve",
+                               detail=None, push=True)
                 return
             if pushing:  # approving it saves the changes to GitHub: on "ask me", the owner says so
                 _set_task(task, "waiting", "Ready to save to GitHub")
@@ -1854,7 +1918,8 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                                 + (f"\n\n{asked['summary']}" if asked.get("summary") else "")
                                 + "\n\nApprove its work to commit and push them. Nothing is saved until you do.",
                     kind="approve", bot=target["key"])
-                save_state(project_id, status="waiting_owner", bot=target["key"], question="approve", detail=None)
+                save_state(project_id, status="waiting_owner", bot=target["key"], question="approve",
+                           detail=None, push=True)
                 return
             # The lead reads the report first: what was made, and whether the bot still needs answers.
             save_state(project_id, status="thinking", detail=f"Reviewing {name}'s work")
@@ -1881,7 +1946,11 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
             if questions:
                 _questions[task] = "ask"
                 _set_task(task, "waiting", "Needs your answer")
-                mine = f"\n\nI've settled the rest myself (tell me if you'd rather differently):\n{settled}" \
+                # The owner sees their questions as 1, 2, 3 and the lead's settled answers without the bot's numbers.
+                rows = [t for n, t in _numbered(questions) if n] or [t for _, t in _numbered(questions)]
+                questions = "\n".join(f"{i}. {t}" for i, t in enumerate(rows, 1))
+                bullets = "\n".join(f"- {t}" for _, t in _numbered(settled))
+                mine = f"\n\n{SETTLED} (tell me if you'd rather differently):\n{bullets}" \
                     if task in _settled else ""
                 say(project_id, f"{note}\n\nOnly you can answer these:\n{questions}{mine}\n\n"
                                 f"Answer here and I'll pass it on to {name}.",
@@ -1890,7 +1959,8 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                 return
             _set_task(task, "waiting", "Ready for your review")
             say(project_id, note, kind="approve", bot=target["key"])
-            save_state(project_id, status="waiting_owner", bot=target["key"], question="approve", detail=None)
+            save_state(project_id, status="waiting_owner", bot=target["key"], question="approve",
+                       detail=None, push=False)
             return
 
         event = (f"{name} ({target['key']}) answered you" + (" and its work is ready to approve" if ready else "")

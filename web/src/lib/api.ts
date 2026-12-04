@@ -1188,6 +1188,8 @@ export interface LeadInfo {
     bot: string | null;
     question: string | null;
     detail: string | null;
+    /** Held for approval because the bot's changes go to GitHub when approved. */
+    push?: boolean;
   };
   busy: boolean;
   /** The Tasks board: the owner's requests broken into tasks, one bot each. */

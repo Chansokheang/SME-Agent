@@ -443,10 +443,12 @@ export function LeadChat({
           )?.id
       : undefined;
   // The lead's open questions to the owner about the bot it waits on: the lead can answer them itself.
-  const decideId =
+  const decideItem =
     lead?.state.status === "waiting_owner" && !["approve", "permit"].includes(lead.state.question ?? "")
-      ? [...items].reverse().find((i) => i.kind === "ask" && i.bot?.stage.key === lead.state.bot && /^\d+[.)]\s/m.test(i.text))?.id
+      ? [...items].reverse().find((i) => i.kind === "ask" && i.bot?.stage.key === lead.state.bot)
       : undefined;
+  // Only on questions the lead hasn't gone through yet: once it decided, what's left is the owner's own facts.
+  const decideId = decideItem && /^\d+[.)]\s/m.test(decideItem.text) && !decideItem.text.startsWith("I decided these for you") ? decideItem.id : undefined;
   async function decide() {
     if (!onDecide) return;
     setDeciding(true);
@@ -652,6 +654,7 @@ export function LeadChat({
             const isReady = ready[key] && !off;
             // The lead holds this bot's work for the owner (saving to GitHub always asks), even on auto.
             const heldForYou = lead?.state.status === "waiting_owner" && lead.state.bot === key;
+            const saving = heldForYou && lead?.state.question === "approve" && !!lead.state.push;
             return (
               <div
                 key={`y-${key}`}
@@ -665,7 +668,7 @@ export function LeadChat({
                     {off
                       ? "has work waiting, but it isn't on your team. Add it and connect it so I can hand it work."
                       : isReady
-                        ? heldForYou && lead?.state.question === "approve"
+                        ? saving
                           ? approval[key] === "auto"
                             ? "finished, but I couldn't save its changes to GitHub (the reason is above). Approve to try again."
                             : "finished, and its changes are ready to save to GitHub. Approve to save them."
@@ -697,7 +700,7 @@ export function LeadChat({
                         ) : (
                           <SealCheck size={14} weight="bold" />
                         )}{" "}
-                        {heldForYou && lead?.state.question === "approve" ? "Approve and save" : "Approve"}
+                        {saving ? "Approve and save" : "Approve"}
                       </button>
                     ) : (
                       <button
