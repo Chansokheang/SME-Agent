@@ -6,6 +6,7 @@ import { useCallback, useState } from "react";
 import EdgeToggle, { usePersistentFlag, useShortcut } from "@/components/stage/EdgeToggle";
 import BrandMark from "@/components/BrandMark";
 import KeysDialog from "@/components/KeysDialog";
+import { LeadOrb } from "@/components/team/Orb";
 import type { StageInfo } from "@/lib/api";
 
 function statusLabel(stage: StageInfo) {
@@ -17,7 +18,7 @@ function statusLabel(stage: StageInfo) {
 function Marker({ stage }: { stage: StageInfo }) {
   if (stage.status === "approved") {
     return (
-      <span className="grid size-7 place-items-center rounded-full bg-accent text-white">
+      <span className="grid size-7 place-items-center rounded-full bg-primary text-white">
         <Check size={14} weight="bold" />
       </span>
     );
@@ -30,7 +31,7 @@ function Marker({ stage }: { stage: StageInfo }) {
     );
   }
   return (
-    <span className="grid size-7 place-items-center rounded-full border-2 border-accent bg-surface text-xs font-semibold text-accent">
+    <span className="grid size-7 place-items-center rounded-full border-2 border-primary bg-surface text-xs font-semibold text-primary">
       {stage.order}
     </span>
   );
@@ -78,15 +79,19 @@ export default function StageSidebar({
 
         {collapsed ? (
           <div className="group/rail relative mx-auto">
-            <span className="grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-accent-soft to-surface-2 font-display text-lg font-bold text-accent-ink">
-              {projectName.charAt(0).toUpperCase()}
+            {/* The project's lead orb: the same mark as in the sidebar's lead chats and on Projects. */}
+            <span className="grid size-11 place-items-center">
+              <LeadOrb projectId={projectId} size={40} />
             </span>
             <RailTip>{projectName}</RailTip>
           </div>
         ) : (
-          <div className="mx-3 animate-[fade-in_0.4s_ease-out] rounded-2xl bg-gradient-to-br from-accent-soft to-surface-2 px-4 py-4">
-            <p className="text-xs font-medium text-accent-ink">Project</p>
-            <p className="mt-0.5 truncate font-display text-xl font-bold tracking-tight">{projectName}</p>
+          <div className="mx-3 flex animate-[fade-in_0.4s_ease-out] items-center gap-3 rounded-2xl bg-gradient-to-br from-accent to-surface-2 px-4 py-4">
+            <LeadOrb projectId={projectId} size={40} />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-accent-foreground">Project</p>
+              <p className="mt-0.5 truncate font-display text-xl font-bold tracking-tight">{projectName}</p>
+            </div>
           </div>
         )}
 
@@ -100,7 +105,7 @@ export default function StageSidebar({
                     <span
                       aria-hidden
                       className={`absolute left-[25px] top-10 h-[calc(100%-24px)] w-px ${
-                        stage.status === "approved" ? "bg-accent" : "bg-line-strong"
+                        stage.status === "approved" ? "bg-primary" : "bg-line-strong"
                       }`}
                     />
                   )}
@@ -109,7 +114,7 @@ export default function StageSidebar({
                     aria-current={isCurrent ? "step" : undefined}
                     aria-label={collapsed ? `${stage.title}: ${statusLabel(stage)}` : undefined}
                     className={`group/rail relative mb-1 flex items-start gap-3 rounded-xl px-3 py-2.5 transition ${
-                      isCurrent ? "bg-accent-soft" : "hover:bg-surface-2"
+                      isCurrent ? "bg-accent" : "hover:bg-surface-2"
                     }`}
                   >
                     <Marker stage={stage} />
@@ -121,12 +126,12 @@ export default function StageSidebar({
                       <span className="min-w-0 animate-[fade-in_0.4s_ease-out] pt-0.5">
                         <span
                           className={`block whitespace-nowrap text-sm font-medium leading-tight ${
-                            stage.status === "locked" ? "text-muted" : "text-ink"
+                            stage.status === "locked" ? "text-muted-foreground" : "text-ink"
                           }`}
                         >
                           {stage.title}
                         </span>
-                        <span className={`mt-0.5 block text-xs ${isCurrent ? "text-accent-ink" : "text-faint"}`}>
+                        <span className={`mt-0.5 block text-xs ${isCurrent ? "text-accent-foreground" : "text-faint"}`}>
                           {statusLabel(stage)}
                         </span>
                       </span>
@@ -142,7 +147,7 @@ export default function StageSidebar({
           <button
             onClick={() => setKeysOpen(true)}
             aria-label={collapsed ? "Keys & settings" : undefined}
-            className="group/rail relative flex w-full items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-3 py-2.5 text-sm font-medium transition hover:border-accent hover:text-accent-ink active:scale-[0.98]"
+            className="group/rail relative flex w-full items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-3 py-2.5 text-sm font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
           >
             <Key size={16} weight="bold" />
             {collapsed ? <RailTip>Keys & settings</RailTip> : <span className="whitespace-nowrap">Keys & settings</span>}
@@ -150,7 +155,7 @@ export default function StageSidebar({
           <Link
             href={`/projects/${projectId}`}
             aria-label={collapsed ? "Team view" : undefined}
-            className="group/rail relative flex items-center justify-center gap-1.5 py-1.5 text-sm text-muted transition hover:text-ink"
+            className="group/rail relative flex items-center justify-center gap-1.5 py-1.5 text-sm text-muted-foreground transition hover:text-ink"
           >
             <UsersThree size={15} />
             {collapsed ? <RailTip>Team view</RailTip> : <span className="whitespace-nowrap">Team view</span>}
@@ -158,7 +163,7 @@ export default function StageSidebar({
           <Link
             href="/projects"
             aria-label={collapsed ? "All projects" : undefined}
-            className="group/rail relative flex items-center justify-center gap-1.5 py-1.5 text-sm text-muted transition hover:text-ink"
+            className="group/rail relative flex items-center justify-center gap-1.5 py-1.5 text-sm text-muted-foreground transition hover:text-ink"
           >
             <ArrowLeft size={14} />
             {collapsed ? <RailTip>All projects</RailTip> : <span className="whitespace-nowrap">All projects</span>}
@@ -193,7 +198,7 @@ export function MobileStageBar({
   return (
     <div className="border-b border-line bg-surface lg:hidden">
       <div className="flex items-center justify-between px-4 pt-3">
-        <Link href="/projects" className="flex items-center gap-1.5 text-sm text-muted">
+        <Link href="/projects" className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <ArrowLeft size={14} />
           Projects
         </Link>
@@ -207,7 +212,7 @@ export function MobileStageBar({
                 href={`/projects/${projectId}/${stage.key}`}
                 aria-current={stage.key === currentKey ? "step" : undefined}
                 className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm ${
-                  stage.key === currentKey ? "bg-accent-soft font-medium text-accent-ink" : "bg-surface-2 text-muted"
+                  stage.key === currentKey ? "bg-accent font-medium text-accent-foreground" : "bg-surface-2 text-muted-foreground"
                 }`}
               >
                 <Marker stage={stage} />

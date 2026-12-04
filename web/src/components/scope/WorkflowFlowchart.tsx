@@ -63,7 +63,7 @@ function StepNode({ data }: NodeProps<Node<NodeData>>) {
     >
       <Handles />
       <span
-        className={`truncate text-[9.5px] font-semibold uppercase tracking-[0.08em] ${site ? "text-faint" : "text-accent-ink"}`}
+        className={`truncate text-[9.5px] font-semibold uppercase tracking-[0.08em] ${site ? "text-faint" : "text-accent-foreground"}`}
       >
         {node.actor}
       </span>
@@ -81,8 +81,8 @@ function DecisionNode({ data }: NodeProps<Node<NodeData>>) {
       <svg width={w} height={h} className="absolute inset-0" aria-hidden>
         <polygon
           points={`${w / 2},1 ${w - 1},${h / 2} ${w / 2},${h - 1} 1,${h / 2}`}
-          fill="var(--color-accent-soft)"
-          stroke="var(--color-accent)"
+          fill="var(--color-accent)"
+          stroke="var(--color-primary)"
           strokeWidth={1}
         />
       </svg>
@@ -142,7 +142,7 @@ function layout(chart: Flowchart) {
     .map((e, i) => {
       // Going back (a loop, "try again"): leave and enter from below, dashed, so it runs under the row.
       const back = (xOf.get(e.to) ?? 0) <= (xOf.get(e.from) ?? 0);
-      const color = back ? "var(--color-accent)" : "var(--color-faint)";
+      const color = back ? "var(--color-primary)" : "var(--color-faint)";
       return {
         id: `${e.from}-${e.to}-${i}`,
         source: e.from,
@@ -153,7 +153,7 @@ function layout(chart: Flowchart) {
         pathOptions: { borderRadius: 8, offset: back ? 28 : 16 },
         label: e.label || undefined,
         style: { stroke: color, strokeWidth: 1, strokeDasharray: back ? "5 4" : undefined },
-        labelStyle: { fill: "var(--color-muted)", fontSize: 10, fontWeight: 600, letterSpacing: "0.04em" },
+        labelStyle: { fill: "var(--color-muted-foreground)", fontSize: 10, fontWeight: 600, letterSpacing: "0.04em" },
         labelBgStyle: { fill: "var(--color-surface)" },
         labelBgPadding: [5, 2] as [number, number],
         labelBgBorderRadius: 3,
@@ -207,7 +207,7 @@ function FullScreen({ onClose, children }: { onClose: () => void; children: Reac
         <button
           onClick={onClose}
           autoFocus
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium transition hover:border-accent hover:text-accent-ink"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium transition hover:border-primary hover:text-accent-foreground"
         >
           <X size={13} weight="bold" />
           Close
@@ -268,8 +268,8 @@ export default function WorkflowFlowchart({
       title={info.can_generate ? undefined : info.reason}
       className={
         quiet
-          ? "inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-medium text-muted transition hover:border-accent hover:text-accent-ink disabled:opacity-40"
-          : "inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:opacity-40"
+          ? "inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-accent-foreground disabled:opacity-40"
+          : "inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:opacity-40"
       }
     >
       {quiet ? <ArrowClockwise size={13} weight="bold" /> : <Sparkle size={16} weight="fill" />}
@@ -280,10 +280,10 @@ export default function WorkflowFlowchart({
   if (working) {
     return (
       <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2 px-5 py-6 text-sm">
-        <CircleNotch size={20} className="shrink-0 animate-spin text-accent" />
+        <CircleNotch size={20} className="shrink-0 animate-spin text-primary" />
         <div>
           <p className="font-semibold">Gagesite is analysing your requirements...</p>
-          <p className="text-muted">
+          <p className="text-muted-foreground">
             It works out every path through the website, including the decisions along the way. This takes a minute or
             two.
           </p>
@@ -296,12 +296,12 @@ export default function WorkflowFlowchart({
     return (
       <div className="rounded-xl border border-line bg-surface-2 px-5 py-6">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary">
             <FlowArrow size={22} />
           </span>
           <div className="min-w-0 flex-1">
             <p className="font-semibold">The whole website as one flowchart</p>
-            <p className="mt-0.5 text-sm text-muted">
+            <p className="mt-0.5 text-sm text-muted-foreground">
               {info.can_generate
                 ? "Your requirements are gathered. Gagesite can now analyse them and draw every path through the website, from opening it to leaving, with the decisions along the way."
                 : info.reason}
@@ -330,12 +330,12 @@ export default function WorkflowFlowchart({
         </div>
       )}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        {chart.summary && <p className="min-w-0 max-w-[48rem] flex-1 text-sm text-muted">{chart.summary}</p>}
+        {chart.summary && <p className="min-w-0 max-w-[48rem] flex-1 text-sm text-muted-foreground">{chart.summary}</p>}
         <div className="flex shrink-0 gap-2">
           {!info.stale && generateButton("Make it again", true)}
           <button
             onClick={() => setFull(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-medium text-muted transition hover:border-accent hover:text-accent-ink"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-accent-foreground"
           >
             <ArrowsOut size={13} weight="bold" />
             Full screen
@@ -347,14 +347,14 @@ export default function WorkflowFlowchart({
       {gaps.length > 0 && (
         <div className="rounded-xl border border-line bg-surface-2 px-4 py-3">
           <p className="flex items-center gap-1.5 text-sm font-semibold">
-            <Question size={16} className="text-accent" />
+            <Question size={16} className="text-primary" />
             Questions the flowchart raised
           </p>
           <ul className="mt-2 space-y-1.5 text-sm">
             {gaps.map((g) => (
               <li key={g.question}>
                 {g.question}
-                {g.why && <span className="text-muted"> ({g.why})</span>}
+                {g.why && <span className="text-muted-foreground"> ({g.why})</span>}
               </li>
             ))}
           </ul>

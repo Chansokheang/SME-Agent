@@ -21,7 +21,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">
+      <p className="text-sm text-muted-foreground">
         What you gave Gagesite before it designed. Every style follows it.
         {nothing && " You left everything empty, so Gagesite chose the look itself."}
       </p>
@@ -33,7 +33,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
               {kit.colors.map((color) => (
                 <span key={color} className="flex items-center gap-2 text-xs">
                   <span className="size-8 rounded-lg border border-line shadow-sm" style={{ background: color }} />
-                  <span className="font-mono uppercase text-muted">{color}</span>
+                  <span className="font-mono uppercase text-muted-foreground">{color}</span>
                 </span>
               ))}
             </div>
@@ -63,7 +63,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
             {kit.photos.map((photo) => (
               <li key={photo.file} className="overflow-hidden rounded-lg border border-line">
                 <img src={api.previewUrl(projectId, `brand/${photo.file}`)} alt="" className="aspect-[4/3] w-full object-cover" />
-                <p className="truncate px-2 py-1 text-[11px] text-muted">{TAG_LABEL[photo.tag] ?? photo.tag}</p>
+                <p className="truncate px-2 py-1 text-[11px] text-muted-foreground">{TAG_LABEL[photo.tag] ?? photo.tag}</p>
               </li>
             ))}
           </ul>
@@ -94,8 +94,8 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
         </Row>
       )}
 
-      <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-xs leading-relaxed text-muted">
-        <ChatCircleText size={15} className="mt-px shrink-0 text-accent" />
+      <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+        <ChatCircleText size={15} className="mt-px shrink-0 text-primary" />
         To change any of this, tell Gagesite in the chat, for example &ldquo;use #1f3a5f as the main colour&rdquo; or
         &ldquo;avoid dark backgrounds&rdquo;.
       </p>
@@ -107,8 +107,8 @@ function Row({ icon: RowIcon, title, empty, children }: { icon: Icon; title: str
   const hasContent = Array.isArray(children) ? children.some(Boolean) : Boolean(children);
   return (
     <section className="rounded-2xl border border-line bg-surface p-4">
-      <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
-        <RowIcon size={14} className="text-accent" />
+      <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <RowIcon size={14} className="text-primary" />
         {title}
       </h3>
       <div className="mt-2.5">{hasContent ? children : <p className="text-sm text-faint">{empty}</p>}</div>

@@ -74,7 +74,7 @@ export function StartOverTrigger({ onClick, disabled }: { onClick: () => void; d
       onClick={onClick}
       disabled={disabled}
       title="Clear this step and start it again"
-      className="group inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors duration-200 hover:bg-surface-2 hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40"
+      className="group inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-200 hover:bg-surface-2 hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40"
     >
       <ArrowCounterClockwise
         size={14}

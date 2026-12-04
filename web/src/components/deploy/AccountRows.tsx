@@ -26,7 +26,7 @@ const DB_SERVICES: { key: DbProvider; name: string; mark: React.ReactNode; link?
   {
     key: "postgres",
     name: "My own",
-    mark: <Database size={16} weight="duotone" className="text-accent" />,
+    mark: <Database size={16} weight="duotone" className="text-primary" />,
     hint: "Paste the address of a PostgreSQL database whose user can create tables.",
     placeholder: "postgresql://user:password@your-server:5432/your_database",
   },
@@ -159,7 +159,7 @@ export default function AccountRows({
 
       <p className="flex items-center gap-1.5 bg-surface-2/60 px-4 py-2 text-xs text-faint">
         <LockSimple size={13} className="shrink-0" />
-        All three are your own free accounts. Keys are stored encrypted.
+        These are your own free accounts. Keys are stored encrypted.
       </p>
     </section>
   );
@@ -216,15 +216,15 @@ function Row({
                 href={connected.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex max-w-full items-center gap-1 truncate text-sm text-accent-ink hover:underline"
+                className="inline-flex max-w-full items-center gap-1 truncate text-sm text-accent-foreground hover:underline"
               >
                 {connected.label} <ArrowSquareOut size={11} className="shrink-0" />
               </a>
             ) : (
-              <p className="truncate text-sm text-muted">{connected.label}</p>
+              <p className="truncate text-sm text-muted-foreground">{connected.label}</p>
             )
           ) : (
-            <p className="text-[13px] text-muted">{purpose}</p>
+            <p className="text-[13px] text-muted-foreground">{purpose}</p>
           )}
         </div>
         {connected ? (
@@ -237,7 +237,7 @@ function Row({
               >
                 Disconnect
               </button>
-              <button onClick={() => setConfirming(false)} className="px-2 py-1 text-xs text-muted hover:text-ink">
+              <button onClick={() => setConfirming(false)} className="px-2 py-1 text-xs text-muted-foreground hover:text-ink">
                 Keep
               </button>
             </span>
@@ -255,7 +255,7 @@ function Row({
             onClick={onToggle}
             disabled={locked}
             className={`inline-flex h-8 shrink-0 items-center rounded-md border px-3 text-[13px] font-medium transition active:scale-[0.98] disabled:opacity-40 ${
-              open ? "border-transparent text-muted hover:text-ink" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
+              open ? "border-transparent text-muted-foreground hover:text-ink" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
             }`}
           >
             {open ? "Close" : "Connect"}
@@ -270,14 +270,14 @@ function Row({
 }
 
 const inputClass =
-  "h-8 w-full rounded-md border border-line-strong bg-surface px-2.5 font-mono text-xs outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent-soft";
+  "h-8 w-full rounded-md border border-line-strong bg-surface px-2.5 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-accent";
 
 function Hint({ href, label, children }: { href?: string; label?: string; children: React.ReactNode }) {
   return (
-    <p className="text-sm leading-relaxed text-muted">
+    <p className="text-sm leading-relaxed text-muted-foreground">
       {children}{" "}
       {href && (
-        <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+        <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
           {label} <ArrowSquareOut size={11} className="inline" />
         </a>
       )}
@@ -312,7 +312,7 @@ function Reuse({ label, from, busy, onClick }: { label: string; from: string; bu
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">Use {label}</span>
-        <span className="block truncate text-xs text-muted">Already connected on {from}</span>
+        <span className="block truncate text-xs text-muted-foreground">Already connected on {from}</span>
       </span>
       <span className="shrink-0 rounded-md bg-ink px-2.5 py-1 text-xs font-medium text-white">{busy ? "Connecting..." : "Connect"}</span>
     </button>
@@ -322,7 +322,7 @@ function Reuse({ label, from, busy, onClick }: { label: string; from: string; bu
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
   return (
     <div className="flex gap-2.5">
-      <span className="mt-1 grid size-5 shrink-0 place-items-center rounded-full bg-surface-2 text-[11px] font-semibold text-muted">{n}</span>
+      <span className="mt-1 grid size-5 shrink-0 place-items-center rounded-full bg-surface-2 text-[11px] font-semibold text-muted-foreground">{n}</span>
       <div className="min-w-0 flex-1 space-y-1.5">{children}</div>
     </div>
   );
@@ -376,7 +376,7 @@ function GitHubForm({
   return (
     <div className="space-y-3">
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-muted">Repository for the code</span>
+        <span className="mb-1 block text-xs font-medium text-muted-foreground">Repository for the code</span>
         <input value={repo} onChange={(e) => setRepo(e.target.value)} spellCheck={false} autoComplete="off" className={inputClass} />
         <span className="mt-1 block text-xs text-faint">Private, in your GitHub account, and created for you if it&apos;s new. For an organisation, write org/name.</span>
       </label>
@@ -395,7 +395,7 @@ function GitHubForm({
         {accounts.length > 0 && <p className="text-xs font-medium text-faint">Or another GitHub account:</p>}
         <Step n={1}>
           <OpenLink href={GITHUB_TOKEN_URL}>Create a token on GitHub</OpenLink>
-          <p className="text-xs text-muted">Its name and permission are filled in. Scroll down, press Generate token, and copy it.</p>
+          <p className="text-xs text-muted-foreground">Its name and permission are filled in. Scroll down, press Generate token, and copy it.</p>
         </Step>
         <Step n={2}>
           <div className="flex gap-2">
@@ -457,7 +457,7 @@ function DatabaseForm({ projectId, onDone }: { projectId: string; onDone: (datab
               setError(null);
             }}
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition ${
-              s.key === provider ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-muted hover:border-line-strong"
+              s.key === provider ? "border-primary bg-accent text-accent-foreground" : "border-line text-muted-foreground hover:border-line-strong"
             }`}
           >
             {s.mark}
@@ -526,9 +526,9 @@ function VercelForm({
         {accounts.length > 0 && <p className="text-xs font-medium text-faint">Or another Vercel account:</p>}
         <Step n={1}>
           <OpenLink href="https://vercel.com/account/settings/tokens">Create a token on Vercel</OpenLink>
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted-foreground">
             Name it Gagesite, keep the scope on your account, press Create and copy it. No account yet?{" "}
-            <a href="https://vercel.com/signup" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+            <a href="https://vercel.com/signup" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
               Sign up free
             </a>
             .

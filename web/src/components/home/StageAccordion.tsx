@@ -90,7 +90,7 @@ export default function StageAccordion() {
               />
               <div
                 className={`absolute inset-0 transition-colors duration-700 ${
-                  open ? "bg-gradient-to-t from-[#0e2a57]/95 via-[#1a4f9e]/55 to-accent/10" : "bg-[#0e2a57]/70"
+                  open ? "bg-gradient-to-t from-[#0e2a57]/95 via-[#1a4f9e]/55 to-primary/10" : "bg-[#0e2a57]/70"
                 }`}
               />
               <div className="relative flex h-full flex-col justify-between p-6 text-white">

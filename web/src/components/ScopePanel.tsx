@@ -171,11 +171,11 @@ export default function ScopePanel({
             <h2 className="font-display text-lg font-bold tracking-tight">
               The plan
             </h2>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
               <span
                 className={`size-1.5 rounded-full ${
                   running
-                    ? "animate-pulse bg-accent"
+                    ? "animate-pulse bg-primary"
                     : approved || scope?.status === "ready"
                       ? "bg-emerald-500"
                       : "bg-line-strong"
@@ -187,7 +187,7 @@ export default function ScopePanel({
                   <span className="text-faint">·</span>
                   <button
                     onClick={() => jumpTo("your-information")}
-                    className="text-muted underline-offset-2 transition hover:text-accent-ink hover:underline"
+                    className="text-muted-foreground underline-offset-2 transition hover:text-accent-foreground hover:underline"
                   >
                     {pending} {pending === 1 ? "thing" : "things"} to add later
                   </button>
@@ -255,7 +255,7 @@ export default function ScopePanel({
                 </ReactMarkdown>
               </div>
             ) : (
-              <p className="text-sm text-muted">
+              <p className="text-sm text-muted-foreground">
                 Gagesite writes a short summary once the plan is ready.
               </p>
             )}
@@ -351,7 +351,7 @@ function ApproveMessage({
       <span className="font-semibold text-ink">You can approve now.</span>{" "}
       <button
         onClick={onShow}
-        className="text-accent-ink underline-offset-2 hover:underline"
+        className="text-accent-foreground underline-offset-2 hover:underline"
       >
         {pending} {pending === 1 ? "thing" : "things"}
       </button>{" "}
@@ -382,7 +382,7 @@ function ViewButton({
       onClick={onClick}
       className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition ${
         active
-          ? "bg-accent-soft text-accent-ink"
+          ? "bg-accent text-accent-foreground"
           : "text-faint hover:bg-surface-2 hover:text-ink"
       }`}
     >
@@ -395,13 +395,13 @@ function EmptyScope() {
   return (
     <div className="grid h-full place-items-center px-6 py-16 text-center">
       <div className="max-w-xs">
-        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent">
+        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent text-primary">
           <FileText size={28} />
         </span>
         <p className="mt-4 font-display text-lg font-bold">
           Your plan starts here
         </p>
-        <p className="mt-1 text-sm leading-relaxed text-muted">
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
           As you chat, Gagesite writes the plan here: goals, features, how the
           site works and what it costs.
         </p>
@@ -495,8 +495,8 @@ function PlanDocument({
                     onClick={() => go(s.id)}
                     className={`-ml-px block w-full border-l-2 py-1 pl-3 text-left text-[13px] transition ${
                       active === s.id
-                        ? "border-accent font-medium text-ink"
-                        : "border-transparent text-muted hover:text-ink"
+                        ? "border-primary font-medium text-ink"
+                        : "border-transparent text-muted-foreground hover:text-ink"
                     }`}
                   >
                     <span className="mr-1.5 tabular-nums text-faint">
@@ -513,7 +513,7 @@ function PlanDocument({
         <article className="min-w-0 max-w-[44rem]">
           <header className="pb-6">
             {scope.site_type && (
-              <p className="text-xs font-medium text-accent-ink first-letter:uppercase">
+              <p className="text-xs font-medium text-accent-foreground first-letter:uppercase">
                 {scope.site_type}
               </p>
             )}
@@ -521,7 +521,7 @@ function PlanDocument({
               {scope.business.name || "Your business"}: website plan
             </h1>
             {scope.business.description && (
-              <p className="mt-2 text-sm leading-7 text-muted">
+              <p className="mt-2 text-sm leading-7 text-muted-foreground">
                 {scope.business.description}
               </p>
             )}
@@ -534,7 +534,7 @@ function PlanDocument({
               className="scroll-mt-6 border-t border-line pb-4 pt-8"
             >
               <h2 className="font-display text-xl font-bold tracking-tight">
-                <span className="mr-2 tabular-nums text-accent">{i + 1}</span>
+                <span className="mr-2 tabular-nums text-primary">{i + 1}</span>
                 {s.title}
               </h2>
               {s.subs.map((sub, j) => (
@@ -634,7 +634,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               <li key={c.name}>
                 <strong className="font-semibold">{c.name}</strong>
                 {c.needs.length > 0 && (
-                  <span className="text-muted">: {c.needs.join("; ")}</span>
+                  <span className="text-muted-foreground">: {c.needs.join("; ")}</span>
                 )}
               </li>
             ))}
@@ -654,7 +654,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                   .join(". ")}
               </p>
               {scope.branding.colors.length > 0 && (
-                <p className="text-muted">
+                <p className="text-muted-foreground">
                   Colours: {scope.branding.colors.join(", ")}
                 </p>
               )}
@@ -678,7 +678,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                     <p className="mt-1 text-xs font-medium text-faint">
                       Done when:
                     </p>
-                    <ul className="list-[circle] pl-5 text-muted marker:text-line-strong">
+                    <ul className="list-[circle] pl-5 text-muted-foreground marker:text-line-strong">
                       {f.done_when!.map((check) => (
                         <li key={check}>{check}</li>
                       ))}
@@ -724,7 +724,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                 {scope.compliance!.map((c) => (
                   <li key={c.item}>
                     <strong className="font-semibold">{c.item}.</strong>{" "}
-                    <span className="text-muted">{c.why}</span>
+                    <span className="text-muted-foreground">{c.why}</span>
                   </li>
                 ))}
               </ul>
@@ -777,7 +777,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                       {k.name}
                     </code>
                     {k.purpose && (
-                      <span className="text-muted"> {k.purpose}</span>
+                      <span className="text-muted-foreground"> {k.purpose}</span>
                     )}
                     {!k.required && (
                       <span className="text-faint"> (optional)</span>
@@ -821,7 +821,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ...(scope.flows ?? []).map((flow) =>
           sub(`flow-${flow.id}`, `${flow.name} (${flow.role})`, true, () => (
             <>
-              {flow.goal && <p className="text-muted">{flow.goal}</p>}
+              {flow.goal && <p className="text-muted-foreground">{flow.goal}</p>}
               <FlowSwimlane flow={flow} />
               <details className="group">
                 <summary className="cursor-pointer text-xs font-medium text-faint hover:text-ink">
@@ -832,11 +832,11 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                     <li key={i}>
                       <strong className="font-semibold">{step.actor}</strong>
                       {step.page && (
-                        <span className="text-muted"> on {step.page}</span>
+                        <span className="text-muted-foreground"> on {step.page}</span>
                       )}
                       : {step.action}
                       {step.result && (
-                        <span className="text-muted">
+                        <span className="text-muted-foreground">
                           {" "}
                           <ArrowRight
                             size={12}
@@ -857,7 +857,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                   <ul className="list-disc space-y-1 pl-5 marker:text-line-strong">
                     {flow.problems.map((p) => (
                       <li key={p.when}>
-                        <span className="text-muted">{p.when}:</span> {p.then}
+                        <span className="text-muted-foreground">{p.when}:</span> {p.then}
                       </li>
                     ))}
                   </ul>
@@ -892,7 +892,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                             className="inline align-[-1px] text-faint"
                           />{" "}
                           {c.to}
-                          <span className="text-muted">: {c.trigger}</span>
+                          <span className="text-muted-foreground">: {c.trigger}</span>
                         </li>
                       ))}
                     </ul>
@@ -1029,7 +1029,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               {(running?.updates.length ?? 0) > 0 && (
                 <Bullets items={running!.updates} />
               )}
-              {running?.notes && <p className="text-muted">{running.notes}</p>}
+              {running?.notes && <p className="text-muted-foreground">{running.notes}</p>}
             </>
           ),
         ),
@@ -1058,7 +1058,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
           editing?.editable && editing.onSave && !editing.open ? (
             <button
               onClick={() => editing.setOpen(true)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-accent hover:text-accent-ink active:scale-[0.98]"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
             >
               <PencilSimple size={13} weight="bold" />
               Edit
@@ -1079,7 +1079,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               </p>
             </>
           ) : (
-            <p className="text-muted">Nothing left to decide.</p>
+            <p className="text-muted-foreground">Nothing left to decide.</p>
           ),
         ),
         sub(
@@ -1088,7 +1088,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
           scope.content_checklist?.length,
           () => (
             <>
-              <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+              <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 {(["needed", "placeholder", "provided"] as const).map((s) => (
                   <span key={s} className="flex items-center gap-1.5">
                     <span
@@ -1165,8 +1165,8 @@ const STATUS: Record<
   placeholder: {
     label: "Sample until you send it",
     hint: "a stand-in is used for now",
-    className: "text-accent-ink",
-    dot: "bg-accent",
+    className: "text-accent-foreground",
+    dot: "bg-primary",
     order: 1,
   },
   provided: {
@@ -1350,7 +1350,7 @@ function DetailsTable({ details }: { details: ScopeDetails }) {
 }
 
 const INPUT =
-  "w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-sm leading-6 outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft";
+  "w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-sm leading-6 outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent";
 
 function DetailsForm({
   initial,
@@ -1570,13 +1570,13 @@ function DetailsForm({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
           Cancel
         </button>
         <button
           disabled={saving}
-          className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+          className="rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
         >
           {saving ? "Saving..." : "Save details"}
         </button>
@@ -1596,7 +1596,7 @@ function Field({
 }) {
   return (
     <div className="grid gap-x-4 gap-y-1.5 py-2.5 @md:grid-cols-[8.5rem_minmax(0,1fr)]">
-      <label htmlFor={htmlFor} className="pt-1.5 text-sm text-muted">
+      <label htmlFor={htmlFor} className="pt-1.5 text-sm text-muted-foreground">
         {label}
       </label>
       <div className="min-w-0">{children}</div>
@@ -1641,7 +1641,7 @@ function Rows<T>({
       <button
         type="button"
         onClick={() => onChange([...items, blank])}
-        className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-xs font-semibold text-accent-ink hover:underline"
+        className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-xs font-semibold text-accent-foreground hover:underline"
       >
         <Plus size={12} weight="bold" />
         {addLabel}
@@ -1715,7 +1715,7 @@ function ContentRow({
         <div className="min-w-0">
           <p className="font-semibold leading-6">{item.item}</p>
           {item.detail && (
-            <p className="text-[13px] leading-6 text-muted">{item.detail}</p>
+            <p className="text-[13px] leading-6 text-muted-foreground">{item.detail}</p>
           )}
           {linked && state !== "provided" && missing.length > 0 && (
             <p className="text-xs leading-6 text-faint">
@@ -1749,7 +1749,7 @@ function ContentRow({
               80,
             );
           }}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-accent hover:text-accent-ink active:scale-[0.98]"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
         >
           <PencilSimple size={13} weight="bold" />
           Fill in
@@ -1806,7 +1806,7 @@ function ContentRow({
                 type="button"
                 onClick={() => inputRef.current?.click()}
                 disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-accent hover:text-accent-ink active:scale-[0.98] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50"
               >
                 <UploadSimple size={13} weight="bold" />
                 {busy === "upload"
@@ -1829,7 +1829,7 @@ function ContentRow({
                       )
                     }
                     disabled={busy !== null}
-                    className="rounded-lg px-2 py-1 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
+                    className="rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
                   >
                     {isLogo ? "Don't use the name" : "Don't use samples"}
                   </button>
@@ -1846,7 +1846,7 @@ function ContentRow({
                       )
                     }
                     disabled={busy !== null}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-accent-ink transition hover:bg-accent-soft disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-accent-foreground transition hover:bg-accent disabled:opacity-50"
                   >
                     <ImageSquare size={13} weight="bold" />
                     {busy === "sample"
@@ -1878,7 +1878,7 @@ function ContentRow({
 function Bullets({ items, muted }: { items: string[]; muted?: boolean }) {
   return (
     <ul
-      className={`list-disc space-y-1 pl-5 marker:text-line-strong ${muted ? "text-muted" : ""}`}
+      className={`list-disc space-y-1 pl-5 marker:text-line-strong ${muted ? "text-muted-foreground" : ""}`}
     >
       {items.map((item) => (
         <li key={item}>{item}</li>
@@ -1903,7 +1903,7 @@ function Facts({
           key={label}
           className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 py-2"
         >
-          <dt className="text-muted">{label}</dt>
+          <dt className="text-muted-foreground">{label}</dt>
           <dd className="min-w-0 break-words">
             {value || <span className="text-faint">Add later</span>}
           </dd>
@@ -1934,7 +1934,7 @@ function Table({
             {head.map((h, i) => (
               <th
                 key={h}
-                className={`px-3 py-2 font-medium text-muted ${center && i > 0 ? "text-center" : "text-left"}`}
+                className={`px-3 py-2 font-medium text-muted-foreground ${center && i > 0 ? "text-center" : "text-left"}`}
               >
                 {h}
               </th>
@@ -1947,7 +1947,7 @@ function Table({
               {row.map((cell, i) => (
                 <td
                   key={i}
-                  className={`px-3 py-2 ${i === 0 ? "font-medium" : ""} ${mono === i ? "font-mono text-xs text-muted" : ""} ${
+                  className={`px-3 py-2 ${i === 0 ? "font-medium" : ""} ${mono === i ? "font-mono text-xs text-muted-foreground" : ""} ${
                     center && i > 0 ? "text-center" : ""
                   }`}
                 >
@@ -1971,7 +1971,7 @@ export function Overview({ scope }: { scope: Scope }) {
         {scope.business.name}
       </h3>
       {scope.business.description && (
-        <p className="mt-1.5 leading-7 text-muted">
+        <p className="mt-1.5 leading-7 text-muted-foreground">
           {scope.business.description}
         </p>
       )}

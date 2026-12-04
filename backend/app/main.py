@@ -22,10 +22,10 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import bot_skills
+from . import bot_mcp, bot_skills, custom_bots, references, source_repo
 from . import access, api_server, build_team, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
-from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, Message, Project, Run, SourceDatabase, StageState, VercelConnection, engine, get_session, init_db, utcnow
+from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
@@ -70,7 +70,7 @@ async def lifespan(_: FastAPI):
         for run in session.exec(select(Run).where(Run.status == "running")):
             run.status, run.error, run.finished_at = "failed", "Server restarted during the run", utcnow()
             session.add(run)
-            if run.stage_key in STAGES_BY_KEY:  # say so in that stage's chat, instead of a silent missing reply
+            if run.stage_key in STAGES_BY_KEY or custom_bots.is_custom(run.project_id, run.stage_key):  # say so in that stage's chat, instead of a silent missing reply
                 session.add(Message(project_id=run.project_id, stage_key=run.stage_key, role="error", run_id=run.id,
                                     content="Gagesite restarted before it could answer your last message, so nothing "
                                             "was changed. Please send it again."))
@@ -88,6 +88,8 @@ async def lifespan(_: FastAPI):
             row.error = "Gagesite restarted while your website was going online. Nothing is lost: try again."
             session.add(row)
         session.commit()
+    # Work waiting on the owner that a newer request already overtook: the owner hears what's next.
+    lead.supersede_waiting()
     # APIs on owners' servers: follow their tunnel's address when it changes (server restarts).
     api_server.watch_tunnels()
     yield
@@ -96,6 +98,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Gagesite API", lifespan=lifespan)
 app.include_router(access.router)
+app.include_router(custom_bots.router)  # bots the owner made: their saved output
+app.include_router(source_repo.router)  # the GitHub repository those bots work on
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
 app.add_middleware(errors.CatchAll)
 app.add_middleware(
@@ -120,7 +124,13 @@ def get_stage_state(session: Session, project_id: str, stage_key: str) -> StageS
         select(StageState).where(StageState.project_id == project_id, StageState.stage_key == stage_key)
     ).first()
     if not state:
-        raise HTTPException(404, "Stage not found")
+        if not custom_bots.is_custom(project_id, stage_key):
+            raise HTTPException(404, "Stage not found")
+        # A bot the owner made: its stage opens the first time it's needed.
+        state = StageState(project_id=project_id, stage_key=stage_key, status="active")
+        session.add(state)
+        session.commit()
+        session.refresh(state)
     return state
 
 
@@ -566,12 +576,22 @@ def require_earlier_approved(session: Session, project_id: str, stage_key: str) 
     """A later stage waits while an earlier one is reopened: it builds on that stage's outputs.
     On a team the owner wired, "earlier" means the bots wired into this one (directly or through
     others); bots with no line between them don't wait for each other."""
+    wired = lead.upstream(session.get(Project, project_id), stage_key)
+    for key in sorted((wired or set()) - set(STAGES_BY_KEY)):
+        if custom_bots.is_custom(project_id, key) and get_stage_state(session, project_id, key).status != "approved":
+            name = (custom_bots.look(session.get(Project, project_id), key) or {}).get("name") or "A bot before it"
+            raise HTTPException(409, f"{name}'s work isn't approved yet. Approve it first: this bot builds on it.")
+    if stage_key not in STAGES_BY_KEY:  # a bot the owner made: only the wiring says what it waits for
+        if wired:
+            for key in sorted(wired & set(STAGES_BY_KEY)):
+                if get_stage_state(session, project_id, key).status != "approved":
+                    raise HTTPException(409, f"{STAGES_BY_KEY[key].title} isn't approved yet. Approve it first: this bot builds on it.")
+        return
     order = STAGES_BY_KEY[stage_key].order
     # A static UI has no database of its own: Database Design can stay open while it is built.
     # A landing page needs no database either.
     skip = ({"02-database"} if order >= STAGES_BY_KEY[BUILD_STAGE].order
             and read_setup(project_id)["setup"] in ("static_external", "landing") else set())
-    wired = lead.upstream(session.get(Project, project_id), stage_key)
     for earlier in STAGES:
         if earlier.key in skip or earlier.key == stage_key:
             continue
@@ -602,11 +622,21 @@ def require_setup_database(session: Session, project_id: str) -> None:
         raise HTTPException(409, "Add the address of the API your pages should call first.")
 
 
-def implemented_stage(stage_key: str):
+def implemented_stage(stage_key: str, project_id: str | None = None):
+    if project_id and stage_key not in STAGES_BY_KEY:
+        custom = custom_bots.stage(project_id, stage_key)  # a bot the owner made, from its settings
+        if custom:
+            return custom
     stage = STAGES_BY_KEY.get(stage_key)
     if not stage or not stage.implemented or stage_key not in ARTIFACTS:
         raise HTTPException(400, "This stage is not available yet")
     return stage
+
+
+def artifact_reader(project_id: str, stage_key: str):
+    """(read the bot's output, the file its approval is recorded against): Gagesite's own bots' from
+    ARTIFACTS, a custom bot's from its folder."""
+    return ARTIFACTS[stage_key] if stage_key in ARTIFACTS else custom_bots.reader(stage_key)
 
 
 # ---------- routes ----------
@@ -853,12 +883,218 @@ def get_team(project_id: str, session: Session = Depends(get_session)):
     return {**lead.config(project), "view": lead.view(project)}
 
 
+# ---------- Templates: one project's pipeline, saved to start others with ----------
+
+class SaveTemplate(BaseModel):
+    project_id: str = PydanticField(min_length=1, max_length=32)
+    name: str = PydanticField(min_length=1, max_length=120)
+    description: str = PydanticField(default="", max_length=500)
+
+
+class EditTemplate(BaseModel):
+    name: str | None = PydanticField(default=None, min_length=1, max_length=120)
+    description: str | None = PydanticField(default=None, max_length=500)
+
+
+# Gagesite's own pipeline, always listed first: the five built-in bots, one after another, each
+# waiting for the owner's approval. It isn't stored, so it can't be renamed or deleted.
+BUILT_IN_TEMPLATE = "gagesite"
+BUILT_IN_BOTS = [
+    ("01-scope", "Scope analyst", "agrees what to build"),
+    ("02-database", "Data architect", "designs the database"),
+    ("03-design", "UI designer", "designs every page"),
+    ("04-build", "Build team", "builds the website"),
+    ("05-deploy", "Ship Bot", "puts it online"),
+]
+
+
+def built_in_template() -> Template:
+    keys = [key for key, _, _ in BUILT_IN_BOTS]
+    bots = [{"key": key, "name": name, "does": does, "wave": i + 1, "connected": True, "needs": keys[max(0, i - 1):i],
+             "approval": "ask", "notes": "", "skills_off": [], "skills": []}
+            for i, (key, name, does) in enumerate(BUILT_IN_BOTS)]
+    # Laid out as the team view's "usual team": the lead on top, the bots in a row below it.
+    canvas = {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": (i - 2) * 290, "y": 260} for i, key in enumerate(keys)}},
+              "edges": [{"from": "lead" if i == 0 else keys[i - 1], "to": key} for i, key in enumerate(keys)]}
+    return Template(
+        id=BUILT_IN_TEMPLATE, name="Gagesite's 5 stages",
+        description="Scope, database, design, build and deploy, one after another. Each bot's work waits for your approval.",
+        created_at=utcnow(), source_name=None, start="{}",
+        team_config=json.dumps({"mode": "both", "bots": bots, "view": {"canvas": canvas}}))
+
+
+# Built-in pipelines of bots the owner could make themselves (custom bots), ready to use.
+_GITHUB = {"id": "agent-github", "name": "GitHub bot", "color": "#0f766e", "icon": "github",
+           "does": "copies your repository in, and saves changes back to GitHub with your OK"}
+_REVIEWER = {"id": "agent-reviewer", "name": "Code reviewer", "color": "#e2533c", "icon": "bug",
+             "does": "analyses the features and reports the bugs"}
+_FIXER = {"id": "agent-fixer", "name": "Bug fixer", "color": "#5b6cff", "icon": "code",
+          "does": "fixes the bugs on the reviewer's task board"}
+GITHUB_NOTES = 'You look after the owner\'s GitHub repository. Gagesite copies it into repo/ and does all git work; the note in your message says what it just did.\n\nOn a task to bring the code in or update it: read repo/ and write your report: what the project is, its languages and frameworks, how it\'s organised (the main folders and what they hold), how to run and test it (from its README and config files), and its state (branch, latest commit). Your task board lists the project\'s main parts, one item each (kind "area", status "done", with the folder in file).\n\nOn a task to save changes to GitHub: describe the changes listed in your message in your report, and write push.json with a clear one-line commit message and a short summary for the owner. The owner\'s approval of your work commits and pushes them. Never save changes your task didn\'t ask for, and never change the code yourself.'
+REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first.\n\n1. Feature analysis: what the project does, feature by feature: what each one is for, how it works, where its code lives, and how complete it is. Each feature is an item on your board, kind "feature" (status "done" when it works, "open" when it\'s unfinished or broken).\n2. Bug report: read the code carefully for bugs and risks: wrong logic, crashes and unhandled errors, security problems (secrets in the code, injection, missing permission checks), data loss, broken edge cases. Each one is an item, kind "bug" or "risk", with a priority (high: breaks something or is unsafe; medium; low), the file and line, what\'s wrong, how to see it happen, and the fix you suggest.\n\nReport only what you can point to in the code, and say how sure you are when you can\'t be certain. Never change the code. Your report starts with a short summary: the project in two lines, how many features, and the bugs by priority.'
+FIX_NOTES = 'Fix the open bugs and risks on the Code reviewer\'s task board (its output.json), most important first. For each one: read the code around it, make the smallest correct fix in repo/, and add an item to your board with the same title, source set to the reviewer\'s item id, status "done" and a note on what you changed, or "wont_do" with the reason when the fix needs the owner\'s decision or is too risky. Change nothing else. Never save to GitHub yourself: when the owner wants the fixes saved, the GitHub bot does it, with their OK.'
+
+
+def _custom_template(template_id: str, name: str, description: str, chain: list[tuple[dict, str, dict, str]]) -> Template:
+    """A pipeline of custom bots, one after another: (look, instructions, switches, approval) each."""
+    keys = [look["id"] for look, *_ in chain]
+    bots = [{"key": key, "name": look["name"], "does": look["does"], "wave": i + 1, "connected": True,
+             "needs": keys[max(0, i - 1):i], "approval": approval, "notes": notes, "skills_off": [], "skills": []}
+            for i, (key, (look, notes, _tools, approval)) in enumerate(zip(keys, chain))]
+    view = {
+        "custom": [{**look, "after": keys[i - 1] if i else ""} for i, (look, *_) in enumerate(chain)],
+        "notes": {look["id"]: notes for look, notes, *_ in chain},
+        "tools": {look["id"]: tools for look, _n, tools, _a in chain},
+        "approval": {look["id"]: approval for look, *_, approval in chain},
+        # Reading and fixing code takes the careful model and room to work; the GitHub bot only describes.
+        "models": {look["id"]: "sonnet" if look["id"] == "agent-github" else "opus" for look, *_ in chain},
+        "turns": {look["id"]: 30 if look["id"] == "agent-github" else 150 for look, *_ in chain},
+        "canvas": {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": (i - (len(keys) - 1) / 2) * 290, "y": 260}
+                                                          for i, key in enumerate(keys)}},
+                   "edges": [{"from": "lead" if i == 0 else keys[i - 1], "to": key} for i, key in enumerate(keys)]},
+    }
+    return Template(id=template_id, name=name, description=description, created_at=utcnow(), source_name=None,
+                    start="{}", team_config=json.dumps({"mode": "both", "bots": bots, "view": view}))
+
+
+def github_review_template() -> Template:
+    return _custom_template(
+        "github-review", "GitHub code review",
+        "Connect a GitHub repository: the GitHub bot copies it in, and the Code reviewer writes a feature "
+        "analysis and a bug report, with a task board you can download.",
+        [(_GITHUB, GITHUB_NOTES, {"github": True, "code": False}, "auto"),
+         (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask")])
+
+
+def github_fix_template() -> Template:
+    return _custom_template(
+        "github-fix", "GitHub review and fix",
+        "The code review, then the Bug fixer fixes the bugs it found. The GitHub bot saves the fixes back "
+        "to GitHub when you say so, after your OK.",
+        [(_GITHUB, GITHUB_NOTES, {"github": True, "code": False}, "auto"),
+         (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask"),
+         (_FIXER, FIX_NOTES, {"github": True, "code": True}, "ask")])
+
+
+BUILT_IN_TEMPLATES = {BUILT_IN_TEMPLATE: built_in_template, "github-review": github_review_template,
+                      "github-fix": github_fix_template}
+
+
+def template_out(t: Template) -> dict:
+    """A template as the Templates page shows it: its bots in the order they run, not their settings."""
+    try:
+        team = json.loads(t.team_config or "{}")
+        start = json.loads(t.start or "{}")
+    except ValueError:
+        team, start = {}, {}
+    view = team.get("view") if isinstance(team.get("view"), dict) else {}
+    made = {c.get("id") for c in view.get("custom") or [] if isinstance(c, dict)}
+    # Gagesite's own bots here; the owner's own (custom) ones come with their look below.
+    bots = [b for b in team.get("bots") or [] if isinstance(b, dict) and isinstance(b.get("key"), str)
+            and b["key"] not in made]
+    bots.sort(key=lambda b: (not b.get("connected"), b.get("wave") or 99))
+    return {
+        "id": t.id, "name": t.name, "description": t.description, "created_at": t.created_at,
+        "builtin": t.id in BUILT_IN_TEMPLATES,
+        "source_name": t.source_name, "kind": start.get("kind", "website"),
+        "bots": [{"key": b["key"], "name": b.get("name") or b["key"], "does": b.get("does") or "",
+                  "connected": bool(b.get("connected")), "approval": b.get("approval", "ask")} for b in bots],
+        # The owner's own bots on the canvas, with their look (they sit on the team, outside the runs).
+        "custom": [{k: str(c.get(k) or "") for k in ("id", "name", "does", "color", "icon", "after")}
+                   for c in view.get("custom") or [] if isinstance(c, dict) and c.get("id")],
+        "accounts": len(json.loads(t.bot_accounts)) if t.bot_accounts else 0,
+    }
+
+
+@app.get("/api/templates")
+def list_templates(session: Session = Depends(get_session)):
+    rows = session.exec(select(Template).order_by(Template.created_at.desc())).all()
+    return [template_out(make()) for make in BUILT_IN_TEMPLATES.values()] + [template_out(t) for t in rows]
+
+
+@app.post("/api/templates")
+def save_template(body: SaveTemplate, session: Session = Depends(get_session)):
+    """Saves a project's team as it is now: later changes to the project don't change the template."""
+    project = get_project(session, body.project_id)
+    if not lead.config(project)["bots"]:
+        raise HTTPException(409, "Set up this project's team first: a template saves its bots and their wiring.")
+    start = read_start(project.id)
+    template = Template(
+        name=body.name.strip(), description=body.description.strip(), source_name=project.name,
+        team_config=project.team_config or "{}", bot_accounts=project.bot_accounts,
+        start=json.dumps({k: start[k] for k in ("kind", "setup", "api_language") if k in start}),
+    )
+    session.add(template)
+    session.commit()
+    session.refresh(template)
+    return template_out(template)
+
+
+@app.patch("/api/templates/{template_id}")
+def edit_template(template_id: str, body: EditTemplate, session: Session = Depends(get_session)):
+    template = session.get(Template, template_id)
+    if not template:
+        raise HTTPException(404, "Template not found")
+    if body.name is not None:
+        template.name = body.name.strip() or template.name
+    if body.description is not None:
+        template.description = body.description.strip()
+    session.add(template)
+    session.commit()
+    session.refresh(template)
+    return template_out(template)
+
+
+@app.delete("/api/templates/{template_id}")
+def delete_template(template_id: str, session: Session = Depends(get_session)):
+    """Removes the template only: projects made from it keep their teams."""
+    template = session.get(Template, template_id)
+    if not template:
+        raise HTTPException(404, "Template not found")
+    session.delete(template)
+    session.commit()
+    return {"ok": True}
+
+
 @app.get("/api/projects/{project_id}/lead")
 def get_lead(project_id: str, session: Session = Depends(get_session)):
     get_project(session, project_id)
     messages = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == lead.LEAD)
                             .order_by(Message.id)).all()
     return {**lead.info(project_id), "messages": messages}
+
+
+def waiting_on_owner(session: Session, project: Project) -> str | None:
+    """Who is waiting for the owner: the lead's question (its bot, or "lead"), or the first bot on the
+    team whose finished work waits for the owner's approval while nothing runs. None: nobody."""
+    now = lead.state(project)
+    if now["status"] == "waiting_owner":
+        return now.get("bot") or "lead"
+    if lead.busy(project.id) or active_run(session, project.id):
+        return None
+    states = {s.stage_key: s.status
+              for s in session.exec(select(StageState).where(StageState.project_id == project.id)).all()}
+    for bot in sorted((b for b in lead.config(project)["bots"] if b.get("connected")), key=lambda b: b.get("wave") or 99):
+        if states.get(bot["key"]) == "active" and lead._ready(project.id, bot["key"]):
+            return bot["key"]
+        # Ship Bot, open or done: the website is ready to go online, or has changes for the live site.
+        if bot["key"] == DEPLOY_STAGE and states.get(DEPLOY_STAGE) in ("active", "approved") \
+                and ready_to_go_online(session, project.id):
+            return bot["key"]
+    return None
+
+
+def ready_to_go_online(session: Session, project_id: str) -> bool:
+    """Ship Bot has the website ready and it isn't online yet: "Put my website online" is the owner's to press."""
+    try:
+        plan = json.loads(workspace.read_text(project_id, deploy_runner.DEPLOY_JSON) or "{}")
+    except json.JSONDecodeError:
+        return False
+    row = session.get(Deployment, project_id)
+    if not (isinstance(plan, dict) and plan.get("status") == "ready") or (row and row.status == "running"):
+        return False  # not ready, or going online right now (Gagesite's work, not the owner's)
+    # Online already: only when there are changes to put there.
+    return not (row and row.status == "live") or deploy_runner.changes_waiting(project_id)
 
 
 @app.get("/api/lead/chats")
@@ -883,7 +1119,7 @@ def lead_chats(session: Session = Depends(get_session)):
             "created_at": project.created_at,
             "last": {"text": " ".join(last.content.split())[:160], "role": last.role, "kind": kind,
                      "bot": bot, "bot_name": names.get(bot) if bot else None, "at": last.created_at} if last else None,
-            "needs_you": lead.state(project)["status"] == "waiting_owner",
+            "needs_you": waiting_on_owner(session, project) is not None,
             "busy": lead.busy(project.id),
         })
     chats.sort(key=lambda c: c["last"]["at"] if c["last"] else c["created_at"], reverse=True)
@@ -1011,6 +1247,9 @@ class CreateProject(BaseModel):
     # For a website: how it's built, chosen up front ("unsure": Gagesite recommends after the plan).
     setup: Literal["unsure", "all_in_one", "api_service", "static_external"] = "unsure"
     api_language: Literal["typescript", "python"] = "typescript"
+    # A saved pipeline to start from (GET /api/templates): the project gets that team, ready to run,
+    # and the template's kind of project in place of `kind`, `setup` and `api_language`.
+    template: str | None = PydanticField(default=None, max_length=32)
     # Gagesite on your own computer (local folders on): the folder on this PC the project's files go in.
     folder: str | None = None
 
@@ -1202,7 +1441,8 @@ def list_projects(session: Session = Depends(get_session)):
         bots = sorted((b for b in lead.config(p)["bots"] if b.get("connected")), key=lambda b: b.get("wave") or 99)
         return [{"key": b["key"], "name": b.get("name") or b["key"]} for b in bots]
 
-    return [{**p.model_dump(exclude={"team_config", "lead_state"}), "live_url": live.get(p.id), "team": team(p)}
+    return [{**p.model_dump(exclude={"team_config", "lead_state"}), "live_url": live.get(p.id), "team": team(p),
+             "needs_you": waiting_on_owner(session, p) is not None}
             for p in projects]
 
 
@@ -1224,7 +1464,7 @@ def rename_project(project_id: str, body: RenameProject, session: Session = Depe
 
 
 # Rows that belong to a project, removed with it (children before the project itself).
-PROJECT_TABLES = (LeadTask, Message, Run, StageState, SourceDatabase, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
+PROJECT_TABLES = (LeadTask, Message, Run, StageState, SourceDatabase, SourceRepo, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
 
 
 @app.delete("/api/projects/{project_id}")
@@ -1336,6 +1576,18 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
     name = body.name.strip()
     if not name:
         raise HTTPException(400, "Project name is required")
+    template = None
+    if body.template:
+        make = BUILT_IN_TEMPLATES.get(body.template)
+        template = make() if make else session.get(Template, body.template)
+        if not template:
+            raise HTTPException(404, "That template was removed. Pick another one or start without one.")
+        try:  # the kind of project it was saved from (a landing page, or a website and its setup)
+            started = json.loads(template.start or "{}")
+            body = CreateProject(**{**body.model_dump(), **{
+                k: started[k] for k in ("kind", "setup", "api_language") if k in started}})
+        except ValueError:  # an unreadable or outdated start: keep what the owner chose
+            pass
     folder = None
     if body.folder:
         if not settings.local_folders:
@@ -1344,7 +1596,9 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
             folder = workspace.check_folder(body.folder)
         except workspace.FolderError as e:
             raise HTTPException(400, str(e))
-    project = Project(name=name, folder=workspace.outside(folder) if folder else None)
+    project = Project(name=name, folder=workspace.outside(folder) if folder else None,
+                      team_config=template.team_config if template else None,
+                      bot_accounts=template.bot_accounts if template else None)
     session.add(project)
     for stage in STAGES:
         session.add(StageState(
@@ -1405,6 +1659,17 @@ def project_detail(project_id: str, session: Session = Depends(get_session)):
         ],
         "active_run": {"id": run.id, "stage_key": run.stage_key} if run else None,
         "active_runs": [{"id": r.id, "stage_key": r.stage_key} for r in active_runs(session, project_id)],
+        # Bots the owner made (they run like the stages above, outside the website's steps).
+        "bots": [{"key": key, "status": states[key].status if key in states else "active",
+                  "approved_at": states[key].approved_at if key in states else None,
+                  "name": (custom_bots.look(project, key) or {}).get("name") or "Your bot",
+                  "does": (custom_bots.look(project, key) or {}).get("does") or "",
+                  "color": (custom_bots.look(project, key) or {}).get("color") or "",
+                  "icon": (custom_bots.look(project, key) or {}).get("icon") or ""}
+                 for key in custom_bots.keys(project)],
+        # False when the team is made only of the owner's own bots (a GitHub review, say): no website steps.
+        "website": not lead.config(project)["bots"]
+                   or any(b["key"] in STAGES_BY_KEY for b in lead.config(project)["bots"]),
     }
 
 
@@ -1422,6 +1687,9 @@ class SendMessage(BaseModel):
     content: str = ""
     # Stored names of files uploaded first with POST /chat-files (screenshots, PDFs, text...).
     attachments: list[str] = []
+    # Bots (stage keys) whose finished documents this message builds on: the lead attaches them
+    # instead of repeating what they say. The chat shows them as documents from those bots.
+    references: list[str] = PydanticField(default_factory=list, max_length=5)
 
 
 def friendly_run_error(error: str | None, stage_key: str) -> str:
@@ -1455,7 +1723,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
             "This message looks like it contains a secret key, so it wasn't sent or saved. Add keys under "
             "Keys & settings instead: Gagesite keeps them encrypted and the AI never sees them.",
         )
-    stage = implemented_stage(stage_key)
+    stage = implemented_stage(stage_key, project_id)
     state = get_stage_state(session, project_id, stage_key)
     if state.status == "locked":
         raise HTTPException(409, "Approve the previous stage first")
@@ -1489,6 +1757,9 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         stage = landing_stage(stage)
     # The bot's skills as the owner set them: built-in ones turned off, their own added.
     stage = bot_skills.apply(stage, session.get(Project, project_id))
+    # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).
+    stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, project_id), project_id, stage_key)
+    extra_env.update(mcp_env)
     attached =chat_files.describe(project_id, body.attachments)
     if len(attached) != len(body.attachments[:chat_files.MAX_PER_MESSAGE]):
         raise HTTPException(400, "An attached file is missing. Attach it again.")
@@ -1497,8 +1768,9 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         raise HTTPException(400, "Message is empty")
     if not content:
         content = "Please look at the attached " + ("file." if len(attached) == 1 else "files.")
-    files_note = chat_files.prompt_block(project_id, attached)  # where the files are, for the AI
-    files_json = chat_files.dumps(attached)
+    refs = references.describe(project_id, body.references)
+    files_note = chat_files.prompt_block(project_id, attached) + references.prompt_block(refs)  # where they are, for the AI
+    files_json = references.merge(chat_files.dumps(attached), refs)
     if team_build:
         # A team build: the Advisor turns the message into tasks before the next task starts.
         session.add(Message(project_id=project_id, stage_key=stage_key, role="user", content=content,
@@ -1511,8 +1783,12 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
             project_keys.write_manifest(project_id)
             build_team.start(project_id, team_after_dev, retry_blocked=info.get("state") == "blocked")
         return {"run_id": None, "queued": True}
-    # The plan's AI can't browse: links the owner pastes are opened here first.
-    prompt = content + (await read_links_for(project_id, content) if stage_key == "01-scope" else "") + files_note
+    # The bots can't run a browser: links in a message (the owner's, or the lead's task) are opened here
+    # first, in a real browser, so pages built with JavaScript show too: their text and screenshots.
+    prompt = content + await read_links_for(project_id, content) + files_note
+    if stage_key not in STAGES_BY_KEY:
+        prompt += await custom_bots.prepare(project_id, stage_key)
+    prompt += mcp_note
 
     # A new design: research products like this one and write the design plan first, then the
     # designer draws the styles on it, all in this one run (no separate approval of the plan).
@@ -1588,7 +1864,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         # While Gagesite changes the site, the preview runs in development mode (changes show at once).
         site_runner.previews.set_working(project_id, True)
 
-    read_artifact, _ = ARTIFACTS[stage_key]
+    read_artifact, _ = artifact_reader(project_id, stage_key)
     run_id, started_session, state_id = run.id, run_session, state.id
 
     def recap() -> str:
@@ -1653,7 +1929,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
 
     runs.start(
         run_id=run.id,
-        stage=stage,
+        stage=lead.with_web(project_id, stage_key, stage),  # the bot's web search switch
         workspace=workspace.workspace_path(project_id),
         prompt=prompt,
         session_id=run_session,
@@ -2216,8 +2492,8 @@ async def run_events(run_id: str):
 @app.get("/api/projects/{project_id}/stages/{stage_key}/artifact")
 def get_artifact(project_id: str, stage_key: str, session: Session = Depends(get_session)):
     get_project(session, project_id)
-    implemented_stage(stage_key)
-    read_artifact, _ = ARTIFACTS[stage_key]
+    implemented_stage(stage_key, project_id)
+    read_artifact, _ = artifact_reader(project_id, stage_key)
     return read_artifact(project_id)
 
 
@@ -2408,8 +2684,8 @@ async def add_source_link(project_id: str, body: LinkBody, session: Session = De
 
 
 async def read_links_for(project_id: str, content: str) -> str:
-    """Links in a Stage 1 message: read any not read yet, and tell the AI where each one is saved
-    (it has no web access). Returns the note to add to the prompt."""
+    """Links in a message to a bot: read any not read yet, and tell the AI where each one is saved
+    (it can't run a browser). Returns the note to add to the prompt."""
     known = sources.linked_urls(project_id)
     notes = []
     for url in link_reader.find_urls(content):
@@ -2421,8 +2697,10 @@ async def read_links_for(project_id: str, content: str) -> str:
                 notes.append(f"Gagesite could not open {url}: {exc} Ask the owner for a screenshot or a short description instead.")
                 continue
         notes.append(
-            f"Gagesite opened {url} for you and saved it as `{sources.SOURCES_DIR}/{name}.md` (text of the page and a few "
-            f"pages from its menu) and `{sources.SOURCES_DIR}/{name}.jpg` (screenshot). Read both before answering."
+            f"Gagesite opened {url} for you in a real browser and saved it as `{sources.SOURCES_DIR}/{name}.md` (text of the "
+            f"page and a few pages from its menu, and the list of its screenshots) and `{sources.SOURCES_DIR}/{name}.jpg` "
+            f"(the first screen; `{name}-screen-N.jpg` go down the page). Read them before answering, and look at the "
+            f"screenshots: they show the design."
         )
     return ("\n\n[" + " ".join(notes) + "]") if notes else ""
 
@@ -2503,7 +2781,8 @@ def choose_content(project_id: str, index: int, choice: ContentChoice, session: 
 @app.post("/api/projects/{project_id}/stages/{stage_key}/approve")
 async def approve_stage_route(project_id: str, stage_key: str, session: Session = Depends(get_session)):
     """The owner approves a bot's work; the lead then hands the next part on (when it follows the wiring)."""
-    result = approve_stage(project_id, stage_key, session)
+    # Approving can save changes to GitHub (a custom bot's work), which takes a while: off the event loop.
+    result = await asyncio.to_thread(approve_stage, project_id, stage_key, session)
     if not result.get("already"):
         lead.after_owner_approved(project_id, stage_key)
     return result
@@ -2511,20 +2790,22 @@ async def approve_stage_route(project_id: str, stage_key: str, session: Session 
 
 def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
     get_project(session, project_id)
-    implemented_stage(stage_key)
+    implemented_stage(stage_key, project_id)
     # Approving twice (a second tab, or a page that hadn't refreshed yet) just confirms it.
     if get_stage_state(session, project_id, stage_key).status == "approved":
         return {"ok": True, "already": True}
     if active_run(session, project_id, stage_key) or (stage_key == BUILD_STAGE and build_team.is_running(project_id)):
         raise HTTPException(409, "Wait for this bot to finish first")
     require_earlier_approved(session, project_id, stage_key)
-    read_artifact, artifact_file = ARTIFACTS[stage_key]
+    read_artifact, artifact_file = artifact_reader(project_id, stage_key)
     artifact = read_artifact(project_id)
     # The plan only needs its essentials; other stages still wait for Claude to mark them ready.
     if not artifact.get("approvable", artifact["ready"]):
         missing = [r["label"] for r in artifact.get("required", []) if not r["done"]]
         reason = "; ".join(artifact["errors"]) or (f"add {', '.join(missing)}" if missing else "still a draft")
         raise HTTPException(409, "Not ready yet: " + reason)
+    if stage_key not in STAGES_BY_KEY:
+        custom_bots.before_approve(project_id, stage_key)  # its save to GitHub, when one waits
     if stage_key == "01-scope":
         # A plan approved before Claude finished: record that, so the next stages fill gaps with defaults.
         data = json.loads(workspace.read_text(project_id, SCOPE_JSON) or "{}")
@@ -2548,7 +2829,7 @@ def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
     state.status, state.approved_at = "approved", utcnow()
     state.artifact_hash = workspace.file_hash(project_id, artifact_file)
     session.add(state)
-    next_stage = next((s for s in STAGES if s.order == STAGES_BY_KEY[stage_key].order + 1), None)
+    next_stage = next((s for s in STAGES if stage_key in STAGES_BY_KEY and s.order == STAGES_BY_KEY[stage_key].order + 1), None)
     # A project run by the lead has no fixed order: each bot does its own task, and the lead opens a
     # bot's stage when it hands it one. Only a project without a team unlocks the next step here.
     if next_stage and not lead.config(get_project(session, project_id))["bots"]:
@@ -3914,6 +4195,45 @@ def first_login(project_id: str, session: Session = Depends(get_session)):
     return {"email": login["email"], "password": login["password"]}
 
 
+def deploy_blocker(session: Session, project_id: str, artifact: dict) -> str | None:
+    """What still stands between the website and going online, or None: one press puts it online."""
+    if artifact["status"] != "ready":
+        return "Gagesite hasn't finished getting your website ready yet"
+    if not session.get(GitHubConnection, project_id):
+        return "Save your code to GitHub first"
+    if not session.get(VercelConnection, project_id):
+        return "Connect your Vercel account first"
+    if artifact["has_database"] and not session.get(DatabaseConnection, project_id):
+        return "Connect the database your website will use first"
+    missing = [s["label"] for s in artifact["settings"] if s["required"] and not s["filled"]]
+    if missing:
+        return "Fill in: " + ", ".join(missing)
+    broken = [f'{s["label"]}: {s["problem"]}' for s in artifact["settings"] if s.get("problem")]
+    if broken:
+        return "Fix this setting first. " + " ".join(broken)
+    return None
+
+
+@app.get("/api/projects/{project_id}/deploy/quick")
+def deploy_quick(project_id: str, session: Session = Depends(get_session)):
+    """For the lead's chat: whether one press puts the website online (nothing left to fill in or
+    connect, and no first login whose email the owner should see first), and whether it's going now."""
+    get_project(session, project_id)
+    artifact = deploy_artifact(project_id)
+    deployment = artifact["deployment"]
+    blocker = deploy_blocker(session, project_id, artifact)
+    if not blocker and artifact["first_account"] and not deployment["first_account_email"]:
+        blocker = "Check the email for your website's first login"
+    return {
+        "ready": artifact["status"] == "ready",
+        "status": deployment["status"],
+        "url": deployment["url"],
+        "blocker": blocker,
+        # Online already, with changes made since that aren't online yet.
+        "changes": deployment["status"] == "live" and deployment["changes_waiting"],
+    }
+
+
 @app.post("/api/projects/{project_id}/deploy")
 def go_online(project_id: str, body: GoOnlineBody, session: Session = Depends(get_session)):
     """Starts putting the website online; the owner's screen follows the steps in the artifact."""
@@ -3925,20 +4245,9 @@ def go_online(project_id: str, body: GoOnlineBody, session: Session = Depends(ge
     artifact = deploy_artifact(project_id)
     if artifact["deployment"]["status"] == "running":
         raise HTTPException(409, "Your website is already going online")
-    if artifact["status"] != "ready":
-        raise HTTPException(409, "Gagesite hasn't finished getting your website ready yet")
-    if not session.get(GitHubConnection, project_id):
-        raise HTTPException(409, "Save your code to GitHub first")
-    if not session.get(VercelConnection, project_id):
-        raise HTTPException(409, "Connect your Vercel account first")
-    if artifact["has_database"] and not session.get(DatabaseConnection, project_id):
-        raise HTTPException(409, "Connect the database your website will use first")
-    missing = [s["label"] for s in artifact["settings"] if s["required"] and not s["filled"]]
-    if missing:
-        raise HTTPException(409, "Fill in: " + ", ".join(missing))
-    broken = [f'{s["label"]}: {s["problem"]}' for s in artifact["settings"] if s.get("problem")]
-    if broken:
-        raise HTTPException(409, "Fix this setting first. " + " ".join(broken))
+    blocker = deploy_blocker(session, project_id, artifact)
+    if blocker:
+        raise HTTPException(409, blocker)
     owner = body.owner.model_dump() if body.owner else None
     if owner and owner.get("email", "").strip():
         owner["email"] = owner["email"].strip()

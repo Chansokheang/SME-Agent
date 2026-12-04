@@ -2,7 +2,7 @@
 
 import { ArrowUUpLeft, BookmarkSimple, ChatCircleDots, GearSix, LinkBreak, Plus, Trash } from "@phosphor-icons/react";
 import type { Message } from "@/lib/api";
-import { Badge, btn, type MenuItem, RowMenu, tableClass, tableWrap, tdClass, thClass, type Tone } from "@/components/ui/table";
+import { Badge, btn, type MenuItem, RowMenu, tableClass, tableWrap, tdClass, thClass, type Tone } from "@/components/ui/kit";
 import { type AgentState, type AgentView, type Prefs, STATE_LABEL } from "./agents";
 import { OrbFace } from "./Orb";
 
@@ -50,7 +50,7 @@ export default function AgentsTable({
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-muted">
+        <p className="text-[13px] text-muted-foreground">
           {agents.length} on the team{offTeam.length ? ` · ${offTeam.length} detached` : ""}. Every bot reports to the Gagesite lead.
         </p>
         <button type="button" onClick={onAdd} className={btn.secondary}>
@@ -88,7 +88,7 @@ export default function AgentsTable({
                 const reports = (messages[key] ?? []).filter((m) => m.role === "assistant").length;
                 const helpers = prefs.helpers[key]?.length ?? 0;
                 const items: MenuItem[] = [];
-                if (!off && !agent.custom) items.push({ label: `Chat with ${agent.look.name}`, icon: ChatCircleDots, onClick: () => onChat(key) });
+                if (!off && (!agent.custom || agent.stage.implemented)) items.push({ label: `Chat with ${agent.look.name}`, icon: ChatCircleDots, onClick: () => onChat(key) });
                 items.push({ label: "Settings", icon: GearSix, onClick: () => onSettings(key) });
                 items.push({ label: "Save to Bots", icon: BookmarkSimple, onClick: () => onSave(agent) });
                 if (off) items.push({ label: "Attach to team", icon: ArrowUUpLeft, onClick: () => onAttach(key) });
@@ -105,20 +105,20 @@ export default function AgentsTable({
                         <OrbFace color={agent.look.color} icon={agent.look.icon} state={off ? "waiting" : agent.state} size={28} />
                         <div className="min-w-0">
                           <p className="truncate font-medium">{agent.look.name}</p>
-                          <p className="truncate text-xs text-muted">{agent.look.does}</p>
+                          <p className="truncate text-xs text-muted-foreground">{agent.look.does}</p>
                         </div>
                       </div>
                     </td>
-                    <td className={`${tdClass} font-mono text-xs tabular-nums text-muted`}>{off ? "—" : agent.wave}</td>
-                    <td className={`${tdClass} truncate text-xs text-muted`}>
+                    <td className={`${tdClass} font-mono text-xs tabular-nums text-muted-foreground`}>{off ? "—" : agent.wave}</td>
+                    <td className={`${tdClass} truncate text-xs text-muted-foreground`}>
                       {off ? "—" : agent.needs.length ? agent.needs.map(name).join(", ") : "Right away"}
                     </td>
                     <td className={tdClass}>
                       {off ? <Badge tone="gray">Detached</Badge> : <Badge tone={TONE[agent.state]} pulse={agent.state === "working"}>{STATE_LABEL[agent.state]}</Badge>}
                     </td>
-                    <td className={`${tdClass} font-mono text-xs capitalize text-muted`}>{prefs.models[key] ?? "opus"}</td>
-                    <td className={`${tdClass} text-right tabular-nums text-muted`}>{helpers}</td>
-                    <td className={`${tdClass} text-right tabular-nums text-muted`}>{reports}</td>
+                    <td className={`${tdClass} font-mono text-xs capitalize text-muted-foreground`}>{prefs.models[key] ?? "opus"}</td>
+                    <td className={`${tdClass} text-right tabular-nums text-muted-foreground`}>{helpers}</td>
+                    <td className={`${tdClass} text-right tabular-nums text-muted-foreground`}>{reports}</td>
                     <td className={`${tdClass} px-2 text-right`} onClick={(e) => e.stopPropagation()}>
                       <RowMenu label={`Actions for ${agent.look.name}`} items={items} />
                     </td>

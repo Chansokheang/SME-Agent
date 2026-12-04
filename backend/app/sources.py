@@ -56,8 +56,9 @@ def list_sources(project_id: str) -> list[dict]:
     # Websites Gagesite read from links: one entry each (their .md and .jpg are not listed apart).
     links = link_reader.load_index(path)
     def belongs_to_link(p: Path) -> bool:
-        # link-<site>.md / .jpg and its item pages' screenshots, link-<site>-item-N-M.jpg
-        return any(p.stem == name or p.stem.startswith(f"{name}-item-") for name in links)
+        # link-<site>.md / .jpg, its item pages' screenshots (link-<site>-item-N-M.jpg) and the rest of
+        # its first page (link-<site>-screen-N.jpg)
+        return any(p.stem == name or p.stem.startswith((f"{name}-item-", f"{name}-screen-")) for name in links)
 
     files = [
         _info(p)

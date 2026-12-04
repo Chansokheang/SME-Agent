@@ -120,7 +120,7 @@ export default function DesignPanel({
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
         <div className="flex items-center gap-2.5">
           <h2 className="font-display text-lg font-bold tracking-tight">Design</h2>
-          {running && <span className="text-xs text-accent-ink">Gagesite is working...</span>}
+          {running && <span className="text-xs text-accent-foreground">Gagesite is working...</span>}
         </div>
         <div className="flex overflow-x-auto rounded-xl bg-surface-2 p-1" role="tablist">
           {tabs.map((t) => (
@@ -130,11 +130,11 @@ export default function DesignPanel({
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
+                tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
               }`}
             >
               {t.label}
-              {t.badge && <span className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-ink">{t.badge}</span>}
+              {t.badge && <span className="rounded-full bg-accent px-1.5 text-[10px] text-accent-foreground">{t.badge}</span>}
             </button>
           ))}
         </div>
@@ -194,7 +194,7 @@ export default function DesignPanel({
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
           </div>
         ) : (
-          <p className="text-sm text-muted">Gagesite writes a short description of the look once every page is done.</p>
+          <p className="text-sm text-muted-foreground">Gagesite writes a short description of the look once every page is done.</p>
         )}
       </div>
 
@@ -230,11 +230,11 @@ function Empty({ running, title, text }: { running: boolean; title: string; text
   return (
     <div className="grid min-h-[420px] flex-1 place-items-center rounded-3xl border border-dashed border-line-strong bg-gradient-to-br from-surface-2 to-surface text-center">
       <div className="max-w-xs px-6">
-        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-accent shadow-sm">
+        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-primary shadow-sm">
           {running ? <CircleNotch size={26} className="animate-spin" /> : <PaintBrush size={26} weight="duotone" />}
         </span>
         <p className="mt-4 font-display text-lg font-bold">{title}</p>
-        <p className="mt-1 text-sm leading-relaxed text-muted">{text}</p>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{text}</p>
       </div>
     </div>
   );
@@ -330,7 +330,7 @@ function DirectionsView({
       <article
         key={current.id}
         className={`overflow-hidden rounded-3xl border transition duration-300 [animation:rise-in_220ms_ease-out] ${
-          chosen ? "border-accent shadow-[0_18px_40px_-24px_rgba(34,102,212,0.6)]" : "border-line"
+          chosen ? "border-primary shadow-[0_18px_40px_-24px_rgba(34,102,212,0.6)]" : "border-line"
         }`}
       >
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line bg-surface px-4 py-3">
@@ -341,7 +341,7 @@ function DirectionsView({
               {current.recommended && several && <Badge tone="accent">Recommended</Badge>}
               {chosen && <Badge tone="success">In use</Badge>}
               {current.made_with === "stitch" && (
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-semibold text-muted">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
                   Drawn with Google Stitch
                   {stitchDraftUrl && (
                     <a
@@ -349,7 +349,7 @@ function DirectionsView({
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Stitch's original screen, before Gagesite rebuilt it with your content. For reference only."
-                      className="inline-flex items-center gap-0.5 text-accent-ink underline-offset-2 hover:underline"
+                      className="inline-flex items-center gap-0.5 text-accent-foreground underline-offset-2 hover:underline"
                     >
                       See Stitch&apos;s draft <ArrowSquareOut size={10} />
                     </a>
@@ -357,9 +357,9 @@ function DirectionsView({
                 </span>
               )}
             </p>
-            <p className="mt-0.5 line-clamp-2 text-sm text-muted">{current.summary}</p>
+            <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{current.summary}</p>
             {!!current.inspired_by?.length && (
-              <p className="mt-1 text-xs text-muted" title={current.borrowed || undefined}>
+              <p className="mt-1 text-xs text-muted-foreground" title={current.borrowed || undefined}>
                 <span className="font-medium text-ink">Inspired by </span>
                 {current.inspired_by.join(", ")}
               </p>
@@ -383,7 +383,7 @@ function DirectionsView({
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong px-3 text-sm font-medium transition hover:border-accent hover:text-accent-ink"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong px-3 text-sm font-medium transition hover:border-primary hover:text-accent-foreground"
             >
               Full size <ArrowSquareOut size={13} />
             </a>
@@ -393,8 +393,8 @@ function DirectionsView({
                 disabled={running || chosen || !current.exists}
                 className={`h-10 rounded-xl px-4 text-sm font-semibold transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed ${
                   chosen
-                    ? "bg-accent-soft text-accent-ink"
-                    : "bg-accent text-white hover:-translate-y-0.5 hover:bg-accent-hover disabled:translate-y-0 disabled:bg-line-strong"
+                    ? "bg-accent text-accent-foreground"
+                    : "bg-primary text-white hover:-translate-y-0.5 hover:bg-primary/90 disabled:translate-y-0 disabled:bg-line-strong"
                 }`}
               >
                 {chosen ? "In use" : several ? `Use style ${index + 1}` : "Use this style"}
@@ -406,7 +406,7 @@ function DirectionsView({
           {current.exists ? (
             <ScaledFrame src={url} title={`Style ${index + 1}: ${current.name}`} interactive={false} version={refreshKey} />
           ) : (
-            <div className="grid h-full place-items-center text-sm text-muted">
+            <div className="grid h-full place-items-center text-sm text-muted-foreground">
               <span className="inline-flex items-center gap-2">
                 <CircleNotch size={16} className="animate-spin" />
                 Drawing this style...
@@ -422,7 +422,7 @@ function DirectionsView({
         </div>
       </article>
       {several && !approved && (
-        <p className="text-xs text-muted">
+        <p className="text-xs text-muted-foreground">
           Not quite right? Ask in the chat, e.g. &ldquo;make style 2 warmer&rdquo; or &ldquo;style 1 with the photos of
           style 3&rdquo;.
         </p>
@@ -451,13 +451,13 @@ function StyleTab({
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       onClick={onSelect}
-      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-soft ${
-        active ? "bg-surface font-semibold text-ink shadow-sm ring-1 ring-accent/40" : "text-muted hover:bg-surface/70 hover:text-ink"
+      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent ${
+        active ? "bg-surface font-semibold text-ink shadow-sm ring-1 ring-primary/40" : "text-muted-foreground hover:bg-surface/70 hover:text-ink"
       }`}
     >
       <span
         className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${
-          active ? "bg-accent text-white" : "bg-surface text-muted ring-1 ring-line"
+          active ? "bg-primary text-white" : "bg-surface text-muted-foreground ring-1 ring-line"
         }`}
       >
         {number}
@@ -492,7 +492,7 @@ function Badge({ tone, children }: { tone: "accent" | "success"; children: React
   return (
     <span
       className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-        tone === "accent" ? "bg-accent-soft text-accent-ink" : "bg-emerald-50 text-emerald-800"
+        tone === "accent" ? "bg-accent text-accent-foreground" : "bg-emerald-50 text-emerald-800"
       }`}
     >
       {children}
@@ -593,21 +593,21 @@ function PagesView({
                 disabled={!p.exists}
                 className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                   p.slug === page.slug
-                    ? "bg-accent-soft text-accent-ink"
+                    ? "bg-accent text-accent-foreground"
                     : p.exists
-                      ? "text-muted hover:bg-surface-2 hover:text-ink"
+                      ? "text-muted-foreground hover:bg-surface-2 hover:text-ink"
                       : "text-faint"
                 }`}
               >
                 {p.exists ? (
-                  <span className="size-1.5 rounded-full bg-accent" />
+                  <span className="size-1.5 rounded-full bg-primary" />
                 ) : running ? (
                   <CircleNotch size={11} className="animate-spin" />
                 ) : (
                   <span className="size-1.5 rounded-full bg-line-strong" />
                 )}
                 {p.name}
-                {count > 0 && <span className="rounded-full bg-accent px-1.5 text-[10px] text-white">{count}</span>}
+                {count > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] text-white">{count}</span>}
               </button>
             );
           })}
@@ -630,8 +630,8 @@ function PagesView({
               aria-pressed={commenting}
               className={`mr-1 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition active:scale-[0.97] ${
                 commenting
-                  ? "bg-accent text-white shadow-[0_6px_16px_-6px_rgba(34,102,212,0.7)]"
-                  : "border border-line-strong text-ink hover:border-accent hover:text-accent-ink"
+                  ? "bg-primary text-white shadow-[0_6px_16px_-6px_rgba(34,102,212,0.7)]"
+                  : "border border-line-strong text-ink hover:border-primary hover:text-accent-foreground"
               }`}
             >
               <CursorClick size={14} weight="bold" />
@@ -648,7 +648,7 @@ function PagesView({
               aria-label={d.label}
               aria-pressed={device.key === d.key}
               className={`grid size-8 place-items-center rounded-lg transition ${
-                device.key === d.key ? "bg-ink text-white" : "text-muted hover:bg-surface-2"
+                device.key === d.key ? "bg-ink text-white" : "text-muted-foreground hover:bg-surface-2"
               }`}
             >
               <d.icon size={16} />
@@ -659,7 +659,7 @@ function PagesView({
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Open full size"
-            className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-surface-2"
+            className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface-2"
           >
             <ArrowSquareOut size={16} />
           </a>
@@ -667,7 +667,7 @@ function PagesView({
       </div>
 
       {commenting && (
-        <p className="flex items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-xs text-accent-ink">
+        <p className="flex items-center gap-2 rounded-xl bg-accent px-3 py-2 text-xs text-accent-foreground">
           <CursorClick size={14} weight="bold" />
           Click any part of the page to leave a comment. Links do not open while commenting.
         </p>
@@ -675,7 +675,7 @@ function PagesView({
 
       <div
         className={`flex min-h-[460px] flex-1 justify-center overflow-hidden rounded-3xl border bg-surface-2 p-3 transition ${
-          commenting ? "border-accent ring-4 ring-accent-soft" : "border-line"
+          commenting ? "border-primary ring-4 ring-accent" : "border-line"
         }`}
       >
         <div

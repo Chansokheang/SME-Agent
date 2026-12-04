@@ -3,7 +3,7 @@
 import { BookOpenText, Plus, Sparkle, Trash, UploadSimple } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
-import { btn } from "@/components/ui/table";
+import { btn } from "@/components/ui/kit";
 import type { BuiltInSkill, Skill } from "./agents";
 
 /** The front matter of a SKILL.md: its name and when to use it. */
@@ -72,9 +72,9 @@ export default function Skills({
       {builtIn.length > 0 && (
         <div>
           <div className="mb-1.5 flex h-5 items-center justify-between">
-            <p className="text-xs font-medium text-muted">Default skills</p>
+            <p className="text-xs font-medium text-muted-foreground">Default skills</p>
             {anyOff && onOffChange && (
-              <button type="button" onClick={() => onOffChange([])} className="anim-in text-xs font-medium text-accent-ink hover:underline">
+              <button type="button" onClick={() => onOffChange([])} className="anim-in text-xs font-medium text-accent-foreground hover:underline">
                 Use defaults
               </button>
             )}
@@ -84,15 +84,15 @@ export default function Skills({
               const on = !off.includes(b.id);
               return (
                 <li key={b.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
-                  <span className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-200 ${on ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-faint"}`}>
+                  <span className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-200 ${on ? "bg-accent text-accent-foreground" : "bg-surface-2 text-faint"}`}>
                     <Sparkle size={15} weight={on ? "fill" : "regular"} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className={`truncate font-mono text-[13px] font-medium transition-colors duration-200 ${on ? "" : "text-muted"}`}>{b.name}</span>
-                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted">Default</span>
+                      <span className={`truncate font-mono text-[13px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{b.name}</span>
+                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Default</span>
                     </span>
-                    <span className="block truncate text-xs text-muted" title={`${b.description} Source: ${b.source}.`}>
+                    <span className="block truncate text-xs text-muted-foreground" title={`${b.description} Source: ${b.source}.`}>
                       {b.description}
                     </span>
                   </span>
@@ -105,18 +105,18 @@ export default function Skills({
           </ul>
         </div>
       )}
-      {builtIn.length > 0 && value.length > 0 && <p className="-mb-1.5 text-xs font-medium text-muted">Your skills</p>}
+      {builtIn.length > 0 && value.length > 0 && <p className="-mb-1.5 text-xs font-medium text-muted-foreground">Your skills</p>}
       {value.length > 0 ? (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {value.map((s) => (
             <li key={s.id} className="row-hover anim-in px-3 py-2.5">
               <div className="flex items-center gap-3">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted-foreground">
                   <BookOpenText size={15} />
                 </span>
                 <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
                   <span className="block truncate font-mono text-[13px] font-medium">{s.name}</span>
-                  <span className="block truncate text-xs text-muted">{s.description}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{s.description}</span>
                 </button>
                 <Toggle on={s.enabled} label={`Use ${s.name}`} onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
                 <button
@@ -129,13 +129,13 @@ export default function Skills({
                 </button>
               </div>
               {open === s.id && (
-                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed text-muted">{s.body}</pre>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed text-muted-foreground">{s.body}</pre>
               )}
             </li>
           ))}
         </ul>
       ) : (
-        !adding && builtIn.length === 0 && <p className="text-[13px] text-muted">No skills on this bot yet.</p>
+        !adding && builtIn.length === 0 && <p className="text-[13px] text-muted-foreground">No skills on this bot yet.</p>
       )}
 
       {adding ? (
@@ -147,14 +147,14 @@ export default function Skills({
             spellCheck={false}
             aria-label="SKILL.md"
             placeholder={TEMPLATE}
-            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
+            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
           />
           {info?.error ? (
             <p className="text-xs text-danger">{info.error}</p>
           ) : taken ? (
             <p className="text-xs text-danger">This bot already has a skill named {info?.name}.</p>
           ) : info ? (
-            <p className="text-xs text-muted">
+            <p className="text-xs text-muted-foreground">
               <span className="font-mono">{info.name}</span>: {info.description}
             </p>
           ) : (
@@ -193,7 +193,7 @@ export default function Skills({
           </div>
         </div>
       ) : (
-        <button type="button" onClick={() => setAdding(true)} className={btn.secondary}>
+        <button type="button" onClick={() => setAdding(true)} className={btn.line}>
           <Plus size={13} weight="bold" /> Add skill
         </button>
       )}

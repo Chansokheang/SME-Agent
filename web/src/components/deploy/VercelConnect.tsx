@@ -57,7 +57,7 @@ export default function VercelConnect({
         <button
           onClick={disconnect}
           disabled={busy || disabled}
-          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
         >
           Disconnect
         </button>
@@ -72,20 +72,20 @@ export default function VercelConnect({
         if (token.trim()) connect();
       }}
     >
-      <p className="text-sm leading-relaxed text-muted">
+      <p className="text-sm leading-relaxed text-muted-foreground">
         Vercel is the service that keeps your website online. It runs in <span className="font-medium text-ink">your own</span>{" "}
         account, so the website stays yours even without Gagesite.
       </p>
       <ol className="mt-3 space-y-2.5 text-sm leading-relaxed">
         <Step n="a">
           No account yet?{" "}
-          <a href={SIGNUP_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+          <a href={SIGNUP_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
             Sign up at Vercel <ArrowSquareOut size={11} className="inline" />
           </a>
           . Continuing with GitHub is quickest.
         </Step>
         <Step n="b">
-          <a href={TOKEN_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+          <a href={TOKEN_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
             Open Vercel&apos;s token page <ArrowSquareOut size={11} className="inline" />
           </a>{" "}
           and create a token: name it <span className="font-medium text-ink">Gagesite</span>, choose your own account as the
@@ -102,7 +102,7 @@ export default function VercelConnect({
               spellCheck={false}
               autoComplete="off"
               aria-label="Vercel token"
-              className="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+              className="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
             />
             <button
               disabled={busy || disabled || !token.trim()}
@@ -126,7 +126,7 @@ export default function VercelConnect({
 function Step({ n, children }: { n: string; children: React.ReactNode }) {
   return (
     <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5">
-      <span className="mt-0.5 grid size-6 place-items-center rounded-full bg-surface text-xs font-bold text-accent-ink ring-1 ring-accent/30">
+      <span className="mt-0.5 grid size-6 place-items-center rounded-full bg-surface text-xs font-bold text-accent-foreground ring-1 ring-primary/30">
         {n}
       </span>
       <div className="min-w-0">{children}</div>

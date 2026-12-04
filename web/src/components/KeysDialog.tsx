@@ -1,25 +1,24 @@
 "use client";
 
-import { CircleNotch, LockSimple, PencilSimple, Plus, ShieldCheck, Trash, X } from "@phosphor-icons/react";
+import { CircleNotch, LockSimple, PencilSimple, Plus, ShieldCheck, Trash } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, type ProjectKey, type ProjectKeys } from "@/lib/api";
 
 type Draft = { name: string; purpose: string; secret: boolean; value: string };
 const EMPTY: Draft = { name: "", purpose: "", secret: true, value: "" };
 const toName = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
 
+// shadcn looks for the fields and buttons this dialog lays out itself.
 const FIELD =
-  "h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
-const PRIMARY =
-  "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-accent px-3.5 text-sm font-medium text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
-const SECONDARY =
-  "inline-flex h-9 items-center justify-center rounded-lg border border-line-strong bg-surface px-3.5 text-sm font-medium text-ink transition hover:bg-surface-2 active:scale-[0.98] disabled:opacity-50";
-const ICON =
-  "grid size-8 place-items-center rounded-lg text-faint transition hover:bg-surface-2 hover:text-ink disabled:opacity-40";
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
+const PRIMARY = buttonVariants();
+const SECONDARY = buttonVariants({ variant: "outline" });
+const ICON = `${buttonVariants({ variant: "ghost", size: "icon" })} text-muted-foreground`;
 
 /**
- * Keys & settings, in Gagesite's dialog style: the keys the website uses to reach other services.
+ * Keys & settings, in a shadcn Dialog: the keys the website uses to reach other services.
  * The owner names them; the plan only suggests. Values are encrypted, never shown again (only their
  * last 4 characters), and only the running website gets them; the AI building it sees names only.
  */
@@ -40,18 +39,15 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
       .catch((e) => setError((e as Error).message));
   }, [projectId]);
   useEffect(() => load(), [load]);
-  useEffect(() => {
-    doneRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || busy) return;
-      if (open || adding) {
-        setOpen(null);
-        setAdding(false);
-      } else onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose, open, adding]);
+  // Escape closes an open editor first, then the dialog; nothing closes while a key is saving.
+  const onEscape = (e: KeyboardEvent) => {
+    if (busy) e.preventDefault();
+    else if (open || adding) {
+      e.preventDefault();
+      setOpen(null);
+      setAdding(false);
+    }
+  };
 
   async function act(id: string, action: () => Promise<ProjectKeys>) {
     setBusy(id);
@@ -101,29 +97,24 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
   const suggestions = data?.suggestions ?? [];
   const missing = keys.filter((k) => k.required && !k.set).length;
 
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-[#0e1b2c]/50 p-4 [animation:overlay-in_160ms_ease-out]"
-      onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="keys-title"
-        className="flex max-h-[min(720px,calc(100vh-2rem))] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_24px_64px_-24px_rgba(14,27,44,0.45)] [animation:rise-in_200ms_cubic-bezier(0.2,0.8,0.2,1)]"
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent
+        showCloseButton={!busy}
+        onEscapeKeyDown={onEscape}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          doneRef.current?.focus();
+        }}
+        className="flex max-h-[min(720px,calc(100vh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[560px]"
       >
-        <header className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 id="keys-title" className="text-base font-semibold tracking-tight">
-            Keys & settings
-          </h2>
-          <button type="button" onClick={onClose} disabled={!!busy} aria-label="Close" className={`-mr-2 ${ICON}`}>
-            <X size={16} />
-          </button>
-        </header>
+        <DialogHeader className="border-b px-6 py-4">
+          <DialogTitle>Keys & settings</DialogTitle>
+          <DialogDescription className="sr-only">The keys your website uses to reach other services.</DialogDescription>
+        </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          <p className="text-sm leading-relaxed text-muted">
+          <p className="text-sm leading-relaxed text-muted-foreground">
             The keys your website uses to reach other services, named however you like.
           </p>
 
@@ -132,7 +123,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
           ) : (
             <div className="divide-y divide-line overflow-hidden rounded-xl border border-line">
               {keys.length === 0 && !adding && (
-                <p className="px-4 py-6 text-center text-sm text-muted">No keys yet.</p>
+                <p className="px-4 py-6 text-center text-sm text-muted-foreground">No keys yet.</p>
               )}
               {keys.map((k) => {
                 const own = k.source === "owner";
@@ -159,7 +150,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                               <code className="truncate font-mono text-[13px] font-semibold text-ink">{k.name}</code>
                               {k.secret && <LockSimple size={12} className="shrink-0 text-faint" aria-label="Secret" />}
                             </p>
-                            <p className="truncate text-xs text-muted">
+                            <p className="truncate text-xs text-muted-foreground">
                               {k.purpose || (own ? "No description" : "Needed by the website to go online")}
                             </p>
                           </div>
@@ -169,7 +160,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                               type="button"
                               onClick={() => (isOpen ? setOpen(null) : openValue(k.name))}
                               disabled={!!busy}
-                              className="h-8 rounded-lg px-2.5 text-sm font-medium text-accent-ink transition hover:bg-accent-soft disabled:opacity-40"
+                              className="h-8 rounded-lg px-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent disabled:opacity-40"
                             >
                               {k.set ? "Replace" : "Set value"}
                             </button>
@@ -245,7 +236,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                 <button
                   type="button"
                   onClick={() => openAdd()}
-                  className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-muted transition hover:bg-surface-2/60 hover:text-accent-ink"
+                  className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-muted-foreground transition hover:bg-surface-2/60 hover:text-accent-foreground"
                 >
                   <Plus size={14} weight="bold" />
                   Add a key
@@ -256,7 +247,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
 
           {suggestions.length > 0 && (
             <div>
-              <p className="text-xs text-muted">Suggested by your plan</p>
+              <p className="text-xs text-muted-foreground">Suggested by your plan</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {suggestions.map((s) => (
                   <button
@@ -264,7 +255,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                     type="button"
                     onClick={() => openAdd({ name: s.name, purpose: s.purpose, secret: s.secret, value: "" })}
                     title={s.purpose}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-line-strong px-2 font-mono text-[12px] text-muted transition hover:border-accent hover:bg-accent-soft hover:text-accent-ink"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-line-strong px-2 font-mono text-[12px] text-muted-foreground transition hover:border-primary hover:bg-accent hover:text-accent-foreground"
                   >
                     <Plus size={11} weight="bold" />
                     {s.name}
@@ -288,18 +279,17 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
         </div>
 
         <footer className="flex items-center justify-between gap-3 border-t border-line bg-surface-2/50 px-6 py-4">
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted-foreground">
             {missing > 0
               ? `${missing} ${missing === 1 ? "key needs" : "keys need"} a value before going online.`
               : "Demo answers until a key is set. Saving restarts the preview."}
           </p>
-          <button ref={doneRef} type="button" onClick={onClose} disabled={!!busy} className={`h-10 px-4 ${SECONDARY}`}>
+          <Button ref={doneRef} variant="outline" onClick={onClose} disabled={!!busy}>
             Done
-          </button>
+          </Button>
         </footer>
-      </div>
-    </div>,
-    document.body,
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -307,7 +297,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
 function Status({ k }: { k: ProjectKey }) {
   if (k.set) {
     return (
-      <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted sm:inline-flex" title="Set">
+      <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex" title="Set">
         <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
         {/* Never more than the last 4 characters, even if the server sent more. */}
         <span className="font-mono tracking-wider">••••&#8202;{k.hint.slice(-4)}</span>
@@ -380,12 +370,12 @@ function KeyForm({
         />
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <label className="flex items-center gap-2 text-xs text-muted">
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <input
             type="checkbox"
             checked={draft.secret}
             onChange={(e) => onChange({ ...draft, secret: e.target.checked })}
-            className="size-3.5 accent-[var(--color-accent)]"
+            className="size-3.5 accent-[var(--color-primary)]"
           />
           Secret (a key or password)
         </label>

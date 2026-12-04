@@ -58,7 +58,7 @@ export default function ExampleCarousel() {
                   className="absolute inset-0 bg-cover bg-center grayscale-[60%] contrast-110 transition-transform duration-700 ease-out group-hover:scale-105"
                   style={{ backgroundImage: `url(/home/${item.image}.jpg)` }}
                 />
-                {offset > 0 && <div className="absolute inset-0 bg-accent-soft/50" />}
+                {offset > 0 && <div className="absolute inset-0 bg-accent/50" />}
               </motion.div>
             );
           })}
@@ -77,12 +77,12 @@ export default function ExampleCarousel() {
                 exit={reduce ? undefined : { opacity: 0, y: -14 }}
                 transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
               >
-                <p className="text-sm font-medium text-accent-ink">Example: {example.business}</p>
-                <Quotes size={36} weight="fill" className="mt-4 text-accent/25" />
+                <p className="text-sm font-medium text-accent-foreground">Example: {example.business}</p>
+                <Quotes size={36} weight="fill" className="mt-4 text-primary/25" />
                 <blockquote className="mt-2 font-display text-2xl font-bold leading-snug md:text-3xl">
                   {example.opener}
                 </blockquote>
-                <p className="mt-6 max-w-lg leading-relaxed text-muted">
+                <p className="mt-6 max-w-lg leading-relaxed text-muted-foreground">
                   <span className="font-medium text-ink">The plan included: </span>
                   {example.plan}
                 </p>
@@ -94,7 +94,7 @@ export default function ExampleCarousel() {
               type="button"
               onClick={() => go(-1)}
               aria-label="Previous example"
-              className="grid size-12 place-items-center rounded-full border border-line-strong bg-white text-ink transition hover:border-accent hover:text-accent active:scale-95"
+              className="grid size-12 place-items-center rounded-full border border-line-strong bg-white text-ink transition hover:border-primary hover:text-primary active:scale-95"
             >
               <ArrowLeft size={18} weight="bold" />
             </button>
@@ -102,7 +102,7 @@ export default function ExampleCarousel() {
               type="button"
               onClick={() => go(1)}
               aria-label="Next example"
-              className="grid size-12 place-items-center rounded-full bg-accent text-white transition hover:bg-accent-hover active:scale-95"
+              className="grid size-12 place-items-center rounded-full bg-primary text-white transition hover:bg-primary/90 active:scale-95"
             >
               <ArrowRight size={18} weight="bold" />
             </button>

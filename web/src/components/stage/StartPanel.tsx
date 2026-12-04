@@ -32,12 +32,12 @@ export default function StartPanel({
 export function ChatGreeting({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-3">
-      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-sky-400 text-white shadow-[0_4px_12px_-4px_rgba(34,102,212,0.6)]">
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-sky-400 text-white shadow-[0_4px_12px_-4px_rgba(34,102,212,0.6)]">
         <Sparkle size={13} weight="fill" />
       </span>
       <div className="min-w-0 flex-1 space-y-2 pt-0.5 text-sm leading-relaxed">
         <p className="font-semibold">{title}</p>
-        <div className="space-y-2 text-muted">{children}</div>
+        <div className="space-y-2 text-muted-foreground">{children}</div>
       </div>
     </div>
   );

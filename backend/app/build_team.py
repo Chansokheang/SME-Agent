@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 from sqlmodel import Session
 
-from . import api_server, bot_skills, site_runner, workspace
+from . import api_server, bot_mcp, bot_skills, site_runner, workspace
 from .db import Message, Project, Run, engine, utcnow
 from .runner import RunHandle, RunResult, runs
 from .stages import BUILD_ROLES, landing_stage
@@ -267,6 +267,9 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
         stage = landing_stage(stage)
     with Session(engine) as session:
         stage = bot_skills.apply(stage, session.get(Project, job.project_id))
+        # The MCP servers the owner connected to the Build team, for each of its agents.
+        stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, job.project_id), job.project_id, STAGE)
+    prompt += mcp_note
     session_id = resume_session or str(uuid.uuid4())
     started = time.time()
     with Session(engine) as session:
@@ -297,15 +300,17 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
         if not done.done():
             done.set_result(result)
 
+    from . import lead
+
     runs.start(
         run_id=run_id,
-        stage=stage,
+        stage=lead.with_web(job.project_id, STAGE, stage),  # the Build team's web search switch
         workspace=workspace.workspace_path(job.project_id),
         prompt=prompt,
         session_id=session_id,
         resume=resume_session is not None,
         on_finish=on_finish,
-        extra_env={"GAGESITE_TASK": task_id, "GAGESITE_BUGS": ",".join(bug_ids or []),
+        extra_env={**mcp_env, "GAGESITE_TASK": task_id, "GAGESITE_BUGS": ",".join(bug_ids or []),
                    "GAGESITE_RUN_STARTED": str(started)},
     )
     result: RunResult = await done
@@ -337,7 +342,8 @@ def bug_lines(bugs: list[dict]) -> str:
     lines = []
     for bug in bugs:
         steps = " > ".join(bug.get("steps", []))
-        lines.append(f"- {bug['id']} [{bug.get('severity', 'major')}] {bug.get('title', '')} (page {bug.get('page', '?')})\n"
+        where = f"page {bug.get('page') or '?'}" + (f", {bug['file']}" if bug.get("file") else "")
+        lines.append(f"- {bug['id']} [{bug.get('severity', 'major')}] {bug.get('title', '')} ({where})\n"
                      f"  Steps: {steps}\n  Expected: {bug.get('expected', '')}\n  Actual: {bug.get('actual', '')}"
                      + (f"\n  Developer's note: {bug['dev_note']}" if bug.get("dev_note") else ""))
     return "\n".join(lines)
@@ -362,8 +368,9 @@ def qa_prompt(task: dict) -> str:
     return text
 
 
-FINAL_PROMPT = ("This is the FINAL check: every task has passed. Test the whole website: run the self-test (it builds "
-                "and tests the finished production version) and check every page against the plan and the design. "
+FINAL_PROMPT = ("This is the FINAL check: every task has passed. Review the whole website's code the same way: lint, "
+                "the type check, logic and error handling. Then run the self-test once (it builds and tests the finished "
+                "production version) and report what breaks a page or a main action. "
                 "Write your verdict to docs/04-qa/FINAL.json.")
 
 
@@ -519,7 +526,7 @@ async def work_on(job: Job, board: dict, task: dict, lane: str = "") -> None:
     for bug in new:
         task.setdefault("bugs", []).append({
             "id": next_bug_id(board), "found_by": "qa", "status": "open",
-            **{k: bug.get(k) for k in ("title", "severity", "page", "steps", "expected", "actual")},
+            **{k: bug.get(k) for k in ("title", "severity", "kind", "page", "file", "steps", "expected", "actual")},
         })
     task["attempts"] = int(task.get("attempts", 0)) + 1
     if task["attempts"] >= MAX_ATTEMPTS:

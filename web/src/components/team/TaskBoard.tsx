@@ -4,7 +4,7 @@ import { ChatCircleDots, CircleNotch, Clock, SealCheck, Warning, X } from "@phos
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useState } from "react";
 import { SPRING } from "@/components/ui/motion";
-import { btn } from "@/components/ui/table";
+import { btn } from "@/components/ui/kit";
 import type { LeadTask } from "@/lib/api";
 
 type Who = (key: string) => { name: string; color: string };
@@ -59,7 +59,7 @@ export default function TaskBoard({
     return (
       <div className="mx-auto mt-16 max-w-md text-center">
         <h2 className="text-base font-semibold">No tasks yet</h2>
-        <p className="mt-1.5 text-sm text-muted">
+        <p className="mt-1.5 text-sm text-muted-foreground">
           Tell the lead what you want. It splits the work into small tasks, gives each to the right bot, and you follow them here.
         </p>
         <button type="button" onClick={onLead} className={`${btn.primary} mt-4`}>
@@ -74,7 +74,7 @@ export default function TaskBoard({
   return (
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted-foreground">
           <span className="font-semibold text-ink tabular-nums">{done}</span> of{" "}
           <span className="tabular-nums">{total}</span> done
         </p>
@@ -103,7 +103,7 @@ export default function TaskBoard({
                 <header className="flex h-11 items-center gap-2 border-b border-line/70 px-3.5">
                   <span className="size-2 rounded-full" style={{ background: col.dot }} aria-hidden />
                   <h2 className="text-[13px] font-semibold">{col.title}</h2>
-                  <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-surface px-1.5 text-[11px] font-medium tabular-nums text-muted">
+                  <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-surface px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">
                     {count}
                   </span>
                 </header>
@@ -121,7 +121,7 @@ export default function TaskBoard({
                       <button
                         type="button"
                         onClick={() => setAllDone(true)}
-                        className="w-full rounded-md py-1.5 text-xs font-medium text-muted hover:bg-surface hover:text-ink"
+                        className="w-full rounded-md py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface hover:text-ink"
                       >
                         Show {hidden} more
                       </button>
@@ -139,7 +139,7 @@ export default function TaskBoard({
 
 function BotTag({ name, color, onClick }: { name: string; color: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted transition hover:text-ink">
+    <button type="button" onClick={onClick} className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground transition hover:text-ink">
       <span className="size-2 shrink-0 rounded-full" style={{ background: color }} />
       <span className="truncate">{name}</span>
     </button>
@@ -151,7 +151,7 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
   const [busy, setBusy] = useState(false);
   const badge =
     task.status === "doing"
-      ? { text: "Working", cls: "bg-accent-soft text-accent-ink", icon: <CircleNotch size={10} className="animate-spin" /> }
+      ? { text: "Working", cls: "bg-accent text-accent-foreground", icon: <CircleNotch size={10} className="animate-spin" /> }
       : task.status === "waiting"
         ? task.note === "Ready for your review"
           ? { text: "Review", cls: "bg-[#fdf3e4] text-[#94570f]", icon: <SealCheck size={10} weight="bold" /> }
@@ -176,7 +176,7 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
       <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: bot.color }} aria-hidden />
       <div className="flex items-start gap-2">
         <p
-          className={`min-w-0 flex-1 break-words text-[13px] font-medium leading-snug ${task.status === "done" ? "text-muted" : "text-ink"}`}
+          className={`min-w-0 flex-1 break-words text-[13px] font-medium leading-snug ${task.status === "done" ? "text-muted-foreground" : "text-ink"}`}
           title={task.detail}
         >
           {task.title}
@@ -201,7 +201,7 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
           </button>
         )}
       </div>
-      {note && <p className="mt-1 text-xs leading-relaxed text-muted">{note}</p>}
+      {note && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{note}</p>}
       <div className="mt-2.5 flex items-center gap-2">
         <BotTag name={bot.name} color={bot.color} onClick={() => onOpenBot(task.bot)} />
         {badge && (
@@ -229,7 +229,7 @@ function Upcoming({ item, who, onOpenBot }: { item: UpNext; who: Who; onOpenBot:
       transition={SPRING}
       className="rounded-lg border border-dashed border-line-strong/80 bg-surface/50 px-3.5 py-3"
     >
-      <p className="text-[13px] font-medium leading-snug text-muted">{bot.name}&apos;s turn</p>
+      <p className="text-[13px] font-medium leading-snug text-muted-foreground">{bot.name}&apos;s turn</p>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-faint">
         <Clock size={12} />
         {item.after.length ? `Starts after ${item.after.join(" and ")}` : "Starts when the lead hands it work"}

@@ -27,11 +27,11 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
     return (
       <div className="grid place-items-center py-16 text-center">
         <div className="max-w-sm">
-          <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent">
+          <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-accent text-primary">
             <Database size={28} />
           </span>
           <p className="mt-4 font-display text-lg font-bold">Nothing to import</p>
-          <p className="mt-1 text-sm leading-relaxed text-muted">
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
             The design comes from your plan. If you keep customers, bookings or products in a spreadsheet, add it
             with the paperclip below the chat and Gagesite will design around it.
           </p>
@@ -47,7 +47,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
     <div className="space-y-7">
       <section>
         <h3 className="text-[13px] font-semibold">Where your spreadsheet goes</h3>
-        <p className="mt-0.5 text-sm text-muted">Rows are copied into your database when the site launches.</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">Rows are copied into your database when the site launches.</p>
         <div className="mt-3 space-y-4">
           {profile.map((file) => (
             <div key={file.file}>
@@ -58,7 +58,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
               {file.error ? (
                 <p className="rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">{file.error}</p>
               ) : file.kind === "sql" ? (
-                <p className="rounded-2xl border border-line px-4 py-3 text-sm text-muted">
+                <p className="rounded-2xl border border-line px-4 py-3 text-sm text-muted-foreground">
                   Database structure only. It shaped the design; there are no rows to import.
                 </p>
               ) : (
@@ -76,7 +76,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
       {warnings.length > 0 && (
         <section>
           <h3 className="text-[13px] font-semibold">
-            Fix before import <span className="font-normal text-muted">({warnings.length})</span>
+            Fix before import <span className="font-normal text-muted-foreground">({warnings.length})</span>
           </h3>
           <ul className="mt-2.5 space-y-2">
             {warnings.map((issue, i) => (
@@ -91,14 +91,14 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
 
       {notes.length > 0 && (
         <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-muted hover:text-ink">
-            <Info size={15} className="text-accent" />
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-muted-foreground hover:text-ink">
+            <Info size={15} className="text-primary" />
             {notes.length} note{notes.length === 1 ? "" : "s"}
             <CaretDown size={12} className="transition group-open:rotate-180" />
           </summary>
           <ul className="mt-2.5 space-y-2 pl-5">
             {notes.map((issue, i) => (
-              <li key={i} className="list-disc text-sm leading-relaxed text-muted marker:text-line-strong">
+              <li key={i} className="list-disc text-sm leading-relaxed text-muted-foreground marker:text-line-strong">
                 {issue.message}
               </li>
             ))}
@@ -134,7 +134,7 @@ function SheetRow({ file, sheet, schema }: { file: string; sheet: Sheet; schema:
         <ArrowRight size={14} className="shrink-0 text-faint" />
         <span
           className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-            target ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-muted"
+            target ? "bg-accent text-accent-foreground" : "bg-surface-2 text-muted-foreground"
           }`}
         >
           {target ? target.label || target.name : "Not imported"}
@@ -144,7 +144,7 @@ function SheetRow({ file, sheet, schema }: { file: string; sheet: Sheet; schema:
 
       {open && (
         <div className="px-4 pb-4">
-          {source?.notes && <p className="mb-3 text-xs leading-relaxed text-muted">{source.notes}</p>}
+          {source?.notes && <p className="mb-3 text-xs leading-relaxed text-muted-foreground">{source.notes}</p>}
           <ul className="space-y-1.5">
             {sheet.columns.map((column) => {
               const goesTo = fields.get(column.name);
@@ -153,7 +153,7 @@ function SheetRow({ file, sheet, schema }: { file: string; sheet: Sheet; schema:
                 <li key={column.name} className="flex items-baseline gap-2 text-xs">
                   <span className="w-28 shrink-0 truncate font-medium text-ink">{column.name}</span>
                   <ArrowRight size={11} className="shrink-0 text-faint" />
-                  <span className={`min-w-0 flex-1 truncate ${goesTo ? "text-accent-ink" : "text-faint"}`}>
+                  <span className={`min-w-0 flex-1 truncate ${goesTo ? "text-accent-foreground" : "text-faint"}`}>
                     {goesTo ? goesTo.join(", ") : "Not used"}
                   </span>
                   {empty >= 10 && <span className="shrink-0 text-amber-700">{empty}% empty</span>}

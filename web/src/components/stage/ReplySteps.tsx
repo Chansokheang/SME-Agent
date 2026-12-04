@@ -117,12 +117,12 @@ export function StepsFold({ steps, live = false, status }: { steps: ReplyStep[];
         onClick={() => setOpen((o) => !o)}
         disabled={!steps.length}
         aria-expanded={open}
-        className="group flex max-w-full items-baseline gap-1.5 rounded-lg py-0.5 text-muted transition hover:text-ink disabled:hover:text-muted"
+        className="group flex max-w-full items-baseline gap-1.5 rounded-lg py-0.5 text-muted-foreground transition hover:text-ink disabled:hover:text-muted-foreground"
       >
         {live && (
           <span className="relative mr-0.5 flex size-2 shrink-0">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-            <span className="relative inline-flex size-2 rounded-full bg-accent" />
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-60" />
+            <span className="relative inline-flex size-2 rounded-full bg-primary" />
           </span>
         )}
         <span className="text-left">
@@ -167,7 +167,7 @@ function StepRow({ row }: { row: Row }) {
       {open && (
         <div className="space-y-1.5 px-3 pb-3">
           {row.note && row.note.replace(/\s+/g, " ").length > title.length + 2 && (
-            <div className="prose-doc text-[13px] text-muted">
+            <div className="prose-doc text-[13px] text-muted-foreground">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{row.note}</ReactMarkdown>
             </div>
           )}
@@ -183,7 +183,7 @@ function StepRow({ row }: { row: Row }) {
 function ToolLine({ name, summary }: { name: string; summary: string }) {
   const { Icon, text, detail } = describeTool(name, summary);
   return (
-    <div className="flex items-center gap-2.5 text-[13px] text-muted" title={detail || undefined}>
+    <div className="flex items-center gap-2.5 text-[13px] text-muted-foreground" title={detail || undefined}>
       <Icon size={14} className="shrink-0 text-faint" />
       <span className="min-w-0 truncate">{text}</span>
     </div>

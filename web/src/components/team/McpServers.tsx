@@ -1,10 +1,11 @@
 "use client";
 
-import { Code, Key, PencilSimple, Plug, Plus, Terminal, Trash, Warning } from "@phosphor-icons/react";
+import { CircleNotch, Code, Key, PencilSimple, Plug, Plus, Terminal, Trash, Warning } from "@phosphor-icons/react";
 import { useState } from "react";
+import { api } from "@/lib/api";
 import { type Brand, BrandTile } from "@/components/ui/brands";
 import { Swap, Toggle } from "@/components/ui/motion";
-import { btn } from "@/components/ui/table";
+import { btn } from "@/components/ui/kit";
 import { mcpKeys, mcpState, type McpServer } from "./agents";
 
 type Draft = { name: string; transport: McpServer["transport"]; url: string; command: string; keys: string };
@@ -30,7 +31,7 @@ const keyList = (text: string) =>
   [...new Set(text.split(/[\s,]+/).map((k) => k.replace(/[^A-Za-z0-9_]/g, "").toUpperCase()).filter(Boolean))];
 
 const input =
-  "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
+  "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 
 /**
  * Reads an MCP config as providers publish it ({"mcpServers": {...}}, VS Code's {"servers": {...}},
@@ -95,11 +96,16 @@ export default function McpServers({
   value,
   onChange,
   setKeys = null,
+  projectId,
+  onKeysChanged,
 }: {
   value: McpServer[];
   onChange: (servers: McpServer[]) => void;
   /** The project's keys that have a value (null: unknown, as in the Bots library). */
   setKeys?: Set<string> | null;
+  /** In a project: a token a server needs can be set right here (kept encrypted on the server). */
+  projectId?: string;
+  onKeysChanged?: () => void;
 }) {
   const [mode, setMode] = useState<"pick" | "form" | "paste" | null>(null);
   const [draft, setDraft] = useState<Draft>(blank);
@@ -180,18 +186,18 @@ export default function McpServers({
             const keys = mcpKeys(s);
             return (
               <li key={s.id} className="row-hover anim-in flex items-center gap-3 px-3 py-2.5">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted-foreground">
                   {s.transport === "stdio" ? <Terminal size={15} /> : <Plug size={15} />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium">{s.name}</span>
-                    <span className="rounded bg-surface-2 px-1 font-mono text-[10px] text-muted">{TRANSPORT[s.transport]}</span>
+                    <span className="rounded bg-surface-2 px-1 font-mono text-[10px] text-muted-foreground">{TRANSPORT[s.transport]}</span>
                     <StatePill state={st.state} />
                   </span>
                   <span className="block truncate font-mono text-[11px] text-faint">{s.url ?? s.command}</span>
                   {keys.length > 0 && (
-                    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                       <Key size={10} /> project key{keys.length === 1 ? "" : "s"}:
                       {keys.map((k) => (
                         <span key={k} className={`font-mono ${st.missing.includes(k) ? "text-[#b45309]" : ""}`}>
@@ -201,6 +207,9 @@ export default function McpServers({
                       ))}
                     </span>
                   )}
+                  {projectId && s.enabled && st.missing.map((k) => (
+                    <KeyField key={k} projectId={projectId} name={k} server={s.name} onSaved={() => onKeysChanged?.()} />
+                  ))}
                 </span>
                 <Toggle on={s.enabled} label={`Use ${s.name}`} onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
                 <button
@@ -226,12 +235,12 @@ export default function McpServers({
           })}
         </ul>
       ) : (
-        !mode && <p className="text-[13px] text-muted">None yet. Optional: extra tools this bot can use while it works.</p>
+        !mode && <p className="text-[13px] text-muted-foreground">None yet. Optional: extra tools this bot can use while it works.</p>
       )}
       {removed && (
-        <p className="anim-in flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
+        <p className="anim-in flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-xs text-muted-foreground">
           <span className="flex-1">Removed {removed.server.name}.</span>
-          <button type="button" onClick={undo} className="font-semibold text-accent-ink hover:underline">
+          <button type="button" onClick={undo} className="font-semibold text-accent-foreground hover:underline">
             Undo
           </button>
         </p>
@@ -265,7 +274,7 @@ export default function McpServers({
               }}
               aria-label="Other MCP server"
               title="Any other MCP server, by its URL or command"
-              className="lift flex h-11 items-center gap-2.5 rounded-md border border-dashed border-line-strong px-2 text-left text-[13px] font-medium text-muted hover:text-ink"
+              className="lift flex h-11 items-center gap-2.5 rounded-md border border-dashed border-line-strong px-2 text-left text-[13px] font-medium text-muted-foreground hover:text-ink"
             >
               <span className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-surface-2">
                 <Plus size={13} weight="bold" />
@@ -274,7 +283,7 @@ export default function McpServers({
             </button>
           </div>
           <div className="mt-3 flex items-center justify-between">
-            <button type="button" onClick={() => setMode("paste")} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink">
+            <button type="button" onClick={() => setMode("paste")} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-ink">
               <Code size={12} /> Paste a config instead
             </button>
             <button type="button" onClick={close} className={btn.ghost}>
@@ -292,7 +301,7 @@ export default function McpServers({
                 role="tab"
                 aria-selected={mode === m}
                 onClick={() => setMode(m)}
-                className={`-mb-px border-b-2 py-2 text-[13px] font-medium ${mode === m ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
+                className={`-mb-px border-b-2 py-2 text-[13px] font-medium ${mode === m ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"}`}
               >
                 {m === "form" ? (editing ? `Edit ${draft.name || "server"}` : "Enter details") : "Paste a config"}
               </button>
@@ -324,10 +333,10 @@ export default function McpServers({
               />
               {secret && (
                 <p className="anim-in rounded-md bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-                  That looks like a token itself. Write only a key name here (e.g. GITHUB_TOKEN), and add the token under the project&apos;s keys. If you pasted a real token, revoke it and make a new one.
+                  That looks like a token itself. Write only a key name here (e.g. GITHUB_TOKEN); the token goes in the field that appears under the service once it&apos;s added. If you pasted a real token, revoke it and make a new one.
                 </p>
               )}
-              <p className="text-[11px] leading-relaxed text-faint">Never paste a token here. Add it once as a project key, and name the key above.</p>
+              <p className="text-[11px] leading-relaxed text-faint">Write only the key&apos;s name here. Once the service is added, a field under it takes the token itself, kept encrypted in this project&apos;s keys.</p>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={close} className={btn.ghost}>
                   Cancel
@@ -346,12 +355,12 @@ export default function McpServers({
                 spellCheck={false}
                 aria-label="MCP config JSON"
                 placeholder={'{\n  "mcpServers": {\n    "my-service": { "command": "npx", "args": ["-y", "my-mcp-server"], "env": { "MY_TOKEN": "..." } }\n  }\n}'}
-                className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
+                className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
               />
               {parsed?.error ? (
                 <p className="text-xs text-danger">{parsed.error}</p>
               ) : parsed ? (
-                <p className="text-xs text-muted">
+                <p className="text-xs text-muted-foreground">
                   Found {parsed.servers.map((s) => s.name).join(", ")}.
                   {parsed.dropped > 0 && " Token values in it won't be kept: only their names, as project keys."}
                 </p>
@@ -373,7 +382,7 @@ export default function McpServers({
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setMode("pick")} className={btn.secondary}>
+          <button type="button" onClick={() => setMode("pick")} className={btn.line}>
             <Plus size={13} weight="bold" /> Add MCP server
           </button>
           <button type="button" onClick={() => setMode("paste")} className={btn.ghost}>
@@ -383,6 +392,67 @@ export default function McpServers({
       )}
       </Swap>
     </div>
+  );
+}
+
+/**
+ * A token a server needs, set where the server is: added as a project key (encrypted on the server)
+ * and never shown again. The bot gets it in its environment when it runs, never in its prompt.
+ */
+function KeyField({ projectId, name, server, onSaved }: { projectId: string; name: string; server: string; onSaved: () => void }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    if (!value.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const info = await api.getKeys(projectId);
+      if (info.keys.some((k) => k.name === name)) await api.setKeys(projectId, { [name]: value.trim() });
+      else await api.addKey(projectId, { name, purpose: `Token for ${server} (MCP)`, secret: true, value: value.trim() });
+      setValue("");
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save it");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="mt-1.5 block">
+      <span className="flex items-center gap-1.5">
+        <input
+          type="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              save();
+            }
+          }}
+          placeholder={`Paste ${name}`}
+          aria-label={`${name} for ${server}`}
+          autoComplete="off"
+          spellCheck={false}
+          className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11.5px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+        />
+        <button
+          type="button"
+          onClick={save}
+          disabled={!value.trim() || busy}
+          className="inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2.5 text-[11px] font-semibold text-white disabled:opacity-40"
+        >
+          {busy && <CircleNotch size={11} className="animate-spin" />} Save
+        </button>
+      </span>
+      {error ? (
+        <span className="mt-1 block text-[11px] text-danger">{error}</span>
+      ) : (
+        <span className="mt-0.5 block text-[10.5px] text-faint">Kept encrypted on the server; the bot gets it only while it runs.</span>
+      )}
+    </span>
   );
 }
 

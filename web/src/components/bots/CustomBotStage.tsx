@@ -1,0 +1,447 @@
+"use client";
+
+import {
+  ArrowCounterClockwise,
+  CaretDown,
+  CheckCircle,
+  CircleNotch,
+  DownloadSimple,
+  FileText,
+  GithubLogo,
+  Kanban,
+  SealCheck,
+  Sparkle,
+  WarningCircle,
+} from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import ChatColumn from "@/components/stage/ChatColumn";
+import StageLayout from "@/components/stage/StageLayout";
+import { ChatGreeting } from "@/components/stage/StartPanel";
+import { AGENT_ICONS, type CustomAgent } from "@/components/team/agents";
+import { Badge, btn } from "@/components/ui/kit";
+import { api, type BotArtifact, type BotItem, type StageInfo } from "@/lib/api";
+import { useStageRun } from "@/lib/useStageRun";
+import RepoConnect from "./RepoConnect";
+
+const STATUS_LABEL: Record<BotItem["status"], string> = { open: "Open", doing: "In progress", done: "Done", wont_do: "Won't do" };
+const STATUS_TONE: Record<BotItem["status"], "amber" | "blue" | "green" | "gray"> = {
+  open: "amber",
+  doing: "blue",
+  done: "green",
+  wont_do: "gray",
+};
+const PRIORITY_DOT: Record<BotItem["priority"], string> = { high: "bg-red-500", medium: "bg-amber-400", low: "bg-slate-300" };
+const PRIORITY_RANK: Record<BotItem["priority"], number> = { high: 0, medium: 1, low: 2 };
+const STATUS_RANK: Record<BotItem["status"], number> = { open: 0, doing: 1, done: 2, wont_do: 3 };
+
+/**
+ * The page of a bot the owner made: its chat, and what it produced (its report, its task board, and
+ * the GitHub repository it works on), to read, approve and download.
+ */
+export default function CustomBotStage({
+  projectId,
+  stage,
+  activeRunId,
+  onStageChange,
+}: {
+  projectId: string;
+  stage: StageInfo;
+  activeRunId: string | null;
+  onStageChange: () => void;
+}) {
+  const key = stage.key;
+  const [artifact, setArtifact] = useState<BotArtifact | null>(null);
+  const [me, setMe] = useState<CustomAgent | null>(null);
+  const [busy, setBusy] = useState(false);
+  const loadArtifact = useCallback(() => {
+    api
+      .getBotArtifact(projectId, key)
+      .then(setArtifact)
+      .catch(() => undefined);
+  }, [projectId, key]);
+  useEffect(loadArtifact, [loadArtifact]);
+  useEffect(() => {
+    api
+      .getTeamLayout(projectId)
+      .then((saved) => {
+        const list = (saved.view?.custom as CustomAgent[] | undefined) ?? [];
+        setMe(list.find((c) => c.id === key) ?? null);
+      })
+      .catch(() => undefined);
+  }, [projectId, key]);
+
+  const run = useStageRun({ projectId, stageKey: key, activeRunId, onArtifactChange: loadArtifact, onDone: onStageChange });
+  const approved = stage.status === "approved";
+  const name = me?.name || stage.title || "Your bot";
+  const BotIcon = (me && AGENT_ICONS[me.icon]) || Sparkle;
+
+  async function act(action: "approve" | "reopen") {
+    setBusy(true);
+    run.setError(null);
+    try {
+      await (action === "approve" ? api.approve(projectId, key) : api.reopen(projectId, key));
+      loadArtifact();
+      onStageChange();
+    } catch (e) {
+      run.setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <StageLayout
+      chatBusy={run.running}
+      panelLabel="Work"
+      panelIcon={Kanban}
+      wide
+      chat={
+        <ChatColumn
+          projectId={projectId}
+          title={name}
+          subtitle={me?.does ? `Your bot: ${me.does}` : "A bot you made. The lead hands it work; you can talk to it here too."}
+          messages={run.messages}
+          live={run.live}
+          error={run.error}
+          approved={approved}
+          placeholder={`Tell ${name} what to do, or answer its questions...`}
+          onSend={(text, files) => run.send(text, files)}
+          onStop={run.stop}
+          stopping={run.stopping}
+          emptyState={
+            <ChatGreeting title={`${name} is ready`}>
+              The Gagesite lead hands it work along the lines you drew on the team. You can also write to it
+              here. It keeps a report and a task board on the right, which you can download.
+            </ChatGreeting>
+          }
+        />
+      }
+      panel={
+        <WorkPanel
+          projectId={projectId}
+          botKey={key}
+          name={name}
+          color={me?.color ?? "#5b6cff"}
+          icon={<BotIcon size={18} weight="fill" />}
+          artifact={artifact}
+          approved={approved}
+          approvedAt={stage.approved_at}
+          running={run.running}
+          busy={busy}
+          onApprove={() => act("approve")}
+          onReopen={() => act("reopen")}
+          onRepo={loadArtifact}
+        />
+      }
+    />
+  );
+}
+
+function WorkPanel({
+  projectId,
+  botKey,
+  name,
+  color,
+  icon,
+  artifact,
+  approved,
+  approvedAt,
+  running,
+  busy,
+  onApprove,
+  onReopen,
+  onRepo,
+}: {
+  projectId: string;
+  botKey: string;
+  name: string;
+  color: string;
+  icon: React.ReactNode;
+  artifact: BotArtifact | null;
+  approved: boolean;
+  approvedAt: string | null;
+  running: boolean;
+  busy: boolean;
+  onApprove: () => void;
+  onReopen: () => void;
+  onRepo: () => void;
+}) {
+  const [tab, setTab] = useState<"board" | "report">("board");
+  const has = Boolean(artifact && (artifact.items.length || artifact.report));
+  useEffect(() => {
+    if (artifact && !artifact.items.length && artifact.report) setTab("report");
+  }, [artifact]);
+
+  if (!artifact)
+    return (
+      <div className="h-full animate-pulse bg-surface p-6">
+        <div className="h-20 rounded-xl bg-surface-2" />
+        <div className="mt-4 h-64 rounded-xl bg-surface-2" />
+      </div>
+    );
+
+  const canApprove = artifact.approvable ?? artifact.ready;
+  const pushCommits = artifact.push?.grouped ? (artifact.push.commits ?? []) : [];
+  const state = approved
+    ? { label: "Approved", tone: "green" as const }
+    : running
+      ? { label: "Working", tone: "blue" as const }
+      : canApprove
+        ? { label: "Ready for review", tone: "amber" as const }
+        : has
+          ? { label: "Draft", tone: "gray" as const }
+          : { label: "No work yet", tone: "gray" as const };
+
+  return (
+    <div className="h-full overflow-y-auto border-l border-line bg-surface">
+      <div className="mx-auto max-w-[880px] px-5 pb-12 pt-5 md:px-7">
+        {/* What it made, and what's next */}
+        <div className="flex flex-wrap items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: color }}>
+            {icon}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[15px] font-semibold">{name}&apos;s work</h2>
+              <Badge tone={state.tone} pulse={state.tone === "blue"}>
+                {state.label}
+              </Badge>
+            </div>
+            <p className="mt-1 text-[13.5px] leading-relaxed text-muted-foreground">
+              {artifact.summary ||
+                (has ? "Its report and task board are below." : `When ${name} finishes a task, its report and task board show here.`)}
+            </p>
+            {approved && approvedAt && (
+              <p className="mt-1 text-xs text-faint">Approved {new Date(approvedAt.endsWith("Z") ? approvedAt : `${approvedAt}Z`).toLocaleString()}</p>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {approved ? (
+              <button type="button" onClick={onReopen} disabled={busy || running} className={btn.secondary}>
+                <ArrowCounterClockwise size={14} /> Reopen
+              </button>
+            ) : (
+              <button type="button" onClick={onApprove} disabled={!canApprove || busy || running} className={btn.primary}
+                title={canApprove ? undefined : "It hasn't finished a task yet"}>
+                {busy ? <CircleNotch size={14} className="animate-spin" /> : <SealCheck size={14} weight="bold" />}
+                {artifact.push ? "Approve and save to GitHub" : "Approve"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {artifact.push && !approved && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <GithubLogo size={15} weight="fill" />
+              {pushCommits.length > 1
+                ? `Ready to save to GitHub as ${pushCommits.length} commits`
+                : <>Ready to save to GitHub: &ldquo;{artifact.push.message}&rdquo;</>}
+            </p>
+            {pushCommits.length > 1 && (
+              <ol className="mt-2 space-y-1.5">
+                {pushCommits.map((c, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="mt-px w-4 shrink-0 text-right font-semibold tabular-nums text-amber-800">{i + 1}.</span>
+                    <span className="min-w-0">
+                      <span className="font-medium">{c.message}</span>
+                      <span className="block truncate font-mono text-[11.5px] text-amber-800" title={c.files.join("\n")}>
+                        {c.files.join(", ")}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {artifact.push.summary && <p className="mt-2 whitespace-pre-line leading-relaxed">{artifact.push.summary}</p>}
+            <p className="mt-1.5 text-xs text-amber-800">
+              Nothing is saved until you approve. Approving {pushCommits.length > 1 ? "makes these commits in this order and pushes them" : "commits and pushes these changes"}.
+            </p>
+          </div>
+        )}
+
+        {artifact.errors.length > 0 && (
+          <div className="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <WarningCircle size={15} weight="fill" /> Its output has problems to fix before it can be approved
+            </p>
+            <ul className="mt-1 list-disc pl-5">
+              {artifact.errors.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {artifact.tools.github && (
+          <section className="mt-5">
+            <RepoConnect projectId={projectId} initial={artifact.repo} onChange={onRepo} statusOnly />
+          </section>
+        )}
+
+        {/* The report and the task board, to read and to download */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-line">
+          <div className="flex gap-5" role="tablist">
+            {(
+              [
+                ["board", "Task board", artifact.items.length],
+                ["report", "Report", null],
+              ] as const
+            ).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`inline-flex h-10 items-center gap-1.5 border-b-2 text-[13px] font-medium transition ${
+                  tab === id ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
+                }`}
+              >
+                {id === "board" ? <Kanban size={15} /> : <FileText size={15} />}
+                {label}
+                {count ? <span className="rounded-full bg-surface-2 px-1.5 text-[11px] text-muted-foreground">{count}</span> : null}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1 pb-1.5">
+            <a
+              href={api.botDownloadUrl(projectId, botKey, "report")}
+              className={`${btn.ghost} ${artifact.report ? "" : "pointer-events-none opacity-40"}`}
+              aria-disabled={!artifact.report}
+              download
+            >
+              <DownloadSimple size={14} /> Report (.md)
+            </a>
+            <a
+              href={api.botDownloadUrl(projectId, botKey, "board")}
+              className={`${btn.ghost} ${artifact.items.length ? "" : "pointer-events-none opacity-40"}`}
+              aria-disabled={!artifact.items.length}
+              download
+            >
+              <DownloadSimple size={14} /> Task board (.json)
+            </a>
+          </div>
+        </div>
+
+        {tab === "board" ? (
+          <Board items={artifact.items} counts={artifact.counts} />
+        ) : artifact.report ? (
+          <article className="prose-doc mt-5 text-[14px]">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.report}</ReactMarkdown>
+          </article>
+        ) : (
+          <Empty text={`${name} hasn't written a report yet.`} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["counts"] }) {
+  const [filter, setFilter] = useState<"all" | BotItem["status"]>("all");
+  const [open, setOpen] = useState<string | null>(null);
+  const shown = useMemo(
+    () =>
+      items
+        .filter((i) => filter === "all" || i.status === filter)
+        .sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]),
+    [items, filter],
+  );
+  if (!items.length) return <Empty text="Nothing on its task board yet." />;
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap gap-1.5">
+        {(["all", "open", "doing", "done", "wont_do"] as const).map((f) => {
+          const n = f === "all" ? items.length : counts[f] ?? 0;
+          if (f !== "all" && !n) return null;
+          return (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              aria-pressed={filter === f}
+              className={`h-7 rounded-full border px-3 text-xs font-medium transition ${
+                filter === f ? "border-ink bg-ink text-white" : "border-line bg-surface text-muted-foreground hover:text-ink"
+              }`}
+            >
+              {f === "all" ? "All" : STATUS_LABEL[f]} · {n}
+            </button>
+          );
+        })}
+      </div>
+      <ul className="mt-3 divide-y divide-line overflow-hidden rounded-xl border border-line">
+        {shown.map((item) => {
+          const expanded = open === item.id;
+          const more = item.details || item.steps || item.note || item.source;
+          return (
+            <li key={item.id} className="bg-surface">
+              <button
+                type="button"
+                onClick={() => setOpen(expanded ? null : item.id)}
+                aria-expanded={expanded}
+                disabled={!more}
+                className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-surface-2/50 disabled:cursor-default disabled:hover:bg-transparent"
+              >
+                <span className={`mt-1.5 size-2 shrink-0 rounded-full ${PRIORITY_DOT[item.priority]}`} title={`${item.priority} priority`} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-mono text-[11px] text-faint">{item.id}</span>
+                    <span className="text-[13.5px] font-medium leading-snug">{item.title}</span>
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                    {item.kind && <span className="capitalize">{item.kind}</span>}
+                    {item.file && (
+                      <span className="truncate font-mono text-[11.5px]">
+                        {item.file}
+                        {item.line ? `:${item.line}` : ""}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {item.status === "done" ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                      <CheckCircle size={14} weight="fill" /> Done
+                    </span>
+                  ) : (
+                    <Badge tone={STATUS_TONE[item.status]}>{STATUS_LABEL[item.status]}</Badge>
+                  )}
+                  {more && <CaretDown size={13} className={`text-faint transition ${expanded ? "rotate-180" : ""}`} />}
+                </span>
+              </button>
+              {expanded && (
+                <div className="space-y-2 px-4 pb-4 pl-9 text-[13px] leading-relaxed text-ink/90">
+                  {item.details && <p className="whitespace-pre-line">{item.details}</p>}
+                  {item.steps && (
+                    <p className="whitespace-pre-line">
+                      <span className="font-medium">How to see it: </span>
+                      {item.steps}
+                    </p>
+                  )}
+                  {item.note && (
+                    <p className="whitespace-pre-line">
+                      <span className="font-medium">Note: </span>
+                      {item.note}
+                    </p>
+                  )}
+                  {item.source && <p className="text-xs text-faint">Follows up {item.source}</p>}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function Empty({ text }: { text: string }) {
+  return (
+    <div className="mt-6 grid place-items-center rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-[13px] text-muted-foreground">
+      {text}
+    </div>
+  );
+}

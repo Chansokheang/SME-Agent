@@ -2,6 +2,7 @@
 
 import {
   ArrowCounterClockwise,
+  CaretLeft,
   ChatCircleDots,
   Copy,
   FolderOpen,
@@ -9,17 +10,20 @@ import {
   Plus,
   Rows,
   SealCheck,
+  SquaresFour,
+  Stack,
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BrandMark from "@/components/BrandMark";
-import { Badge, btn, RowMenu } from "@/components/ui/table";
+import { Badge, btn, RowMenu } from "@/components/ui/kit";
 import {
   api,
   type BuildArtifact,
   type BuildSetup,
   type ChatFile,
+  type DeployQuick,
   type LeadInfo,
   type LeadMode,
   type Message,
@@ -66,8 +70,9 @@ import {
   saveToLibrary,
 } from "./library";
 import NewAgentDialog from "./NewAgentDialog";
-import { OrbFace } from "./Orb";
+import { leadColor, OrbFace } from "./Orb";
 import StageDrawer, { type DrawerTab } from "./StageDrawer";
+import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
 import TeamCanvas, { type DropItem } from "./TeamCanvas";
 
 /** Is a stage's work ready for approval? Asked only of the step that's waiting for the owner. */
@@ -87,8 +92,8 @@ async function stageReady(projectId: string, key: string): Promise<boolean> {
       return Boolean((await api.getBuild(projectId))?.ready);
     case "05-deploy":
       return Boolean((await api.getDeploy(projectId))?.ready);
-    default:
-      return false;
+    default: // a bot the owner made: its output says
+      return Boolean((a => a?.approvable ?? a?.ready)(await api.getBotArtifact(projectId, key)));
   }
 }
 
@@ -109,16 +114,19 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
   const hasChat = (a: AgentView) => (messages[a.stage.key]?.length ?? 0) > 0;
   /** The project's keys that have a value (names only), to tell whether each MCP server is ready. */
   const [setKeys, setSetKeys] = useState<Set<string> | null>(null);
-  useEffect(() => {
+  const loadKeys = useCallback(() => {
     api
       .getKeys(projectId)
       .then((k) => setSetKeys(new Set(k.keys.filter((x) => x.set).map((x) => x.name))))
       .catch(() => setSetKeys(null));
   }, [projectId]);
+  useEffect(loadKeys, [loadKeys]);
   const [team, setTeam] = useState<TeamInfo | null>(null);
   const [build, setBuild] = useState<BuildArtifact | null>(null);
   const [setup, setSetup] = useState<BuildSetup | null>(null);
   const [ready, setReady] = useState<Record<string, boolean>>({});
+  // Ship Bot has the website ready to go online, and it isn't online yet: the owner's button to press.
+  const [shipping, setShipping] = useState<DeployQuick | null>(null);
   const [lead, setLead] = useState<LeadInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(emptyPrefs);
@@ -131,6 +139,7 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
   const [notes, setNotes] = useState<LeadNote[]>([]);
   const [view, setView] = useState<"team" | "agents" | "tasks">("team");
   const [copied, setCopied] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [library, setLibrary] = useState<SavedAgent[]>([]);
   const composer = useRef<HTMLTextAreaElement>(null);
   const autoTried = useRef(new Set<string>());
@@ -175,14 +184,25 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
         .getLead(projectId)
         .then(setLead)
         .catch(() => undefined);
-      const open = d.stages.filter((s) => s.status !== "locked");
+      const open = [
+        ...d.stages.filter((s) => s.status !== "locked").map((s) => s.key),
+        ...(d.bots ?? []).map((b) => b.key),
+      ];
       const lists = await Promise.all(
-        open.map((s) =>
-          api.getMessages(projectId, s.key).catch(() => [] as Message[]),
+        open.map((key) =>
+          api.getMessages(projectId, key).catch(() => [] as Message[]),
         ),
       );
-      setMessages(Object.fromEntries(open.map((s, i) => [s.key, lists[i]])));
-      if (open.some((s) => s.key === "04-build")) {
+      setMessages(Object.fromEntries(open.map((key, i) => [key, lists[i]])));
+      // Ship Bot open, or done with the website online: then only changes made since bring the card back.
+      const deployOpen = d.stages.some((s) => s.key === "05-deploy" && (s.status === "active" || s.status === "approved"));
+      if (deployOpen && !(d.active_runs ?? []).some((r) => r.stage_key === "05-deploy"))
+        api
+          .getDeployQuick(projectId)
+          .then((q) => setShipping(q.ready && (q.status !== "live" || q.changes) ? q : null))
+          .catch(() => undefined);
+      else setShipping(null);
+      if (open.includes("04-build")) {
         api
           .getTeam(projectId)
           .then(setTeam)
@@ -203,10 +223,16 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
           d.active_run?.stage_key !== s.key &&
           !(d.handled_by_brief ?? []).includes(s.key),
       );
-      const isReady = waiting
-        ? await stageReady(projectId, waiting.key).catch(() => false)
-        : false;
-      setReady(waiting && isReady ? { [waiting.key]: true } : {});
+      // The owner's own bots don't wait in line: each one that has finished can be approved.
+      const running = new Set((d.active_runs ?? []).map((r) => r.stage_key));
+      const candidates = [
+        ...(waiting ? [waiting.key] : []),
+        ...(d.bots ?? []).filter((b) => b.status === "active" && !running.has(b.key)).map((b) => b.key),
+      ];
+      const checked = await Promise.all(
+        candidates.map((key) => stageReady(projectId, key).catch(() => false)),
+      );
+      setReady(Object.fromEntries(candidates.filter((_, i) => checked[i]).map((key) => [key, true])));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the project");
     }
@@ -323,24 +349,38 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
         wave: 0,
       };
     });
-    const added: AgentView[] = prefs.custom.map((custom) => ({
-      stage: {
-        key: custom.id,
-        order: 0,
-        title: custom.name,
-        description: custom.does,
-        implemented: false,
-        status: "locked",
-        approved_at: null,
-      },
-      custom,
-      look: customLook(custom),
-      state: "new",
-      log: [],
-      badge: null,
-      needs: [],
-      wave: 0,
-    }));
+    const made = Object.fromEntries((detail.bots ?? []).map((b) => [b.key, b]));
+    const added: AgentView[] = prefs.custom.map((custom) => {
+      const saved = made[custom.id];
+      const replies = (messages[custom.id] ?? []).filter((m) => m.role === "assistant");
+      let state: AgentState = "new";
+      if (saved) {
+        if (detail.active_runs?.some((r) => r.stage_key === custom.id)) state = "working";
+        else if (saved.status === "approved") state = "done";
+        else state = replies.length || ready[custom.id] ? "your_turn" : "idle";
+      }
+      const log = replies.slice(-2).map((m) => firstLine(m.content)).filter(Boolean);
+      if (state === "done") log.push(`approved ${shortDate(saved?.approved_at ?? null)}`);
+      else if (state === "working") log.push("working");
+      return {
+        stage: {
+          key: custom.id,
+          order: 0,
+          title: custom.name,
+          description: custom.does,
+          implemented: Boolean(saved),
+          status: saved?.status ?? "locked",
+          approved_at: saved?.approved_at ?? null,
+        },
+        custom,
+        look: customLook(custom),
+        state,
+        log: log.slice(-3),
+        badge: replies.length ? `${replies.length} report${replies.length === 1 ? "" : "s"}` : null,
+        needs: [],
+        wave: 0,
+      };
+    });
     const all = [...core, ...added];
     const placed = all.filter((a) => canvas.nodes[a.stage.key]);
     const plan = planCanvas(
@@ -373,30 +413,53 @@ export default function TeamBoard({ projectId, chatOnly = false }: {
     () => Object.fromEntries(bots.map((b) => [b.stage.key, b])),
     [bots],
   );
+  // Finished work waits for approval only while it's the latest word: once the owner writes again,
+  // or the lead still has open work for that bot (a question, a newer task), the approval steps aside.
+  const approvable = useMemo(() => {
+    const at = (m: { created_at: string }) => new Date(m.created_at).getTime();
+    const said = lead?.messages ?? [];
+    const lastOwner = Math.max(-Infinity, ...said.filter((m) => m.role === "user").map(at));
+    const out: Record<string, boolean> = {};
+    for (const key of Object.keys(ready)) {
+      if (!ready[key]) continue;
+      // The lead asking the owner to approve this bot's work: its task waits for exactly that.
+      const askedToApprove =
+        lead?.state.status === "waiting_owner" && lead.state.bot === key && lead.state.question === "approve";
+      if (
+        !askedToApprove &&
+        (lead?.tasks ?? []).some((t) => t.bot === key && ["todo", "doing", "waiting"].includes(t.status))
+      )
+        continue;
+      const fromBot = said.filter((m) => {
+        try {
+          const step = JSON.parse(m.steps ?? "[]")[0] ?? {};
+          return step.bot === key && (step.kind === "from_bot" || step.kind === "approve");
+        } catch {
+          return false;
+        }
+      });
+      if (fromBot.length && lastOwner > Math.max(...fromBot.map(at))) continue;
+      out[key] = true;
+    }
+    return out;
+  }, [ready, lead]);
 
   // The team as wired goes to the server, so the lead can run it (and its mode with it).
-  const leadMode: LeadMode = prefs.leadMode ?? "both";
+  // The lead always plans the work itself and follows the wiring ("both"): there's no other mode to pick.
+  const leadMode: LeadMode = "both";
   const teamConfig = useMemo(() => {
-    // The bots wired into each one. The server runs only Gagesite's own bots, so a line through a
-    // bot you added (A → yours → B) still means B starts after A.
-    const view = Object.fromEntries(agents.map((a) => [a.stage.key, a]));
-    const wiredBefore = (key: string, seen = new Set<string>()): string[] =>
-      (view[key]?.needs ?? []).flatMap((k) => {
-        if (seen.has(k)) return [];
-        seen.add(k);
-        return view[k]?.custom ? wiredBefore(k, seen) : view[k] ? [k] : [];
-      });
+    // Every bot on the team, Gagesite's and the owner's own, with the bots wired straight into it:
+    // the server runs them all, each starting once the bots before it are approved.
     return JSON.stringify({
         mode: leadMode,
         bots: agents
-          .filter((a) => !a.custom)
           .map((a) => ({
             key: a.stage.key,
             name: a.look.name,
             does: a.look.does,
             wave: a.connected ? a.wave : 0,
             connected: Boolean(a.connected),
-            needs: wiredBefore(a.stage.key),
+            needs: a.needs,
             approval: prefs.approval[a.stage.key] ?? "ask",
             notes: prefs.notes[a.stage.key] ?? "",
             skills_off: prefs.skillsOff?.[a.stage.key] ?? [],
@@ -457,6 +520,7 @@ ${layout}`;
         custom: [...p.custom, { ...agent, id }],
         notes: settings.notes ? { ...p.notes, [id]: settings.notes } : p.notes,
         tools: settings.tools ? { ...p.tools, [id]: settings.tools } : p.tools,
+        skills: settings.skills?.length ? { ...p.skills, [id]: settings.skills } : p.skills,
         canvas: { ...c, nodes: { ...c.nodes, [id]: at ?? freeSpot(c) } },
       };
     });
@@ -479,6 +543,9 @@ ${layout}`;
       };
     });
   };
+  // Who approves finished work (the switch under the lead chat's input): saved with the team.
+  const setApproval = (keys: string[], value: "ask" | "auto") =>
+    update((p) => ({ ...p, approval: { ...p.approval, ...Object.fromEntries(keys.map((k) => [k, value])) } }));
   const removeFromTeam = (key: string) => {
     setOpen((o) => (o?.key === key ? null : o));
     setCanvas((c) => {
@@ -547,7 +614,7 @@ ${layout}`;
 
   /** Your message goes to the lead (on the server): it hands the work to the bots you wired. */
   const send = async (text: string, files: ChatFile[]): Promise<boolean> => {
-    if (!agents.some((a) => a.connected && !a.custom)) {
+    if (!agents.some((a) => a.connected)) {
       note("Your team is empty, or no bot is connected to me. Wire the bots on the canvas, then I can hand them work.");
       return false;
     }
@@ -594,19 +661,23 @@ ${layout}`;
   // is running the team, it does that itself on the server.
   useEffect(() => {
     if (leadBusy) return;
-    for (const key of Object.keys(ready)) {
+    for (const key of Object.keys(approvable)) {
       const bot = byKey[key];
-      if (!ready[key] || !bot || bot.state !== "your_turn" || !bot.connected)
+      if (!approvable[key] || !bot || bot.state !== "your_turn" || !bot.connected)
         continue;
       if (
         (prefs.approval[key] ?? "ask") !== "auto" ||
         autoTried.current.has(key)
       )
         continue;
+      // The lead asked the owner to look first (questions only they can answer, a GitHub save...):
+      // that bot waits for the owner's own Approve, even when it's set to approve automatically.
+      if (lead?.state.status === "waiting_owner" && lead.state.bot === key && lead.state.question === "approve")
+        continue;
       autoTried.current.add(key);
       approve(key, true);
     }
-  }, [ready, byKey, prefs.approval, approve, leadBusy]);
+  }, [approvable, byKey, prefs.approval, approve, leadBusy, lead]);
 
   const copyId = () => {
     navigator.clipboard?.writeText(projectId).catch(() => undefined);
@@ -644,22 +715,24 @@ ${layout}`;
   const connected = agents.filter((a) => a.connected);
   // Only a bot you put on the team and connected can need you. (A new project's first stage is
   // "active" from the start, but it isn't asking anything until it's on the team.)
-  const needsYou = bots.find((a) => a.state === "your_turn" && !a.custom && a.connected);
+  const needsYou = bots.find((a) => a.state === "your_turn" && a.connected);
   const working = bots.filter((a) => a.state === "working");
+  // Waiting on the owner wins over "Complete": a finished team can still have changes to put online.
+  const shippingWaits = Boolean(shipping && shipping.status !== "running");
   const status = detail.active_run || leadBusy
     ? { label: "Working", tone: "blue" as const }
-    : detail.stages.every((s) => s.status === "approved")
-      ? { label: "Complete", tone: "green" as const }
-      : needsYou || lead?.state.status === "waiting_owner"
-        ? { label: "Needs you", tone: "amber" as const }
+    : needsYou || lead?.state.status === "waiting_owner" || shippingWaits
+      ? { label: "Needs you", tone: "amber" as const }
+      : connected.length && connected.every((a) => a.state === "done" || a.state === "skipped")
+        ? { label: "Complete", tone: "green" as const }
         : connected.length
-          ? Object.values(messages).some((list) => list.length) || detail.stages.some((s) => s.status === "approved")
+          ? Object.values(messages).some((list) => list.length) || connected.some((a) => a.state === "done")
             ? { label: "In progress", tone: "gray" as const }
             : { label: "Ready to start", tone: "blue" as const }
           : { label: "No team yet", tone: "gray" as const };
   const who = (key: string) =>
     key === LEAD
-      ? { name: "Gagesite lead", color: "#2266d4" }
+      ? { name: "Gagesite lead", color: leadColor(projectId) }
       : {
           name: byKey[key]?.look.name ?? key,
           color: byKey[key]?.look.color ?? "#64748b",
@@ -671,7 +744,7 @@ ${layout}`;
       <span className="size-2 shrink-0 animate-pulse rounded-full bg-amber-500" aria-hidden />
       <p className="min-w-0 truncate text-[13px]">
         <span className="font-semibold">The lead needs you</span>
-        <span className="text-muted">
+        <span className="text-muted-foreground">
           {lead.state.bot && byKey[lead.state.bot] ? ` for ${byKey[lead.state.bot].look.name}` : ""}:{" "}
           {lead.state.question === "more" ? "a bot keeps asking for more." : lead.state.question}
         </span>
@@ -694,10 +767,10 @@ ${layout}`;
       />
       <p className="text-[13px]">
         <span className="font-semibold">{needsYou.look.name}</span>{" "}
-        <span className="text-muted">
-          {ready[needsYou.stage.key] ? "finished" : "needs you"}
+        <span className="text-muted-foreground">
+          {approvable[needsYou.stage.key] ? "finished" : "needs you"}
           <span className="hidden sm:inline">
-            {ready[needsYou.stage.key]
+            {approvable[needsYou.stage.key]
               ? ". The lead is waiting for your approval."
               : ": it's waiting for your reply."}
           </span>
@@ -708,12 +781,12 @@ ${layout}`;
         onClick={openLead}
         className="inline-flex h-7 items-center gap-1.5 rounded-full bg-ink px-3 text-xs font-medium text-white hover:bg-ink/85"
       >
-        {ready[needsYou.stage.key] ? (
+        {approvable[needsYou.stage.key] ? (
           <SealCheck size={13} weight="bold" />
         ) : (
           <ChatCircleDots size={13} />
         )}
-        {ready[needsYou.stage.key] ? "Review" : "Reply"}
+        {approvable[needsYou.stage.key] ? "Review" : "Reply"}
       </button>
     </div>
   ) : working.length ? (
@@ -727,7 +800,7 @@ ${layout}`;
       <span className="font-semibold">
         {joinNames(working.map((w) => w.look.name))}
       </span>
-      <span className="text-muted">
+      <span className="text-muted-foreground">
         {working.length > 1 ? "are" : "is"} working
       </span>
     </div>
@@ -735,14 +808,22 @@ ${layout}`;
 
   if (chatOnly) {
     return (
-      <div className="flex h-[calc(100dvh-3rem)] min-h-0 flex-col bg-canvas lg:h-[100dvh]">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
-          <ChatAvatar busy={status.tone === "blue" && status.label === "Working"} needsYou={status.label === "Needs you"} />
+      // On a phone the chat fills the screen and slides in over the list, as in a messenger.
+      <div className="flex h-[100dvh] min-h-0 flex-col bg-canvas max-lg:animate-[chat-push_300ms_cubic-bezier(0.2,0,0,1)_both] lg:h-[calc(100dvh-1rem-2px)]">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur-md max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:gap-2.5 max-lg:pl-1.5 max-lg:pt-[env(safe-area-inset-top)] max-lg:h-[calc(3.5rem+env(safe-area-inset-top))]">
+          <Link
+            href="/chats"
+            aria-label="Back to chats"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-transform duration-150 active:scale-90 lg:hidden"
+          >
+            <CaretLeft size={22} weight="bold" />
+          </Link>
+          <ChatAvatar id={projectId} busy={status.tone === "blue" && status.label === "Working"} needsYou={status.label === "Needs you"} />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold">{detail.project.name}</h1>
-            <p className="truncate text-xs text-muted">
-              Gagesite lead and {connected.filter((a) => !a.custom).length} bot
-              {connected.filter((a) => !a.custom).length === 1 ? "" : "s"}
+            <p className="truncate text-xs text-muted-foreground">
+              Gagesite lead and {connected.length} bot
+              {connected.length === 1 ? "" : "s"}
               {working.length ? ` · ${joinNames(working.map((w) => w.look.name))} ${working.length > 1 ? "are" : "is"} working` : ""}
             </p>
           </div>
@@ -751,8 +832,15 @@ ${layout}`;
               {status.label}
             </Badge>
           </span>
-          <Link href={`/projects/${projectId}`} className={btn.secondary}>
+          <Link href={`/projects/${projectId}`} className={`${btn.secondary} max-lg:hidden`}>
             Open project
+          </Link>
+          <Link
+            href={`/projects/${projectId}`}
+            aria-label="Open project"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-transform duration-150 active:scale-90 lg:hidden"
+          >
+            <SquaresFour size={21} />
           </Link>
         </header>
         <div className="min-h-0 flex-1">
@@ -765,10 +853,10 @@ ${layout}`;
             messages={messages}
             notes={notes}
             lead={lead}
-            mode={leadMode}
-            onMode={(mode) => update((p) => ({ ...p, leadMode: mode }))}
-            ready={ready}
+            ready={approvable}
+            shipping={shipping}
             approval={prefs.approval}
+            onApproval={setApproval}
             onSend={send}
             onApprove={(key) => approve(key)}
             onOpenChat={() => router.push(`/projects/${projectId}`)}
@@ -797,7 +885,7 @@ ${layout}`;
             >
               <Link
                 href="/projects"
-                className="flex h-7 shrink-0 items-center rounded-full px-2.5 text-muted transition hover:bg-surface hover:text-ink"
+                className="flex h-7 shrink-0 items-center rounded-full px-2.5 text-muted-foreground transition hover:bg-surface hover:text-ink"
               >
                 Projects
               </Link>
@@ -842,7 +930,7 @@ ${layout}`;
               aria-pressed={picking}
               className={
                 picking
-                  ? `${btn.secondary} border-accent/40 bg-accent-soft text-accent-ink hover:bg-accent-soft`
+                  ? `${btn.secondary} border-primary/40 bg-accent text-accent-foreground hover:bg-accent`
                   : btn.secondary
               }
             >
@@ -883,6 +971,11 @@ ${layout}`;
                   onClick: copyId,
                 },
                 {
+                  label: "Save as template",
+                  icon: Stack,
+                  onClick: () => setSavingTemplate(true),
+                },
+                {
                   label: "Clear the team",
                   icon: ArrowCounterClockwise,
                   danger: true,
@@ -900,8 +993,9 @@ ${layout}`;
           <TeamCanvas
             agents={agents}
             canvas={canvas}
-            ready={ready}
+            ready={approvable}
             lead={{
+              projectId,
               watching: agents.length,
               needsYou: needsYou && onTeam.has(needsYou.stage.key) ? 1 : 0,
               working: working.length,
@@ -930,7 +1024,6 @@ ${layout}`;
                 .filter(
                   (a) =>
                     a.connected &&
-                    !a.custom &&
                     a.stage.status !== "approved" &&
                     a.state !== "skipped" &&
                     !(lead?.tasks ?? []).some((t) => t.bot === a.stage.key && ["todo", "doing", "waiting", "done"].includes(t.status)),
@@ -957,7 +1050,7 @@ ${layout}`;
               prefs={prefs}
               messages={messages}
               onOpen={(key) =>
-                setOpen({ key, tab: byKey[key]?.custom ? "settings" : "chat" })
+                setOpen({ key, tab: byKey[key]?.custom && byKey[key]?.state === "new" ? "settings" : "chat" })
               }
               onChat={(key) => setOpen({ key, tab: "chat" })}
               onSettings={(key) => setOpen({ key, tab: "settings" })}
@@ -971,9 +1064,9 @@ ${layout}`;
               }}
             />
             <p className="mt-3 text-xs text-faint">
-              The team layout and bot settings are a preview kept in this
-              browser. Gagesite&apos;s five built-in bots still run one after
-              another on the server for now.
+              Bots you make run like Gagesite&apos;s own: the lead hands them
+              work along the lines you drew, and each keeps a report and a task
+              board you can download from its chat.
             </p>
           </div>
         )}
@@ -1002,10 +1095,10 @@ ${layout}`;
           messages={messages}
           notes={notes}
           lead={lead}
-          mode={leadMode}
-          onMode={(mode) => update((p) => ({ ...p, leadMode: mode }))}
-          ready={ready}
+          ready={approvable}
+          shipping={shipping}
           approval={prefs.approval}
+          onApproval={setApproval}
           onSend={send}
           onApprove={(key) => approve(key)}
           onOpenChat={(key) => {
@@ -1052,6 +1145,7 @@ ${layout}`;
               who={who}
               onDisconnect={disconnect}
               setKeys={setKeys}
+              onKeysChanged={loadKeys}
               projectName={detail?.project.name ?? ""}
               onEdit={
                 drawer.custom
@@ -1070,6 +1164,16 @@ ${layout}`;
           onCreate={(a) => {
             createBot(a);
             setCreating(false);
+          }}
+        />
+      )}
+      {savingTemplate && (
+        <SaveTemplateDialog
+          project={{ id: projectId, name: detail.project.name }}
+          onClose={() => setSavingTemplate(false)}
+          onSaved={() => {
+            setSavingTemplate(false);
+            router.push("/templates");
           }}
         />
       )}
@@ -1147,7 +1251,7 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
         }}
         style={{ width: `calc(${Math.min(Math.max(draft.length, 24), 52)}ch + 92px)`, maxWidth: "min(30vw, 400px)" }}
         className={`h-7 min-w-0 rounded-full border bg-surface pl-3 pr-[92px] text-[13px] font-semibold text-ink shadow-[0_1px_3px_rgba(14,27,44,0.1)] outline-none transition-[width,box-shadow] duration-300 ease-out focus:ring-4 ${
-          error ? "border-danger focus:ring-danger/15" : "border-accent/60 focus:ring-accent/15"
+          error ? "border-danger focus:ring-danger/15" : "border-primary/60 focus:ring-primary/15"
         }`}
       />
       {error && (

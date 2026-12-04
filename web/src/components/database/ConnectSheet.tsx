@@ -50,11 +50,11 @@ export default function ConnectSheet({
             transition={{ type: "spring", stiffness: 260, damping: 32 }}
           >
             <div className="flex items-center justify-between border-b border-line px-6 py-4">
-              <p className="text-sm font-medium text-muted">Database design: last step</p>
+              <p className="text-sm font-medium text-muted-foreground">Database design: last step</p>
               <button
                 onClick={onClose}
                 aria-label="Close"
-                className="grid size-9 place-items-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink"
+                className="grid size-9 place-items-center rounded-xl text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
               >
                 <X size={18} />
               </button>

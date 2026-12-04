@@ -61,7 +61,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
     <section className="rounded-3xl border border-line p-5">
       <div className="flex items-start gap-3">
         <span
-          className={`grid size-10 shrink-0 place-items-center rounded-xl ${allCreated ? "bg-accent text-white" : "bg-surface-2 text-accent"}`}
+          className={`grid size-10 shrink-0 place-items-center rounded-xl ${allCreated ? "bg-primary text-white" : "bg-surface-2 text-primary"}`}
         >
           {allCreated ? <CheckCircle size={20} weight="fill" /> : <Table size={20} weight="duotone" />}
         </span>
@@ -69,7 +69,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
           <p className="font-semibold">
             {allCreated ? "Your tables are in your database" : `${done} of ${total} tables created`}
           </p>
-          <p className="mt-0.5 text-sm leading-relaxed text-muted">
+          <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
             {allCreated
               ? "They are empty for now. Your spreadsheet rows are imported when the site launches."
               : "Optional now, required before launch. Creating them early lets you see the structure in your database."}
@@ -83,7 +83,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
           return (
             <li
               key={name}
-              className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${exists ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-muted"}`}
+              className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${exists ? "bg-accent text-accent-foreground" : "bg-surface-2 text-muted-foreground"}`}
             >
               {name}
             </li>
@@ -104,7 +104,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
         {!allCreated && !partial && !confirming && (
           <button
             onClick={() => setConfirming(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98]"
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98]"
           >
             <Table size={16} weight="bold" />
             Create tables now
@@ -115,7 +115,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
             href={editorUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong px-4 py-2.5 text-sm font-medium transition hover:border-accent hover:text-accent-ink"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong px-4 py-2.5 text-sm font-medium transition hover:border-primary hover:text-accent-foreground"
           >
             Open Supabase Table Editor
             <ArrowSquareOut size={14} />
@@ -123,7 +123,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
         )}
         <button
           onClick={toggleSql}
-          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
           <Code size={15} />
           {showSql ? "Hide SQL" : "Preview SQL"}
@@ -132,11 +132,11 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
       </div>
 
       {confirming && (
-        <div className="mt-4 rounded-2xl bg-accent-soft p-4">
-          <p className="text-sm font-medium text-accent-ink">
+        <div className="mt-4 rounded-2xl bg-accent p-4">
+          <p className="text-sm font-medium text-accent-foreground">
             Create {total} new tables in your database?
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-accent-ink/80">
+          <p className="mt-1 text-xs leading-relaxed text-accent-foreground/80">
             It runs as one step: either every table is created or nothing changes. Nothing that is already in your
             database is changed or deleted.
           </p>
@@ -144,7 +144,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
             <button
               onClick={create}
               disabled={creating}
-              className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 disabled:opacity-60"
             >
               {creating && <CircleNotch size={15} className="animate-spin" />}
               {creating ? "Creating..." : "Yes, create tables"}
@@ -152,7 +152,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
             <button
               onClick={() => setConfirming(false)}
               disabled={creating}
-              className="rounded-xl px-3 py-2 text-sm font-medium text-accent-ink hover:bg-surface/60"
+              className="rounded-xl px-3 py-2 text-sm font-medium text-accent-foreground hover:bg-surface/60"
             >
               Cancel
             </button>

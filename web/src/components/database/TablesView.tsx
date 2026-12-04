@@ -8,7 +8,7 @@ import type { DatabaseSchema, DbTable } from "@/lib/api";
 import { typeLabel } from "@/lib/dbTypes";
 
 const INPUT =
-  "min-w-0 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft";
+  "min-w-0 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent";
 
 type Connection = { table: string; text: string };
 
@@ -84,10 +84,10 @@ export default function TablesView({
                     onClick={() => setSelected(t.name)}
                     aria-current={active ? "true" : undefined}
                     className={`w-full rounded-xl px-3 py-2.5 text-left transition ${
-                      active ? "bg-accent-soft" : "hover:bg-surface-2"
+                      active ? "bg-accent" : "hover:bg-surface-2"
                     }`}
                   >
-                    <span className={`block whitespace-nowrap text-sm font-medium leading-snug @2xl:whitespace-normal ${active ? "text-accent-ink" : ""}`}>
+                    <span className={`block whitespace-nowrap text-sm font-medium leading-snug @2xl:whitespace-normal ${active ? "text-accent-foreground" : ""}`}>
                       {t.label || t.name}
                     </span>
                     <span className="block text-xs text-faint">{t.columns.length} fields</span>
@@ -127,7 +127,7 @@ export default function TablesView({
                     {tableLabel ? (
                       <>
                         <span className="text-faint line-through decoration-1">{table.label || table.name}</span>{" "}
-                        <span className="text-accent-ink">{tableLabel}</span>
+                        <span className="text-accent-foreground">{tableLabel}</span>
                       </>
                     ) : (
                       table.label || table.name
@@ -140,13 +140,13 @@ export default function TablesView({
                     onClick={() => startRename("", tableLabel ?? (table.label || table.name))}
                     aria-label="Rename this list"
                     title="Rename this list"
-                    className="grid size-6 place-items-center rounded-md text-faint transition hover:bg-surface-2 hover:text-accent-ink"
+                    className="grid size-6 place-items-center rounded-md text-faint transition hover:bg-surface-2 hover:text-accent-foreground"
                   >
                     <PencilSimple size={13} />
                   </button>
                 )}
               </div>
-              {table.description && <p className="mt-1 text-sm leading-relaxed text-muted">{table.description}</p>}
+              {table.description && <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{table.description}</p>}
             </header>
 
             {connections.length > 0 && (
@@ -155,9 +155,9 @@ export default function TablesView({
                   <button
                     key={i}
                     onClick={() => setSelected(c.table)}
-                    className="group inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-muted transition hover:border-accent hover:text-accent-ink"
+                    className="group inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-muted-foreground transition hover:border-primary hover:text-accent-foreground"
                   >
-                    <LinkSimple size={12} weight="bold" className="text-accent" />
+                    <LinkSimple size={12} weight="bold" className="text-primary" />
                     {c.text}
                     <ArrowUpRight size={11} className="opacity-0 transition group-hover:opacity-100" />
                   </button>
@@ -194,9 +194,9 @@ export default function TablesView({
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
                         {column.primary ? (
-                          <Key size={13} weight="fill" className="shrink-0 text-accent" aria-label="Identifier" />
+                          <Key size={13} weight="fill" className="shrink-0 text-primary" aria-label="Identifier" />
                         ) : column.references ? (
-                          <LinkSimple size={13} weight="bold" className="shrink-0 text-accent" aria-label="Link" />
+                          <LinkSimple size={13} weight="bold" className="shrink-0 text-primary" aria-label="Link" />
                         ) : (
                           <span className="w-[13px] shrink-0" />
                         )}
@@ -218,7 +218,7 @@ export default function TablesView({
                             {renamedTo ? (
                               <>
                                 <span className="text-faint line-through decoration-1">{column.name}</span>{" "}
-                                <span className="text-accent-ink">{renamedTo}</span>
+                                <span className="text-accent-foreground">{renamedTo}</span>
                               </>
                             ) : (
                               column.name
@@ -229,19 +229,19 @@ export default function TablesView({
                           <FileXls
                             size={13}
                             weight="fill"
-                            className="shrink-0 text-accent/70"
+                            className="shrink-0 text-primary/70"
                             aria-label={`Filled from ${column.source}`}
                           >
                             <title>{`Filled from ${column.source}`}</title>
                           </FileXls>
                         )}
                       </span>
-                      <span className="text-xs text-muted">
+                      <span className="text-xs text-muted-foreground">
                         {typeLabel(column, schema)}
-                        {!required && <span className={requiredChange ? "text-accent-ink" : "text-faint"}>, optional</span>}
-                        {required && requiredChange && <span className="text-accent-ink">, required</span>}
+                        {!required && <span className={requiredChange ? "text-accent-foreground" : "text-faint"}>, optional</span>}
+                        {required && requiredChange && <span className="text-accent-foreground">, required</span>}
                       </span>
-                      <span className="col-span-2 pl-[19px] text-xs leading-relaxed text-muted @md:col-span-1 @md:pl-0">
+                      <span className="col-span-2 pl-[19px] text-xs leading-relaxed text-muted-foreground @md:col-span-1 @md:pl-0">
                         {column.references ? `Links to ${labelOf(column.references.table)}. ` : ""}
                         {column.description}
                       </span>
@@ -250,7 +250,7 @@ export default function TablesView({
                           {removed ? (
                             <button
                               onClick={() => pending.filter((c) => c.kind === "remove-field").forEach((c) => onUndo?.(c))}
-                              className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-ink"
+                              className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-ink"
                             >
                               Keep it
                             </button>
@@ -258,7 +258,7 @@ export default function TablesView({
                             <>
                               <button
                                 onClick={() => startRename(column.name, renamedTo ?? column.name)}
-                                className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-ink"
+                                className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-ink"
                               >
                                 Rename
                               </button>
@@ -269,7 +269,7 @@ export default function TablesView({
                                     ? onUndo?.(requiredChange)
                                     : onQueue({ kind: "required", table: table.name, field: column.name, required: !required })
                                 }
-                                className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-ink"
+                                className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-ink"
                               >
                                 {required ? "Make optional" : "Make required"}
                               </button>
@@ -290,17 +290,17 @@ export default function TablesView({
                 {added.map((c) => (
                   <li
                     key={c.name}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-b border-line bg-accent-soft/40 py-2.5 text-sm last:border-b-0 @md:grid-cols-[minmax(7.5rem,11rem)_7rem_minmax(0,1fr)]"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 border-b border-line bg-accent/40 py-2.5 text-sm last:border-b-0 @md:grid-cols-[minmax(7.5rem,11rem)_7rem_minmax(0,1fr)]"
                   >
                     <span className="flex min-w-0 items-center gap-1.5 pl-[19px]">
-                      <span className="break-all font-medium text-accent-ink">{c.name}</span>
-                      <span className="rounded-full bg-accent px-1.5 text-[10px] font-semibold text-white">new</span>
+                      <span className="break-all font-medium text-accent-foreground">{c.name}</span>
+                      <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-white">new</span>
                     </span>
-                    <span className="text-xs text-muted">
+                    <span className="text-xs text-muted-foreground">
                       {FIELD_KINDS.find((k) => k.key === c.type)?.label}
                       {!c.required && <span className="text-faint">, optional</span>}
                     </span>
-                    <span className="col-span-2 pl-[19px] text-xs leading-relaxed text-muted @md:col-span-1 @md:pl-0">
+                    <span className="col-span-2 pl-[19px] text-xs leading-relaxed text-muted-foreground @md:col-span-1 @md:pl-0">
                       {c.note}
                     </span>
                   </li>
@@ -318,7 +318,7 @@ export default function TablesView({
                 ) : (
                   <button
                     onClick={() => setAdding(true)}
-                    className="mt-2 inline-flex items-center gap-1 rounded-md px-1 py-1 text-xs font-semibold text-accent-ink hover:underline"
+                    className="mt-2 inline-flex items-center gap-1 rounded-md px-1 py-1 text-xs font-semibold text-accent-foreground hover:underline"
                   >
                     <Plus size={12} weight="bold" />
                     Add a field
@@ -328,7 +328,7 @@ export default function TablesView({
 
             {imported > 0 && (
               <p className="mt-4 flex items-center gap-1.5 text-xs text-faint">
-                <FileXls size={13} weight="fill" className="text-accent/70" />
+                <FileXls size={13} weight="fill" className="text-primary/70" />
                 {imported} of {table.columns.length} fields are filled from your spreadsheet. Hover the icon to see which column.
               </p>
             )}
@@ -375,12 +375,12 @@ function AddField({
             </option>
           ))}
         </select>
-        <label className="flex items-center gap-1.5 text-xs text-muted">
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <input
             type="checkbox"
             checked={required}
             onChange={(e) => setRequired(e.target.checked)}
-            className="accent-[var(--color-accent)]"
+            className="accent-[var(--color-primary)]"
           />
           Required
         </label>
@@ -396,14 +396,14 @@ function AddField({
         <button
           type="button"
           onClick={onCancel}
-          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-muted hover:bg-surface-2"
+          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-surface-2"
         >
           <X size={12} weight="bold" />
           Cancel
         </button>
         <button
           disabled={!name.trim()}
-          className="rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:bg-line-strong"
+          className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:bg-line-strong"
         >
           Add to changes
         </button>

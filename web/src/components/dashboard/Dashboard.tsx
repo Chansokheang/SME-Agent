@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowRight, ArrowSquareOut, Copy, FolderOpen, Plus, Rows, Trash, X, type Icon } from "@phosphor-icons/react";
+import { ArrowRight, ArrowSquareOut, Copy, FolderOpen, Plus, Rows, Stack, Trash, X, type Icon } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import RemoveProjectDialog from "@/components/home/RemoveProjectDialog";
-import AppShell, { PageHeader } from "@/components/shell/AppShell";
+import AppShell, { ChatAvatar, PageHeader } from "@/components/shell/AppShell";
 import { type AgentState, customLook, loadPrefs, lookFor } from "@/components/team/agents";
 import { OrbFace } from "@/components/team/Orb";
 import {
@@ -21,8 +21,10 @@ import {
   tdClass,
   thClass,
   type Tone,
-} from "@/components/ui/table";
-import { api, type Project, type ProjectDetail } from "@/lib/api";
+} from "@/components/ui/kit";
+import { api, type Project, type ProjectDetail, type Template } from "@/lib/api";
+import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import FolderField, { useProjectFolder } from "./FolderField";
 
 interface Member {
@@ -33,19 +35,20 @@ interface Member {
   state: AgentState;
 }
 
-type Status = "working" | "needs_you" | "complete" | "not_started" | "loading";
+type Status = "working" | "needs_you" | "in_progress" | "complete" | "not_started" | "loading";
 type Filter = "all" | "needs_you" | "working" | "complete";
 type SortKey = "name" | "created" | "progress";
 
 const STATUS: Record<Status, { label: string; tone: Tone }> = {
   working: { label: "Working", tone: "blue" },
   needs_you: { label: "Needs you", tone: "amber" },
+  in_progress: { label: "In progress", tone: "gray" },
   complete: { label: "Complete", tone: "green" },
   not_started: { label: "Not started", tone: "gray" },
   loading: { label: "Loading", tone: "gray" },
 };
 
-const stateOf = (detail: ProjectDetail, s: ProjectDetail["stages"][number]): AgentState =>
+const stateOf = (detail: ProjectDetail, s: { key: string; status: string }): AgentState =>
   (detail.active_runs ?? []).some((r) => r.stage_key === s.key) || detail.active_run?.stage_key === s.key
     ? "working"
     : s.status === "approved"
@@ -62,9 +65,15 @@ function teamOf(detail: ProjectDetail, wired: Project["team"]): Member[] {
   if (wired?.length) {
     return wired.flatMap((b) => {
       const s = detail.stages.find((x) => x.key === b.key);
-      if (!s) return [];
-      const look = lookFor(s);
-      return [{ key: s.key, name: b.name || look.name, color: look.color, icon: look.icon, state: stateOf(detail, s) }];
+      if (s) {
+        const look = lookFor(s);
+        return [{ key: s.key, name: b.name || look.name, color: look.color, icon: look.icon, state: stateOf(detail, s) }];
+      }
+      // A bot the owner made: its look and state come with the project's own bots.
+      const made = detail.bots?.find((x) => x.key === b.key);
+      if (!made) return [];
+      const look = customLook({ id: made.key, name: b.name || made.name, does: made.does, color: made.color || "#64748b", icon: made.icon || "", after: "" });
+      return [{ key: made.key, name: look.name, color: look.color, icon: look.icon, state: stateOf(detail, made) }];
     });
   }
   const prefs = loadPrefs(detail.project.id);
@@ -93,6 +102,14 @@ interface Row {
   done: number;
 }
 
+// The loading rows hide the same columns as the real ones (Progress, Team, Live site, Created).
+const SKELETON_HIDE: Record<number, string> = {
+  2: "hidden @2xl:table-cell",
+  3: "hidden @5xl:table-cell",
+  4: "hidden @5xl:table-cell",
+  5: "hidden @lg:table-cell",
+};
+
 const host = (url: string) => {
   try {
     return new URL(url).host;
@@ -108,6 +125,9 @@ export default function Dashboard() {
   const [details, setDetails] = useState<Record<string, ProjectDetail>>({});
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // "Use template" on Templates opens New project with that template picked.
+  const [startTemplate, setStartTemplate] = useState<string | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState<Project | null>(null);
   const [removing, setRemoving] = useState<Project | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -119,7 +139,9 @@ export default function Dashboard() {
   // "Start a project" on the landing page links here with ?new=1: open the New project dialog once,
   // then drop the flag so a reload or Back doesn't open it again.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("new") === "1") {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") {
+      setStartTemplate(params.get("template"));
       setCreating(true);
       router.replace("/projects", { scroll: false });
     }
@@ -164,15 +186,20 @@ export default function Dashboard() {
         const team = teamOf(detail, project.team);
         const done = team.filter((m) => m.state === "done").length;
         const now = team.find((m) => m.state === "working") ?? team.find((m) => m.state === "your_turn");
-        // With a team, only its bots count: a step nobody on it does isn't waiting for anything.
-        const counted = project.team?.length ? detail.stages.filter((s) => team.some((m) => m.key === s.key)) : detail.stages;
+        // With a team, only its bots count (Gagesite's and the owner's own): a step nobody on it does
+        // isn't waiting for anything.
+        const steps = [...detail.stages, ...(detail.bots ?? [])];
+        const counted = project.team?.length ? steps.filter((s) => team.some((m) => m.key === s.key)) : detail.stages;
+        // Waiting on the owner wins over "complete": a finished site can still have changes to put online.
         const status: Status = detail.active_run || detail.active_runs?.length
           ? "working"
-          : counted.length && counted.every((s) => s.status === "approved")
-            ? "complete"
-            : counted.some((s) => s.status === "approved")
-              ? "needs_you"
-              : "not_started";
+          : project.needs_you
+            ? "needs_you"
+            : counted.length && counted.every((s) => s.status === "approved")
+              ? "complete"
+              : counted.some((s) => s.status === "approved")
+                ? "in_progress"
+                : "not_started";
         return { project, team, status, now, done };
       }),
     [projects, details],
@@ -254,15 +281,16 @@ export default function Dashboard() {
         {error && <p className="mt-3 rounded-md border border-danger/20 bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
 
         <div className={`mt-3 ${tableWrap}`}>
-          <div className="overflow-x-auto">
-            <table className={`${tableClass} min-w-[720px] table-fixed xl:min-w-[960px]`}>
+          {/* Columns come and go with the table's own width, so it always fits: no scroll bar. */}
+          <div className="@container">
+            <table className={`${tableClass} table-fixed`}>
               <colgroup>
                 <col />
                 <col className="w-[112px]" />
-                <col className="w-[200px]" />
-                <col className="hidden w-[150px] xl:table-column" />
-                <col className="hidden w-[150px] xl:table-column" />
-                <col className="w-[116px]" />
+                <col className="hidden w-[200px] @2xl:table-column" />
+                <col className="hidden w-[150px] @5xl:table-column" />
+                <col className="hidden w-[150px] @5xl:table-column" />
+                <col className="hidden w-[116px] @lg:table-column" />
                 <col className="w-[48px]" />
               </colgroup>
               <thead>
@@ -271,14 +299,14 @@ export default function Dashboard() {
                   <th scope="col" className={thClass}>
                     Status
                   </th>
-                  <SortHeader label="Progress" column="progress" sort={sort} onSort={onSort} />
-                  <th scope="col" className={`${thClass} hidden xl:table-cell`}>
+                  <SortHeader label="Progress" column="progress" sort={sort} onSort={onSort} className="hidden @2xl:table-cell" />
+                  <th scope="col" className={`${thClass} hidden @5xl:table-cell`}>
                     Team
                   </th>
-                  <th scope="col" className={`${thClass} hidden xl:table-cell`}>
+                  <th scope="col" className={`${thClass} hidden @5xl:table-cell`}>
                     Live site
                   </th>
-                  <SortHeader label="Created" column="created" sort={sort} onSort={onSort} align="right" />
+                  <SortHeader label="Created" column="created" sort={sort} onSort={onSort} align="right" className="hidden @lg:table-cell" />
                   <th scope="col" className={thClass}>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -289,7 +317,7 @@ export default function Dashboard() {
                   [0, 1, 2, 3].map((i) => (
                     <tr key={i} aria-hidden>
                       {[180, 70, 150, 110, 90, 70, 20].map((w, j) => (
-                        <td key={j} className={j === 3 || j === 4 ? `${tdClass} hidden xl:table-cell` : tdClass}>
+                        <td key={j} className={`${tdClass} ${SKELETON_HIDE[j] ?? ""}`}>
                           <div className="h-3.5 max-w-full animate-pulse rounded bg-surface-2" style={{ width: w }} />
                         </td>
                       ))}
@@ -304,12 +332,10 @@ export default function Dashboard() {
                   >
                     <td className={tdClass}>
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-accent-soft text-xs font-semibold text-accent-ink">
-                          {project.name.charAt(0).toUpperCase()}
-                        </span>
+                        {/* The project's lead: the same orb as in the sidebar and the lead chat. */}
+                        <ChatAvatar id={project.id} busy={status === "working"} needsYou={status === "needs_you"} />
                         <div className="min-w-0">
                           <p className="truncate font-medium text-ink">{project.name}</p>
-                          <p className="font-mono text-[11px] text-faint">{project.id}</p>
                         </div>
                       </div>
                     </td>
@@ -318,11 +344,11 @@ export default function Dashboard() {
                         {STATUS[status].label}
                       </Badge>
                     </td>
-                    <td className={tdClass}>
+                    <td className={`${tdClass} hidden @2xl:table-cell`}>
                       {team ? (
                         <div className="min-w-0">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="truncate text-muted">{now ? now.name : status === "complete" ? "All approved" : "—"}</span>
+                            <span className="truncate text-muted-foreground">{now ? now.name : status === "complete" ? "All approved" : "—"}</span>
                             <span className="font-mono tabular-nums text-faint">
                               {done}/{team.length}
                             </span>
@@ -341,7 +367,7 @@ export default function Dashboard() {
                         <div className="h-3.5 w-36 animate-pulse rounded bg-surface-2" />
                       )}
                     </td>
-                    <td className={`${tdClass} hidden xl:table-cell`}>
+                    <td className={`${tdClass} hidden @5xl:table-cell`}>
                       {team && (
                         <div className="flex -space-x-1.5">
                           {team.slice(0, 6).map((m) => (
@@ -350,21 +376,21 @@ export default function Dashboard() {
                             </span>
                           ))}
                           {team.length > 6 && (
-                            <span className="grid size-6 place-items-center rounded-full bg-surface-2 text-[10px] font-medium text-muted ring-2 ring-surface">
+                            <span className="grid size-6 place-items-center rounded-full bg-surface-2 text-[10px] font-medium text-muted-foreground ring-2 ring-surface">
                               +{team.length - 6}
                             </span>
                           )}
                         </div>
                       )}
                     </td>
-                    <td className={`${tdClass} hidden xl:table-cell`}>
+                    <td className={`${tdClass} hidden @5xl:table-cell`}>
                       {project.live_url ? (
                         <a
                           href={project.live_url}
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex max-w-full items-center gap-1 text-accent hover:underline"
+                          className="inline-flex max-w-full items-center gap-1 text-primary hover:underline"
                         >
                           <span className="truncate">{host(project.live_url)}</span>
                           <ArrowSquareOut size={11} className="shrink-0" />
@@ -373,7 +399,7 @@ export default function Dashboard() {
                         <span className="text-faint">—</span>
                       )}
                     </td>
-                    <td className={`${tdClass} text-right tabular-nums text-muted`}>
+                    <td className={`${tdClass} hidden text-right tabular-nums text-muted-foreground @lg:table-cell`}>
                       {new Date(project.created_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}
                     </td>
                     <td className={`${tdClass} px-2 text-right`} onClick={(e) => e.stopPropagation()}>
@@ -391,6 +417,9 @@ export default function Dashboard() {
                             },
                           },
                           { label: copied === project.id ? "Copied" : "Copy project ID", icon: Copy, onClick: () => copy(project.id) },
+                          ...(project.team?.length
+                            ? [{ label: "Save as template", icon: Stack, onClick: () => setSavingTemplate(project) }]
+                            : []),
                           { label: "Delete project", icon: Trash, danger: true, onClick: () => setRemoving(project) },
                         ]}
                       />
@@ -404,7 +433,7 @@ export default function Dashboard() {
                       {rows.length === 0 && error ? (
                         <>
                           <p className="text-sm font-medium">Your projects couldn&apos;t load</p>
-                          <p className="mt-1 text-[13px] text-muted">Trying again every few seconds.</p>
+                          <p className="mt-1 text-[13px] text-muted-foreground">Trying again every few seconds.</p>
                           <button type="button" onClick={load} className={`mt-4 ${btn.secondary}`}>
                             Try now
                           </button>
@@ -412,7 +441,7 @@ export default function Dashboard() {
                       ) : rows.length === 0 ? (
                         <>
                           <p className="text-sm font-medium">No projects yet</p>
-                          <p className="mt-1 text-[13px] text-muted">Create one and the Gagesite lead puts a team of bots on it.</p>
+                          <p className="mt-1 text-[13px] text-muted-foreground">Create one and the Gagesite lead puts a team of bots on it.</p>
                           <button type="button" onClick={() => setCreating(true)} className={`mt-4 ${btn.primary}`}>
                             <Plus size={14} weight="bold" /> New project
                           </button>
@@ -444,7 +473,26 @@ export default function Dashboard() {
         </div>
       </main>
 
-      {creating && <NewProjectDialog onClose={() => setCreating(false)} onCreated={(id) => router.push(`/projects/${id}`)} />}
+      {creating && (
+        <NewProjectDialog
+          template={startTemplate}
+          onClose={() => {
+            setCreating(false);
+            setStartTemplate(null);
+          }}
+          onCreated={(id) => router.push(`/projects/${id}`)}
+        />
+      )}
+      {savingTemplate && (
+        <SaveTemplateDialog
+          project={savingTemplate}
+          onClose={() => setSavingTemplate(null)}
+          onSaved={() => {
+            setSavingTemplate(null);
+            router.push("/templates");
+          }}
+        />
+      )}
       {removing && (
         <RemoveProjectDialog
           project={removing}
@@ -463,7 +511,7 @@ export default function Dashboard() {
 function Metric({ label, value, accent }: { label: string; value: number; accent?: string }) {
   return (
     <div className="border-line px-4 py-3 [&:not(:last-child)]:border-r max-md:[&:nth-child(2)]:border-r-0 max-md:[&:nth-child(-n+2)]:border-b">
-      <dt className="text-xs text-muted">{label}</dt>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 text-2xl font-semibold tabular-nums tracking-tight" style={accent ? { color: accent } : undefined}>
         {value}
       </dd>
@@ -471,9 +519,31 @@ function Metric({ label, value, accent }: { label: string; value: number; accent
   );
 }
 
-/** A new project needs only its name: its team is shaped afterwards, on the project's page. */
-function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+const NO_TEMPLATE = "none";
+
+/**
+ * A new project needs only its name: its team is shaped afterwards, on the project's page, or
+ * comes ready from a template (a pipeline saved from another project).
+ */
+function NewProjectDialog({
+  template: initialTemplate,
+  onClose,
+  onCreated,
+}: {
+  template?: string | null;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
   const [name, setName] = useState("");
+  const [templates, setTemplates] = useState<Template[] | null>(null);
+  const [template, setTemplate] = useState(initialTemplate || NO_TEMPLATE);
+  const picked = templates?.find((t) => t.id === template);
+  useEffect(() => {
+    api
+      .listTemplates()
+      .then(setTemplates)
+      .catch(() => setTemplates([]));
+  }, []);
   const folder = useProjectFolder(name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -494,7 +564,13 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
           setBusy(true);
           setError(null);
           try {
-            const project = await api.createProject(name.trim(), "website", "unsure", folder.folder);
+            const project = await api.createProject(
+              name.trim(),
+              "website",
+              "unsure",
+              folder.folder,
+              template === NO_TEMPLATE ? null : template,
+            );
             onCreated(project.id);
           } catch (err) {
             setError((err as Error).message);
@@ -509,9 +585,13 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
             <h2 id="new-project-title" className="text-base font-semibold">
               New project
             </h2>
-            <p className="mt-0.5 text-[13px] text-muted">It starts with Gagesite&apos;s five built-in bots. You can change the team afterwards.</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">
+              {picked
+                ? `It starts with the team from “${picked.name}”, already wired and set up.`
+                : "It starts with Gagesite’s five built-in bots. You can change the team afterwards."}
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2" aria-label="Close">
+          <button type="button" onClick={onClose} className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface-2" aria-label="Close">
             <X size={14} />
           </button>
         </div>
@@ -526,9 +606,38 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Bean There Café"
               autoFocus
-              className="mt-1.5 h-9 w-full rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
+              className="mt-1.5 h-9 w-full rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
             />
           </div>
+          {templates && templates.length > 0 && (
+            <div>
+              <label htmlFor="new-project-template" className="text-[13px] font-medium">
+                Start from
+              </label>
+              <Select value={template} onValueChange={setTemplate}>
+                <SelectTrigger id="new-project-template" className="mt-1.5 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_TEMPLATE}>No team yet: set it up later</SelectItem>
+                  {templates.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.name}
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {t.bots.length + t.custom.length} bots{t.kind === "landing" ? " · landing page" : ""}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {picked && (
+                <p className="mt-1.5 text-[12px] text-muted-foreground">
+                  {[...picked.bots.map((b) => b.name), ...picked.custom.map((c) => c.name)].join(" → ")}
+                </p>
+              )}
+            </div>
+          )}
           <FolderField state={folder} />
           {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
         </div>

@@ -32,13 +32,13 @@ function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
   return (
     <div
       className={`overflow-hidden rounded-2xl border bg-surface shadow-[0_12px_32px_-18px_rgba(14,42,87,0.45)] transition-all duration-300 ${
-        dimmed ? "border-line opacity-40" : "border-line-strong hover:-translate-y-0.5 hover:border-accent"
+        dimmed ? "border-line opacity-40" : "border-line-strong hover:-translate-y-0.5 hover:border-primary"
       }`}
       style={{ width: NODE_WIDTH }}
     >
-      <Handle type="target" position={Position.Top} className="!size-2 !border-0 !bg-accent" />
-      <Handle type="source" position={Position.Bottom} className="!size-2 !border-0 !bg-accent" />
-      <div className="bg-gradient-to-r from-accent to-sky-500 px-4 py-2.5 text-white" style={{ height: HEADER_HEIGHT }}>
+      <Handle type="target" position={Position.Top} className="!size-2 !border-0 !bg-primary" />
+      <Handle type="source" position={Position.Bottom} className="!size-2 !border-0 !bg-primary" />
+      <div className="bg-gradient-to-r from-primary to-sky-500 px-4 py-2.5 text-white" style={{ height: HEADER_HEIGHT }}>
         <p className="truncate font-display text-[15px] font-bold leading-tight">{table.label || table.name}</p>
         <p className="truncate font-mono text-[10px] text-white/75">{table.name}</p>
       </div>
@@ -50,7 +50,7 @@ function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
             className="flex items-center gap-2 border-t border-line px-3 text-xs"
             style={{ height: ROW_HEIGHT }}
           >
-            <span className="grid w-3.5 shrink-0 place-items-center text-accent">
+            <span className="grid w-3.5 shrink-0 place-items-center text-primary">
               {column.primary ? (
                 <Key size={12} weight="fill" />
               ) : column.references ? (
@@ -175,12 +175,12 @@ export default function ErdDiagram({ schema }: { schema: DatabaseSchema }) {
       type: "smoothstep",
       label: RELATION_SHORT[relation.type],
       animated: Boolean(focus) && active,
-      style: { stroke: active ? "#2266d4" : "#c4d6ec", strokeWidth: active ? 2 : 1.5 },
-      labelStyle: { fill: "#1a4f9e", fontSize: 11, fontWeight: 600 },
-      labelBgStyle: { fill: "#e5f0fd" },
+      style: { stroke: active ? "#2266d4" : "#d4d4d4", strokeWidth: active ? 2 : 1.5 },
+      labelStyle: { fill: "#171717", fontSize: 11, fontWeight: 600 },
+      labelBgStyle: { fill: "#f5f5f5" },
       labelBgPadding: [6, 3] as [number, number],
       labelBgBorderRadius: 999,
-      markerEnd: { type: MarkerType.ArrowClosed, color: active ? "#2266d4" : "#c4d6ec" },
+      markerEnd: { type: MarkerType.ArrowClosed, color: active ? "#2266d4" : "#d4d4d4" },
     };
   });
 
@@ -204,7 +204,7 @@ export default function ErdDiagram({ schema }: { schema: DatabaseSchema }) {
         onNodeMouseLeave={() => setFocus(null)}
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={18} size={1.4} color="#c4d6ec" />
+        <Background variant={BackgroundVariant.Dots} gap={18} size={1.4} color="#d4d4d4" />
         <Controls showInteractive={false} className="!rounded-xl !border !border-line !shadow-sm" />
       </ReactFlow>
       <p className="pointer-events-none absolute left-4 top-3 text-xs text-faint">

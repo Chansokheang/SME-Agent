@@ -32,7 +32,7 @@ export default function EdgeToggle({
       onClick={onToggle}
       aria-label={label}
       aria-expanded={!collapsed}
-      className={`group/edge absolute z-20 grid size-7 place-items-center rounded-full border border-line-strong bg-surface text-muted shadow-[0_4px_14px_-6px_rgba(14,42,87,0.35)] transition duration-300 hover:scale-110 hover:border-accent hover:text-accent active:scale-95 ${className}`}
+      className={`group/edge absolute z-20 grid size-7 place-items-center rounded-full border border-line-strong bg-surface text-muted-foreground shadow-[0_4px_14px_-6px_rgba(14,42,87,0.35)] transition duration-300 hover:scale-110 hover:border-primary hover:text-primary active:scale-95 ${className}`}
     >
       <CaretLeft
         size={13}

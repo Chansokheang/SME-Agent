@@ -152,3 +152,38 @@ def live_url(project: dict, deployment: dict) -> str:
     if aliases:
         return "https://" + sorted(aliases, key=len)[0]
     return f"https://{project['name']}.vercel.app"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def behind_login(url: str) -> bool:
+    """Whether the address sends visitors to Vercel's own login (its Deployment Protection) instead
+    of the website. Vercel protects the account-named addresses (name-account.vercel.app) by default."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        opener.open(urllib.request.Request(url, headers={"User-Agent": "Gagesite"}), timeout=20)
+        return False
+    except urllib.error.HTTPError as exc:
+        where = exc.headers.get("Location") or ""
+        return exc.code in (301, 302, 303, 307, 308, 401) and ("vercel.com/sso-api" in where or "vercel.com/login" in where
+                                                               or (exc.code == 401 and "_vercel_sso" in str(exc.headers)))
+    except Exception:
+        return False
+
+
+def public_url(token: str, project: dict, deployment: dict) -> str:
+    """The website's address anyone can open: the shortest of its production addresses that isn't
+    behind Vercel's login. Vercel gives a project more than one (and the plain name may be taken)."""
+    names = list(deployment.get("alias") or [])
+    try:
+        current = _call("GET", f"/v9/projects/{project['id']}", token)
+        names += ((current.get("targets") or {}).get("production") or {}).get("alias") or []
+    except (VercelError, KeyError):
+        pass
+    for name in sorted(set(names), key=len):
+        if not behind_login(f"https://{name}"):
+            return f"https://{name}"
+    return live_url(project, deployment)

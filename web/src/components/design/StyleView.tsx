@@ -211,13 +211,13 @@ function SystemHeader({
   }
 
   return (
-    <header className="rounded-3xl bg-gradient-to-br from-accent-soft via-surface-2 to-surface p-6">
+    <header className="rounded-3xl bg-gradient-to-br from-accent via-surface-2 to-surface p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-accent-ink">Design system</p>
+          <p className="text-xs font-medium text-accent-foreground">Design system</p>
           <h2 className="mt-1 font-display text-2xl font-bold tracking-tight">{direction?.name ?? "Your style"}</h2>
           {artifact.tokens?.style_notes && (
-            <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted">{artifact.tokens.style_notes}</p>
+            <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">{artifact.tokens.style_notes}</p>
           )}
         </div>
         {!approved && !remixing && (
@@ -243,7 +243,7 @@ function SystemHeader({
             }}
             className="overflow-hidden"
           >
-            <div className="mt-4 flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 focus-within:border-accent focus-within:ring-4 focus-within:ring-accent-soft">
+            <div className="mt-4 flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 focus-within:border-primary focus-within:ring-4 focus-within:ring-accent">
               <label htmlFor="remix" className="sr-only">
                 What should change in the whole design?
               </label>
@@ -274,7 +274,7 @@ function SystemHeader({
               <button
                 disabled={running || !text.trim()}
                 aria-label="Send remix"
-                className="grid size-9 place-items-center rounded-xl bg-accent text-white transition hover:bg-accent-hover disabled:bg-line-strong"
+                className="grid size-9 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 disabled:bg-line-strong"
               >
                 {running ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={16} weight="bold" />}
               </button>
@@ -458,7 +458,7 @@ function ComponentDetail({
       <div className="flex items-center justify-between gap-2">
         <button
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
           <ArrowLeft size={15} weight="bold" />
           All components
@@ -467,14 +467,14 @@ function ComponentDetail({
           <button
             onClick={onPrev}
             disabled={!onPrev}
-            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-30"
+            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-30"
           >
             Previous
           </button>
           <button
             onClick={onNext}
             disabled={!onNext}
-            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-30"
+            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-30"
           >
             Next
           </button>
@@ -482,17 +482,17 @@ function ComponentDetail({
       </div>
 
       <header>
-        <p className="text-xs font-medium text-accent-ink">{component.group}</p>
+        <p className="text-xs font-medium text-accent-foreground">{component.group}</p>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
           <h3 className="font-display text-2xl font-bold tracking-tight">{component.name}</h3>
           <span className="font-mono text-xs text-faint">{component.id}</span>
         </div>
-        {component.description && <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted">{component.description}</p>}
+        {component.description && <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{component.description}</p>}
         {component.used_on.length > 0 && (
           <p className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-faint">
             Used on
             {component.used_on.map((slug, i) => (
-              <span key={`${slug}-${i}`} className="rounded-full bg-surface-2 px-2 py-0.5 text-muted">
+              <span key={`${slug}-${i}`} className="rounded-full bg-surface-2 px-2 py-0.5 text-muted-foreground">
                 {pageName(slug)}
               </span>
             ))}
@@ -577,12 +577,12 @@ function PartComment({
         e.preventDefault();
         if (text.trim()) onAdd(text.trim());
       }}
-      className="rounded-2xl border border-accent bg-surface p-3 ring-4 ring-accent-soft"
+      className="rounded-2xl border border-primary bg-surface p-3 ring-4 ring-accent"
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-1.5 text-xs text-muted">
+        <div className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
           <span className="mt-0.5 flex shrink-0 items-center gap-1.5 font-medium text-ink">
-            <CursorClick size={13} weight="bold" className="text-accent" />
+            <CursorClick size={13} weight="bold" className="text-primary" />
             Commenting on
           </span>
           <TargetChips chain={pick.chain} value={target} onChange={onTarget} />
@@ -609,11 +609,11 @@ function PartComment({
           }}
           rows={2}
           placeholder='What should change here? e.g. "make this button bigger"'
-          className="min-h-9 flex-1 resize-none rounded-xl border border-line-strong px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-accent"
+          className="min-h-9 flex-1 resize-none rounded-xl border border-line-strong px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-primary"
         />
         <button
           disabled={!text.trim()}
-          className="shrink-0 rounded-xl bg-accent px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+          className="shrink-0 rounded-xl bg-primary px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
         >
           Add comment
         </button>
@@ -681,7 +681,7 @@ function ComponentPreview({
               onClick={() => setBackground(b)}
               title={`${b.label} background`}
               className={`grid size-7 place-items-center rounded-full transition ${
-                background.key === b.key ? "ring-2 ring-accent ring-offset-2 ring-offset-surface" : "hover:scale-110"
+                background.key === b.key ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : "hover:scale-110"
               }`}
             >
               <span className="size-5 rounded-full border border-line-strong" style={{ background: b.value }} />
@@ -696,8 +696,8 @@ function ComponentPreview({
               aria-pressed={commenting}
               className={`mr-1 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] ${
                 commenting
-                  ? "bg-accent text-white shadow-[0_6px_16px_-6px_rgba(34,102,212,0.7)]"
-                  : "border border-line-strong text-ink hover:border-accent hover:text-accent-ink"
+                  ? "bg-primary text-white shadow-[0_6px_16px_-6px_rgba(34,102,212,0.7)]"
+                  : "border border-line-strong text-ink hover:border-primary hover:text-accent-foreground"
               }`}
             >
               <CursorClick size={14} weight="bold" />
@@ -710,7 +710,7 @@ function ComponentPreview({
               onClick={() => setSize(s)}
               aria-pressed={size.key === s.key}
               className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                size.key === s.key ? "bg-ink text-white" : "text-muted hover:bg-surface-2"
+                size.key === s.key ? "bg-ink text-white" : "text-muted-foreground hover:bg-surface-2"
               }`}
             >
               <s.icon size={14} />
@@ -721,7 +721,7 @@ function ComponentPreview({
       </div>
 
       {commenting && (
-        <p className="flex items-center gap-2 border-b border-line bg-accent-soft px-3 py-2 text-xs text-accent-ink">
+        <p className="flex items-center gap-2 border-b border-line bg-accent px-3 py-2 text-xs text-accent-foreground">
           <CursorClick size={14} weight="bold" />
           Click any part of the component (a button, a link, a label) to comment on it.
         </p>
@@ -784,7 +784,7 @@ function ChangeBox({
           e.preventDefault();
           submit();
         }}
-        className="flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 transition focus-within:border-accent focus-within:ring-4 focus-within:ring-accent-soft"
+        className="flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent"
       >
         <label htmlFor="component-change" className="sr-only">
           Change this component
@@ -809,7 +809,7 @@ function ChangeBox({
         <button
           disabled={running || !text.trim()}
           aria-label="Send change"
-          className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white transition hover:bg-accent-hover active:scale-95 disabled:bg-line-strong"
+          className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 active:scale-95 disabled:bg-line-strong"
         >
           {running ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={16} weight="bold" />}
         </button>
@@ -820,7 +820,7 @@ function ChangeBox({
             initial={reduce ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="mt-2 text-xs text-accent-ink"
+            className="mt-2 text-xs text-accent-foreground"
           >
             Sent. Gagesite updates this component and every page that uses it.
           </motion.p>
@@ -844,17 +844,17 @@ function LibraryMissing({
   return (
     <div className="grid min-h-[260px] place-items-center rounded-3xl border border-dashed border-line-strong bg-gradient-to-br from-surface-2 to-surface text-center">
       <div className="max-w-sm px-6 py-8">
-        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-accent shadow-sm">
+        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-primary shadow-sm">
           {running ? <CircleNotch size={26} className="animate-spin" /> : <Stack size={26} weight="duotone" />}
         </span>
         <p className="mt-4 font-display text-lg font-bold">{running ? "Gagesite is working..." : "Your component library"}</p>
-        <p className="mt-1 text-sm leading-relaxed text-muted">
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
           Every button, form, card and section your site uses, in one place. Change one and it changes on every page.
         </p>
         {hasPages && !approved && !running && (
           <button
             onClick={onCreate}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98]"
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98]"
           >
             <Stack size={16} weight="bold" />
             Create component library
@@ -869,11 +869,11 @@ function Placeholder({ icon: Icon, title, text }: { icon: typeof Stack; title: s
   return (
     <div className="grid min-h-[420px] flex-1 place-items-center rounded-3xl border border-dashed border-line-strong bg-gradient-to-br from-surface-2 to-surface text-center">
       <div className="max-w-xs px-6">
-        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-accent shadow-sm">
+        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-primary shadow-sm">
           <Icon size={26} weight="duotone" />
         </span>
         <p className="mt-4 font-display text-lg font-bold">{title}</p>
-        <p className="mt-1 text-sm leading-relaxed text-muted">{text}</p>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{text}</p>
       </div>
     </div>
   );

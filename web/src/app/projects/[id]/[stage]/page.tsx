@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import BuildStage from "@/components/build/BuildStage";
+import CustomBotStage from "@/components/bots/CustomBotStage";
 import DatabaseStage from "@/components/database/DatabaseStage";
 import DeployStage from "@/components/deploy/DeployStage";
 import DesignStage from "@/components/design/DesignStage";
@@ -12,7 +13,7 @@ import LandingBrief from "@/components/LandingBrief";
 import PlaceholderStage from "@/components/PlaceholderStage";
 import ScopeStage from "@/components/ScopeStage";
 import StageSidebar, { MobileStageBar } from "@/components/StageSidebar";
-import { OutputOnly } from "@/components/stage/StageLayout";
+import { ChatFirst, ChatOnly, OutputOnly } from "@/components/stage/StageLayout";
 import { api, type ProjectDetail } from "@/lib/api";
 
 // Each stage is its own page, so switching stages starts this component afresh. The last
@@ -29,6 +30,8 @@ export default function StagePage() {
   const embedded = search.get("embed") === "1";
   // Opened from the lead chat's "Review": only the bot's output, no chat beside it.
   const outputOnly = embedded && search.get("view") === "output";
+  // Opened from the lead chat by clicking a bot: only its chat (the panel's Work tab shows the rest).
+  const chatOnly = embedded && search.get("view") === "chat";
   const [detail, setDetail] = useState<ProjectDetail | null>(() => lastDetail.get(id) ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,13 +52,14 @@ export default function StagePage() {
     window.addEventListener("gagesite:project-changed", refresh);
     return () => window.removeEventListener("gagesite:project-changed", refresh);
   }, [refresh]);
-  // Notice work started elsewhere (another tab or window): check every few seconds while visible.
+  // Notice work started elsewhere (another tab, or the lead handing this bot a task): check every
+  // few seconds while visible. Inside the team view the lead starts runs often, so check sooner.
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, 8000);
+    }, embedded ? 3000 : 8000);
     return () => window.clearInterval(timer);
-  }, [refresh]);
+  }, [refresh, embedded]);
 
   if (error) {
     return (
@@ -64,17 +68,52 @@ export default function StagePage() {
       </main>
     );
   }
-  if (!detail) return <WorkspaceSkeleton />;
+  if (!detail) return <WorkspaceSkeleton embedded={embedded} outputOnly={outputOnly} chatOnly={chatOnly} />;
 
+  // This stage's run: bots with no line between them run at the same time, so look through all of them.
+  const runId =
+    detail.active_runs?.find((r) => r.stage_key === stage)?.id ??
+    (detail.active_run?.stage_key === stage ? detail.active_run.id : null);
+  // A bot the owner made: its own page (chat, report, task board), outside the website's steps.
+  const made = detail.bots?.find((b) => b.key === stage);
+  if (made) {
+    const info = { key: made.key, order: 0, title: made.name || "", description: made.does || "", implemented: true, status: made.status, approved_at: made.approved_at };
+    // The sidebar: the project's own bots (after the website's steps, when its team has them too).
+    const own = (detail.bots ?? []).map((b, i) => ({
+      key: b.key, order: i + 1, title: b.name || "Your bot", description: b.does || "", implemented: true, status: b.status, approved_at: b.approved_at,
+    }));
+    const steps = (detail.website === false ? own : [...detail.stages, ...own]).map((s, i) => ({ ...s, order: i + 1 }));
+    return (
+      <div className="flex h-[100dvh] overflow-hidden bg-canvas">
+        {!embedded && <StageSidebar projectId={id} projectName={detail.project.name} stages={steps} currentKey={stage} />}
+        <main className="flex min-w-0 flex-1 flex-col">
+          {!embedded && <MobileStageBar projectId={id} projectName={detail.project.name} stages={steps} currentKey={stage} />}
+          <div className="min-h-0 flex-1">
+            <OutputOnly.Provider value={outputOnly}>
+              <ChatFirst.Provider value={embedded && !outputOnly}>
+                <ChatOnly.Provider value={chatOnly}>
+                  <CustomBotStage key={stage} projectId={id} stage={info} activeRunId={runId} onStageChange={refresh} />
+                </ChatOnly.Provider>
+              </ChatFirst.Provider>
+            </OutputOnly.Provider>
+          </div>
+        </main>
+      </div>
+    );
+  }
   const current = detail.stages.find((s) => s.key === stage);
-  if (!current) return <p className="p-10 text-sm text-muted">Unknown stage.</p>;
-  const runId = detail.active_run?.stage_key === stage ? detail.active_run.id : null;
+  if (!current) return <p className="p-10 text-sm text-muted-foreground">Unknown stage.</p>;
   // Approving a stage unlocks the next one: take the owner straight there.
   // After approving, go to the next stage that still needs work (later ones may still be approved).
   const next = detail.stages.find((s) => s.order > current.order && s.status !== "approved");
-  // A reopened earlier stage must be finished first: everything after it builds on it.
+  // A reopened earlier stage must be finished first: everything after it builds on it. Only one that
+  // was started (open again): a step never started isn't in this project's pipeline (e.g. a team of
+  // Scope, Build and Ship has no Database Design), and one the brief covers needs nothing either.
+  const covered = new Set(detail.handled_by_brief ?? []);
   const reopenedAll =
-    current.status !== "locked" ? detail.stages.filter((s) => s.order < current.order && s.status !== "approved") : [];
+    current.status !== "locked"
+      ? detail.stages.filter((s) => s.order < current.order && s.status === "active" && !covered.has(s.key))
+      : [];
   const reopened = reopenedAll[0];
   const onApproved = next
     ? () => {
@@ -98,6 +137,13 @@ export default function StagePage() {
       ].map((s, i) => ({ ...s, order: i + 1 }))
     : detail.stages;
   const navKey = landing && (stage === "02-database" || stage === "03-design") ? "01-scope" : stage;
+  // The brief form stands in for the first steps of a landing page, unless the lead runs the team:
+  // inside the team view (or while it works) the Scope analyst shows its chat, so the task the
+  // lead gave it and its reply appear here as they happen, the same as in the lead's chat.
+  const showBrief =
+    landing &&
+    (stage === "01-scope" || stage === "02-database" || stage === "03-design") &&
+    !(stage === "01-scope" && (embedded || runId));
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-canvas">
@@ -125,8 +171,8 @@ export default function StagePage() {
           </div>
         )}
         {fromSetup && stage === "02-database" && current.status !== "approved" && (
-          <div className="flex shrink-0 items-center gap-3 border-b border-accent/20 bg-accent-soft px-5 py-2.5 text-sm text-accent-ink">
-            <WarningCircle size={18} weight="fill" className="shrink-0 text-accent" />
+          <div className="flex shrink-0 items-center gap-3 border-b border-primary/20 bg-accent px-5 py-2.5 text-sm text-accent-foreground">
+            <WarningCircle size={18} weight="fill" className="shrink-0 text-primary" />
             <p className="min-w-0 flex-1">
               The build setup you chose has its own API, so your website needs a database. Design it here and approve it;
               you&apos;ll then go back to Implementation.
@@ -135,7 +181,9 @@ export default function StagePage() {
         )}
         <div className="min-h-0 flex-1">
           <OutputOnly.Provider value={outputOnly}>
-          {landing && (stage === "01-scope" || stage === "02-database" || stage === "03-design") ? (
+          <ChatFirst.Provider value={embedded && !outputOnly}>
+          <ChatOnly.Provider value={chatOnly}>
+          {showBrief ? (
             <LandingBrief
               projectId={id}
               projectName={detail.project.name}
@@ -186,6 +234,8 @@ export default function StagePage() {
           ) : (
             <PlaceholderStage stage={current} byLead={embedded} />
           )}
+          </ChatOnly.Provider>
+          </ChatFirst.Provider>
           </OutputOnly.Provider>
         </div>
       </main>
@@ -193,7 +243,39 @@ export default function StagePage() {
   );
 }
 
-function WorkspaceSkeleton() {
+function WorkspaceSkeleton({
+  embedded,
+  outputOnly,
+  chatOnly,
+}: {
+  embedded: boolean;
+  outputOnly: boolean;
+  chatOnly: boolean;
+}) {
+  // Inside the team view a bot opens on its chat alone (or, for a review, its output alone): one layer.
+  if (embedded) {
+    return (
+      <div className="flex h-[100dvh] animate-pulse bg-canvas" aria-label="Loading">
+        {outputOnly ? (
+          <div className="flex-1 p-6">
+            <div className="h-full rounded-2xl bg-surface-2" />
+          </div>
+        ) : (
+          <>
+            <div className="flex min-w-0 flex-1 flex-col gap-4 px-5 py-6">
+              <div className="h-5 w-44 rounded bg-surface-2" />
+              <div className="h-3 w-64 rounded bg-surface-2" />
+              <div className="mt-4 h-28 max-w-xl rounded-2xl bg-surface-2" />
+              <div className="ml-auto h-12 w-full max-w-sm rounded-2xl bg-surface-2" />
+              <div className="h-16 max-w-lg rounded-2xl bg-surface-2" />
+              <div className="mt-auto h-24 rounded-2xl bg-surface-2" />
+            </div>
+            {!chatOnly && <div className="hidden w-[52px] shrink-0 border-l border-line bg-surface/70 lg:block" />}
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex h-[100dvh] animate-pulse bg-canvas" aria-label="Loading project">
       <div className="hidden w-[272px] shrink-0 space-y-4 border-r border-line bg-surface p-5 lg:block">

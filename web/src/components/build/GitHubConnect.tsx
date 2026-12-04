@@ -70,11 +70,11 @@ export default function GitHubConnect({
               href={github.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-0.5 inline-flex items-center gap-1 truncate text-sm text-accent-ink hover:underline"
+              className="mt-0.5 inline-flex items-center gap-1 truncate text-sm text-accent-foreground hover:underline"
             >
               {github.repo} <ArrowSquareOut size={12} />
             </a>
-            <p className="mt-1 text-xs text-muted">
+            <p className="mt-1 text-xs text-muted-foreground">
               {github.last_push_at
                 ? `Last saved ${when(github.last_push_at)}${github.last_commit ? ` (version ${github.last_commit})` : ""}`
                 : "Nothing saved yet: Gagesite saves the code after each building round."}
@@ -92,7 +92,7 @@ export default function GitHubConnect({
             onClick={() => act("push")}
             disabled={!!busy || !canPush}
             title={canPush ? "Save the current code to GitHub now" : "Gagesite saves when it finishes this round"}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
           >
             {busy === "push" ? <CircleNotch size={15} className="animate-spin" /> : <CloudArrowUp size={15} weight="bold" />}
             Save now
@@ -100,7 +100,7 @@ export default function GitHubConnect({
           <button
             onClick={() => act("disconnect")}
             disabled={!!busy}
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+            className="rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
           >
             Disconnect
           </button>
@@ -124,7 +124,7 @@ export default function GitHubConnect({
           </span>
           <div className="min-w-0">
             <p className="font-semibold">Connect your GitHub</p>
-            <p className="mt-0.5 text-sm leading-relaxed text-muted">
+            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
               Your website&apos;s code is saved in your own GitHub account after every building round, so it&apos;s yours and you
               can put it online anywhere.
             </p>
@@ -132,7 +132,7 @@ export default function GitHubConnect({
         </div>
       )}
 
-      <p className="text-sm leading-relaxed text-muted">
+      <p className="text-sm leading-relaxed text-muted-foreground">
         GitHub keeps your website&apos;s code in a <span className="font-medium text-ink">repository</span>: a folder in your
         GitHub account that only you can see. After every building round, Gagesite saves a new version there, so you always have
         the latest code and its full history.
@@ -145,7 +145,7 @@ export default function GitHubConnect({
             <label htmlFor="gh-repo" className="block text-sm font-semibold">
               Name the folder for your code
             </label>
-            <p className="mt-0.5 text-sm leading-relaxed text-muted">
+            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
               Your GitHub username, a slash, then a name for the website. If it doesn&apos;t exist yet, Gagesite creates it for
               you, as private.
             </p>
@@ -156,7 +156,7 @@ export default function GitHubConnect({
               placeholder={`your-github-name/${suggestedName || "my-website"}`}
               spellCheck={false}
               autoComplete="off"
-              className="mt-2 w-full max-w-md rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+              className="mt-2 w-full max-w-md rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
             />
           </div>
         </li>
@@ -167,19 +167,19 @@ export default function GitHubConnect({
             <label htmlFor="gh-token" className="block text-sm font-semibold">
               Give Gagesite a key to save there
             </label>
-            <p className="mt-0.5 text-sm leading-relaxed text-muted">
+            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
               GitHub calls this key a <span className="font-medium text-ink">token</span>.{" "}
               <a
                 href={TOKEN_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-accent-ink hover:underline"
+                className="font-medium text-accent-foreground hover:underline"
               >
                 Open GitHub&apos;s token page <ArrowSquareOut size={11} className="inline" />
               </a>{" "}
               and fill it in like this:
             </p>
-            <ul className="mt-2 space-y-1 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] leading-relaxed text-muted ring-1 ring-line">
+            <ul className="mt-2 space-y-1 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] leading-relaxed text-muted-foreground ring-1 ring-line">
               <li>
                 <span className="font-medium text-ink">Token name:</span> Gagesite
               </li>
@@ -203,7 +203,7 @@ export default function GitHubConnect({
               placeholder="github_pat_..."
               spellCheck={false}
               autoComplete="off"
-              className="mt-2 w-full max-w-md rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+              className="mt-2 w-full max-w-md rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
             />
           </div>
         </li>
@@ -229,7 +229,7 @@ export default function GitHubConnect({
 
 function StepNumber({ n }: { n: string }) {
   return (
-    <span className="mt-0.5 grid size-6 place-items-center rounded-full bg-surface text-xs font-bold text-accent-ink ring-1 ring-accent/30">
+    <span className="mt-0.5 grid size-6 place-items-center rounded-full bg-surface text-xs font-bold text-accent-foreground ring-1 ring-primary/30">
       {n}
     </span>
   );

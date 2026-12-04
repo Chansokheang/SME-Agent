@@ -4,13 +4,13 @@ import { CircleNotch, Key, PencilSimple, Plus, Trash, X } from "@phosphor-icons/
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell, { PageHeader } from "@/components/shell/AppShell";
-import { Badge, btn, FilterTabs, Pagination, RowMenu, SearchBox, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/table";
+import { Badge, btn, FilterTabs, Pagination, RowMenu, SearchBox, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/kit";
 import { api, type SharedKey, type SharedKeys } from "@/lib/api";
 
 type Filter = "all" | "missing" | "set";
 
 const input =
-  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
+  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 
 /**
  * Keys: every key any project uses (API keys, MCP server keys, settings), in one place. Set,
@@ -120,7 +120,7 @@ export default function KeysPage() {
                     <td colSpan={4} className="px-4 py-14 text-center">
                       <Key size={22} className="mx-auto text-faint" />
                       <p className="mt-2 text-[13px] font-medium">{data.keys.length ? "No keys match" : "No keys yet"}</p>
-                      <p className="mt-0.5 text-xs text-muted">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {data.keys.length
                           ? "Try another search or filter."
                           : "Keys appear here when a project or a bot's MCP server needs one. You can also add one to several projects at once."}
@@ -134,7 +134,7 @@ export default function KeysPage() {
                       <tr key={k.name} className="cursor-pointer transition-colors hover:bg-surface-2/50" onClick={() => setEditing(k.name)}>
                         <td className={tdClass}>
                           <span className="block truncate font-mono text-[12.5px] font-medium">{k.name}</span>
-                          <span className="block truncate text-xs text-muted">{k.purpose || (k.secret ? "Secret" : "Setting")}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{k.purpose || (k.secret ? "Secret" : "Setting")}</span>
                         </td>
                         <td className={tdClass}>
                           <span className="flex flex-wrap gap-1">
@@ -144,7 +144,7 @@ export default function KeysPage() {
                                 <span className="truncate">{p.name}</span>
                               </span>
                             ))}
-                            {k.projects.length > 4 && <span className="inline-flex h-6 items-center px-1 text-xs text-muted">+{k.projects.length - 4}</span>}
+                            {k.projects.length > 4 && <span className="inline-flex h-6 items-center px-1 text-xs text-muted-foreground">+{k.projects.length - 4}</span>}
                           </span>
                         </td>
                         <td className={tdClass}>
@@ -214,7 +214,7 @@ function Dialog({ title, description, onClose, children }: { title: string; desc
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-semibold">{title}</h2>
-            {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
+            {description && <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p>}
           </div>
           <button type="button" onClick={onClose} className="grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-surface-2 hover:text-ink" aria-label="Close">
             <X size={14} />
@@ -236,7 +236,7 @@ function ProjectPicks({ projects, picked, onChange, detail }: { projects: { id: 
             id={`pick-${p.id}`}
             checked={picked.includes(p.id)}
             onChange={(e) => onChange(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))}
-            className="size-4 accent-[var(--color-accent)]"
+            className="size-4 accent-[var(--color-primary)]"
           />
           <label htmlFor={`pick-${p.id}`} className="min-w-0 flex-1 truncate text-[13px]">
             {p.name}
@@ -269,7 +269,7 @@ function EditKey({ item, onClose, onSaved }: { item: SharedKey; onClose: () => v
 
   return (
     <Dialog title={item.name} description={item.purpose || "A value your projects read."} onClose={onClose}>
-      <label className="block text-xs font-medium text-muted" htmlFor="key-value">
+      <label className="block text-xs font-medium text-muted-foreground" htmlFor="key-value">
         New value
       </label>
       <input
@@ -284,7 +284,7 @@ function EditKey({ item, onClose, onSaved }: { item: SharedKey; onClose: () => v
       />
       <p className="mt-1 text-[11px] text-faint">Saved encrypted on this computer. Gagesite never shows it again, only its last 4 characters.</p>
 
-      <p className="mb-1.5 mt-4 text-xs font-medium text-muted">Set it in</p>
+      <p className="mb-1.5 mt-4 text-xs font-medium text-muted-foreground">Set it in</p>
       <ProjectPicks
         projects={item.projects}
         picked={picked}
@@ -293,8 +293,8 @@ function EditKey({ item, onClose, onSaved }: { item: SharedKey; onClose: () => v
           const p = item.projects.find((x) => x.id === id)!;
           return (
             <span className="flex shrink-0 items-center gap-2">
-              <span className="font-mono text-[11px] text-muted">{p.set ? (item.secret ? `…${p.hint}` : p.hint) : "not set"}</span>
-              <Link href={`/projects/${id}`} className="text-[11px] text-accent hover:underline">
+              <span className="font-mono text-[11px] text-muted-foreground">{p.set ? (item.secret ? `…${p.hint}` : p.hint) : "not set"}</span>
+              <Link href={`/projects/${id}`} className="text-[11px] text-primary hover:underline">
                 Open
               </Link>
               {p.source === "owner" ? (
@@ -384,29 +384,29 @@ function NewKey({
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="text-xs font-medium text-muted">Name</span>
+          <span className="text-xs font-medium text-muted-foreground">Name</span>
           <input value={name} onChange={(e) => setName(e.target.value.toUpperCase())} disabled={fixedName} placeholder="e.g. OPENWEATHER_API_KEY" className={`${input} mt-1 font-mono disabled:opacity-60`} />
         </label>
         <label className="block">
-          <span className="text-xs font-medium text-muted">What it&apos;s for</span>
+          <span className="text-xs font-medium text-muted-foreground">What it&apos;s for</span>
           <input value={purpose} onChange={(e) => setPurpose(e.target.value)} disabled={fixedName} placeholder="e.g. Weather on the home page" maxLength={200} className={`${input} mt-1 disabled:opacity-60`} />
         </label>
       </div>
       <label className="mt-3 block">
-        <span className="text-xs font-medium text-muted">Value (optional)</span>
+        <span className="text-xs font-medium text-muted-foreground">Value (optional)</span>
         <input value={value} onChange={(e) => setValue(e.target.value)} type={secret ? "password" : "text"} autoComplete="off" spellCheck={false} className={`${input} mt-1 font-mono`} />
       </label>
       {!fixedName && (
         <label className="mt-2 flex items-center gap-2 text-[13px]">
-          <input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
+          <input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} className="size-4 accent-[var(--color-primary)]" />
           It&apos;s a secret (never shown to the website&apos;s visitors)
         </label>
       )}
-      <p className="mb-1.5 mt-4 text-xs font-medium text-muted">Add it to</p>
+      <p className="mb-1.5 mt-4 text-xs font-medium text-muted-foreground">Add it to</p>
       {projects.length ? (
         <ProjectPicks projects={projects} picked={picked} onChange={setPicked} />
       ) : (
-        <p className="text-[13px] text-muted">Every project already has this key.</p>
+        <p className="text-[13px] text-muted-foreground">Every project already has this key.</p>
       )}
       {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">

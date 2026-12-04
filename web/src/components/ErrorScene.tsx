@@ -87,7 +87,7 @@ export default function ErrorScene({
               </span>
             ))}
           </h1>
-          <p data-fade className="mt-6 max-w-[46ch] text-[15px] leading-relaxed text-muted md:text-base">
+          <p data-fade className="mt-6 max-w-[46ch] text-[15px] leading-relaxed text-muted-foreground md:text-base">
             {copy.body}
           </p>
 
@@ -133,12 +133,12 @@ function Details({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <details data-fade className="group mt-10 max-w-[52ch] rounded-2xl border border-line bg-surface/70 backdrop-blur open:shadow-[0_18px_40px_-28px_rgba(14,27,44,0.4)]">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[13px] font-medium text-muted transition hover:text-ink">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[13px] font-medium text-muted-foreground transition hover:text-ink">
         Details for support
         <span className="text-faint transition-transform duration-300 group-open:rotate-90">›</span>
       </summary>
       <div className="flex items-start gap-3 border-t border-line px-4 py-3">
-        <code className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">{text}</code>
+        <code className="min-w-0 flex-1 font-mono text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{text}</code>
         <button
           type="button"
           onClick={() => {

@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import LandingSkipCard from "@/components/LandingSkipCard";
+import { Toggle } from "@/components/ui/motion";
 import {
   api,
   type DesignEngine,
@@ -152,7 +153,7 @@ export default function DesignKitStart({
         <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">
           What should your website look like?
         </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted">
+        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
           Everything here is optional. Add what you have, skip the rest, and
           Gagesite picks what fits your business.
         </p>
@@ -321,7 +322,7 @@ export default function DesignKitStart({
         >
           <div className="grid gap-3 @2xl:grid-cols-2">
             <label className="block">
-              <span className="text-xs font-medium text-muted">
+              <span className="text-xs font-medium text-muted-foreground">
                 I&apos;d like it to feel
               </span>
               <GrowingTextarea
@@ -333,7 +334,7 @@ export default function DesignKitStart({
               />
             </label>
             <label className="block">
-              <span className="text-xs font-medium text-muted">
+              <span className="text-xs font-medium text-muted-foreground">
                 Please avoid
               </span>
               <GrowingTextarea
@@ -388,13 +389,13 @@ export default function DesignKitStart({
         >
           <span>
             <span className="block text-sm font-medium">More options</span>
-            <span className="block text-xs text-muted">
+            <span className="block text-xs text-muted-foreground">
               A 3D model of your product.
             </span>
           </span>
           <CaretDown
             size={16}
-            className={`shrink-0 text-muted transition-transform duration-200 ${more ? "rotate-180" : ""}`}
+            className={`shrink-0 text-muted-foreground transition-transform duration-200 ${more ? "rotate-180" : ""}`}
           />
         </button>
         {more && (
@@ -415,7 +416,7 @@ export default function DesignKitStart({
               {kit.model && (
                 <div className="space-y-2">
                   <div className="flex items-center gap-3 text-sm [animation:rise-in_200ms_ease-out]">
-                    <Cube size={18} className="text-accent" />
+                    <Cube size={18} className="text-primary" />
                     <span className="min-w-0 truncate font-medium">
                       {kit.model}
                     </span>
@@ -429,7 +430,7 @@ export default function DesignKitStart({
                       <span className="block text-sm font-medium">
                         Show it on the home page
                       </span>
-                      <span className="block text-xs leading-relaxed text-muted">
+                      <span className="block text-xs leading-relaxed text-muted-foreground">
                         It turns as visitors scroll. People who turn animations
                         off see a still picture.
                       </span>
@@ -462,7 +463,7 @@ export default function DesignKitStart({
 
       <div className="sticky bottom-3 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 py-2.5 pl-5 pr-2.5 shadow-[0_8px_24px_-16px_rgba(14,27,44,0.35)] backdrop-blur">
         <p
-          className={`min-w-0 text-sm text-muted ${stitchMissing ? "" : "hidden @lg:block"}`}
+          className={`min-w-0 text-sm text-muted-foreground ${stitchMissing ? "" : "hidden @lg:block"}`}
         >
           {stitchMissing ? (
             "Connect Google Stitch above, or choose Gagesite's designer."
@@ -478,7 +479,7 @@ export default function DesignKitStart({
         <button
           onClick={start}
           disabled={busy !== null || stitchMissing}
-          className="group ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+          className="group ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {busy === "start" ? (
             <CircleNotch size={16} className="animate-spin" />
@@ -496,11 +497,11 @@ export default function DesignKitStart({
 }
 
 const FIELD =
-  "w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft";
+  "w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent";
 
 /** The same look for every card's button. */
 const ACTION =
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-ink transition duration-200 hover:border-accent hover:text-accent-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line disabled:hover:text-ink";
+  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-ink transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line disabled:hover:text-ink";
 
 /**
  * Text boxes that grow with what is typed (up to the max height in their class, then they
@@ -619,7 +620,7 @@ function DesignerCard({
   return (
     <section className="px-5 py-4">
       <h3 className="text-sm font-semibold leading-6">Who draws the styles</h3>
-      <p className="text-[13px] leading-relaxed text-muted">
+      <p className="text-[13px] leading-relaxed text-muted-foreground">
         Either way, Gagesite builds the final pages, so your website works the
         same.
       </p>
@@ -639,22 +640,22 @@ function DesignerCard({
               onClick={() => onEngine(o.value)}
               className={`flex items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition active:scale-[0.99] ${
                 on
-                  ? "border-accent bg-accent-soft/40"
+                  ? "border-primary bg-accent/40"
                   : "border-line hover:bg-surface-2"
               }`}
             >
               <span
                 className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-2 ${
-                  on ? "border-accent" : "border-line-strong"
+                  on ? "border-primary" : "border-line-strong"
                 }`}
               >
-                {on && <span className="size-2 rounded-full bg-accent" />}
+                {on && <span className="size-2 rounded-full bg-primary" />}
               </span>
               <span className="min-w-0">
                 <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                   {o.title}
                   {o.tag && (
-                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">
+                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                       {o.tag}
                     </span>
                   )}
@@ -664,7 +665,7 @@ function DesignerCard({
                     </span>
                   )}
                 </span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-muted">
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
                   {o.text}
                 </span>
               </span>
@@ -686,7 +687,7 @@ function DesignerCard({
               <button
                 type="button"
                 onClick={disconnect}
-                className="text-xs font-medium text-accent hover:underline"
+                className="text-xs font-medium text-primary hover:underline"
               >
                 Disconnect
               </button>
@@ -696,14 +697,14 @@ function DesignerCard({
               <p className="text-sm font-medium">
                 Connect Google Stitch (once)
               </p>
-              <ol className="list-decimal space-y-0.5 pl-5 text-xs leading-relaxed text-muted">
+              <ol className="list-decimal space-y-0.5 pl-5 text-xs leading-relaxed text-muted-foreground">
                 <li>
                   Open{" "}
                   <a
                     href="https://stitch.withgoogle.com"
                     target="_blank"
                     rel="noreferrer"
-                    className="text-accent underline"
+                    className="text-primary underline"
                   >
                     stitch.withgoogle.com
                   </a>{" "}
@@ -781,12 +782,12 @@ function Row({
           <h3 className="flex items-center gap-1.5 text-sm font-semibold leading-6">
             {title}
             {done && (
-              <span className="grid size-4 place-items-center rounded-full bg-accent text-white [animation:rise-in_200ms_ease-out]">
+              <span className="grid size-4 place-items-center rounded-full bg-primary text-white [animation:rise-in_200ms_ease-out]">
                 <Check size={10} weight="bold" aria-label="added" />
               </span>
             )}
           </h3>
-          <p className="text-[13px] leading-relaxed text-muted">{hint}</p>
+          <p className="text-[13px] leading-relaxed text-muted-foreground">{hint}</p>
         </div>
         <div className="shrink-0">{action}</div>
       </div>
@@ -806,7 +807,7 @@ function TextButton({
     <button
       type="button"
       onClick={onClick}
-      className="text-xs font-medium text-muted underline-offset-2 transition hover:text-danger hover:underline"
+      className="text-xs font-medium text-muted-foreground underline-offset-2 transition hover:text-danger hover:underline"
     >
       {children}
     </button>
@@ -865,16 +866,8 @@ function Switch({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <span className="relative mt-0.5 inline-flex shrink-0">
-      <input
-        type="checkbox"
-        role="switch"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="peer sr-only"
-      />
-      <span className="h-5 w-9 rounded-full bg-line-strong transition-colors duration-200 peer-checked:bg-accent peer-focus-visible:ring-4 peer-focus-visible:ring-accent-soft" />
-      <span className="absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform duration-200 peer-checked:translate-x-4" />
+    <span className="mt-0.5 inline-flex shrink-0">
+      <Toggle on={checked} label="Show it on the home page" onClick={() => onChange(!checked)} />
     </span>
   );
 }

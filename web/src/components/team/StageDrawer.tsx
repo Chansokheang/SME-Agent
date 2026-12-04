@@ -59,11 +59,11 @@ export function DrawerShell({
                 <p className="truncate text-[15px] font-semibold leading-tight">{title}</p>
                 {chip}
               </div>
-              <p className="mt-0.5 truncate text-xs text-muted">{subtitle}</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {actions}
-              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-ink" aria-label="Close">
+              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-ink" aria-label="Close">
                 <X size={16} weight="bold" />
               </button>
             </div>
@@ -88,7 +88,7 @@ export function DrawerTabButton({ active, onClick, icon, label }: { active: bool
       aria-selected={active}
       onClick={onClick}
       className={`inline-flex h-10 items-center gap-1.5 border-b-2 text-[13px] font-medium transition ${
-        active ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
+        active ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
       }`}
     >
       {icon}
@@ -120,7 +120,8 @@ export default function StageDrawer({
   onClose: () => void;
 }) {
   const { look, stage } = agent;
-  const hasChat = !agent.custom;
+  // A bot you made has its chat once the team with it is saved on the server.
+  const hasChat = !agent.custom || stage.implemented;
   const shown: DrawerTab = hasChat ? tab : "settings";
 
   return (
@@ -152,9 +153,9 @@ export default function StageDrawer({
       {shown === "settings" && (
         <div className="min-h-0 flex-1 overflow-y-auto bg-surface">
           <div className="mx-auto max-w-[1000px] px-6 pb-10 md:px-10">
-            {agent.custom && (
-              <p className="mt-6 rounded-lg border border-dashed border-line-strong bg-surface-2/60 px-4 py-3 text-[13px] text-muted">
-                {look.name} is your own bot. It sits on the team and reports to the lead, but it isn&apos;t wired into Gagesite&apos;s runs yet, so it has no chat.
+            {agent.custom && !hasChat && (
+              <p className="mt-6 rounded-lg border border-dashed border-line-strong bg-surface-2/60 px-4 py-3 text-[13px] text-muted-foreground">
+                {look.name} is your own bot. Its chat opens in a moment, once the team with it is saved.
               </p>
             )}
             {settings}

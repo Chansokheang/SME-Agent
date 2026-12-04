@@ -7,7 +7,7 @@ export default function BrandMark({ compact = false }: { compact?: boolean }) {
       <Logo size={34} className="shrink-0" />
       {!compact && (
         <span className="whitespace-nowrap font-display text-[18px] font-bold tracking-tight">
-          Gage<span className="text-accent">site</span>
+          Gage<span className="text-primary">site</span>
         </span>
       )}
     </Link>

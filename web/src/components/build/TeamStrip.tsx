@@ -5,9 +5,9 @@ import { useState } from "react";
 import type { TeamInfo, TeamTask, TeamTaskStatus } from "@/lib/api";
 
 export const STATUS: Record<TeamTaskStatus, { label: string; dot: string; text: string }> = {
-  todo: { label: "To do", dot: "bg-line-strong", text: "text-muted" },
-  building: { label: "Building", dot: "bg-accent animate-pulse", text: "text-accent-ink" },
-  built: { label: "Built, waiting for test", dot: "bg-accent", text: "text-accent-ink" },
+  todo: { label: "To do", dot: "bg-line-strong", text: "text-muted-foreground" },
+  building: { label: "Building", dot: "bg-primary animate-pulse", text: "text-accent-foreground" },
+  built: { label: "Built, waiting for test", dot: "bg-primary", text: "text-accent-foreground" },
   testing: { label: "Testing", dot: "bg-violet-500 animate-pulse", text: "text-violet-700" },
   passed: { label: "Passed", dot: "bg-emerald-500", text: "text-emerald-700" },
   bug_found: { label: "Bug found", dot: "bg-amber-500", text: "text-amber-800" },
@@ -16,8 +16,8 @@ export const STATUS: Record<TeamTaskStatus, { label: string; dot: string; text: 
 };
 
 const STATE: Record<TeamInfo["state"], { label: string; className: string }> = {
-  running: { label: "Working", className: "bg-accent-soft text-accent-ink" },
-  paused: { label: "Paused", className: "bg-surface-2 text-muted" },
+  running: { label: "Working", className: "bg-accent text-accent-foreground" },
+  paused: { label: "Paused", className: "bg-surface-2 text-muted-foreground" },
   blocked: { label: "Needs you", className: "bg-danger-soft text-danger" },
   done: { label: "Finished", className: "bg-emerald-50 text-emerald-800" },
   failed: { label: "Stopped", className: "bg-danger-soft text-danger" },
@@ -65,7 +65,7 @@ export default function TeamStrip({
   return (
     <section className="mx-6 mb-3 rounded-2xl border border-line bg-surface [animation:rise-in_200ms_ease-out]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-primary">
           <UsersThree size={17} weight="duotone" />
         </span>
         <div className="min-w-0 flex-1">
@@ -74,7 +74,7 @@ export default function TeamStrip({
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATE[team.state].className}`}>
               {STATE[team.state].label}
             </span>
-            <span className="text-xs font-normal text-muted">
+            <span className="text-xs font-normal text-muted-foreground">
               {passed} of {total} task{total === 1 ? "" : "s"} passed
             </span>
           </p>
@@ -96,14 +96,14 @@ export default function TeamStrip({
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           aria-label={open ? "Hide tasks" : "Show tasks"}
-          className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-ink"
+          className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
           <CaretDown size={15} className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
         </button>
       </div>
 
       {(doing || team.message) && (
-        <p className="border-t border-line px-4 py-2 text-xs text-muted" aria-live="polite">
+        <p className="border-t border-line px-4 py-2 text-xs text-muted-foreground" aria-live="polite">
           {doing && <span className="font-medium text-ink">{doing}</span>}
           {doing && team.message ? " · " : ""}
           {team.message}
@@ -127,7 +127,7 @@ function TaskRow({ task, maxAttempts, active }: { task: TeamTask; maxAttempts: n
   const status = STATUS[task.status] ?? STATUS.todo;
   const openBugs = task.bugs.filter((b) => b.status === "open");
   return (
-    <li className={active ? "bg-accent-soft/40" : ""}>
+    <li className={active ? "bg-accent/40" : ""}>
       <button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
@@ -163,7 +163,7 @@ function TaskRow({ task, maxAttempts, active }: { task: TeamTask; maxAttempts: n
         <div className="space-y-2 px-4 pb-3 pl-[4.25rem] text-xs leading-relaxed [animation:rise-in_160ms_ease-out]">
           {task.acceptance.length > 0 && (
             <div>
-              <p className="font-semibold text-muted">Done when</p>
+              <p className="font-semibold text-muted-foreground">Done when</p>
               <ul className="mt-1 space-y-0.5">
                 {task.acceptance.map((a) => (
                   <li key={a} className="flex gap-1.5">
@@ -179,7 +179,7 @@ function TaskRow({ task, maxAttempts, active }: { task: TeamTask; maxAttempts: n
           )}
           {task.bugs.length > 0 && (
             <div>
-              <p className="font-semibold text-muted">Problems found</p>
+              <p className="font-semibold text-muted-foreground">Problems found</p>
               <ul className="mt-1 space-y-1.5">
                 {task.bugs.map((bug) => (
                   <li key={bug.id} className="rounded-lg bg-surface-2 px-2.5 py-1.5">
@@ -189,8 +189,8 @@ function TaskRow({ task, maxAttempts, active }: { task: TeamTask; maxAttempts: n
                         {bug.status === "open" ? "open" : bug.status === "verified" ? "checked again" : bug.status.replace("_", " ")}
                       </span>
                     </p>
-                    {bug.actual && <p className="text-muted">Happens: {bug.actual}</p>}
-                    {bug.expected && <p className="text-muted">Should: {bug.expected}</p>}
+                    {bug.actual && <p className="text-muted-foreground">Happens: {bug.actual}</p>}
+                    {bug.expected && <p className="text-muted-foreground">Should: {bug.expected}</p>}
                   </li>
                 ))}
               </ul>
@@ -217,7 +217,7 @@ function ActionButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold transition duration-200 hover:border-accent hover:text-accent-ink active:scale-[0.98] disabled:opacity-50"
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50"
     >
       <ButtonIcon size={13} weight="bold" />
       {label}

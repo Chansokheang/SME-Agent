@@ -1,9 +1,9 @@
-import { type AgentView, CUSTOM_TOOLS, type CustomAgent, type Prefs, STAGE_ICON, TOOLS } from "./agents";
+import { type AgentView, CUSTOM_TOOLS, type CustomAgent, type Prefs, type Skill, STAGE_ICON, TOOLS } from "./agents";
 
 /* The agent library: agents saved from any project, to add to other projects. Kept in this browser
  * for now, like the rest of the team preview.
  *
- * A saved bot is who it is (name, job, look), its instructions and its tools. Nothing tied to one
+ * A saved bot is who it is (name, job, look), its instructions, tools and skills. Nothing tied to one
  * project goes with it: not its connections, approval mode, model, helpers or MCP servers (those
  * name the project's own keys). Each project sets those for its copy. */
 
@@ -17,6 +17,8 @@ export interface SavedAgent {
   notes?: string;
   /** Which of CUSTOM_TOOLS it may use (id -> on). */
   tools?: Record<string, boolean>;
+  /** Its skills (a SKILL.md each), copied into every project it joins. */
+  skills?: Skill[];
   /** The project it was saved from. */
   from?: string;
   savedAt: string;
@@ -35,6 +37,7 @@ function trim(a: SavedAgent): SavedAgent {
     icon: a.icon,
     notes: a.notes?.trim() ? a.notes : undefined,
     tools: tools && Object.keys(tools).length ? tools : undefined,
+    skills: a.skills?.length ? a.skills : undefined,
     from: a.from,
     savedAt: a.savedAt,
   };
@@ -74,7 +77,7 @@ function toolsNow(key: string, prefs: Prefs): Record<string, boolean> {
   );
 }
 
-/** Saves a bot from a project's team: its name and look, instructions and tools only. */
+/** Saves a bot from a project's team: its name and look, instructions, tools and skills only. */
 export function saveToLibrary(agent: AgentView, prefs: Prefs, projectName: string): SavedAgent {
   const key = agent.stage.key;
   const saved: SavedAgent = trim({
@@ -85,6 +88,7 @@ export function saveToLibrary(agent: AgentView, prefs: Prefs, projectName: strin
     icon: agent.custom?.icon ?? STAGE_ICON[key] ?? "sparkle",
     notes: prefs.notes[key],
     tools: toolsNow(key, prefs),
+    skills: prefs.skills?.[key],
     from: projectName,
     savedAt: new Date().toISOString(),
   });
@@ -107,11 +111,19 @@ export function removeFromLibrary(id: string) {
   store(loadLibrary().filter((a) => a.id !== id));
 }
 
-/** A saved agent as a new member of a project's team, with its instructions and tools. */
-export function fromLibrary(saved: SavedAgent, after: string): { agent: Omit<CustomAgent, "id">; settings: Pick<SavedAgent, "notes" | "tools"> } {
+/** A saved agent as a new member of a project's team, with its instructions, tools and skills. */
+export function fromLibrary(
+  saved: SavedAgent,
+  after: string,
+): { agent: Omit<CustomAgent, "id">; settings: Pick<SavedAgent, "notes" | "tools" | "skills"> } {
   return {
     agent: { name: saved.name, does: saved.does, color: saved.color, icon: saved.icon, after, libraryId: saved.id },
-    settings: { notes: saved.notes, tools: saved.tools },
+    // The project gets its own copy of each skill (new ids), so editing one never touches the other.
+    settings: {
+      notes: saved.notes,
+      tools: saved.tools,
+      skills: saved.skills?.map((s, i) => ({ ...s, id: `skill-${Date.now().toString(36)}${i}` })),
+    },
   };
 }
 

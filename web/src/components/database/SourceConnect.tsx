@@ -68,14 +68,14 @@ export default function SourceConnect({
           <CheckCircle size={22} weight="fill" className="mt-0.5 shrink-0 text-emerald-500" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{source.label} connected</p>
-            <p className="mt-0.5 truncate text-xs text-muted">
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
               {source.database} on {source.host}
             </p>
           </div>
           <button
             onClick={disconnect}
             disabled={busy}
-            className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-muted transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+            className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
           >
             Disconnect
           </button>
@@ -116,7 +116,7 @@ export default function SourceConnect({
             aria-checked={provider === p.key}
             onClick={() => setProvider(p.key)}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              provider === p.key ? "bg-accent text-white" : "bg-surface-2 text-muted hover:text-ink"
+              provider === p.key ? "bg-primary text-white" : "bg-surface-2 text-muted-foreground hover:text-ink"
             }`}
           >
             {p.label}
@@ -134,9 +134,9 @@ export default function SourceConnect({
         spellCheck={false}
         autoComplete="off"
         placeholder="postgresql://..."
-        className="mt-1.5 w-full resize-none rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+        className="mt-1.5 w-full resize-none rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
       />
-      {hint && <p className="mt-1.5 text-xs leading-relaxed text-muted">{hint}</p>}
+      {hint && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
       {error && <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-start gap-1.5 text-xs leading-relaxed text-faint">
@@ -145,7 +145,7 @@ export default function SourceConnect({
         </p>
         <button
           disabled={busy || !url.trim()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
         >
           {busy ? <CircleNotch size={15} className="animate-spin" /> : <Database size={15} weight="bold" />}
           {busy ? "Reading your database..." : "Connect and read it"}

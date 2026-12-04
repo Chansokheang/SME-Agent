@@ -95,7 +95,7 @@ class RunHandle:
 
 def stage_prompt_file(stage: Stage) -> Path:
     """Joins the stage's prompt files into one file for --append-system-prompt-file."""
-    folder = settings.pipeline_dir / "stages" / stage.key
+    folder = settings.pipeline_dir / "stages" / (stage.prompt_dir or stage.key)
     name = "-".join(part for part in (stage.key, stage.role, stage.variant) if part)
     combined = settings.data_dir / "prompts" / f"{name}.md"
     combined.parent.mkdir(parents=True, exist_ok=True)

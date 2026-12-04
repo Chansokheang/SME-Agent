@@ -157,7 +157,7 @@ export function TaskList({ items, tasks }: { items: TaskItem[]; tasks: TeamTask[
         type="button"
         onClick={() => setOpen(!isOpen)}
         aria-expanded={isOpen}
-        className="flex max-w-full items-baseline gap-1.5 rounded-lg py-0.5 text-left text-muted transition hover:text-ink"
+        className="flex max-w-full items-baseline gap-1.5 rounded-lg py-0.5 text-left text-muted-foreground transition hover:text-ink"
       >
         <span>
           {title}
@@ -190,7 +190,7 @@ export function mergeTasks(items: ThreadItem[]) {
 }
 
 function RoleName({ name }: { name: string }) {
-  return <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{name}</p>;
+  return <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{name}</p>;
 }
 
 function SavedRun({ message }: { message: Message }) {

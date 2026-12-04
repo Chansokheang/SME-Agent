@@ -162,7 +162,7 @@ export default function DeployPanel({
           {!approved && (
             <>
               {artifact.status !== "ready" && (
-                <p className="rounded-2xl bg-accent-soft/60 px-4 py-3 text-sm text-accent-ink">
+                <p className="rounded-2xl bg-accent/60 px-4 py-3 text-sm text-accent-foreground">
                   {running
                     ? "Gagesite is getting your website ready to go online. Meanwhile, you can connect your accounts below."
                     : "Gagesite hasn't finished getting your website ready. Ask it to continue in the chat."}
@@ -170,7 +170,7 @@ export default function DeployPanel({
               )}
 
               <div>
-                <h3 className="mb-2 flex items-center gap-2 px-1 text-sm font-semibold text-muted">
+                <h3 className="mb-2 flex items-center gap-2 px-1 text-sm font-semibold text-muted-foreground">
                   Connect your accounts
                   <span className="font-normal text-faint">
                     {accountsDone}/{accountTotal}
@@ -204,10 +204,10 @@ export default function DeployPanel({
                       value={loginEmail}
                       onChange={(e) => setOwner({ ...owner, email: e.target.value })}
                       autoComplete="off"
-                      className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft"
+                      className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-accent"
                     />
                   </label>
-                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                     The same email as your test account in the preview. Change it to your own if you like. Gagesite
                     makes a strong password and shows it here once the website is online; you can change it later in
                     your website.
@@ -239,7 +239,7 @@ export default function DeployPanel({
                 <button
                   onClick={goOnline}
                   disabled={!canGo || starting}
-                  className="group inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong disabled:shadow-none"
+                  className="group inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong disabled:shadow-none"
                 >
                   {going || starting ? (
                     <CircleNotch size={18} className="animate-spin" />
@@ -248,9 +248,9 @@ export default function DeployPanel({
                   )}
                   {deployment.status === "live" ? "Put my changes online" : "Put my website online"}
                 </button>
-                {!allDone && <span className="text-sm text-muted">Complete the steps above first.</span>}
+                {!allDone && <span className="text-sm text-muted-foreground">Complete the steps above first.</span>}
                 {allDone && deployment.status === "live" && !going && (
-                  <span className="text-sm text-muted">
+                  <span className="text-sm text-muted-foreground">
                     {nothingNew
                       ? "Everything is online. Changes you make with Gagesite show up here."
                       : "You have changes that aren't online yet."}
@@ -340,7 +340,7 @@ function LiveCard({
         {offline ? "Your website is offline" : "Your website is online"}
       </p>
       {offline ? (
-        <p className="mt-2 text-sm leading-relaxed text-muted">
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Since {since}. Visitors to <span className="break-all font-medium text-ink">{d.url}</span> see a &ldquo;paused&rdquo;
           page. Nothing is deleted: your website, its data and its address are kept, and it comes back exactly as it was.
         </p>
@@ -350,7 +350,7 @@ function LiveCard({
             href={d.url ?? "#"}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-2 inline-flex items-center gap-1.5 break-all text-[15px] font-semibold text-accent-ink hover:underline"
+            className="mt-2 inline-flex items-center gap-1.5 break-all text-[15px] font-semibold text-accent-foreground hover:underline"
           >
             {d.url} <ArrowSquareOut size={14} />
           </a>
@@ -364,7 +364,7 @@ function LiveCard({
       {confirming && !offline && (
         <div className="mt-4 rounded-2xl border border-line bg-surface p-4 text-sm">
           <p className="font-semibold">Take your website offline?</p>
-          <p className="mt-1 leading-relaxed text-muted">
+          <p className="mt-1 leading-relaxed text-muted-foreground">
             Visitors see a &ldquo;paused&rdquo; page until you put it back online. Your website, its data, accounts and
             address are all kept.
           </p>
@@ -380,7 +380,7 @@ function LiveCard({
             <button
               onClick={() => setConfirming(false)}
               disabled={busy}
-              className="rounded-xl border border-line-strong px-3.5 py-2 font-semibold transition hover:border-accent hover:text-accent-ink active:scale-[0.98]"
+              className="rounded-xl border border-line-strong px-3.5 py-2 font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
             >
               Keep it online
             </button>
@@ -396,7 +396,7 @@ function LiveCard({
             <button
               onClick={() => change("online")}
               disabled={busy || !canChange}
-              className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
             >
               {busy ? <CircleNotch size={16} className="animate-spin" /> : <PlayCircle size={16} weight="bold" />}
               Put it back online
@@ -422,7 +422,7 @@ export function StepRow({ step }: { step: Pick<DeployStep, "label" | "status" | 
     step.status === "done" ? (
       <CheckCircle size={18} weight="fill" className="text-emerald-500" />
     ) : step.status === "running" ? (
-      <CircleNotch size={18} className="animate-spin text-accent" />
+      <CircleNotch size={18} className="animate-spin text-primary" />
     ) : step.status === "failed" ? (
       <XCircle size={18} weight="fill" className="text-danger" />
     ) : step.status === "skipped" ? (
@@ -435,7 +435,7 @@ export function StepRow({ step }: { step: Pick<DeployStep, "label" | "status" | 
       <span className="mt-px shrink-0">{icon}</span>
       <div className="min-w-0">
         <p className={`text-sm font-medium ${step.status === "pending" ? "text-faint" : ""}`}>{step.label}</p>
-        {step.detail && step.status !== "failed" && <p className="truncate text-xs text-muted">{step.detail}</p>}
+        {step.detail && step.status !== "failed" && <p className="truncate text-xs text-muted-foreground">{step.detail}</p>}
       </div>
     </li>
   );
@@ -462,18 +462,18 @@ function Item({
     if (!done) setOpen(true);
   }, [done]);
   return (
-    <section className={`rounded-3xl border p-5 ${done ? "border-line bg-surface" : "border-accent/40 bg-accent-soft/30"}`}>
+    <section className={`rounded-3xl border p-5 ${done ? "border-line bg-surface" : "border-primary/40 bg-accent/30"}`}>
       <button onClick={() => setOpen(!open)} className="flex w-full items-start gap-3 text-left">
         <span
           className={`grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold ${
-            done ? "bg-emerald-500 text-white" : "bg-accent text-white"
+            done ? "bg-emerald-500 text-white" : "bg-primary text-white"
           }`}
         >
           {done ? <CheckCircle size={16} weight="bold" /> : n}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">{title}</span>
-          <span className="block text-sm text-muted">{subtitle}</span>
+          <span className="block text-sm text-muted-foreground">{subtitle}</span>
         </span>
       </button>
       {open && <div className="mt-4 pl-10">{children}</div>}
@@ -513,7 +513,7 @@ export function FirstLogin({
     }
   }
   const row = "flex flex-wrap items-center gap-x-3 gap-y-1 text-sm";
-  const button = "rounded-lg px-2 py-1 text-xs font-medium text-accent transition hover:bg-accent-soft active:scale-[0.97]";
+  const button = "rounded-lg px-2 py-1 text-xs font-medium text-primary transition hover:bg-accent active:scale-[0.97]";
   return (
     <div className="rounded-2xl border border-line bg-surface-2 px-4 py-3">
       <p className="flex items-center gap-2 text-sm font-semibold">
@@ -522,7 +522,7 @@ export function FirstLogin({
       </p>
       <div className="mt-2 space-y-1.5 pl-6">
         <div className={row}>
-          <span className="w-20 text-muted">Email</span>
+          <span className="w-20 text-muted-foreground">Email</span>
           <span className="font-medium">{email}</span>
           <button type="button" className={button} onClick={() => copy("email", email)}>
             {copied === "email" ? "Copied" : "Copy"}
@@ -530,7 +530,7 @@ export function FirstLogin({
         </div>
         {kept ? (
           <div className={row}>
-            <span className="w-20 text-muted">Password</span>
+            <span className="w-20 text-muted-foreground">Password</span>
             <span className="font-mono font-medium">{password ?? "••••-••••-••••-••••"}</span>
             {password === null ? (
               <button type="button" className={button} onClick={reveal}>
@@ -543,10 +543,10 @@ export function FirstLogin({
             )}
           </div>
         ) : (
-          <p className="text-xs text-muted">You chose this password yourself, so Gagesite didn&apos;t keep it.</p>
+          <p className="text-xs text-muted-foreground">You chose this password yourself, so Gagesite didn&apos;t keep it.</p>
         )}
         {error && <p className="text-xs text-danger">{error}</p>}
-        <p className="pt-1 text-xs leading-relaxed text-muted">
+        <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
           {note}
         </p>
       </div>
@@ -582,7 +582,7 @@ function SettingsGroups({
     <div className="space-y-3">
       <p
         className={`flex items-start gap-2 rounded-2xl px-4 py-3 text-sm ${
-          left ? "bg-amber-50 text-ink dark:bg-amber-500/10" : "bg-surface-2 text-muted"
+          left ? "bg-amber-50 text-ink dark:bg-amber-500/10" : "bg-surface-2 text-muted-foreground"
         }`}
       >
         {left ? (
@@ -630,14 +630,14 @@ function SettingRow({
   const [open, setOpen] = useState(needsYou);
   const typed = !!value.trim();
   const status = typed
-    ? { text: "Will be saved", tone: "text-accent-ink bg-accent-soft" }
+    ? { text: "Will be saved", tone: "text-accent-foreground bg-accent" }
     : s.problem
       ? { text: "Doesn't work", tone: "text-danger bg-danger-soft" }
       : needsYou
         ? { text: "Needs you", tone: "text-amber-800 bg-amber-100 dark:text-amber-300 dark:bg-amber-500/15" }
         : s.filled
           ? { text: "Saved", tone: "text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-500/10" }
-          : { text: "Not set: default used", tone: "text-muted bg-surface-2" };
+          : { text: "Not set: default used", tone: "text-muted-foreground bg-surface-2" };
   // "Already saved under Keys & settings" is what the status says; keep the useful part.
   const help = s.filled && !s.problem ? s.purpose : `${s.purpose} ${s.help}`.trim();
 
@@ -659,7 +659,7 @@ function SettingRow({
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-accent transition hover:bg-accent-soft active:scale-[0.97]"
+          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-accent active:scale-[0.97]"
         >
           {open ? "Close" : s.filled ? "Change" : "Add"}
         </button>
@@ -688,9 +688,9 @@ function SettingRow({
             onChange={(e) => onChange(s.name, e.target.value)}
             autoComplete="off"
             spellCheck={false}
-            className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+            className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
           />
-          {help && <p className="text-xs leading-relaxed text-muted">{help}</p>}
+          {help && <p className="text-xs leading-relaxed text-muted-foreground">{help}</p>}
         </div>
       )}
     </li>
@@ -719,7 +719,7 @@ function Field({
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         autoComplete="off"
-        className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+        className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
       />
     </label>
   );

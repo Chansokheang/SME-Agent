@@ -14,7 +14,7 @@ export default function FeatureBento() {
       <h2 className="max-w-4xl font-display text-[clamp(2.25rem,4vw,3.75rem)] font-extrabold leading-[1.05] tracking-tight">
         A real plan before a single page is built
       </h2>
-      <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
+      <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
         The first conversation produces a scope you can read, change and approve. Every later step builds on it.
       </p>
 
@@ -23,7 +23,7 @@ export default function FeatureBento() {
         <article className="group relative overflow-hidden rounded-3xl border border-line bg-surface md:col-span-2 md:row-span-2">
           <div className="flex items-center justify-between border-b border-line px-6 py-4">
             <span className="font-display text-lg font-bold">Project scope</span>
-            <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent-ink">
+            <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground">
               Ready for review
             </span>
           </div>
@@ -41,7 +41,7 @@ export default function FeatureBento() {
             className="absolute inset-0 bg-cover bg-center grayscale contrast-125 transition-transform duration-700 ease-out group-hover:scale-105"
             style={{ backgroundImage: "url(/home/approval.jpg)" }}
           />
-          <div className="absolute inset-0 bg-gradient-to-tr from-[#0e2a57]/90 via-[#1a4f9e]/60 to-accent/20" />
+          <div className="absolute inset-0 bg-gradient-to-tr from-[#0e2a57]/90 via-[#1a4f9e]/60 to-primary/20" />
           <div className="relative flex h-full flex-col justify-end p-7 text-white">
             <SealCheck size={30} weight="duotone" />
             <h3 className="mt-3 font-display text-2xl font-bold">You approve every step</h3>
@@ -52,11 +52,11 @@ export default function FeatureBento() {
         </article>
 
         {/* C: plain language and the owner's own material */}
-        <article className="group flex flex-col justify-between rounded-3xl bg-accent-soft p-7 transition-transform duration-700 ease-out hover:-translate-y-1">
-          <ChatsCircle size={34} weight="duotone" className="text-accent" />
+        <article className="group flex flex-col justify-between rounded-3xl bg-accent p-7 transition-transform duration-700 ease-out hover:-translate-y-1">
+          <ChatsCircle size={34} weight="duotone" className="text-primary" />
           <div>
-            <h3 className="font-display text-xl font-bold text-accent-ink">No jargon</h3>
-            <p className="mt-1.5 text-sm leading-relaxed text-accent-ink/80">
+            <h3 className="font-display text-xl font-bold text-accent-foreground">No jargon</h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-accent-foreground/80">
               Answer in plain Korean or English, and share a menu, a spreadsheet or a link instead of typing.
             </p>
           </div>

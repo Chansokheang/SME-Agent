@@ -1,12 +1,15 @@
 "use client";
 
-import { Copy, PencilSimple, Plus, Trash, X } from "@phosphor-icons/react";
+import { Copy, Lock, PencilSimple, Plus, Trash, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell, { PageHeader } from "@/components/shell/AppShell";
-import { AGENT_COLORS, AGENT_ICONS, AGENTS, CUSTOM_TOOLS, STAGE_ICON } from "@/components/team/agents";
+import { AGENT_ICONS, AGENTS, CUSTOM_TOOLS, STAGE_ICON } from "@/components/team/agents";
 import { addToLibrary, LIBRARY_EVENT, libraryUsage, loadLibrary, removeFromLibrary, type SavedAgent, updateInLibrary } from "@/components/team/library";
 import NewAgentDialog from "@/components/team/NewAgentDialog";
+import Skills from "@/components/team/Skills";
+import LookPicker from "@/components/team/LookPicker";
 import { OrbFace } from "@/components/team/Orb";
+import { Toggle } from "@/components/ui/motion";
 import {
   Badge,
   btn,
@@ -20,7 +23,7 @@ import {
   tableWrap,
   tdClass,
   thClass,
-} from "@/components/ui/table";
+} from "@/components/ui/kit";
 
 type SortKey = "name" | "saved" | "used";
 type Kind = "all" | "builtin" | "custom";
@@ -111,33 +114,34 @@ export default function AgentLibrary() {
         </div>
 
         <div className={`mt-3 ${tableWrap}`}>
-          <div className="overflow-x-auto">
-            <table className={`${tableClass} min-w-[960px] table-fixed`}>
+          {/* Columns come and go with the table's own width, so it always fits: no scroll bar. */}
+          <div className="@container">
+            <table className={`${tableClass} table-fixed`}>
               <colgroup>
                 <col />
-                <col className="w-[104px]" />
-                <col className="w-[90px]" />
-                <col className="w-[110px]" />
-                <col className="w-[170px]" />
-                <col className="w-[110px]" />
+                <col className="hidden w-[104px] @lg:table-column" />
+                <col className="hidden w-[90px] @2xl:table-column" />
+                <col className="hidden w-[110px] @3xl:table-column" />
+                <col className="hidden w-[170px] @4xl:table-column" />
+                <col className="hidden w-[110px] @xl:table-column" />
                 <col className="w-[48px]" />
               </colgroup>
               <thead>
                 <tr>
                   <SortHeader label="Bot" column="name" sort={sort} onSort={onSort} />
-                  <th scope="col" className={thClass}>
+                  <th scope="col" className={`${thClass} hidden @lg:table-cell`}>
                     Type
                   </th>
-                  <th scope="col" className={thClass}>
+                  <th scope="col" className={`${thClass} hidden @2xl:table-cell`}>
                     Instructions
                   </th>
-                  <th scope="col" className={thClass}>
+                  <th scope="col" className={`${thClass} hidden @3xl:table-cell`}>
                     Tools
                   </th>
-                  <th scope="col" className={thClass}>
+                  <th scope="col" className={`${thClass} hidden @4xl:table-cell`}>
                     Source
                   </th>
-                  <SortHeader label="Used in" column="used" sort={sort} onSort={onSort} align="right" />
+                  <SortHeader label="Used in" column="used" sort={sort} onSort={onSort} align="right" className="hidden @xl:table-cell" />
                   <th scope="col" className={thClass}>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -156,19 +160,24 @@ export default function AgentLibrary() {
                           <OrbFace color={bot.color} icon={Icon} state="idle" size={28} />
                           <div className="min-w-0">
                             <p className="truncate font-medium">{bot.name}</p>
-                            <p className="truncate text-xs text-muted">{bot.does || "No description"}</p>
+                            <p className="truncate text-xs text-muted-foreground">{bot.does || "No description"}</p>
                           </div>
                         </div>
                       </td>
-                      <td className={tdClass}>{builtIn ? <Badge tone="blue">Built-in</Badge> : <Badge tone="gray">Custom</Badge>}</td>
-                      <td className={`${tdClass} max-w-[240px] truncate text-xs text-muted`} title={bot.notes}>
+                      <td className={`${tdClass} hidden @lg:table-cell`}>{builtIn ? <Badge tone="blue">Built-in</Badge> : <Badge tone="gray">Custom</Badge>}</td>
+                      <td className={`${tdClass} hidden max-w-[240px] truncate text-xs text-muted-foreground @2xl:table-cell`} title={bot.notes}>
                         {builtIn ? <span className="text-faint">Gagesite&apos;s own</span> : bot.notes?.trim() ? firstLine(bot.notes) : <span className="text-faint">—</span>}
                       </td>
-                      <td className={`${tdClass} truncate text-xs text-muted`}>
+                      <td className={`${tdClass} hidden truncate text-xs text-muted-foreground @3xl:table-cell`}>
                         {builtIn ? <span className="text-faint">Per project</span> : tools.map((t) => t.name).join(", ")}
+                        {!builtIn && (bot.skills?.length ?? 0) > 0 && (
+                          <span className="ml-1.5 text-faint">
+                            · {bot.skills!.length} skill{bot.skills!.length === 1 ? "" : "s"}
+                          </span>
+                        )}
                       </td>
-                      <td className={`${tdClass} truncate text-muted`}>{builtIn ? "Gagesite" : (bot.from ?? "Made here")}</td>
-                      <td className={`${tdClass} text-right tabular-nums text-muted`}>
+                      <td className={`${tdClass} hidden truncate text-muted-foreground @4xl:table-cell`}>{builtIn ? "Gagesite" : (bot.from ?? "Made here")}</td>
+                      <td className={`${tdClass} hidden text-right tabular-nums text-muted-foreground @xl:table-cell`}>
                         {builtIn ? "Every project" : `${used} project${used === 1 ? "" : "s"}`}
                       </td>
                       <td className={`${tdClass} px-2 text-right`} onClick={(e) => e.stopPropagation()}>
@@ -232,9 +241,9 @@ export default function AgentLibrary() {
 const firstLine = (text: string) => text.trim().split(/\r?\n/)[0];
 
 const field =
-  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15";
+  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15";
 
-/** One saved bot: who it is, its instructions and its tools. Everything else is set per project. */
+/** One saved bot: who it is, its instructions, tools and skills. Everything else is set per project. */
 function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
   const { bot, builtIn } = row;
   const Icon = AGENT_ICONS[bot.icon] ?? AGENT_ICONS.sparkle;
@@ -257,17 +266,17 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
           <OrbFace color={bot.color} icon={Icon} state="idle" size={40} />
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base font-semibold">{bot.name}</h2>
-            <p className="truncate text-[13px] text-muted">{bot.does}</p>
+            <p className="truncate text-[13px] text-muted-foreground">{bot.does}</p>
           </div>
           {builtIn ? <Badge tone="blue">Built-in</Badge> : <Badge tone="gray">Custom</Badge>}
-          <button type="button" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface-2" aria-label="Close">
+          <button type="button" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2" aria-label="Close">
             <X size={14} />
           </button>
         </header>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
           {builtIn ? (
-            <p className="rounded-md bg-surface-2 px-3 py-2.5 text-[13px] leading-relaxed text-muted">
+            <p className="rounded-md bg-surface-2 px-3 py-2.5 text-[13px] leading-relaxed text-muted-foreground">
               A built-in bot is on every new project. Change its instructions, tools, skills and MCP servers per project, in that project&apos;s
               bot settings, or duplicate it to make a bot of your own.
             </p>
@@ -277,33 +286,8 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
                 <div className="space-y-2">
                   <input value={bot.name} onChange={(e) => save({ name: e.target.value })} aria-label="Name" className={field} />
                   <input value={bot.does} onChange={(e) => save({ does: e.target.value })} aria-label="What it does" placeholder="What it does" className={field} />
-                  <div className="flex flex-wrap gap-1.5">
-                    {AGENT_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => save({ color: c })}
-                        aria-label={`Colour ${c}`}
-                        aria-pressed={bot.color === c}
-                        className="size-6 rounded-full"
-                        style={{ background: c, boxShadow: bot.color === c ? `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${c}` : undefined }}
-                      />
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {Object.entries(AGENT_ICONS).map(([id, I]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => save({ icon: id })}
-                        aria-label={id}
-                        aria-pressed={bot.icon === id}
-                        className="grid size-7 place-items-center rounded-md border transition"
-                        style={bot.icon === id ? { borderColor: bot.color, color: bot.color } : { borderColor: "var(--color-line)", color: "var(--color-muted)" }}
-                      >
-                        <I size={14} />
-                      </button>
-                    ))}
+                  <div className="pt-2">
+                    <LookPicker color={bot.color} icon={bot.icon} onColor={(color) => save({ color })} onIcon={(icon) => save({ icon })} />
                   </div>
                 </div>
               </Group>
@@ -314,39 +298,44 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
                   onChange={(e) => save({ notes: e.target.value })}
                   rows={4}
                   placeholder="How this bot should work, in every project it joins."
-                  className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[13px] outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
+                  className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[13px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
                 />
               </Group>
 
               <Group title="Tools">
-                <ul className="divide-y divide-line rounded-md border border-line">
+                <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
                   {CUSTOM_TOOLS.map((t) => {
                     const on = t.required || (bot.tools?.[t.id] ?? t.on);
                     return (
-                      <li key={t.id} className="flex items-center gap-2.5 px-3 py-2">
-                        <t.icon size={14} className="shrink-0 text-muted" />
+                      <li key={t.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
+                        <span
+                          className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-200"
+                          style={on ? { background: `${bot.color}17`, color: bot.color } : { background: "var(--color-surface-2)", color: "var(--color-muted-foreground)" }}
+                        >
+                          <t.icon size={16} weight={on ? "bold" : "regular"} />
+                        </span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-[13px] font-medium">{t.name}</span>
-                          <span className="block text-[11px] text-muted">{t.does}</span>
+                          <span className="block text-[11px] text-muted-foreground">{t.does}</span>
                         </span>
                         {t.required ? (
-                          <span className="text-[11px] text-faint">Needed</span>
+                          <span className="inline-flex w-8 justify-center text-[11px] text-faint" title="Part of its job, so it stays on">
+                            <Lock size={13} />
+                          </span>
                         ) : (
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={on}
-                            aria-label={t.name}
-                            onClick={() => save({ tools: { ...(bot.tools ?? {}), [t.id]: !on } })}
-                            className={`relative h-5 w-8 shrink-0 rounded-full transition-colors ${on ? "bg-accent" : "bg-line-strong"}`}
-                          >
-                            <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] ${on ? "left-[14px]" : "left-0.5"}`} />
-                          </button>
+                          <Toggle on={on} label={t.name} onClick={() => save({ tools: { ...(bot.tools ?? {}), [t.id]: !on } })} />
                         )}
                       </li>
                     );
                   })}
                 </ul>
+              </Group>
+
+              <Group title="Skills">
+                <p className="mb-2 text-[12px] leading-relaxed text-muted-foreground">
+                  A skill is a SKILL.md the bot follows when the work calls for it. Each project this bot joins gets its own copy.
+                </p>
+                <Skills value={bot.skills ?? []} onChange={(skills) => save({ skills })} />
               </Group>
             </>
           )}
@@ -354,7 +343,7 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
         </div>
         {!builtIn && (
           <footer className="border-t border-line px-5 py-3 text-xs text-faint">
-            A saved bot keeps its instructions and tools. Model, skills, MCP servers and its account are set in each project. Changes save as you type;
+            A saved bot keeps its instructions, tools and skills. Model, MCP servers and its account are set in each project. Changes save as you type;
             projects that already use this bot keep their copy.
           </footer>
         )}
@@ -366,7 +355,7 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="mb-2 text-xs font-medium text-muted">{title}</h3>
+      <h3 className="mb-2 text-xs font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
   );

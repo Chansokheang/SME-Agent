@@ -59,7 +59,7 @@ export default function StoryboardPanel({
     return (
       <div className="grid h-full place-items-center p-8">
         <div className="max-w-sm text-center">
-          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent">
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-accent text-primary">
             {running ? (
               <CircleNotch size={22} className="animate-spin" />
             ) : (
@@ -73,7 +73,7 @@ export default function StoryboardPanel({
                 : "Gagesite is preparing a few different looks..."
               : "No storyboard yet"}
           </h3>
-          <p className="mt-1.5 text-sm leading-relaxed text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
             {running && !chosen
               ? "Two or three clearly different directions for your page: type, colours, layout and the signature motion. You pick one; then the scroll story is planned in it."
               : "Before any code, the scroll story is planned: the big idea, what moves in each section and how it feels on a phone. You can change it before it's built."}
@@ -88,10 +88,10 @@ export default function StoryboardPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 [scrollbar-width:thin] @container">
-        <p className="text-xs font-semibold uppercase tracking-wide text-accent-ink">
+        <p className="text-xs font-semibold uppercase tracking-wide text-accent-foreground">
           Scroll storyboard
           {chosen && (
-            <span className="ml-2 font-normal normal-case tracking-normal text-muted">
+            <span className="ml-2 font-normal normal-case tracking-normal text-muted-foreground">
               in &ldquo;{chosen.name}&rdquo;
             </span>
           )}
@@ -99,15 +99,15 @@ export default function StoryboardPanel({
         <h2 className="mt-1 font-display text-2xl font-bold leading-tight tracking-tight">
           {board.concept}
         </h2>
-        <div className="mt-4 rounded-2xl border border-accent/30 bg-accent-soft/40 px-4 py-3">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-accent-ink">
+        <div className="mt-4 rounded-2xl border border-primary/30 bg-accent/40 px-4 py-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-accent-foreground">
             <Sparkle size={14} weight="fill" /> The big idea
           </p>
           <p className="mt-1 text-sm leading-relaxed">{board.big_idea}</p>
         </div>
 
         {(palette.length > 0 || board.mood?.type || board.mood?.light) && (
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
             {palette.length > 0 && (
               <span className="flex items-center gap-1">
                 {palette.slice(0, 6).map((c) => (
@@ -145,14 +145,14 @@ export default function StoryboardPanel({
                 <span className="block text-sm font-semibold">
                   The page&apos;s decisions
                 </span>
-                <span className="block text-xs text-muted">
+                <span className="block text-xs text-muted-foreground">
                   Motion timing, layout grid, components, interaction and screen
                   sizes, decided once for the whole page
                 </span>
               </span>
               <CaretDown
                 size={15}
-                className={`shrink-0 text-muted transition ${systemOpen ? "rotate-180" : ""}`}
+                className={`shrink-0 text-muted-foreground transition ${systemOpen ? "rotate-180" : ""}`}
               />
             </button>
             {systemOpen && (
@@ -169,7 +169,7 @@ export default function StoryboardPanel({
                   board.system?.[key] ? (
                     <div key={key}>
                       <dt className="font-semibold capitalize">{key}</dt>
-                      <dd className="mt-0.5 text-muted">
+                      <dd className="mt-0.5 text-muted-foreground">
                         {describe(board.system[key])}
                       </dd>
                     </div>
@@ -185,7 +185,7 @@ export default function StoryboardPanel({
             <p className="flex items-center gap-1.5 text-xs font-semibold">
               <ImageSquare size={14} /> What would make it better
             </p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs leading-relaxed text-muted">
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs leading-relaxed text-muted-foreground">
               {board.assets_needed.map((a) => (
                 <li key={a}>{a}</li>
               ))}
@@ -196,7 +196,7 @@ export default function StoryboardPanel({
 
       <div className="shrink-0 border-t border-line bg-surface px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
             Want something different? Ask in the chat
             {directions ? " (or ask for new directions)" : ""}. When it feels
             right, build it.
@@ -205,7 +205,7 @@ export default function StoryboardPanel({
             type="button"
             onClick={onBuild}
             disabled={running || busy}
-            className="group inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50"
+            className="group inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
           >
             {busy ? (
               <CircleNotch size={16} className="animate-spin" />
@@ -250,7 +250,7 @@ function SectionRow({
           {/* Where this section sits in the page's scroll. */}
           <span className="relative mt-1.5 block h-1 rounded-full bg-surface-2">
             <span
-              className="absolute inset-y-0 rounded-full bg-accent/70"
+              className="absolute inset-y-0 rounded-full bg-primary/70"
               style={{
                 left: `${start}%`,
                 width: `${Math.max(2, end - start)}%`,
@@ -263,7 +263,7 @@ function SectionRow({
         </span>
         <CaretDown
           size={14}
-          className={`shrink-0 text-muted transition ${open ? "rotate-180" : ""}`}
+          className={`shrink-0 text-muted-foreground transition ${open ? "rotate-180" : ""}`}
         />
       </button>
       {open && (
@@ -273,7 +273,7 @@ function SectionRow({
           {s.interaction && <Field label="You can" text={s.interaction} />}
           {s.content && <Field label="Content" text={s.content} />}
           {s.phone && (
-            <div className="flex gap-2 text-muted">
+            <div className="flex gap-2 text-muted-foreground">
               <DeviceMobile size={14} className="mt-0.5 shrink-0" />
               <span>{s.phone}</span>
             </div>
@@ -288,7 +288,7 @@ function Field({ label, text }: { label: string; text: string }) {
   return (
     <div>
       <dt className="font-semibold">{label}</dt>
-      <dd className="text-muted">{text}</dd>
+      <dd className="text-muted-foreground">{text}</dd>
     </div>
   );
 }
@@ -344,13 +344,13 @@ function DirectionPicker({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 [scrollbar-width:thin] @container">
-        <p className="text-xs font-semibold uppercase tracking-wide text-accent-ink">
+        <p className="text-xs font-semibold uppercase tracking-wide text-accent-foreground">
           Choose a direction
         </p>
         <h2 className="mt-1 font-display text-2xl font-bold leading-tight tracking-tight">
           {directions.length} different looks for your page
         </h2>
-        <p className="mt-1 text-sm leading-relaxed text-muted">
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
           Each has its own type, colours, layout and signature motion. Pick one;
           the scroll story is then planned in it. You can mix in something from
           another with a note.
@@ -375,17 +375,17 @@ function DirectionPicker({
           onChange={(e) => setNote(e.target.value)}
           maxLength={1000}
           placeholder="Optional note, e.g. 'B, but with the hero from A'"
-          className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2 text-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+          className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
             None fits? Ask in the chat for new directions.
           </p>
           <button
             type="button"
             onClick={() => picked && onChoose(picked, note)}
             disabled={!picked || busy}
-            className="group inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50"
+            className="group inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
           >
             {busy ? (
               <CircleNotch size={16} className="animate-spin" />
@@ -437,8 +437,8 @@ function DirectionCard({
       onClick={onSelect}
       className={`flex flex-col overflow-hidden rounded-2xl border text-left transition active:scale-[0.99] ${
         selected
-          ? "border-accent ring-4 ring-accent-soft"
-          : "border-line hover:border-accent"
+          ? "border-primary ring-4 ring-accent"
+          : "border-line hover:border-primary"
       }`}
     >
       {/* A small swatch of the look: its base, its type and its accent. */}
@@ -472,7 +472,7 @@ function DirectionCard({
             />
           ))}
           {d.type && (
-            <span className="ml-2 truncate text-muted">
+            <span className="ml-2 truncate text-muted-foreground">
               {[d.type.display, d.type.body]
                 .filter(Boolean)
                 .map((f) => f!.split(/[,(]/)[0].trim())

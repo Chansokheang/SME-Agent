@@ -118,8 +118,8 @@ export default function DeployStage({
               <h2 className="text-center font-display text-[clamp(1.6rem,2.4vw,2.1rem)] font-bold leading-tight tracking-tight">
                 Put your website online
               </h2>
-              <section className="rounded-3xl border border-accent/40 bg-accent-soft/40 p-5">
-                <p className="text-sm leading-relaxed text-muted">
+              <section className="rounded-3xl border border-primary/40 bg-accent/40 p-5">
+                <p className="text-sm leading-relaxed text-muted-foreground">
                   Your website goes online in <span className="font-medium text-ink">your own</span> Vercel account, with its data
                   in your own database. First, Gagesite checks everything works online and lists what you&apos;ll need. It takes
                   about 5 to 10 minutes.
@@ -127,7 +127,7 @@ export default function DeployStage({
                 <button
                   onClick={() => run.send(START_MESSAGE)}
                   disabled={run.running}
-                  className="group mt-4 inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong disabled:shadow-none"
+                  className="group mt-4 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong disabled:shadow-none"
                 >
                   <RocketLaunch size={18} weight="bold" />
                   Get it ready

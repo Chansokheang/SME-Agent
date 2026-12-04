@@ -1,0 +1,290 @@
+"use client";
+
+import { ArrowRight, CaretRight, PencilSimple, Plus, Stack, Trash, UserCircle } from "@phosphor-icons/react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import AppShell, { PageHeader } from "@/components/shell/AppShell";
+import ConfirmDialog from "@/components/stage/ConfirmDialog";
+import { AGENTS, type AgentLook, customLook } from "@/components/team/agents";
+import { OrbFace } from "@/components/team/Orb";
+import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Badge, RowMenu, SearchBox } from "@/components/ui/kit";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { api, type Template } from "@/lib/api";
+
+/** A template's bots as they look on the canvas: the built-in ones in run order, then the owner's own. */
+function membersOf(t: Template): { key: string; name: string; look: AgentLook; asks: boolean }[] {
+  const built = t.bots.map((b) => {
+    const look = AGENTS[b.key] ?? AGENTS["01-scope"];
+    return { key: b.key, name: b.name || look.name, look, asks: b.approval === "ask" };
+  });
+  const own = t.custom.map((c) => ({ key: c.id, name: c.name, look: customLook(c), asks: false }));
+  return [...built, ...own];
+}
+
+/**
+ * Templates: pipelines saved from projects. "Use template" starts a new project with the same
+ * team (bots, wiring, settings, skills, accounts), so it doesn't have to be set up again.
+ */
+export default function TemplatesPage() {
+  const router = useRouter();
+  const [templates, setTemplates] = useState<Template[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<Template | null>(null);
+  const [removing, setRemoving] = useState<Template | null>(null);
+
+  const load = useCallback(() => {
+    api
+      .listTemplates()
+      .then(setTemplates)
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  useEffect(load, [load]);
+
+  const q = query.trim().toLowerCase();
+  const shown = (templates ?? []).filter(
+    (t) =>
+      !q ||
+      t.name.toLowerCase().includes(q) ||
+      t.description.toLowerCase().includes(q) ||
+      membersOf(t).some((m) => m.name.toLowerCase().includes(q)),
+  );
+  const use = (t: Template) => router.push(`/projects?new=1&template=${t.id}`);
+
+  return (
+    <AppShell>
+      <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
+        <PageHeader
+          title="Templates"
+          description="A project's pipeline, saved: start a new project with the same team, already set up."
+          actions={
+            <Button onClick={() => setSaving(true)}>
+              <Plus weight="bold" /> Save a project
+            </Button>
+          }
+        />
+
+        {error && <p className="mt-6 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+
+        {templates && templates.length > 1 && (
+          <div className="mt-6 max-w-sm">
+            <SearchBox value={query} onChange={setQuery} placeholder="Search templates or bots" />
+          </div>
+        )}
+
+        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {templates === null &&
+            !error &&
+            [0, 1, 2].map((i) => <div key={i} className="h-[228px] animate-pulse rounded-xl border bg-surface-2/60" aria-hidden />)}
+
+          {shown.map((t) => {
+            const members = membersOf(t);
+            return (
+              <article
+                key={t.id}
+                className="group flex flex-col rounded-xl border bg-card p-5 shadow-xs transition-colors hover:border-foreground/15"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex -space-x-2">
+                    {members.slice(0, 6).map((m) => (
+                      <span key={m.key} title={m.name} className="rounded-full ring-2 ring-card">
+                        <OrbFace color={m.look.color} icon={m.look.icon} state="idle" size={34} />
+                      </span>
+                    ))}
+                    {members.length > 6 && (
+                      <span className="grid size-[34px] place-items-center rounded-full bg-muted text-[11px] font-medium ring-2 ring-card">
+                        +{members.length - 6}
+                      </span>
+                    )}
+                  </div>
+                  {t.builtin ? (
+                    <Badge tone="blue">Built in</Badge>
+                  ) : (
+                    <RowMenu
+                      label={`Actions for ${t.name}`}
+                      items={[
+                        { label: "Rename", icon: PencilSimple, onClick: () => setEditing(t) },
+                        { label: "Delete template", icon: Trash, danger: true, onClick: () => setRemoving(t) },
+                      ]}
+                    />
+                  )}
+                </div>
+
+                <h2 className="mt-4 truncate font-semibold tracking-tight">{t.name}</h2>
+                <p className="mt-0.5 truncate text-[12px] text-faint">
+                  {t.builtin ? (
+                    "Comes with Gagesite"
+                  ) : (
+                    <>
+                      From {t.source_name ?? "a project"} ·{" "}
+                      {new Date(t.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                    </>
+                  )}
+                </p>
+                <p className="mt-2 line-clamp-2 min-h-10 text-[13px] text-muted-foreground">
+                  {t.description || "No description yet."}
+                </p>
+
+                {/* The pipeline, in the order the bots run. */}
+                <ol className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[12px]">
+                  {members.map((m, i) => (
+                    <li key={m.key} className="flex items-center gap-1">
+                      {i > 0 && <CaretRight size={10} className="text-faint" />}
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-1.5 py-0.5">
+                        <span className="size-1.5 rounded-full" style={{ background: m.look.color }} />
+                        {m.name}
+                        {m.asks && <span className="text-muted-foreground">· asks you</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+
+                <div className="mt-auto flex items-center justify-between gap-3 pt-5">
+                  <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[12px] text-muted-foreground">
+                    {!t.builtin && (
+                      <Badge tone={t.kind === "landing" ? "blue" : "gray"}>{t.kind === "landing" ? "Landing page" : "Website"}</Badge>
+                    )}
+                    {t.accounts > 0 && (
+                      <span className="inline-flex items-center gap-1" title="Bots that run on their own account">
+                        <UserCircle size={13} /> {t.accounts}
+                      </span>
+                    )}
+                  </div>
+                  <Button size="sm" onClick={() => use(t)}>
+                    Use template <ArrowRight weight="bold" />
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        {templates && templates.every((t) => t.builtin) && (
+          <div className="mt-4 grid place-items-center rounded-xl border border-dashed px-6 py-12 text-center">
+            <span className="grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
+              <Stack size={22} />
+            </span>
+            <h2 className="mt-4 font-semibold">None of your own yet</h2>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground">
+              Wired a team you like? Save it here, or from the project&apos;s menu on Projects, and start your next
+              project with the same bots, wiring and settings.
+            </p>
+            <Button className="mt-5" onClick={() => setSaving(true)}>
+              <Plus weight="bold" /> Save a project as a template
+            </Button>
+          </div>
+        )}
+        {templates && templates.length > 0 && shown.length === 0 && (
+          <p className="mt-6 text-sm text-muted-foreground">No template matches “{query}”.</p>
+        )}
+      </main>
+
+      {saving && (
+        <SaveTemplateDialog
+          onClose={() => setSaving(false)}
+          onSaved={(t) => {
+            setSaving(false);
+            setTemplates((list) => [t, ...(list ?? [])]);
+          }}
+        />
+      )}
+      {editing && (
+        <EditTemplateDialog
+          template={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(t) => {
+            setEditing(null);
+            setTemplates((list) => list?.map((x) => (x.id === t.id ? t : x)) ?? null);
+          }}
+        />
+      )}
+      {removing && (
+        <ConfirmDialog
+          title={`Delete “${removing.name}”?`}
+          description="Only the template goes. Projects already made from it keep their teams."
+          confirmLabel="Delete template"
+          busyLabel="Deleting…"
+          danger
+          onClose={() => setRemoving(null)}
+          onConfirm={async () => {
+            await api.deleteTemplate(removing.id);
+            const id = removing.id;
+            setRemoving(null);
+            setTemplates((list) => list?.filter((x) => x.id !== id) ?? null);
+          }}
+        />
+      )}
+    </AppShell>
+  );
+}
+
+function EditTemplateDialog({
+  template,
+  onClose,
+  onSaved,
+}: {
+  template: Template;
+  onClose: () => void;
+  onSaved: (t: Template) => void;
+}) {
+  const [name, setName] = useState(template.name);
+  const [description, setDescription] = useState(template.description);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="sm:max-w-[440px]">
+        <form
+          className="grid gap-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            setBusy(true);
+            setError(null);
+            try {
+              onSaved(await api.editTemplate(template.id, { name: name.trim(), description: description.trim() }));
+            } catch (err) {
+              setError((err as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Rename template</DialogTitle>
+            <DialogDescription>Its team stays as it was saved.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <Label htmlFor="edit-template-name">Name</Label>
+            <Input id="edit-template-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="edit-template-description">What it&apos;s for</Label>
+            <Textarea
+              id="edit-template-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={500}
+              rows={3}
+            />
+          </div>
+          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !name.trim()}>
+              {busy ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

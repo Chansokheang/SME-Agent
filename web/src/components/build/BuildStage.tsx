@@ -534,14 +534,14 @@ function BuildStart({
     <div className="pb-2">
       <div>
         <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">Ready to build your website</h2>
-        <p className="mt-1 text-sm text-muted">Choose how it&apos;s built, then start. Everything comes from your approved plan, data and design.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Choose how it&apos;s built, then start. Everything comes from your approved plan, data and design.</p>
       </div>
 
       <div className="mt-5 grid items-stretch gap-4 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col [&>section]:flex-1">{setupChoice}</div>
 
         <aside className="flex min-w-0 flex-col">
-          <section className="flex flex-1 flex-col rounded-3xl border border-accent/40 bg-accent-soft/40 p-5">
+          <section className="flex flex-1 flex-col rounded-3xl border border-primary/40 bg-accent/40 p-5">
             <h3 className="font-display text-[17px] font-bold tracking-tight">Your build</h3>
             <dl className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface text-sm">
               {facts.map((fact) => (
@@ -549,39 +549,39 @@ function BuildStart({
                   <fact.icon
                     size={17}
                     weight="duotone"
-                    className={`mt-0.5 shrink-0 ${fact.tone === "off" ? "text-faint" : "text-accent"}`}
+                    className={`mt-0.5 shrink-0 ${fact.tone === "off" ? "text-faint" : "text-primary"}`}
                   />
-                  <dt className="w-16 shrink-0 font-medium text-muted">{fact.label}</dt>
-                  <dd className={`min-w-0 flex-1 ${fact.tone === "off" ? "text-muted" : ""}`}>{fact.value}</dd>
+                  <dt className="w-16 shrink-0 font-medium text-muted-foreground">{fact.label}</dt>
+                  <dd className={`min-w-0 flex-1 ${fact.tone === "off" ? "text-muted-foreground" : ""}`}>{fact.value}</dd>
                 </div>
               ))}
             </dl>
             <button
               onClick={landing ? onStart : onStartTeam}
               disabled={starting}
-              className="group mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-accent px-6 py-3 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition duration-200 hover:-translate-y-0.5 hover:bg-accent-hover active:scale-[0.98] disabled:translate-y-0 disabled:bg-line-strong disabled:shadow-none"
+              className="group mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-3 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition duration-200 hover:-translate-y-0.5 hover:bg-primary/90 active:scale-[0.98] disabled:translate-y-0 disabled:bg-line-strong disabled:shadow-none"
             >
               <Hammer size={18} weight="bold" />
               {landing ? "Storyboard my landing page" : "Build my website"}
               <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />
             </button>
-            <p className="mt-2 text-center text-xs leading-relaxed text-muted">
+            <p className="mt-2 text-center text-xs leading-relaxed text-muted-foreground">
               {landing
                 ? "First a motion director storyboards the scroll story for you to approve; then one builder builds it and checks how it moves."
                 : "Built by a team: an advisor plans the tasks, a builder makes each one, a tester checks it before the next."}
             </p>
             {/* The faster single-builder route, at the bottom so both columns end together. */}
-            <ul className={`mt-auto border-t border-accent/20 pt-1 ${landing ? "hidden" : ""}`}>
+            <ul className={`mt-auto border-t border-primary/20 pt-1 ${landing ? "hidden" : ""}`}>
               <li className="flex items-center gap-3 py-3">
                 <button
                   onClick={onStart}
                   disabled={starting}
-                  className="inline-flex h-9 w-36 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface text-[13px] font-semibold transition duration-200 hover:border-accent hover:text-accent-ink active:scale-[0.98] disabled:opacity-50"
+                  className="inline-flex h-9 w-36 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface text-[13px] font-semibold transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50"
                 >
                   <Lightning size={15} weight="duotone" />
                   Quick build
                 </button>
-                <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted">
+                <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
                   One builder makes every page, then checks the whole site. Faster, but nobody else tests its work.
                 </p>
               </li>
@@ -610,9 +610,9 @@ function BuildStart({
             <GithubLogo size={17} weight="fill" className="shrink-0" />
             <p className="min-w-0 flex-1 text-sm">
               <span className="font-semibold">{github ? "Saved to your GitHub" : "Save your code to GitHub"}</span>
-              <span className="ml-2 text-muted">
+              <span className="ml-2 text-muted-foreground">
                 {github ? (
-                  <a href={github.url} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+                  <a href={github.url} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
                     {github.repo}
                   </a>
                 ) : (
@@ -629,7 +629,7 @@ function BuildStart({
               <button
                 onClick={() => setConnecting(!connecting)}
                 aria-expanded={connecting}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold transition duration-200 hover:border-accent hover:text-accent-ink active:scale-[0.98]"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
               >
                 <GithubLogo size={14} weight="fill" />
                 {connecting ? "Close" : "Connect GitHub"}

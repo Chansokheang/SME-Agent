@@ -79,7 +79,7 @@ export default function FolderField({
           className={
             dark
               ? "h-11 min-w-0 flex-1 rounded-full border border-white/25 bg-white/10 px-5 font-mono text-[13px] text-white outline-none placeholder:text-white/45 focus:border-white/70"
-              : "h-9 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 font-mono text-[12.5px] outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
+              : "h-9 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 font-mono text-[12.5px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
           }
         />
         <button

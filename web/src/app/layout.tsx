@@ -16,14 +16,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     // Browser extensions (e.g. grammar checkers) add attributes to <html>/<body> before React loads;
     // suppressHydrationWarning keeps that from showing up as a hydration error. It only applies one level deep.
     <html lang="en" suppressHydrationWarning>
-      <head>
-        {/* Cabinet Grotesk (display face) is distributed by Fontshare, not Google Fonts. */}
-        <link rel="preconnect" href="https://api.fontshare.com" />
-        <link
-          rel="stylesheet"
-          href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@500,700,800&display=swap"
-        />
-      </head>
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`} suppressHydrationWarning>
         <Motion>{children}</Motion>
       </body>

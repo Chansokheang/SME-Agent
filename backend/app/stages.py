@@ -33,6 +33,9 @@ class Stage:
     variant: str = ""
     # The owner's own skills for this bot (SKILL.md text), added after the prompt files.
     extra_prompt: str = ""
+    # The folder under pipeline/stages/ its prompt files are in (empty: the stage's key). Bots the owner
+    # made all share "custom".
+    prompt_dir: str = ""
 
 
 STAGES: list[Stage] = [
@@ -107,7 +110,7 @@ STAGES_BY_KEY = {stage.key: stage for stage in STAGES}
 def landing_stage(stage: Stage) -> Stage:
     """Implementation with the landing page builder's instructions (setup "landing"): one
     commercial, modern page, art-directed by the build itself when UI Design was skipped."""
-    if stage.role == "api_dev" or "landing.md" in stage.prompt_files:
+    if stage.role in ("api_dev", "qa") or "landing.md" in stage.prompt_files:  # QA reviews code, not looks
         return stage
     return replace(stage, variant="landing", prompt_files=[*stage.prompt_files, "landing.md"])
 
@@ -143,12 +146,15 @@ BUILD_ROLES: dict[str, Stage] = {
         prompt_files=["system.md", "roles/api-dev.md"],
     ),
     "qa": Stage(
-        key="04-build", order=4, title="Implementation: QA", description="Tests each finished task.",
-        # QA writes only its verdict file: no Edit, and its only command is the self-test.
+        key="04-build", order=4, title="Implementation: QA", description="Reviews each finished task's code.",
+        # QA reviews the code (lint, types, logic, error handling) and writes only its verdict file: no
+        # Edit. The full browser self-test is for the FINAL check; the Developer runs it per task.
+        # No design guides: looks and motion aren't QA's job any more.
         implemented=True, model="sonnet", max_turns=40, role="qa",
-        allowed_tools=[*_BUILD_READ, "Write", "Bash(npm run site:check)"],
+        allowed_tools=[*_BUILD_READ, "Write", "Bash(npm run site:lint)", "Bash(npm run site:typecheck)",
+                       "Bash(npm run site:check)"],
         disallowed_tools=["Edit", "PowerShell", "WebFetch", "WebSearch", "Task"],
-        prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md", "roles/qa.md"],
+        prompt_files=["system.md", "roles/qa.md"],
     ),
 }
 

@@ -156,8 +156,14 @@ def service_settings(project_id: str, saved: dict) -> dict[str, str]:
 
 
 def has_database(project_id: str) -> bool:
+    """Whether the website keeps data, so going online needs the owner's database. Database Design's
+    plan says so; a team without that step (Scope, Build, Ship) has no plan, and then the website
+    itself does: only one with a database schema of its own uses one."""
+    raw = workspace.read_text(project_id, SCHEMA_JSON)
+    if not raw:
+        return (site_runner.site_path(project_id) / "prisma" / "schema.prisma").is_file()
     try:
-        return json.loads(workspace.read_text(project_id, SCHEMA_JSON) or "{}").get("mode") != "none"
+        return json.loads(raw).get("mode") != "none"
     except json.JSONDecodeError:
         return True
 
@@ -312,21 +318,52 @@ class Job:
                 self.fail("build", "Vercel couldn't build the website. Ask Gagesite to fix it, then try again.")
             self.step("build", "done")
 
-            url = vercel.live_url(project, result)
+            url = vercel.public_url(vc_token, project, result)
             self.step("check", "running", url)
             if not self.answers(url):
                 self.fail("check", "The website is online but its first page shows an error. Ask Gagesite to look at it.",
                           url=url)
+            if vercel.behind_login(url):
+                self.fail("check", "The website is online, but Vercel only shows it to people signed in to your Vercel "
+                          "account. In Vercel, open the project's Settings, then Deployment Protection, and turn off "
+                          "Vercel Authentication.", url=url)
             self.step("check", "done", url)
             self.save(status="live", url=url, live_at=utcnow(), finished_at=utcnow(), offline_at=None,
                       online_hash=fingerprint)
+            self.tell(f"Your website is online: {url}\n\nOpen it and look around. Ask me for changes any time; "
+                      "they go online the same way.")
+            self.approve()
         except DeployError as exc:
             self.save(status="failed", error=str(exc), finished_at=utcnow())
+            self.tell(f"Going online didn't work: {exc}\n\nShip Bot's work shows each step; press the button "
+                      "there to try again once it's sorted.")
         except Exception as exc:  # never leave the owner's screen stuck on "running"
             running = next((s["key"] for s in self.steps if s["status"] == "running"), "check")
             self.step(running, "failed", "Something unexpected went wrong.")
             self.save(status="failed", error=f"Something unexpected went wrong ({type(exc).__name__}). Try again.",
                       finished_at=utcnow())
+
+    def approve(self) -> None:
+        """The owner pressed the button and the website is online: that was their OK, so Ship Bot's work
+        counts as approved (no second Approve). A later change reopens it, as any bot's next task does."""
+        try:
+            from . import lead, main
+
+            with Session(engine) as session:
+                result = main.approve_stage(self.project_id, "05-deploy", session)
+            if not result.get("already"):
+                lead.after_owner_approved(self.project_id, "05-deploy")
+        except Exception:
+            pass  # still online; the owner can approve it themselves
+
+    def tell(self, text: str) -> None:
+        """The outcome in the lead's chat, where the owner talks to the team (the live address first)."""
+        try:
+            from . import lead
+
+            lead.say(self.project_id, text, kind="note", bot="05-deploy")
+        except Exception:
+            pass
 
     def push_code(self, repo: str, token: str) -> None:
         self.step("code", "running", repo)

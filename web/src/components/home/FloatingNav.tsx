@@ -18,7 +18,7 @@ export default function FloatingNav() {
             <Link
               key={link.href}
               href={link.href}
-              className="whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium text-muted transition hover:bg-accent-soft hover:text-accent-ink"
+              className="whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
             >
               {link.label}
             </Link>
@@ -28,7 +28,7 @@ export default function FloatingNav() {
           <ClaudeAccountMenu />
           <Link
             href="/projects?new=1"
-            className="whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover active:scale-[0.98]"
+            className="whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary/90 active:scale-[0.98]"
           >
             Start a project
           </Link>

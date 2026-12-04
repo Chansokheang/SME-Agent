@@ -105,7 +105,7 @@ export default function DataStart({
         <h2 className="mx-auto max-w-3xl font-display text-[clamp(1.6rem,2.4vw,2.1rem)] font-bold leading-tight tracking-tight">
           Where should your database design start?
         </h2>
-        <p className="mx-auto mt-2 max-w-xl text-[15px] leading-relaxed text-muted">
+        <p className="mx-auto mt-2 max-w-xl text-[15px] leading-relaxed text-muted-foreground">
           Your plan is enough on its own. If you already keep records somewhere, Gagesite can design around them.
         </p>
       </div>
@@ -121,35 +121,35 @@ export default function DataStart({
               onClick={() => setChoice(c.key)}
               className={`group flex items-center gap-4 rounded-3xl border p-4 text-left transition duration-500 hover:-translate-y-0.5 active:scale-[0.99] ${
                 selected
-                  ? "border-accent bg-accent-soft shadow-[0_18px_40px_-24px_rgba(34,102,212,0.6)]"
+                  ? "border-primary bg-accent shadow-[0_18px_40px_-24px_rgba(34,102,212,0.6)]"
                   : "border-line bg-surface hover:border-line-strong"
               }`}
             >
               <span
                 className={`grid size-12 shrink-0 place-items-center rounded-2xl transition-transform duration-700 group-hover:scale-105 ${
-                  selected ? "bg-accent text-white" : "bg-surface-2 text-accent"
+                  selected ? "bg-primary text-white" : "bg-surface-2 text-primary"
                 }`}
               >
                 <c.icon size={24} weight="duotone" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className={`font-semibold ${selected ? "text-accent-ink" : ""}`}>{c.title}</span>
+                  <span className={`font-semibold ${selected ? "text-accent-foreground" : ""}`}>{c.title}</span>
                   {c.key === suggested && (
-                    <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-white">
+                    <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-white">
                       {suggested === "plan" ? "Most common" : "Suggested for your plan"}
                     </span>
                   )}
                 </span>
-                <span className="mt-0.5 block text-sm leading-relaxed text-muted">{c.text}</span>
+                <span className="mt-0.5 block text-sm leading-relaxed text-muted-foreground">{c.text}</span>
               </span>
               <span
                 aria-hidden
                 className={`grid size-5 shrink-0 place-items-center rounded-full border-2 transition ${
-                  selected ? "border-accent" : "border-line-strong"
+                  selected ? "border-primary" : "border-line-strong"
                 }`}
               >
-                {selected && <span className="size-2.5 rounded-full bg-accent" />}
+                {selected && <span className="size-2.5 rounded-full bg-primary" />}
               </span>
             </button>
           );
@@ -186,7 +186,7 @@ export default function DataStart({
                 </span>
               </div>
             ) : (
-              <p className="mt-4 rounded-2xl bg-surface-2 px-4 py-3 text-sm leading-relaxed text-muted">
+              <p className="mt-4 rounded-2xl bg-surface-2 px-4 py-3 text-sm leading-relaxed text-muted-foreground">
                 {advice?.why ? `${advice.why} ` : ""}This step is skipped; you can reopen it to add a database later.
               </p>
             )}
@@ -233,17 +233,17 @@ export default function DataStart({
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
                 className={`flex cursor-pointer flex-col items-center rounded-3xl border-2 border-dashed px-6 py-9 text-center transition ${
                   dragging
-                    ? "border-accent bg-accent-soft"
-                    : "border-line-strong bg-surface hover:border-accent hover:bg-accent-soft/40"
+                    ? "border-primary bg-accent"
+                    : "border-line-strong bg-surface hover:border-primary hover:bg-accent/40"
                 }`}
               >
                 {uploading ? (
-                  <CircleNotch size={34} className="animate-spin text-accent" />
+                  <CircleNotch size={34} className="animate-spin text-primary" />
                 ) : (
-                  <CloudArrowUp size={34} weight="duotone" className="text-accent" />
+                  <CloudArrowUp size={34} weight="duotone" className="text-primary" />
                 )}
                 <p className="mt-3 font-medium">{uploading ? "Reading your file..." : "Drop files here, or click to choose"}</p>
-                <p className="mt-1 text-xs text-muted">Excel (.xlsx, .xls), CSV or SQL, up to 20 MB each</p>
+                <p className="mt-1 text-xs text-muted-foreground">Excel (.xlsx, .xls), CSV or SQL, up to 20 MB each</p>
                 <input
                   ref={inputRef}
                   type="file"
@@ -278,7 +278,7 @@ export default function DataStart({
         <button
           onClick={() => onStart(choice)}
           disabled={!canStart || starting}
-          className="group inline-flex items-center gap-2 rounded-full bg-accent px-7 py-3.5 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-line-strong disabled:shadow-none"
+          className="group inline-flex items-center gap-2 rounded-full bg-primary px-7 py-3.5 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-primary/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-line-strong disabled:shadow-none"
         >
           {choice === "none" ? (starting ? "Skipping..." : "Skip: no database") : "Design my database"}
           <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />
@@ -298,13 +298,13 @@ function UploadRow({ file, onRemove }: { file: FileProfile; onRemove: () => void
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
       {file.kind === "sql" ? (
-        <FileSql size={26} weight="duotone" className="shrink-0 text-accent" />
+        <FileSql size={26} weight="duotone" className="shrink-0 text-primary" />
       ) : (
-        <FileXls size={26} weight="duotone" className="shrink-0 text-accent" />
+        <FileXls size={26} weight="duotone" className="shrink-0 text-primary" />
       )}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{file.file}</p>
-        <p className={`truncate text-xs ${file.error ? "text-danger" : "text-muted"}`}>{summary}</p>
+        <p className={`truncate text-xs ${file.error ? "text-danger" : "text-muted-foreground"}`}>{summary}</p>
       </div>
       <button
         onClick={onRemove}

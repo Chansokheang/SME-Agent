@@ -45,6 +45,8 @@ class LinkResult:
     title: str = ""
     pages: list[PageText] = field(default_factory=list)
     screenshot: bytes | None = None
+    # The rest of the first page, a screen at a time going down (the look of the whole page).
+    more_screens: list[bytes] = field(default_factory=list)
     rendered: bool = True  # False when only the raw HTML could be fetched (no JavaScript)
     # Item pages opened from the first page's list: (text, [screenshots, top first]).
     details: list[tuple[PageText, list[bytes]]] = field(default_factory=list)
@@ -214,8 +216,14 @@ def _screens(page, count: int = 2) -> list[bytes]:
         if not page.evaluate(scroll_js, 820):
             break
         page.wait_for_timeout(400)
-        shots.append(page.screenshot(type="jpeg", quality=80))
+        shot = page.screenshot(type="jpeg", quality=80)
+        if shot == shots[-1]:  # it scrolled something out of sight: the screen didn't change
+            break
+        shots.append(shot)
     return shots
+
+
+PAGE_SCREENS = 6  # screens of the first page, top to bottom
 
 
 def _read_with_browser(url: str) -> LinkResult:
@@ -240,7 +248,8 @@ def _read_with_browser(url: str) -> LinkResult:
             page.wait_for_timeout(1500)  # let JavaScript apps finish their first render
             check_public(page.url)  # where redirects ended up
             data = page.evaluate(EXTRACT_JS, MAX_TEXT)
-            result = LinkResult(url=page.url, title=data.get("title") or "", screenshot=page.screenshot(type="jpeg", quality=80))
+            shots = _screens(page, PAGE_SCREENS)
+            result = LinkResult(url=page.url, title=data.get("title") or "", screenshot=shots[0], more_screens=shots[1:])
             result.pages.append(PageText(url=page.url, title=data.get("title") or "", markdown=_page_markdown(page.url, data)))
             start = page.url
             for detail in _detail_urls(page, start):
@@ -304,11 +313,18 @@ def save(folder: Path, result: LinkResult, asked_url: str) -> dict:
         f"# Website: {result.title or asked_url}\n\n"
         f"Gagesite opened {asked_url} on {read_at} and copied what it shows, so you can use it for the plan.\n"
         + ("" if result.rendered else "Only the raw page could be fetched (no JavaScript), so parts may be missing.\n")
-        + (f"A screenshot of the first screen is in `{name}.jpg`.\n" if result.screenshot else "")
+        + (f"A screenshot of the first screen is in `{name}.jpg`" if result.screenshot else "")
+        + ("; going down the page: " + ", ".join(f"`{name}-screen-{n}.jpg`" for n in range(2, len(result.more_screens) + 2))
+           if result.screenshot and result.more_screens else "")
+        + (".\n" if result.screenshot else "")
         + f"\nPages read: {len(result.pages)}\n\n"
     )
-    for old in folder.glob(f"{name}-item-*.jpg"):
+    for old in [*folder.glob(f"{name}-item-*.jpg"), *folder.glob(f"{name}-screen-*.jpg")]:
         old.unlink()
+    screens = []
+    for number, shot in enumerate(result.more_screens, 2):
+        (folder / f"{name}-screen-{number}.jpg").write_bytes(shot)
+        screens.append(f"{name}-screen-{number}.jpg")
     item_images: list[str] = []
     item_parts: list[str] = []
     for number, (text, shots) in enumerate(result.details, 1):
@@ -338,6 +354,7 @@ def save(folder: Path, result: LinkResult, asked_url: str) -> dict:
         "pages": len(result.pages),
         "screenshot": bool(result.screenshot),
         "item_images": item_images,
+        "screens": screens,
         "read_at": read_at,
     }
     (folder / ".links.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -358,7 +375,7 @@ def remove(folder: Path, name: str) -> bool:
         return False
     for suffix in (".md", ".jpg"):
         (folder / f"{name}{suffix}").unlink(missing_ok=True)
-    for item in folder.glob(f"{name}-item-*.jpg"):
+    for item in [*folder.glob(f"{name}-item-*.jpg"), *folder.glob(f"{name}-screen-*.jpg")]:
         item.unlink()
     del index[name]
     (folder / ".links.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")

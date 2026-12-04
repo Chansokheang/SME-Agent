@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { FirstLogin, StepRow } from "@/components/deploy/DeployPanel";
+import { Toggle } from "@/components/ui/motion";
 import { api, type ApiServerInfo } from "@/lib/api";
 
 /** "UI + dedicated API": the API alone, in Docker on a server the owner controls, using the
@@ -111,14 +112,14 @@ export default function ApiServerCard({
         aria-expanded={open}
         className="flex w-full items-start gap-3 text-left"
       >
-        <span className="grid size-9 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink">
+        <span className="grid size-9 shrink-0 place-items-center rounded-2xl bg-accent text-accent-foreground">
           <HardDrives size={18} weight="bold" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-display text-[15px] font-bold tracking-tight">
             Your API on your own server
           </span>
-          <span className="block text-sm text-muted">
+          <span className="block text-sm text-muted-foreground">
             {open
               ? "Only your API, running in Docker with the database you connected in Stage 2."
               : summary}
@@ -127,7 +128,7 @@ export default function ApiServerCard({
         <CaretDown
           size={16}
           weight="bold"
-          className={`mt-1 shrink-0 text-muted transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`mt-1 shrink-0 text-muted-foreground transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
 
@@ -159,7 +160,7 @@ export default function ApiServerCard({
                   className={`rounded-lg px-3 py-1.5 transition disabled:cursor-not-allowed ${
                     info.target === key
                       ? "bg-surface font-semibold shadow-sm"
-                      : "text-muted hover:text-ink disabled:opacity-50"
+                      : "text-muted-foreground hover:text-ink disabled:opacity-50"
                   }`}
                 >
                   {label}
@@ -178,7 +179,7 @@ export default function ApiServerCard({
           )}
 
           <p className="flex items-center gap-2 text-sm">
-            <Database size={16} className="shrink-0 text-muted" />
+            <Database size={16} className="shrink-0 text-muted-foreground" />
             {info.database ? (
               <span className="min-w-0 truncate">
                 {info.database.database} on {info.database.host}
@@ -193,7 +194,7 @@ export default function ApiServerCard({
 
           {!live && !going && (
             <label className="flex items-center gap-2 text-sm">
-              <span className="text-muted">
+              <span className="text-muted-foreground">
                 {info.target === "ssh"
                   ? "Port on your server (not opened to the internet)"
                   : "Answers on port"}
@@ -204,9 +205,9 @@ export default function ApiServerCard({
                   setPort(e.target.value.replace(/\D/g, "").slice(0, 5))
                 }
                 inputMode="numeric"
-                className={`w-20 rounded-lg border bg-surface px-2 py-1 text-sm outline-none transition focus:ring-4 focus:ring-accent-soft ${
+                className={`w-20 rounded-lg border bg-surface px-2 py-1 text-sm outline-none transition focus:ring-4 focus:ring-accent ${
                   portOk
-                    ? "border-line-strong focus:border-accent"
+                    ? "border-line-strong focus:border-primary"
                     : "border-danger"
                 }`}
               />
@@ -214,27 +215,23 @@ export default function ApiServerCard({
           )}
 
           <label className="flex cursor-pointer items-start gap-3 text-sm">
-            <span className="relative mt-0.5 inline-flex shrink-0">
-              <input
-                type="checkbox"
-                role="switch"
-                checked={info.auto_update}
+            <span className="mt-0.5 inline-flex shrink-0">
+              <Toggle
+                on={info.auto_update}
+                label="Update automatically"
                 disabled={busy || going}
-                onChange={(e) =>
+                onClick={() =>
                   act(() =>
                     api.saveApiServer(projectId, {
-                      auto_update: e.target.checked,
+                      auto_update: !info.auto_update,
                     }),
                   )
                 }
-                className="peer sr-only"
               />
-              <span className="h-5 w-9 rounded-full bg-line-strong transition-colors duration-200 peer-checked:bg-accent peer-focus-visible:ring-4 peer-focus-visible:ring-accent-soft" />
-              <span className="absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform duration-200 peer-checked:translate-x-4" />
             </span>
             <span>
               <span className="block font-medium">Update automatically</span>
-              <span className="block text-muted">
+              <span className="block text-muted-foreground">
                 When Gagesite finishes a change to your API, the new version
                 goes online by itself.
               </span>
@@ -305,7 +302,7 @@ export default function ApiServerCard({
           {!info.account_script && !going && (
             <div className="rounded-2xl border border-line px-4 py-3 text-sm">
               <p className="font-medium">No first login yet</p>
-              <p className="mt-0.5 text-muted">
+              <p className="mt-0.5 text-muted-foreground">
                 Your database starts with no accounts, so nobody can sign in.
                 Gagesite writes a small script that creates your first login;
                 after that, it&apos;s made each time your API goes online, if
@@ -328,7 +325,7 @@ export default function ApiServerCard({
             </div>
           )}
           {info.status === "stopped" && (
-            <p className="text-sm text-muted">
+            <p className="text-sm text-muted-foreground">
               Your API is stopped. Its data stays in your database.
             </p>
           )}
@@ -397,7 +394,7 @@ export default function ApiServerCard({
                 !portOk ||
                 (info.target === "ssh" && !serverReady)
               }
-              className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
             >
               {busy || going ? (
                 <CircleNotch size={16} className="animate-spin" />
@@ -417,7 +414,7 @@ export default function ApiServerCard({
               </button>
             )}
             {running && !going && (
-              <span className="text-sm text-muted">
+              <span className="text-sm text-muted-foreground">
                 Wait for Gagesite to finish first.
               </span>
             )}
@@ -451,7 +448,7 @@ function SmokeResult({
           ? `Tested after going online: all ${result.total} checks passed`
           : `Tested after going online: ${failed.length} of ${result.total} checks failed`}
         {!result.signed_in && (
-          <span className="font-normal text-muted"> (without signing in)</span>
+          <span className="font-normal text-muted-foreground"> (without signing in)</span>
         )}
       </summary>
       <p className="mt-1.5 text-xs opacity-80">
@@ -546,13 +543,13 @@ function ServerDetails({
     ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${server.public_key}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`
     : "";
   const field =
-    "rounded-lg border border-line-strong bg-surface px-2 py-1 text-sm outline-none transition focus:border-accent focus:ring-4 focus:ring-accent-soft disabled:opacity-60";
+    "rounded-lg border border-line-strong bg-surface px-2 py-1 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-accent disabled:opacity-60";
 
   return (
     <div className="space-y-2.5 rounded-2xl bg-surface-2/60 p-3.5 text-sm">
       <div className="flex flex-wrap items-end gap-2">
         <label className="min-w-0 flex-1 basis-36">
-          <span className="mb-1 block text-xs text-muted">Server address</span>
+          <span className="mb-1 block text-xs text-muted-foreground">Server address</span>
           <input
             value={host}
             onChange={(e) => setHost(e.target.value)}
@@ -562,7 +559,7 @@ function ServerDetails({
           />
         </label>
         <label className="w-20">
-          <span className="mb-1 block text-xs text-muted">SSH port</span>
+          <span className="mb-1 block text-xs text-muted-foreground">SSH port</span>
           <input
             value={sshPort}
             onChange={(e) =>
@@ -574,7 +571,7 @@ function ServerDetails({
           />
         </label>
         <label className="w-32">
-          <span className="mb-1 block text-xs text-muted">User</span>
+          <span className="mb-1 block text-xs text-muted-foreground">User</span>
           <input
             value={user}
             onChange={(e) => setUser(e.target.value)}
@@ -596,7 +593,7 @@ function ServerDetails({
       {problem && <p className="text-xs text-danger">{problem}</p>}
       {server?.public_key && (
         <div>
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted-foreground">
             Gagesite signs in with its own key, never a password.{" "}
             {server.connected ? (
               <span className="font-medium text-emerald-700 dark:text-emerald-300">
@@ -626,7 +623,7 @@ function ServerDetails({
           )}
         </div>
       )}
-      <p className="text-xs text-muted">
+      <p className="text-xs text-muted-foreground">
         Your server needs Docker. Your API gets a free public HTTPS address
         through a Cloudflare tunnel, so no ports need opening. The address
         changes if your server restarts; Gagesite follows it.

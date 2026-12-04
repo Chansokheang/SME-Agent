@@ -3,11 +3,11 @@
 import { ArrowSquareOut, Check, CircleNotch, Copy, Desktop, Key, Plus, Trash, UserCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell, { PageHeader } from "@/components/shell/AppShell";
-import { Badge, btn, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/table";
+import { Badge, btn, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
 
 const input =
-  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
+  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 const code = "rounded bg-surface-2 px-1 py-0.5 font-mono text-xs text-ink";
 
 type Tab = "subscriptions" | "keys";
@@ -68,14 +68,14 @@ export default function SettingsPage() {
               aria-controls={`panel-${t.id}`}
               onClick={() => choose(t.id)}
               className={`-mb-px border-b-2 pb-2.5 text-[13px] font-medium transition ${
-                tab === t.id ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink"
+                tab === t.id ? "border-primary text-ink" : "border-transparent text-muted-foreground hover:text-ink"
               }`}
             >
               {t.label}
             </button>
           ))}
         </div>
-        <p className="mt-3 text-[13px] text-muted">{note}</p>
+        <p className="mt-3 text-[13px] text-muted-foreground">{note}</p>
         {loadError && <p className="mt-3 text-[13px] text-danger">{loadError}</p>}
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-6 space-y-9">
           {tab === "subscriptions" ? (
@@ -101,7 +101,7 @@ function Section({ title, description, actions, children }: { title: string; des
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold">{title}</h2>
-          <p className="mt-0.5 max-w-[640px] text-[13px] text-muted">{description}</p>
+          <p className="mt-0.5 max-w-[640px] text-[13px] text-muted-foreground">{description}</p>
         </div>
         {actions}
       </div>
@@ -164,21 +164,21 @@ function AccountTable({ rows, middle, loading, empty, onRemove, busy }: {
         <tbody>
           {loading ? (
             <tr>
-              <td colSpan={3} className={`${tdClass} text-muted`}>Loading...</td>
+              <td colSpan={3} className={`${tdClass} text-muted-foreground`}>Loading...</td>
             </tr>
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={3} className={`${tdClass} text-muted`}>{empty}</td>
+              <td colSpan={3} className={`${tdClass} text-muted-foreground`}>{empty}</td>
             </tr>
           ) : (
             rows.map((r) => (
               <tr key={r.id} className="last:[&>td]:border-b-0">
                 <td className={tdClass}>
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <r.icon size={16} className="shrink-0 text-muted" />
+                    <r.icon size={16} className="shrink-0 text-muted-foreground" />
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{r.name}</span>
-                      <span className="block truncate text-xs text-muted">{r.detail}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{r.detail}</span>
                     </span>
                   </span>
                 </td>
@@ -198,7 +198,7 @@ function AccountTable({ rows, middle, loading, empty, onRemove, busy }: {
                         >
                           Remove
                         </button>
-                        <button type="button" onClick={() => setConfirm(null)} className="h-7 rounded-md px-2 text-xs text-muted hover:text-ink">
+                        <button type="button" onClick={() => setConfirm(null)} className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-ink">
                           Keep
                         </button>
                       </span>
@@ -240,7 +240,7 @@ function AddSecret({ help, placeholder, label, checking, busy, onAdd, onCancel }
         }
       }}
     >
-      <p className="text-[13px] text-muted">{help}</p>
+      <p className="text-[13px] text-muted-foreground">{help}</p>
       <div className="grid gap-2 sm:grid-cols-[220px_1fr]">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Lab account 2" maxLength={60} aria-label="Account name" className={input} />
         <input value={secret} onChange={(e) => setSecret(e.target.value)} type="password" autoComplete="off" spellCheck={false} placeholder={placeholder} aria-label={label} className={`${input} font-mono`} />
@@ -465,7 +465,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
                 void start();
               }}
             >
-              <p className="text-[13px] text-muted">
+              <p className="text-[13px] text-muted-foreground">
                 Name the account, then Gagesite asks Codex for a sign-in code. You open a link on any device, sign in to ChatGPT there and type the code.
               </p>
               <div className="flex flex-wrap gap-2">
@@ -479,15 +479,15 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
               </div>
             </form>
           ) : login.status === "starting" ? (
-            <p className="flex items-center gap-2 text-[13px] text-muted">
+            <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
               <CircleNotch size={14} className="animate-spin" /> Asking Codex for a code...
             </p>
           ) : (
             <div className="space-y-3">
-              <ol className="list-decimal space-y-2 pl-5 text-[13px] text-muted">
+              <ol className="list-decimal space-y-2 pl-5 text-[13px] text-muted-foreground">
                 <li>
                   Open{" "}
-                  <a href={login.url ?? "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
+                  <a href={login.url ?? "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                     {login.url} <ArrowSquareOut size={12} />
                   </a>{" "}
                   on any device and sign in to the ChatGPT account for &ldquo;{login.name}&rdquo;.
@@ -512,7 +512,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
                 </li>
               </ol>
               <div className="flex items-center gap-3">
-                <span className="flex items-center gap-2 text-[13px] text-muted">
+                <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
                   <CircleNotch size={14} className="animate-spin" /> Waiting for you to finish signing in...
                 </span>
                 <button type="button" onClick={cancel} className={btn.ghost}>

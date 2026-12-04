@@ -113,6 +113,151 @@ def _git(site: Path, *args: str, token: str | None = None) -> subprocess.Complet
                           text=True, encoding="utf-8", errors="replace", timeout=180)
 
 
+def check_source(repo: str, token: str) -> dict:
+    """A repository the GitHub bot works on: it must exist and the token must read it. Whether the
+    token can also save to it decides whether changes can go back."""
+    repo = _with_owner(repo, token)
+    try:
+        info = _api("GET", f"/repos/{repo}", token)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise GitHubError("GitHub didn't accept that token. Check it was copied completely and hasn't expired.") from None
+        if exc.code == 404:
+            raise GitHubError(f"GitHub can't find {repo} with this token. Check the name, and that the token "
+                              "has access to that repository.") from None
+        raise GitHubError(f"GitHub answered with an error ({exc.code}). Try again in a moment.") from None
+    except urllib.error.URLError:
+        raise GitHubError("GitHub couldn't be reached. Check the internet connection.") from None
+    return {"repo": info["full_name"], "url": info["html_url"], "branch": info.get("default_branch") or "main",
+            "can_push": bool((info.get("permissions") or {}).get("push")), "private": info.get("private", True)}
+
+
+def _fail(result: subprocess.CompletedProcess, what: str) -> None:
+    if result.returncode == 0:
+        return
+    output = (result.stderr or result.stdout).lower()
+    if "403" in output or "permission" in output or "denied" in output:
+        raise GitHubError(f"GitHub refused to {what}: the token needs access to this repository.")
+    if "not found" in output and "branch" in output or "remote branch" in output:
+        raise GitHubError(f"GitHub couldn't {what}: that branch doesn't exist.")
+    raise GitHubError(f"GitHub couldn't {what}. Try again in a moment.")
+
+
+def remove_tree(path: Path) -> None:
+    """Deletes a copy of a repository (git marks some of its files read-only, which Windows refuses to delete)."""
+    def force(func, target, _info):
+        os.chmod(target, 0o700)
+        func(target)
+
+    if path.exists():
+        shutil.rmtree(path, onerror=force)
+
+
+def clone(dest: Path, repo: str, branch: str, token: str) -> str:
+    """Copies the repository's branch into `dest` (a fresh folder). Returns the commit it's at."""
+    remove_tree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    result = _git(dest.parent, "clone", "--branch", branch, "--single-branch",
+                  f"https://github.com/{repo}.git", dest.name, token=token)
+    _fail(result, "copy the repository")
+    return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def changes(dest: Path) -> list[str]:
+    """The copy's changes not saved to GitHub yet ("M path", "?? path"...)."""
+    if not (dest / ".git").is_dir():
+        return []
+    result = _git(dest, "status", "--porcelain", "--untracked-files=all")
+    return [line.rstrip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def changed_paths(dest: Path) -> set[str]:
+    """Every file the copy's waiting changes touch, as repository paths (a rename gives both names)."""
+    if not (dest / ".git").is_dir():
+        return set()
+    parts = _git(dest, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout.split("\0")
+    paths, i = set(), 0
+    while i < len(parts):
+        entry = parts[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        paths.add(entry[3:])
+        if entry[0] in "RC" and i < len(parts):  # -z puts a rename's old name in the next field
+            paths.add(parts[i])
+            i += 1
+    return paths
+
+
+def pull(dest: Path, branch: str, token: str) -> str:
+    """Brings the copy up to date with GitHub. Changes waiting to be saved are kept on top; if GitHub's
+    newer changes touch the same lines, the copy is left exactly as it was. Returns the commit."""
+    before = _git(dest, "rev-parse", "HEAD").stdout.strip()
+    stashed = bool(changes(dest))
+    if stashed and _git(dest, "stash", "push", "--include-untracked", "-m", "gagesite: waiting changes").returncode != 0:
+        raise GitHubError("The waiting changes couldn't be set aside to bring in GitHub's newer ones.")
+    pulled = _git(dest, "pull", "--ff-only", "origin", branch, token=token)
+    if stashed and _git(dest, "stash", "pop").returncode != 0:
+        # They clash: back to how it was, the waiting changes on the old code.
+        _git(dest, "reset", "--hard", before)
+        _git(dest, "clean", "-fd")
+        _git(dest, "stash", "pop")
+        raise GitHubError("GitHub has newer changes to the same lines as the changes waiting here, so they "
+                          "can't be combined automatically. Ask the bot to redo its fix on the latest code.")
+    _fail(pulled, "bring in the latest changes")
+    return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def commit_push(dest: Path, branch: str, message: str, token: str) -> str:
+    """Commits every change in the copy and pushes it to the branch. Returns the new commit."""
+    _git(dest, "config", "user.name", AUTHOR[0])
+    _git(dest, "config", "user.email", AUTHOR[1])
+    _git(dest, "add", "-A")
+    committed = _git(dest, "commit", "-m", message)
+    if committed.returncode != 0 and "nothing to commit" not in committed.stdout + committed.stderr:
+        raise GitHubError("The changes couldn't be prepared for saving.")
+    sent = _git(dest, "push", "origin", f"HEAD:{branch}", token=token)
+    if sent.returncode != 0:
+        if committed.returncode == 0:
+            # Not saved: take the commit back, so the changes still wait to be saved (and stay visible).
+            _git(dest, "reset", "--soft", "HEAD~1")
+        output = sent.stderr.lower()
+        if "rejected" in output or "fetch first" in output or "non-fast-forward" in output:
+            raise GitHubError("The repository has newer changes on GitHub. Bring them in first, then save again.")
+    _fail(sent, "save the changes")
+    return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def commit_each(dest: Path, branch: str, commits: list[dict], token: str) -> list[str]:
+    """One commit per {message, files}, in order, then a single push. Returns the new commits, oldest
+    first. If anything fails, the copy is put back with every change still waiting, uncommitted."""
+    _git(dest, "config", "user.name", AUTHOR[0])
+    _git(dest, "config", "user.email", AUTHOR[1])
+    before = _git(dest, "rev-parse", "HEAD").stdout.strip()
+
+    def undo() -> None:
+        _git(dest, "reset", "-q", "--soft", before)
+        _git(dest, "reset", "-q")
+
+    _git(dest, "reset", "-q")  # nothing staged but what each commit adds
+    made = []
+    for commit in commits:
+        added = _git(dest, "--literal-pathspecs", "add", "-A", "--", *commit["files"])
+        committed = _git(dest, "commit", "-m", commit["message"]) if added.returncode == 0 else added
+        if committed.returncode != 0:
+            undo()
+            raise GitHubError(f"The commit “{commit['message']}” couldn't be prepared for saving.")
+        made.append(_git(dest, "rev-parse", "--short", "HEAD").stdout.strip())
+    sent = _git(dest, "push", "origin", f"HEAD:{branch}", token=token)
+    if sent.returncode != 0:
+        undo()
+        output = sent.stderr.lower()
+        if "rejected" in output or "fetch first" in output or "non-fast-forward" in output:
+            raise GitHubError("The repository has newer changes on GitHub. Bring them in first, then save again.")
+    _fail(sent, "save the changes")
+    return made
+
+
 def push(site: Path, repo: str, token: str, message: str) -> dict:
     """Commits everything in site/ (minus .gitignore'd files) and pushes it to the repository's main branch."""
     if not ((site / "package.json").exists() or (site / "requirements.txt").exists()):

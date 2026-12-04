@@ -16,7 +16,7 @@ export default function StartSection() {
   return (
     <section id="start" className="scroll-mt-24 px-4 py-32 md:px-6 md:py-48">
       <div className="relative isolate mx-auto max-w-[1400px] overflow-hidden rounded-[2.5rem] bg-[#0e2a57] px-6 py-20 text-white md:px-16 md:py-28">
-        <div className="absolute -right-24 -top-24 -z-10 size-[520px] rounded-full bg-accent/60 blur-[140px]" />
+        <div className="absolute -right-24 -top-24 -z-10 size-[520px] rounded-full bg-primary/60 blur-[140px]" />
         <div className="absolute -bottom-40 left-10 -z-10 size-[420px] rounded-full bg-sky-400/30 blur-[140px]" />
 
         <h2 className="max-w-5xl font-display text-[clamp(2.75rem,6vw,6rem)] font-extrabold leading-[0.98] tracking-tight">
@@ -30,7 +30,7 @@ export default function StartSection() {
         <div className="mt-12 flex flex-col gap-3 sm:flex-row">
           <Link
             href="/projects?new=1"
-            className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white px-7 py-4 font-semibold text-[#0e2a57] transition hover:bg-accent-soft active:scale-[0.98]"
+            className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white px-7 py-4 font-semibold text-[#0e2a57] transition hover:bg-accent active:scale-[0.98]"
           >
             Start a project
             <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />

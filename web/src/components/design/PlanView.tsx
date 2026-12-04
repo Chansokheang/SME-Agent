@@ -42,12 +42,12 @@ export default function PlanView({
     return (
       <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line px-6 text-center">
         {running ? (
-          <CircleNotch size={28} className="animate-spin text-accent" />
+          <CircleNotch size={28} className="animate-spin text-primary" />
         ) : (
           <Compass size={28} className="text-faint" />
         )}
         <p className="font-semibold">{running ? "Researching and planning your design..." : "No design plan yet"}</p>
-        <p className="max-w-md text-sm text-muted">
+        <p className="max-w-md text-sm text-muted-foreground">
           {running
             ? "Gagesite is studying the leading products like your website, then plans which ones it follows and how they fit together. This takes a few minutes."
             : "Send a message in the chat (for example \"Let's start the design\") and Gagesite researches products like your website and plans the design."}
@@ -64,19 +64,19 @@ export default function PlanView({
     <div className="@container mx-auto w-full max-w-3xl space-y-8 pb-6">
       {/* What the plan is, in one paragraph, and the one decision the owner makes here. */}
       <header className="space-y-3">
-        <p className="text-xs font-medium text-muted">
+        <p className="text-xs font-medium text-muted-foreground">
           {running && !isApproved ? "Gagesite is drawing the styles on this plan..." : "What every style follows"}
         </p>
         <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">Layout plan</h2>
         <p className="text-[15px] leading-relaxed text-ink">{plan.summary}</p>
         {products.length > 0 && (
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted-foreground">
             <span className="font-medium text-ink">Based on </span>
             {products.join(", ")}
           </p>
         )}
         {!approved && (
-          <p className="text-sm text-muted">
+          <p className="text-sm text-muted-foreground">
             Want it to work differently, e.g. &quot;notes should open full screen&quot;? Ask in the chat and the styles follow.
           </p>
         )}
@@ -87,12 +87,12 @@ export default function PlanView({
       <Section title="How it's laid out">
         <div className="grid gap-3 @2xl:grid-cols-[minmax(0,1fr)_220px]">
           <div className="rounded-2xl border border-line bg-surface p-4">
-            <p className="text-xs font-medium text-muted">You land on</p>
+            <p className="text-xs font-medium text-muted-foreground">You land on</p>
             <p className="mt-0.5 font-semibold">{mainPage?.name ?? "The first page"}</p>
-            <p className="mt-1.5 text-sm leading-relaxed text-muted">{plan.main_screen.description}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{plan.main_screen.description}</p>
           </div>
           <div className="rounded-2xl border border-line bg-surface p-4">
-            <p className="text-xs font-medium capitalize text-muted">{plan.navigation.type || "Menu"}</p>
+            <p className="text-xs font-medium capitalize text-muted-foreground">{plan.navigation.type || "Menu"}</p>
             <ul className="mt-1.5 space-y-0.5 text-sm">
               {plan.navigation.items.map((item) => (
                 <li key={item} className="truncate rounded-md px-2 py-1 even:bg-transparent odd:bg-surface-2/60" title={item}>
@@ -102,7 +102,7 @@ export default function PlanView({
             </ul>
           </div>
         </div>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           <span className="font-medium text-ink">On a phone: </span>
           {plan.navigation.mobile}
         </p>
@@ -116,7 +116,7 @@ export default function PlanView({
               <p className="text-sm font-medium">{c.part}</p>
               <div className="min-w-0">
                 <p className="text-sm">{c.products.join(", ")}</p>
-                <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{c.why}</p>
+                <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{c.why}</p>
               </div>
             </li>
           ))}
@@ -132,14 +132,14 @@ export default function PlanView({
                 <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 transition hover:bg-surface-2/60 [&::-webkit-details-marker]:hidden">
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{p.name}</span>
-                    <span className="block truncate text-xs text-muted">Like {p.follows}</span>
+                    <span className="block truncate text-xs text-muted-foreground">Like {p.follows}</span>
                   </span>
                   <CaretDown size={14} className="shrink-0 text-faint transition-transform group-open:rotate-180" />
                 </summary>
                 <div className="space-y-1.5 px-4 pb-4 text-sm leading-relaxed">
                   <p>{p.layout}</p>
                   {p.changes && (
-                    <p className="text-muted">
+                    <p className="text-muted-foreground">
                       <span className="font-medium text-ink">Made for you: </span>
                       {p.changes}
                     </p>
@@ -168,14 +168,14 @@ export default function PlanView({
                   <span className="font-medium">{d.topic}: </span>
                   {d.chosen}
                 </p>
-                <p className="text-muted">{d.why}</p>
+                <p className="text-muted-foreground">{d.why}</p>
               </li>
             ))}
           </ul>
         </More>
         {!!plan.not_taken?.length && (
           <More title="Left out on purpose" count={plan.not_taken.length}>
-            <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+            <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
               {plan.not_taken.map((n) => (
                 <li key={n}>{n}</li>
               ))}
@@ -189,20 +189,20 @@ export default function PlanView({
                 <li key={`${c.product}-${c.for}`} className="text-sm leading-relaxed">
                   <p>
                     <span className="font-medium">{c.product}</span>
-                    <span className="text-muted"> for {c.for}</span>
+                    <span className="text-muted-foreground"> for {c.for}</span>
                     {c.url && (
                       <a
                         href={c.url}
                         target="_blank"
                         rel="noreferrer"
                         aria-label={`Open ${c.product}`}
-                        className="ml-1 inline-flex align-middle text-faint hover:text-accent"
+                        className="ml-1 inline-flex align-middle text-faint hover:text-primary"
                       >
                         <ArrowSquareOut size={12} />
                       </a>
                     )}
                   </p>
-                  <p className="text-[13px] text-muted">{c.note}</p>
+                  <p className="text-[13px] text-muted-foreground">{c.note}</p>
                 </li>
               ))}
             </ul>

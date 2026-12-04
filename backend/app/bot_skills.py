@@ -66,5 +66,6 @@ def apply(stage: Stage, project: Project | None) -> Stage:
             + [f'<skill name="{s["name"]}">\n{s["body"]}\n</skill>' for s in own])
     # A separate combined prompt file per set of choices, so projects never share one by mistake.
     tag = hashlib.sha1(json.dumps([off, own]).encode("utf-8")).hexdigest()[:10]
+    extra = "\n\n".join(part for part in (stage.extra_prompt, extra) if part)  # a custom bot's own prompt stays
     return replace(stage, prompt_files=[f for f in stage.prompt_files if f not in drop], extra_prompt=extra,
                    variant="-".join(part for part in (stage.variant, tag) if part))

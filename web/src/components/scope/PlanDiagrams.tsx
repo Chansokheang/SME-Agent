@@ -17,10 +17,10 @@ const C = {
   line: "var(--color-line)",
   lineStrong: "var(--color-line-strong)",
   ink: "var(--color-ink)",
-  muted: "var(--color-muted)",
+  muted: "var(--color-muted-foreground)",
   faint: "var(--color-faint)",
-  accent: "var(--color-accent)",
-  accentSoft: "var(--color-accent-soft)",
+  accent: "var(--color-primary)",
+  accentSoft: "var(--color-accent)",
 };
 const R = 8;
 
@@ -54,7 +54,7 @@ function Markers({ id }: { id: string }) {
       {[
         ["arrow", C.faint],
         ["arrow-ink", C.ink],
-        ["arrow-accent", C.accent],
+        ["arrow-primary", C.accent],
       ].map(([name, fill]) => (
         <marker key={name} id={`${id}-${name}`} markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
           <polygon points="0 0, 8 3, 0 6" fill={fill} />
@@ -180,7 +180,7 @@ export function FlowSwimlane({ flow }: { flow: ScopeFlow }) {
           <rect x={0} y={i * SW.laneH} width={width} height={SW.laneH} fill={i % 2 ? C.paper : C.lane} />
           {i > 0 && <line x1={0} x2={width} y1={i * SW.laneH} y2={i * SW.laneH} stroke={C.line} strokeWidth={1} />}
           <Text x={12} y={i * SW.laneH} w={SW.label - 20} h={SW.laneH}>
-            <span className="text-[10px] font-semibold uppercase leading-snug tracking-[0.12em] text-muted">
+            <span className="text-[10px] font-semibold uppercase leading-snug tracking-[0.12em] text-muted-foreground">
               {lane}
             </span>
           </Text>
@@ -247,7 +247,7 @@ export function FlowSwimlane({ flow }: { flow: ScopeFlow }) {
               <span className="text-[12px] font-semibold leading-4 text-ink" style={clamp(step.page ? 2 : 3)}>
                 {step.action || step.actor}
               </span>
-              {step.page && <span className="mt-1 truncate text-[10.5px] leading-4 text-muted">{step.page}</span>}
+              {step.page && <span className="mt-1 truncate text-[10.5px] leading-4 text-muted-foreground">{step.page}</span>}
             </Text>
           </g>
         );
@@ -478,7 +478,7 @@ export function LifecycleDiagram({ cycle }: { cycle: ScopeLifecycle }) {
             {c.trigger && (
               <Text x={label.x} y={label.y} w={label.w} h={LC.labelH} title={c.trigger}>
                 <span
-                  className={`text-[10.5px] leading-[13px] text-muted ${label.align === "right" ? "text-right" : ""}`}
+                  className={`text-[10.5px] leading-[13px] text-muted-foreground ${label.align === "right" ? "text-right" : ""}`}
                   style={clamp(2)}
                 >
                   {c.trigger}
@@ -495,7 +495,7 @@ export function LifecycleDiagram({ cycle }: { cycle: ScopeLifecycle }) {
           <Text x={x(p) + 10} y={y(p) + 4} w={LC.box - 20} h={LC.boxH - 8} title={p.meaning || p.name}>
             <span className="truncate text-center text-[12px] font-semibold leading-4 text-ink">{p.name}</span>
             {p.meaning && (
-              <span className="mt-0.5 text-center text-[10.5px] leading-[13px] text-muted" style={clamp(2)}>
+              <span className="mt-0.5 text-center text-[10.5px] leading-[13px] text-muted-foreground" style={clamp(2)}>
                 {p.meaning}
               </span>
             )}

@@ -100,7 +100,7 @@ export default function DataModelPanel({
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
         <div className="flex items-center gap-2.5">
           <h2 className="font-display text-lg font-bold tracking-tight">{simple ? "Your content" : "Data model"}</h2>
-          {running && <span className="text-xs text-accent-ink">Gagesite is working...</span>}
+          {running && <span className="text-xs text-accent-foreground">Gagesite is working...</span>}
         </div>
         {!simple && (
           <div className="flex overflow-x-auto rounded-xl bg-surface-2 p-1" role="tablist">
@@ -111,14 +111,14 @@ export default function DataModelPanel({
                 aria-selected={tab === t.key}
                 onClick={() => setTab(t.key)}
                 className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
+                  tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
                 }`}
               >
                 {t.label}
                 {t.badge ? (
                   <span
                     className={`rounded-full px-1.5 text-[10px] ${
-                      t.key === "data" ? "bg-amber-100 text-amber-800" : "bg-accent-soft text-accent-ink"
+                      t.key === "data" ? "bg-amber-100 text-amber-800" : "bg-accent text-accent-foreground"
                     }`}
                   >
                     {t.badge}
@@ -192,7 +192,7 @@ export default function DataModelPanel({
           <>
             {canEdit && changes.length === 0 && (
               <p className="mb-4 flex items-center gap-1.5 text-xs text-faint">
-                <PencilSimple size={13} className="text-accent" />
+                <PencilSimple size={13} className="text-primary" />
                 Hover a field (on a phone, use the buttons under it) to rename it, remove it or make it optional, or add a new
                 one. Changes are applied together.
               </p>
@@ -210,7 +210,7 @@ export default function DataModelPanel({
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
             </div>
           ) : (
-            <p className="text-sm text-muted">Gagesite writes a plain-language summary once the design is ready.</p>
+            <p className="text-sm text-muted-foreground">Gagesite writes a plain-language summary once the design is ready.</p>
           )
         ) : (
           <CodeView prisma={artifact.prisma} />
@@ -224,20 +224,20 @@ export default function DataModelPanel({
         >
           {connection ? (
             <>
-              <CheckCircle size={18} weight="fill" className="shrink-0 text-accent" />
-              <span className="min-w-0 flex-1 truncate text-muted">
+              <CheckCircle size={18} weight="fill" className="shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
                 Data will live in your <span className="font-medium capitalize text-ink">{connection.provider}</span> database
               </span>
             </>
           ) : (
             <>
-              <Database size={18} weight="duotone" className="shrink-0 text-accent" />
-              <span className="min-w-0 flex-1 text-muted">
+              <Database size={18} weight="duotone" className="shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 text-muted-foreground">
                 <span className="font-semibold text-ink">Next:</span> choose where your website&apos;s data will live
               </span>
             </>
           )}
-          <ArrowRight size={16} className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" />
+          <ArrowRight size={16} className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-primary" />
         </button>
       )}
 
@@ -251,7 +251,7 @@ export default function DataModelPanel({
               <button
                 onClick={() => setChanges([])}
                 disabled={applying}
-                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-ink"
+                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
               >
                 Discard
               </button>
@@ -263,7 +263,7 @@ export default function DataModelPanel({
                   setApplying(false);
                 }}
                 disabled={applying || running || !onAsk}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
               >
                 Apply {changes.length === 1 ? "change" : `${changes.length} changes`}
                 <ArrowUp size={12} weight="bold" />
@@ -272,8 +272,8 @@ export default function DataModelPanel({
           </div>
           <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto">
             {changes.map((c) => (
-              <li key={changeKey(c)} className="flex items-start gap-2 text-xs leading-relaxed text-muted">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" />
+              <li key={changeKey(c)} className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
                 <span className="min-w-0 flex-1">{describeChange(c, schema)}</span>
                 <button
                   onClick={() => setChanges((all) => all.filter((x) => changeKey(x) !== changeKey(c)))}
@@ -343,7 +343,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
   const leftOut = schema.left_out ?? [];
   return (
     <div className="space-y-8 pt-1 text-sm">
-      <div className="rounded-2xl bg-accent-soft px-4 py-3 leading-relaxed text-accent-ink">
+      <div className="rounded-2xl bg-accent px-4 py-3 leading-relaxed text-accent-foreground">
         <span className="font-semibold">No database: a simple site.</span> Your content is part of the website, forms arrive by
         email, and there is no admin page. To add a database later, reopen this step and start over.
       </div>
@@ -355,7 +355,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
             {files.map((f) => (
               <li key={f.file} className="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
                 <span className="font-medium">{contentName(f.file)}</span>
-                <span className="leading-relaxed text-muted">{f.holds}</span>
+                <span className="leading-relaxed text-muted-foreground">{f.holds}</span>
               </li>
             ))}
           </ul>
@@ -370,9 +370,9 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
               <li key={f.form} className="py-2.5">
                 <p className="font-medium">
                   {f.form}
-                  {f.to && <span className="font-normal text-muted">, sent to {f.to}</span>}
+                  {f.to && <span className="font-normal text-muted-foreground">, sent to {f.to}</span>}
                 </p>
-                {f.note && <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{f.note}</p>}
+                {f.note && <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{f.note}</p>}
               </li>
             ))}
           </ul>
@@ -384,7 +384,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
           <h3 className="mb-2.5 font-display text-[15px] font-bold tracking-tight">Not included from your plan</h3>
           <ul className="divide-y divide-line border-y border-line">
             {leftOut.map((item) => (
-              <li key={item} className="py-2.5 leading-relaxed text-muted">
+              <li key={item} className="py-2.5 leading-relaxed text-muted-foreground">
                 {item}
               </li>
             ))}
@@ -392,7 +392,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
         </section>
       )}
 
-      {!files.length && <p className="text-muted">Gagesite is working out what your website carries.</p>}
+      {!files.length && <p className="text-muted-foreground">Gagesite is working out what your website carries.</p>}
     </div>
   );
 }
@@ -409,18 +409,18 @@ function EmptyModel({ running }: { running: boolean }) {
 
 function CodeView({ prisma }: { prisma: string | null }) {
   const [copied, setCopied] = useState(false);
-  if (!prisma) return <p className="text-sm text-muted">The code version appears once the design has tables.</p>;
+  if (!prisma) return <p className="text-sm text-muted-foreground">The code version appears once the design has tables.</p>;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted">The same design as a Prisma schema. The build step uses this file.</p>
+        <p className="text-sm text-muted-foreground">The same design as a Prisma schema. The build step uses this file.</p>
         <button
           onClick={() => {
             navigator.clipboard.writeText(prisma);
             setCopied(true);
             setTimeout(() => setCopied(false), 1500);
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium transition hover:border-accent hover:text-accent-ink"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium transition hover:border-primary hover:text-accent-foreground"
         >
           {copied ? <Check size={14} weight="bold" /> : <Copy size={14} />}
           {copied ? "Copied" : "Copy"}

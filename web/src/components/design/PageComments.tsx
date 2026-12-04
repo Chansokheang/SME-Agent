@@ -61,7 +61,7 @@ export function TargetChips({
               onClick={() => onChange(t)}
               title={t.label}
               className={`flex min-w-0 max-w-[13rem] items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
-                active ? "bg-accent text-white" : "bg-surface-2 text-muted hover:bg-accent-soft hover:text-accent-ink"
+                active ? "bg-primary text-white" : "bg-surface-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
               }`}
             >
               <span className="shrink-0 font-semibold">{t.kind}</span>
@@ -142,12 +142,12 @@ export function CommentPopover({
           }}
           rows={3}
           placeholder="What should change here? e.g. make this photo bigger"
-          className="w-full resize-none rounded-xl border border-line-strong px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft"
+          className="w-full resize-none rounded-xl border border-line-strong px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
         />
         <div className="mt-2 flex justify-end">
           <button
             disabled={!text.trim()}
-            className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:bg-line-strong"
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:bg-line-strong"
           >
             Add comment
           </button>
@@ -182,7 +182,7 @@ export function CommentTray({
           <ul className="max-h-36 space-y-1.5 overflow-y-auto">
             {comments.map((c) => (
               <li key={c.n} className="flex items-start gap-2.5 text-sm">
-                <span className="grid size-5 shrink-0 place-items-center rounded-full rounded-bl-sm bg-accent text-[10px] font-bold text-white">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full rounded-bl-sm bg-primary text-[10px] font-bold text-white">
                   {c.n}
                 </span>
                 <span className="min-w-0 flex-1">
@@ -204,14 +204,14 @@ export function CommentTray({
             ))}
           </ul>
           <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-line pt-2.5">
-            <p className="flex items-center gap-1.5 text-xs text-muted">
-              <ChatCenteredText size={14} className="text-accent" />
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <ChatCenteredText size={14} className="text-primary" />
               {running ? "Gagesite is working. Send when it finishes." : "Gagesite changes only these sections."}
             </p>
             <button
               onClick={onSend}
               disabled={running}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
             >
               Send {comments.length} change{comments.length === 1 ? "" : "s"}
               <ArrowUp size={14} weight="bold" />

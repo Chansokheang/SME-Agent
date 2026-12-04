@@ -43,8 +43,8 @@ export function Toggle({
       disabled={disabled}
       whileTap={disabled ? undefined : { scale: 0.92 }}
       transition={QUICK}
-      className="relative shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40"
-      style={{ width: w, height: h, background: on ? (color ?? "var(--color-accent)") : "var(--color-line-strong)" }}
+      className="relative shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+      style={{ width: w, height: h, background: on ? (color ?? "var(--color-primary)") : "var(--color-line-strong)" }}
     >
       <motion.span
         className="absolute top-0.5 left-0.5 rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25)]"
@@ -119,7 +119,7 @@ export function SlidingTabs<T extends string>({
           role="tab"
           aria-selected={value === id}
           onClick={() => onChange(id)}
-          className={`relative h-7 rounded px-2.5 text-[13px] font-medium transition-colors duration-150 ${value === id ? "text-ink" : "text-muted hover:text-ink"}`}
+          className={`relative h-7 rounded px-2.5 text-[13px] font-medium transition-colors duration-150 ${value === id ? "text-ink" : "text-muted-foreground hover:text-ink"}`}
         >
           {value === id && (
             <motion.span layoutId={`tab-${group}`} transition={SPRING} className="absolute inset-0 rounded bg-surface shadow-sm" />

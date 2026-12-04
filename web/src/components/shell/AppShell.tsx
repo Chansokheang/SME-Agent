@@ -1,139 +1,188 @@
 "use client";
 
-import { Folders, GearSix, House, Key, List, Sparkle, X, type Icon } from "@phosphor-icons/react";
+import { ChatsCircle, DotsThreeOutline, Folders, GearSix, House, Key, Sparkle, Stack, type Icon } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import BrandMark from "@/components/BrandMark";
-import Logo from "@/components/Logo";
-import { api, type LeadChatSummary } from "@/lib/api";
+import { QUICK, SPRING } from "@/components/ui/motion";
+import { ChatRows, useLeadChats } from "./ChatList";
 
-/** The lead chats, shared by every page of the console so the sidebar doesn't flicker. */
-let chatsCache: LeadChatSummary[] | null = null;
-/** Sent when a lead chat changed (a message went out), so the sidebar reloads at once. */
-export const CHATS_EVENT = "gagesite:chats-changed";
+export { CHATS_EVENT, ChatAvatar } from "./ChatList";
 
-const chatTime = (iso: string) => {
-  const at = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
-  const today = new Date().toDateString() === at.toDateString();
-  return today
-    ? at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-};
-
-/** The last line of a chat, as a messenger shows it: who said it, then what. */
-function preview(chat: LeadChatSummary): string {
-  const last = chat.last;
-  if (!last) return "Say hello to the lead";
-  if (last.role === "user") return `You: ${last.text}`;
-  if (last.kind === "to_bot") return `@${last.bot_name ?? "a bot"} ${last.text}`;
-  if (last.kind === "from_bot") return `${last.bot_name ?? "A bot"}: ${last.text}`;
-  if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return `@Human ${last.text}`;
-  return `Lead: ${last.text}`;
-}
-
-/** The spectrum the ring turns through while a project's lead or bots are working. */
-const WORKING_RING =
-  "conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #2266d4, #7c5cf0, #ec4899, #ef4444)";
+/** What the phone's floating menu keeps behind "More". */
+const MORE: { href: string; label: string; icon: Icon }[] = [
+  { href: "/templates", label: "Templates", icon: Stack },
+  { href: "/keys", label: "Keys", icon: Key },
+  { href: "/settings", label: "Settings", icon: GearSix },
+  { href: "/", label: "Gagesite home", icon: House },
+];
 
 /**
- * A chat's avatar: the Gagesite mark. While the project is working a gradient ring turns around
- * it; when it needs the owner an amber dot sits on it; otherwise it rests, plain.
+ * The console's frame. On a computer: a fixed sidebar (sections, lead chats, account) and the page
+ * beside it. On a phone, as in a messenger: the chats are the home screen, a floating menu sits at
+ * the bottom centre of the screen, and a chat opens full screen with its own header and a way back.
  */
-export function ChatAvatar({ busy, needsYou }: { busy: boolean; needsYou: boolean }) {
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const inChat = pathname.startsWith("/chats/");
+  // The chat screens draw their own phone header (a big "Chats" title, or the chat's name and a way back).
+  const ownHeader = pathname === "/chats" || inChat;
+
   return (
-    <span
-      className="relative grid size-9 shrink-0 place-items-center rounded-full"
-      title={needsYou ? "Needs you" : busy ? "Working" : undefined}
-    >
-      {busy ? (
-        <span
-          className="absolute inset-0 animate-[orbit_2.4s_linear_infinite] rounded-full motion-reduce:animate-none"
-          style={{ background: WORKING_RING }}
-          aria-hidden
-        />
-      ) : (
-        <span className="absolute inset-0 rounded-full bg-line" aria-hidden />
-      )}
-      <span className="absolute inset-[2px] rounded-full bg-surface" aria-hidden />
-      <span className={`relative transition-opacity ${busy || needsYou ? "" : "opacity-60 grayscale-[35%]"}`}>
-        <Logo size={20} />
-      </span>
-      {needsYou && (
-        <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-amber-500" />
-      )}
-      <span className="sr-only">{needsYou ? "Needs you" : busy ? "Working" : ""}</span>
-    </span>
+    // shadcn's "inset" layout: the sidebar sits on a near-white ground and the page is a white
+    // panel beside it, with a hairline border and soft corners.
+    <div className="flex min-h-[100dvh] bg-canvas lg:bg-sidebar">
+      <aside className="sticky top-0 hidden h-[100dvh] w-[272px] shrink-0 bg-sidebar lg:block">
+        <SidebarBody />
+      </aside>
+
+      <div
+        className={`flex min-w-0 flex-1 flex-col overflow-x-clip bg-canvas lg:my-2 lg:mr-2 lg:min-h-[calc(100dvh-1rem)] lg:overflow-clip lg:rounded-xl lg:border lg:border-line lg:shadow-xs ${
+          inChat ? "" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0"
+        }`}
+      >
+        {!ownHeader && (
+          <div className="flex h-12 items-center border-b border-line bg-surface px-4 lg:hidden">
+            <BrandMark />
+          </div>
+        )}
+        {children}
+      </div>
+
+      {!inChat && <FloatingMenu pathname={pathname} />}
+    </div>
   );
 }
 
 /**
- * The console's frame: a fixed sidebar (sections, recent projects, account) and the page beside
- * it. On a phone the sidebar becomes a drawer behind a menu button.
+ * The phone's menu: a pill floating at the bottom centre, Chats first. The chosen item's highlight
+ * slides between items; "More" opens a small card above the pill with the rest.
  */
-export default function AppShell({ children }: { children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const pathname = usePathname();
+function FloatingMenu({ pathname }: { pathname: string }) {
+  const chats = useLeadChats();
+  const waiting = chats?.filter((c) => c.needs_you).length ?? 0;
+  const [more, setMore] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const inMore = MORE.some((m) => m.href === pathname);
 
-  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => setMore(false), [pathname]);
+  useEffect(() => {
+    if (!more) return;
+    const close = (e: PointerEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setMore(false);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [more]);
+
+  const items: { href?: string; label: string; icon: Icon; active: boolean; badge?: number }[] = [
+    { href: "/chats", label: "Chats", icon: ChatsCircle, active: pathname === "/chats", badge: waiting },
+    { href: "/projects", label: "Projects", icon: Folders, active: pathname === "/projects" },
+    { href: "/bots", label: "Bots", icon: Sparkle, active: pathname === "/bots" },
+    { label: "More", icon: DotsThreeOutline, active: inMore || more },
+  ];
 
   return (
-    <div className="flex min-h-[100dvh] bg-canvas">
-      <aside className="sticky top-0 hidden h-[100dvh] w-[232px] shrink-0 border-r border-line bg-surface lg:block">
-        <SidebarBody />
-      </aside>
+    <div
+      ref={box}
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col items-center pb-[calc(0.875rem+env(safe-area-inset-bottom))] lg:hidden"
+    >
+      <AnimatePresence>
+        {more && (
+          <motion.nav
+            aria-label="More"
+            initial={{ opacity: 0, y: 12, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={SPRING}
+            style={{ originY: 1 }}
+            className="pointer-events-auto mb-2.5 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface/95 p-1.5 shadow-[0_18px_40px_-16px_rgba(15,23,42,0.35)] backdrop-blur-xl"
+          >
+            {MORE.map((m, i) => {
+              const active = pathname === m.href;
+              return (
+                <motion.div key={m.href} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ...QUICK, delay: 0.03 * i }}>
+                  <Link
+                    href={m.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] ${
+                      active ? "bg-surface-2 text-ink" : "text-[#404040] hover:bg-surface-2"
+                    }`}
+                  >
+                    <m.icon size={19} weight={active ? "fill" : "regular"} />
+                    {m.label}
+                  </Link>
+                </motion.div>
+              );
+            })}
+          </motion.nav>
+        )}
+      </AnimatePresence>
 
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button type="button" className="absolute inset-0 bg-ink/30" onClick={() => setOpen(false)} aria-label="Close menu" />
-          <aside className="relative h-full w-[260px] border-r border-line bg-surface" style={{ animation: "fade-in 160ms ease-out" }}>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="absolute right-3 top-3.5 grid size-8 place-items-center rounded-md text-muted hover:bg-surface-2"
-              aria-label="Close menu"
-            >
-              <X size={16} />
-            </button>
-            <SidebarBody />
-          </aside>
-        </div>
-      )}
-
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
-        <div className="flex h-12 items-center gap-2 border-b border-line bg-surface px-3 lg:hidden">
-          <button type="button" onClick={() => setOpen(true)} className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface-2" aria-label="Open menu">
-            <List size={18} />
-          </button>
-          <BrandMark />
-        </div>
-        {children}
-      </div>
+      <motion.nav
+        aria-label="Sections"
+        initial={{ y: 24, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={SPRING}
+        className="pointer-events-auto rounded-full border border-line/80 bg-surface/85 p-1.5 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.35),0_2px_6px_-2px_rgba(15,23,42,0.12)] backdrop-blur-xl"
+      >
+        <ul className="flex items-center gap-1">
+          {items.map((t) => {
+            const body = (
+              <>
+                {t.active && <motion.span layoutId="menu-pill" transition={QUICK} className="absolute inset-0 rounded-full bg-ink" />}
+                <span className="relative">
+                  <t.icon size={21} weight={t.active ? "fill" : "regular"} />
+                  {t.badge ? (
+                    <span className="absolute -top-1.5 -right-2 grid h-4 min-w-4 place-items-center rounded-full border-2 border-surface bg-amber-500 px-0.5 text-[9px] font-bold leading-none text-white">
+                      {t.badge}
+                    </span>
+                  ) : null}
+                </span>
+                {t.active && (
+                  <motion.span
+                    initial={{ opacity: 0, width: 0 }}
+                    animate={{ opacity: 1, width: "auto" }}
+                    transition={QUICK}
+                    className="relative overflow-hidden whitespace-nowrap text-[13px] font-semibold"
+                  >
+                    {t.label}
+                  </motion.span>
+                )}
+              </>
+            );
+            const cls = `relative flex h-11 items-center justify-center gap-1.5 rounded-full transition-[color,transform] duration-150 active:scale-90 ${
+              t.active ? "px-4 text-white" : "w-11 text-muted-foreground hover:text-ink"
+            }`;
+            return (
+              <li key={t.label}>
+                {t.href ? (
+                  <Link href={t.href} aria-current={t.active ? "page" : undefined} aria-label={t.label} className={cls}>
+                    {body}
+                  </Link>
+                ) : (
+                  <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} aria-label={t.label} className={cls}>
+                    {body}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </motion.nav>
     </div>
   );
 }
 
 function SidebarBody() {
   const pathname = usePathname();
-  const [chats, setChats] = useState<LeadChatSummary[] | null>(chatsCache);
-
-  useEffect(() => {
-    const load = () =>
-      api
-        .leadChats()
-        .then((list) => {
-          chatsCache = list;
-          setChats(list);
-        })
-        .catch(() => undefined);
-    load();
-    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), 8000);
-    window.addEventListener(CHATS_EVENT, load);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener(CHATS_EVENT, load);
-    };
-  }, []);
+  const chats = useLeadChats();
   const waiting = chats?.filter((c) => c.needs_you).length ?? 0;
 
   const inProject = pathname.startsWith("/projects/");
@@ -146,11 +195,12 @@ function SidebarBody() {
       <nav className="space-y-0.5 px-2" aria-label="Console">
         <NavLink href="/projects" icon={Folders} label="Projects" active={pathname === "/projects" || inProject} />
         <NavLink href="/bots" icon={Sparkle} label="Bots" active={pathname === "/bots"} />
+        <NavLink href="/templates" icon={Stack} label="Templates" active={pathname === "/templates"} />
         <NavLink href="/keys" icon={Key} label="Keys" active={pathname === "/keys"} />
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2">
-        <p className="flex items-center justify-between px-2.5 pb-1.5 text-[11px] font-medium text-faint">
+        <p className="flex items-center justify-between px-2.5 pb-1.5 text-[12px] font-medium text-faint">
           Lead chats
           {waiting > 0 && (
             <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">
@@ -167,37 +217,7 @@ function SidebarBody() {
         ) : chats.length === 0 ? (
           <p className="px-2.5 text-xs text-faint">No projects yet</p>
         ) : (
-          <ul className="space-y-0.5">
-            {chats.map((c) => {
-              const active = pathname === `/chats/${c.id}`;
-              return (
-                <li key={c.id}>
-                  <Link
-                    href={`/chats/${c.id}`}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors ${
-                      active ? "bg-accent-soft" : "hover:bg-surface-2"
-                    }`}
-                  >
-                    <ChatAvatar busy={c.busy} needsYou={c.needs_you} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline gap-2">
-                        <span className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-semibold text-ink" : "font-medium text-ink"}`}>
-                          {c.name}
-                        </span>
-                        <span className="shrink-0 text-[10px] tabular-nums text-faint">
-                          {chatTime(c.last?.at ?? c.created_at)}
-                        </span>
-                      </span>
-                      <span className={`block truncate text-xs ${c.needs_you ? "font-medium text-amber-700" : "text-muted"}`}>
-                        {preview(c)}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <ChatRows chats={chats} activeId={pathname.startsWith("/chats/") ? pathname.slice(7) : undefined} variant="sidebar" />
         )}
       </div>
 
@@ -214,11 +234,11 @@ function NavLink({ href, icon: IconMark, label, active }: { href: string; icon: 
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition ${
-        active ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-surface-2 hover:text-ink"
+      className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[14.5px] font-medium transition ${
+        active ? "bg-[#f0f0f0] text-ink" : "text-[#525252] hover:bg-[#f0f0f0] hover:text-ink"
       }`}
     >
-      <IconMark size={17} weight="duotone" className={active ? "text-accent" : ""} />
+      <IconMark size={18} weight={active ? "fill" : "regular"} />
       {label}
     </Link>
   );
@@ -230,7 +250,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+        {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

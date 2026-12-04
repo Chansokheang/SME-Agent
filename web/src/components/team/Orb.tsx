@@ -2,6 +2,7 @@
 
 import { type Icon } from "@phosphor-icons/react";
 import { useId } from "react";
+import Logo from "@/components/Logo";
 import { type AgentState, STATE_LABEL } from "./agents";
 
 /**
@@ -12,12 +13,15 @@ import { type AgentState, STATE_LABEL } from "./agents";
 export function OrbFace({
   color,
   icon: IconMark,
+  badge,
   state,
   size = 96,
   selected = false,
 }: {
   color: string;
-  icon: Icon;
+  icon?: Icon;
+  /** In place of the job icon: another mark for the badge (the lead wears the Gagesite mark). */
+  badge?: React.ReactNode;
   state: AgentState;
   size?: number;
   selected?: boolean;
@@ -49,7 +53,10 @@ export function OrbFace({
           <circle cx="32" cy="33" r="24" />
           {Array.from({ length: bumps }, (_, i) => {
             const a = (i / bumps) * Math.PI * 2;
-            return <circle key={i} cx={32 + Math.cos(a) * 24} cy={33 + Math.sin(a) * 24} r="4.6" />;
+            // Rounded: the server and the browser disagree in the last digits of cos/sin,
+            // which React reports as a hydration mismatch.
+            const at = (n: number) => Math.round(n * 100) / 100;
+            return <circle key={i} cx={at(32 + Math.cos(a) * 24)} cy={at(33 + Math.sin(a) * 24)} r="4.6" />;
           })}
         </g>
         <circle cx="32" cy="33" r="27" fill={`url(#body-${id})`} />
@@ -89,7 +96,8 @@ export function OrbFace({
           <path d="M28.5 44 q3.5 3 7 0" fill="none" stroke="#0e1b2c" strokeWidth="2.2" strokeLinecap="round" />
         ) : null}
       </svg>
-      {/* the job badge */}
+      {/* the job badge (none when there's no mark to wear) */}
+      {(badge || IconMark) && (
       <span
         className="absolute grid place-items-center rounded-full bg-surface"
         style={{
@@ -101,8 +109,9 @@ export function OrbFace({
           boxShadow: "0 0 0 1.5px var(--color-surface), 0 1px 3px rgba(14,27,44,0.18)",
         }}
       >
-        <IconMark size={Math.max(9, size * 0.2)} weight="bold" />
+        {badge ?? (IconMark && <IconMark size={Math.max(9, size * 0.2)} weight="bold" />)}
       </span>
+      )}
     </span>
   );
 }
@@ -125,4 +134,33 @@ export function StateChip({ state, color }: { state: AgentState; color: string }
       {STATE_LABEL[state]}
     </span>
   );
+}
+
+/** The colours a project's lead can have: apart from the bots' own, so the lead never looks like one of them. */
+const LEAD_COLORS = ["#7c5cf0", "#4f46e5", "#0891b2", "#e11d48", "#d97706", "#c026d3", "#0d9488", "#6366f1"];
+
+export function leadColor(projectId: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < projectId.length; i++) h = Math.imul(h ^ projectId.charCodeAt(i), 16777619);
+  return LEAD_COLORS[(h >>> 0) % LEAD_COLORS.length];
+}
+
+/**
+ * A project's lead, drawn like its bots: a fluffy orb in the project's own colour (the same on
+ * the canvas, in the lead chat and in the sidebar), wearing the Gagesite mark as its badge.
+ */
+export function LeadOrb({
+  projectId,
+  state = "idle",
+  size = 40,
+  mark = true,
+}: {
+  projectId: string;
+  /** Wear the Gagesite mark as the badge. Off where the orb stands for the project (lead chats list, Projects). */
+  mark?: boolean;
+  /** working: thinking or running bots; your_turn: needs the owner; idle otherwise. */
+  state?: AgentState;
+  size?: number;
+}) {
+  return <OrbFace color={leadColor(projectId)} state={state} size={size} badge={mark ? <Logo size={Math.max(9, size * 0.24)} /> : undefined} />;
 }

@@ -1,17 +1,17 @@
 "use client";
 
-import { ArrowCounterClockwise, BookmarkSimple, Check, CircleNotch, Lock, MagicWand, Plus, SealCheck, Lightning, X, LinkBreak } from "@phosphor-icons/react";
+import RepoConnect from "@/components/bots/RepoConnect";
+import { ArrowCounterClockwise, BookmarkSimple, Check, CircleNotch, Lock, MagicWand, Plus, SealCheck, Lightning, X, LinkBreak, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
-import { RowMenu } from "@/components/ui/table";
+import { RowMenu } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts } from "@/lib/api";
 import BotConnectors from "./BotConnectors";
+import LookPicker from "./LookPicker";
 import McpServers from "./McpServers";
 import Skills from "./Skills";
 import {
-  AGENT_COLORS,
-  AGENT_ICONS,
   type AgentView,
   type Approval,
   BUILT_IN,
@@ -49,6 +49,7 @@ export default function BotSettings({
   onDisconnect,
   onEdit,
   setKeys = null,
+  onKeysChanged,
   projectName = "",
 }: {
   projectId: string;
@@ -67,10 +68,13 @@ export default function BotSettings({
   onEdit?: (change: Partial<CustomAgent>) => void;
   /** The project's keys that have a value, to tell whether each MCP server is ready. */
   setKeys?: Set<string> | null;
+  /** A token was set from these settings: read the project's keys again. */
+  onKeysChanged?: () => void;
 }) {
   const { look, stage } = agent;
   const key = stage.key;
-  const model = prefs.models[key] ?? "opus";
+  // A bot you made runs on Sonnet unless you pick another model (backend custom_bots.stage).
+  const model = prefs.models[key] ?? (agent.custom ? "sonnet" : "opus");
   const turns = prefs.turns[key] ?? look.turns;
   const notes = prefs.notes[key] ?? "";
   const toolPrefs = prefs.tools[key] ?? {};
@@ -91,51 +95,39 @@ export default function BotSettings({
     <div>
       {agent.custom && onEdit && (
         <Section title="Bot" description="Its name, what it does, and how it looks on the team.">
-          <div className="space-y-2">
-            <input
-              value={agent.custom.name}
-              onChange={(e) => onEdit({ name: e.target.value })}
-              aria-label="Name"
-              className="w-full rounded-lg border border-line px-3 py-2 text-sm font-semibold outline-none focus:ring-2"
-              style={{ ["--tw-ring-color" as string]: look.color }}
-            />
-            <input
-              value={agent.custom.does}
-              onChange={(e) => onEdit({ does: e.target.value })}
-              aria-label="What it does"
-              placeholder="What it does"
-              className="w-full rounded-lg border border-line px-3 py-2 text-sm outline-none focus:ring-2"
-              style={{ ["--tw-ring-color" as string]: look.color }}
-            />
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex gap-1.5">
-                {AGENT_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => onEdit({ color: c })}
-                    aria-label={`Colour ${c}`}
-                    className="size-5 rounded-full"
-                    style={{ background: c, boxShadow: agent.custom?.color === c ? `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${c}` : undefined }}
-                  />
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {Object.entries(AGENT_ICONS).map(([id, Mark]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onEdit({ icon: id })}
-                    aria-label={`Icon ${id}`}
-                    aria-pressed={agent.custom?.icon === id}
-                    className="grid size-7 place-items-center rounded-md border transition"
-                    style={agent.custom?.icon === id ? { borderColor: look.color, color: look.color, background: look.soft } : { borderColor: "var(--color-line)", color: "var(--color-muted)" }}
-                  >
-                    <Mark size={14} weight="bold" />
-                  </button>
-                ))}
-              </div>
+          <div className="flex items-center gap-3.5">
+            <span
+              className="grid size-[60px] shrink-0 place-items-center rounded-2xl transition-colors duration-200"
+              style={{ background: look.soft, color: look.color }}
+              aria-hidden
+            >
+              <look.icon size={26} weight="fill" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              <input
+                value={agent.custom.name}
+                onChange={(e) => onEdit({ name: e.target.value })}
+                aria-label="Name"
+                className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm font-semibold outline-none transition-shadow focus:ring-2"
+                style={{ ["--tw-ring-color" as string]: `${look.color}40` }}
+              />
+              <input
+                value={agent.custom.does}
+                onChange={(e) => onEdit({ does: e.target.value })}
+                aria-label="What it does"
+                placeholder="What it does"
+                className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm outline-none transition-shadow focus:ring-2"
+                style={{ ["--tw-ring-color" as string]: `${look.color}40` }}
+              />
             </div>
+          </div>
+          <div className="mt-5 border-t border-line pt-4">
+            <LookPicker
+              color={agent.custom.color}
+              icon={agent.custom.icon}
+              onColor={(color) => onEdit({ color })}
+              onIcon={(icon) => onEdit({ icon })}
+            />
           </div>
         </Section>
       )}
@@ -145,6 +137,38 @@ export default function BotSettings({
           <BotConnectors projectId={projectId} projectName={projectName} />
         </Section>
       )}
+
+      {agent.custom && (
+        <Section
+          title="GitHub repository"
+          description="A repository it works on, shared by this project's bots with the GitHub switch on. Connecting turns the switch on for this bot. Saving changes back always waits for your approval."
+          hint={(toolPrefs.github ?? false) ? "switch on" : "switch off"}
+        >
+          <RepoConnect
+            projectId={projectId}
+            compact
+            onChange={(info) => info.connected && !(toolPrefs.github ?? false) && set("tools", { ...toolPrefs, github: true })}
+          />
+        </Section>
+      )}
+
+      <Section
+        title="Services"
+        description={
+          key === "05-deploy"
+            ? "Other services it can reach over MCP. GitHub and Vercel aren't needed here: connect them under Connectors above."
+            : "Services it can reach while it works: pick a well-known one (Notion, Linear, Supabase, Stripe...), add your own by its MCP address or command, or paste a config. Set a service's token right here."
+        }
+        hint={`${(prefs.mcp[key] ?? []).filter((m) => m.enabled).length} on`}
+      >
+        <McpServers
+          value={prefs.mcp[key] ?? []}
+          setKeys={setKeys}
+          projectId={projectId}
+          onKeysChanged={onKeysChanged}
+          onChange={(servers) => update((p) => ({ ...p, mcp: { ...p.mcp, [key]: servers } }))}
+        />
+      </Section>
 
       <Section title="Extra instructions" description="Added to its own instructions on every run. A brief idea is enough: Enhance writes it out.">
         <textarea
@@ -164,16 +188,14 @@ export default function BotSettings({
             const on = tool.required ? true : (toolPrefs[tool.id] ?? tool.on);
             return (
               <li key={tool.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ background: look.soft, color: look.color }}>
-                  <tool.icon size={15} weight="bold" />
-                </span>
+                <Tile icon={tool.icon} on={on} color={look.color} soft={look.soft} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{tool.name}</span>
-                  <span className="block text-xs text-muted">{tool.does}</span>
+                  <span className="block text-xs text-muted-foreground">{tool.does}</span>
                 </span>
                 {tool.required && (
-                  <span className="text-[11px] text-faint" title="Part of this bot's job, so it stays on">
-                    Required
+                  <span className="inline-flex items-center gap-1 text-[11px] text-faint" title="Part of this bot's job, so it stays on">
+                    <Lock size={11} /> Required
                   </span>
                 )}
                 <Switch
@@ -189,6 +211,7 @@ export default function BotSettings({
         </ul>
       </Section>
 
+
       <Section
         title="Skills"
         description="Know-how it follows on every run. Turn a default off, use the defaults again, or add your own SKILL.md."
@@ -203,23 +226,17 @@ export default function BotSettings({
         />
       </Section>
 
-      <Section
-        title="MCP servers"
-        description={
-          key === "05-deploy"
-            ? "Other outside services it can reach over MCP. GitHub and Vercel aren't needed here: connect them under Connectors above."
-            : "Any outside service it can reach over MCP. Tokens stay in the project's keys, never here."
-        } hint={`${(prefs.mcp[key] ?? []).filter((m) => m.enabled).length} on`}>
-        <McpServers value={prefs.mcp[key] ?? []} setKeys={setKeys} onChange={(servers) => update((p) => ({ ...p, mcp: { ...p.mcp, [key]: servers } }))} />
-      </Section>
 
       <Section title="Helpers" description="Smaller bots that work under it on part of its job." hint={`${attached.length + builtIn.length} on this bot`}>
-        <ul className="space-y-1.5">
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
           {builtIn.map((m) => (
-            <li key={m.name} className="flex items-center gap-3 rounded-lg bg-surface-2 px-3 py-2">
-              <m.icon size={15} weight="bold" className="text-muted" />
-              <span className="flex-1 text-sm">{m.name}</span>
-              <span className="inline-flex items-center gap-1 text-[11px] text-faint">
+            <li key={m.name} className="flex items-center gap-3 px-3 py-2.5">
+              <Tile icon={m.icon} on color={look.color} soft={look.soft} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{m.name}</span>
+                <span className="block text-xs text-muted-foreground">Part of this bot</span>
+              </span>
+              <span className="inline-flex w-[5.5rem] items-center justify-center gap-1 text-[11px] text-faint">
                 <Lock size={11} /> Built in
               </span>
             </li>
@@ -227,23 +244,24 @@ export default function BotSettings({
           {fitting.map((h) => {
             const on = attached.includes(h.id);
             return (
-              <li
-                key={h.id}
-                className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors"
-                style={on ? { borderColor: `${look.color}66`, background: look.soft } : { borderColor: "var(--color-line)" }}
-              >
-                <h.icon size={15} weight="bold" style={{ color: on ? look.color : "var(--color-muted)" }} />
+              <li key={h.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
+                <Tile icon={h.icon} on={on} color={look.color} soft={look.soft} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{h.name}</span>
-                  <span className="block text-xs text-muted">{h.does}</span>
+                  <span className="block text-xs text-muted-foreground">{h.does}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => (on ? detach(h.id) : attach(h.id))}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition"
-                  style={on ? { color: look.color } : { color: "var(--color-muted)", border: "1px solid var(--color-line)" }}
+                  aria-pressed={on}
+                  title={on ? `Detach ${h.name}` : `Attach ${h.name}`}
+                  className={`inline-flex h-7 w-[5.5rem] shrink-0 items-center justify-center gap-1 rounded-md text-xs font-semibold transition-[background-color,color,border-color,transform] duration-150 active:scale-95 ${
+                    on ? "text-white" : "border border-line-strong bg-surface text-ink hover:bg-surface-2"
+                  }`}
+                  style={on ? { background: look.color } : undefined}
                 >
-                  {on ? <Check size={12} weight="bold" /> : <Plus size={12} weight="bold" />} {on ? "Attached" : "Attach"}
+                  {on ? <Check size={12} weight="bold" /> : <Plus size={12} weight="bold" />}
+                  {on ? "Attached" : "Attach"}
                 </button>
               </li>
             );
@@ -263,19 +281,20 @@ export default function BotSettings({
               type="button"
               onClick={() => set("models", m.id)}
               aria-pressed={model === m.id}
-              className="rounded-lg border px-3 py-2 text-left transition"
-              style={model === m.id ? { borderColor: look.color, background: look.soft, boxShadow: `0 0 0 3px ${look.color}1f` } : { borderColor: "var(--color-line)" }}
+              className="rounded-lg border px-3 py-2 text-left transition-[background-color,border-color,transform] duration-150 hover:bg-surface-2 active:scale-[0.98]"
+              style={model === m.id ? { borderColor: look.color, background: `${look.color}0d` } : { borderColor: "var(--color-line)" }}
             >
               <span className="block text-sm font-semibold" style={{ color: model === m.id ? look.color : "var(--color-ink)" }}>
                 {m.name}
               </span>
-              <span className="block text-[11px] text-muted">{m.note}</span>
+              <span className="block text-[11px] text-muted-foreground">{m.note}</span>
             </button>
           ))}
         </div>
       </Section>
 
-      <Section title="Turns per run" description="How many steps it may take before it stops and reports back." hint={`${turns} (usual ${look.turns})`}>
+      <Section title="Turns per run" description="How many steps it may take before it stops and reports back.">
+        <div className="flex items-center gap-4">
         <input
           type="range"
           min={5}
@@ -287,32 +306,46 @@ export default function BotSettings({
           style={{ accentColor: look.color }}
           aria-label="Turns per run"
         />
+          <span className="w-10 shrink-0 text-right text-sm font-semibold tabular-nums">{turns}</span>
+        </div>
+        <p className="mt-1 text-[11px] text-faint">Usually {look.turns}</p>
       </Section>
 
       <Section title="When its work is ready" description="Either way it reports to the Gagesite lead when it finishes.">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {APPROVAL.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              aria-pressed={approval === a.id}
-              onClick={() => set("approval", a.id)}
-              className="flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition"
-              style={approval === a.id ? { borderColor: look.color, background: look.soft, boxShadow: `0 0 0 3px ${look.color}1f` } : { borderColor: "var(--color-line)" }}
-            >
-              <a.icon size={16} weight={approval === a.id ? "fill" : "regular"} className="mt-0.5 shrink-0" style={{ color: approval === a.id ? look.color : "var(--color-muted)" }} />
-              <span>
-                <span className="block text-sm font-semibold">{a.name}</span>
-                <span className="block text-xs text-muted">{a.note}</span>
-              </span>
-            </button>
-          ))}
+        <div role="radiogroup" aria-label="When its work is ready" className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+          {APPROVAL.map((a) => {
+            const on = approval === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => set("approval", a.id)}
+                className="row-hover flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-200"
+                style={on ? { background: `${look.color}0d` } : undefined}
+              >
+                <Tile icon={a.icon} on={on} color={look.color} soft={look.soft} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{a.name}</span>
+                  <span className="block text-xs text-muted-foreground">{a.note}</span>
+                </span>
+                <span
+                  className="grid size-[18px] shrink-0 place-items-center rounded-full border-2 transition-colors duration-200"
+                  style={{ borderColor: on ? look.color : "var(--color-line-strong)" }}
+                  aria-hidden
+                >
+                  {on && <span className="anim-in size-2 rounded-full" style={{ background: look.color }} />}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </Section>
 
-      <Section title="Connections" description="Who hands it work, and who it hands work to. Draw or remove lines on the canvas, or remove them here." hint={agent.connected ? `step ${agent.wave}` : onTeam ? "not connected" : "not on the team"}>
+      <Section title="Wiring" description="Who hands it work, and who it hands work to. Draw or remove lines on the canvas, or remove them here." hint={agent.connected ? `step ${agent.wave}` : onTeam ? "not connected" : "not on the team"}>
         {!onTeam ? (
-          <p className="text-xs text-muted">Add it to the team from Add bot, then connect it on the canvas.</p>
+          <p className="text-xs text-muted-foreground">Add it to the team from Add bot, then connect it on the canvas.</p>
         ) : (
           <div className="space-y-2.5">
             <ConnRow label="Gets work from" keys={from.map((e) => e.from)} who={who} onCut={(k) => onDisconnect(k, key)} empty="Nobody yet: drag from the lead's dot, or another bot's, to this bot." />
@@ -422,7 +455,7 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
               onUse(before);
               setBefore(null);
             }}
-            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted hover:text-ink"
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-ink"
           >
             <ArrowCounterClockwise size={12} /> Back to my idea
           </button>
@@ -432,7 +465,7 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
       {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
       {draft && (
         <div className="mt-2 rounded-lg border p-3" style={{ borderColor: `${color}55`, background: `${color}0d` }}>
-          <p className="text-[11px] font-medium text-muted">Suggested instructions</p>
+          <p className="text-[11px] font-medium text-muted-foreground">Suggested instructions</p>
           <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed">{draft}</p>
           <div className="mt-2.5 flex gap-2">
             <button
@@ -447,10 +480,10 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
             >
               <Check size={12} weight="bold" /> Use these
             </button>
-            <button type="button" onClick={run} disabled={busy} className="h-7 rounded-md px-2 text-xs text-muted hover:text-ink">
+            <button type="button" onClick={run} disabled={busy} className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-ink">
               Try again
             </button>
-            <button type="button" onClick={() => setDraft(null)} className="h-7 rounded-md px-2 text-xs text-muted hover:text-ink">
+            <button type="button" onClick={() => setDraft(null)} className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-ink">
               Discard
             </button>
           </div>
@@ -514,7 +547,7 @@ export function BotAccount({ projectId, bot }: { projectId: string; bot: string 
           onChange={(e) => choose(e.target.value)}
           disabled={!claude || saving}
           aria-label="Account"
-          className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm outline-none focus:border-accent disabled:opacity-60"
+          className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm outline-none focus:border-primary disabled:opacity-60"
         >
           <option value="">Default ({claude ? fallback : "loading"})</option>
           <optgroup label="Claude">
@@ -538,17 +571,17 @@ export function BotAccount({ projectId, bot }: { projectId: string; bot: string 
             </optgroup>
           )}
         </select>
-        {saving && <CircleNotch size={14} className="animate-spin text-muted" />}
+        {saving && <CircleNotch size={14} className="animate-spin text-muted-foreground" />}
       </div>
       {chosen.startsWith("openai:") && (
-        <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+        <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
           Runs on OpenAI with Codex. Its earlier Claude conversation carries on as a recap, and the model choice below
           applies to Claude only.
         </p>
       )}
       <p className="mt-1.5 text-[11px] text-faint">
         Add or remove accounts in{" "}
-        <Link href="/settings" className="text-accent hover:underline">
+        <Link href="/settings" className="text-primary hover:underline">
           Settings
         </Link>
         .
@@ -561,7 +594,7 @@ export function BotAccount({ projectId, bot }: { projectId: string; bot: string 
 function ConnRow({ label, keys, who, onCut, empty }: { label: string; keys: string[]; who: (key: string) => { name: string; color: string }; onCut: (key: string) => void; empty: string }) {
   return (
     <div>
-      <p className="mb-1 text-xs font-medium text-muted">{label}</p>
+      <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
       {keys.length ? (
         <div className="flex flex-wrap gap-1.5">
           {keys.map((k) => {
@@ -569,7 +602,7 @@ function ConnRow({ label, keys, who, onCut, empty }: { label: string; keys: stri
             return (
               <span key={k} className="inline-flex h-7 items-center gap-1.5 rounded-md border pl-2 pr-1 text-xs font-medium" style={{ borderColor: `${w.color}55`, color: w.color, background: `${w.color}0f` }}>
                 {k === LEAD ? "Gagesite lead" : w.name}
-                <button type="button" onClick={() => onCut(k)} aria-label={`Disconnect ${w.name}`} className="grid size-5 place-items-center rounded text-muted hover:bg-surface hover:text-danger">
+                <button type="button" onClick={() => onCut(k)} aria-label={`Disconnect ${w.name}`} className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-surface hover:text-danger">
                   <X size={11} weight="bold" />
                 </button>
               </span>
@@ -587,13 +620,29 @@ function Switch({ on, color, label, onClick, disabled = false }: { on: boolean; 
   return <Toggle on={on} color={color} label={label} onClick={onClick} disabled={disabled} />;
 }
 
+/** A row's icon: tinted in the bot's colour when on, quiet when off. Every list here uses it. */
+function Tile({ icon: Mark, on, color, soft }: { icon: Icon; on: boolean; color: string; soft: string }) {
+  return (
+    <span
+      className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-200"
+      style={on ? { background: soft, color } : { background: "var(--color-surface-2)", color: "var(--color-muted-foreground)" }}
+    >
+      <Mark size={16} weight={on ? "bold" : "regular"} />
+    </span>
+  );
+}
+
 function Section({ title, description, hint, children }: { title: string; description?: string; hint?: string; children: React.ReactNode }) {
   return (
     <section className="grid gap-4 border-b border-line py-7 md:grid-cols-[260px_minmax(0,1fr)] md:gap-10">
       <div>
-        <h3 className="text-sm font-semibold text-ink">{title}</h3>
-        {description && <p className="mt-1 text-[13px] leading-relaxed text-muted">{description}</p>}
-        {hint && <p className="mt-2 font-mono text-xs text-faint">{hint}</p>}
+        <div className="flex min-h-6 flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-ink">{title}</h3>
+          {hint && (
+            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">{hint}</span>
+          )}
+        </div>
+        {description && <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       <div className="min-w-0">{children}</div>
     </section>

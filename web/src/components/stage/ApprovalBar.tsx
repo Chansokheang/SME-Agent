@@ -38,13 +38,13 @@ export default function ApprovalBar({
   const embedded = useSearchParams().get("embed") === "1";
   if (approved) {
     return (
-      <div className="flex items-center justify-between gap-3 border-t border-line bg-accent-soft px-6 py-4">
+      <div className="flex items-center justify-between gap-3 border-t border-line bg-accent px-6 py-4">
         <div className="flex items-center gap-2.5">
-          <SealCheck size={22} weight="fill" className="text-accent" />
+          <SealCheck size={22} weight="fill" className="text-primary" />
           <div>
-            <p className="text-sm font-semibold text-accent-ink">{approvedLabel}</p>
+            <p className="text-sm font-semibold text-accent-foreground">{approvedLabel}</p>
             {approvedAt && (
-              <p className="text-xs text-accent-ink/75">
+              <p className="text-xs text-accent-foreground/75">
                 {new Date(approvedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
               </p>
             )}
@@ -53,7 +53,7 @@ export default function ApprovalBar({
         <button
           onClick={onReopen}
           disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-surface px-3.5 py-2 text-sm font-medium text-accent-ink transition hover:bg-white active:scale-[0.98] disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-surface px-3.5 py-2 text-sm font-medium text-accent-foreground transition hover:bg-white active:scale-[0.98] disabled:opacity-40"
         >
           <ArrowCounterClockwise size={15} weight="bold" />
           Reopen
@@ -64,7 +64,7 @@ export default function ApprovalBar({
 
   return (
     <div className="flex items-center justify-between gap-4 border-t border-line bg-surface px-6 py-4">
-      <p className="text-sm text-muted">
+      <p className="text-sm text-muted-foreground">
         {embedded && ready ? (
           <>
             <span className="font-semibold text-ink">Ready.</span> It reported to the Gagesite lead, who asks for your approval.
@@ -85,7 +85,7 @@ export default function ApprovalBar({
       <button
         onClick={onApprove}
         disabled={busy || running || !ready}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-line-strong"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-line-strong"
       >
         <SealCheck size={16} weight="bold" />
         {approveLabel}

@@ -131,7 +131,7 @@ export default function BuildPanel({
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
         <div className="flex items-center gap-2.5">
           <h2 className="font-display text-lg font-bold tracking-tight">Your website</h2>
-          {running && <span className="text-xs text-accent-ink">building...</span>}
+          {running && <span className="text-xs text-accent-foreground">building...</span>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <nav className="flex rounded-xl bg-surface-2 p-1" aria-label="Website views">
@@ -140,13 +140,13 @@ export default function BuildPanel({
                 key={t.key}
                 onClick={() => setTab(t.key)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
+                  tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
                 }`}
               >
                 {t.icon && <t.icon size={13} weight="fill" />}
                 {t.label}
                 {t.badge && (
-                  <span className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-ink">{t.badge}</span>
+                  <span className="rounded-full bg-accent px-1.5 text-[10px] text-accent-foreground">{t.badge}</span>
                 )}
                 {t.key === "github" && github && <span className="size-1.5 rounded-full bg-emerald-500" />}
               </button>
@@ -157,7 +157,7 @@ export default function BuildPanel({
             <a
               href={api.downloadUrl(projectId)}
               title="Download the website's code and your plan as a zip file"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 py-2 text-xs font-semibold transition hover:border-accent hover:text-accent-ink active:scale-[0.98]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 py-2 text-xs font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
             >
               <DownloadSimple size={13} weight="bold" />
               Download code
@@ -284,7 +284,7 @@ function PreviewView({
             value={path}
             onChange={(e) => onPath(e.target.value)}
             aria-label="Page to show"
-            className="max-w-[16rem] rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium outline-none focus:border-accent"
+            className="max-w-[16rem] rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium outline-none focus:border-primary"
           >
             {!donePages.some((p) => p.preview === path) && <option value={path}>{path}</option>}
             {donePages.map((p) => (
@@ -311,7 +311,7 @@ function PreviewView({
               aria-label={d.label}
               aria-pressed={device.key === d.key}
               className={`grid size-8 place-items-center rounded-lg transition ${
-                device.key === d.key ? "bg-accent-soft text-accent-ink" : "text-muted hover:bg-surface-2"
+                device.key === d.key ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-surface-2"
               }`}
             >
               <d.icon size={16} />
@@ -323,7 +323,7 @@ function PreviewView({
               <button
                 onClick={onReload}
                 aria-label="Reload"
-                className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2"
+                className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2"
               >
                 <ArrowClockwise size={16} />
               </button>
@@ -332,14 +332,14 @@ function PreviewView({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Open in a new tab"
-                className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2"
+                className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2"
               >
                 <ArrowSquareOut size={16} />
               </a>
               <button
                 onClick={onStop}
                 aria-label="Stop the preview"
-                className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-2"
+                className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2"
               >
                 <Stop size={16} />
               </button>
@@ -350,7 +350,7 @@ function PreviewView({
             status !== "starting" && (
               <button
                 onClick={onStart}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90"
               >
                 <Play size={13} weight="fill" /> Start preview
               </button>
@@ -363,14 +363,14 @@ function PreviewView({
       {status === "running" && preview?.api_url && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-surface px-3 py-2 text-xs">
           <span className="font-semibold text-ink">API</span>
-          <a href={apiAddress(preview.api_url, "/", previewAccess)} target="_blank" rel="noopener noreferrer" className="font-mono text-muted hover:text-accent">
+          <a href={apiAddress(preview.api_url, "/", previewAccess)} target="_blank" rel="noopener noreferrer" className="font-mono text-muted-foreground hover:text-primary">
             {apiLabel(preview.api_url, previewAccess)}
           </a>
           <a
             href={apiAddress(preview.api_url, "/docs", previewAccess)}
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto inline-flex items-center gap-1 font-medium text-accent hover:underline"
+            className="ml-auto inline-flex items-center gap-1 font-medium text-primary hover:underline"
           >
             Try it in the API docs <ArrowSquareOut size={12} />
           </a>
@@ -398,7 +398,7 @@ function PreviewView({
             <div className="max-w-sm">
               {status === "installing" || status === "building" || status === "starting" ? (
                 <>
-                  <CircleNotch size={28} className="mx-auto animate-spin text-accent" />
+                  <CircleNotch size={28} className="mx-auto animate-spin text-primary" />
                   <p className="mt-3 font-semibold">
                     {status === "installing"
                       ? "Getting your website ready..."
@@ -406,7 +406,7 @@ function PreviewView({
                         ? "Preparing the final version..."
                         : "Starting your website..."}
                   </p>
-                  <p className="mt-1 text-sm text-muted">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {status === "building"
                       ? "The website is finished, so the preview now shows the final version: exactly what goes online. This takes 1 to 3 minutes."
                       : "The first start takes up to a minute."}
@@ -416,7 +416,7 @@ function PreviewView({
                 <>
                   <WifiSlash size={28} weight="duotone" className="mx-auto text-amber-500" />
                   <p className="mt-3 font-semibold">Gagesite isn&apos;t reachable</p>
-                  <p className="mt-1 text-sm text-muted">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     Your website is safe. The preview comes back on its own once Gagesite is running again.
                   </p>
                 </>
@@ -424,18 +424,18 @@ function PreviewView({
                 <>
                   <Warning size={28} weight="fill" className="mx-auto text-amber-500" />
                   <p className="mt-3 font-semibold">The preview didn&apos;t start</p>
-                  <p className="mt-1 text-sm text-muted">Ask Gagesite to fix it, or try again.</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Ask Gagesite to fix it, or try again.</p>
                   {preview?.log.length ? (
-                    <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-surface p-3 text-left text-[11px] text-muted">
+                    <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-surface p-3 text-left text-[11px] text-muted-foreground">
                       {preview.log.slice(-12).join("\n")}
                     </pre>
                   ) : null}
                 </>
               ) : (
                 <>
-                  <Browsers size={28} weight="duotone" className="mx-auto text-accent" />
+                  <Browsers size={28} weight="duotone" className="mx-auto text-primary" />
                   <p className="mt-3 font-semibold">The preview is stopped</p>
-                  <p className="mt-1 text-sm text-muted">Start it to click through your website.</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Start it to click through your website.</p>
                 </>
               )}
             </div>
@@ -462,7 +462,7 @@ function StatusChip({ status, mode }: { status: PreviewInfo["status"]; mode?: Pr
       ? "bg-emerald-50 text-emerald-700"
       : status === "failed" || status === "offline"
         ? "bg-danger-soft text-danger"
-        : "bg-surface-2 text-muted";
+        : "bg-surface-2 text-muted-foreground";
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${color}`}>
       <span className={`size-1.5 rounded-full ${status === "running" ? "bg-emerald-500" : "bg-current opacity-60"}`} />
@@ -586,15 +586,15 @@ function SummaryView({ artifact }: { artifact: BuildArtifact }) {
       {artifact.test_accounts.length > 0 && (
         <section>
           <h3 className="mb-2.5 font-display text-[15px] font-bold tracking-tight">Try it as each role</h3>
-          <p className="mb-3 text-sm text-muted">
+          <p className="mb-3 text-sm text-muted-foreground">
             Test accounts in the preview only. They are not used once your website is online.
           </p>
           <ul className="divide-y divide-line border-y border-line text-sm">
             {artifact.test_accounts.map((a) => (
               <li key={a.email} className="grid gap-x-4 py-2.5 sm:grid-cols-[10rem_1fr_8rem]">
                 <span className="font-medium">{a.role}</span>
-                <span className="font-mono text-xs text-muted">{a.email}</span>
-                <span className="font-mono text-xs text-muted">{a.password}</span>
+                <span className="font-mono text-xs text-muted-foreground">{a.email}</span>
+                <span className="font-mono text-xs text-muted-foreground">{a.password}</span>
               </li>
             ))}
           </ul>
@@ -605,7 +605,7 @@ function SummaryView({ artifact }: { artifact: BuildArtifact }) {
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
         </div>
       ) : (
-        <p className="text-sm text-muted">Gagesite writes a plain summary of your website once it is built.</p>
+        <p className="text-sm text-muted-foreground">Gagesite writes a plain summary of your website once it is built.</p>
       )}
     </div>
   );

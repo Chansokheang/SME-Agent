@@ -1,0 +1,97 @@
+"""The MCP servers the owner connected to a bot, in its settings on the team view (view "mcp"):
+any service the bot can reach, a well-known one (Notion, Linear, Supabase...) or their own.
+
+A server is either remote (HTTP or SSE, by its URL) or local (a command started on this computer).
+Tokens are never kept with the team: a server names the project keys that hold them, and their
+values reach the run as environment variables only. The config the bot gets refers to them as
+${NAME}, so no token is written to a file or shown in a prompt:
+- local servers get each key in their environment;
+- remote servers send the first key as "Authorization: Bearer <value>" (the usual way), and any
+  further keys as headers of the same name.
+"""
+
+import dataclasses
+import json
+import re
+
+from . import project_keys
+from .db import Project
+
+NAME = re.compile(r"[^A-Za-z0-9_-]+")
+
+
+def _view(project: Project | None) -> dict:
+    from . import lead
+
+    return (lead.view(project) if project else None) or {}
+
+
+def servers(project: Project | None, key: str) -> list[dict]:
+    """The bot's servers that are switched on and complete."""
+    found = (_view(project).get("mcp") or {}).get(key)
+    out = []
+    for item in found if isinstance(found, list) else []:
+        if not isinstance(item, dict) or item.get("enabled") is False:
+            continue
+        transport = item.get("transport")
+        url, command = str(item.get("url") or "").strip(), str(item.get("command") or "").strip()
+        if transport in ("http", "sse") and not re.match(r"^https?://\S+$", url):
+            continue
+        if transport == "stdio" and not command:
+            continue
+        if transport not in ("http", "sse", "stdio"):
+            continue
+        keys = item.get("keys") if isinstance(item.get("keys"), list) else ([item["keyName"]] if item.get("keyName") else [])
+        out.append({"name": str(item.get("name") or "server"), "transport": transport, "url": url, "command": command,
+                    "keys": [str(k) for k in keys if project_keys.NAME.match(str(k))]})
+    return out
+
+
+def _split(command: str) -> list[str]:
+    parts = re.findall(r'"[^"]*"|\S+', command)
+    return [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in parts]
+
+
+def apply(stage, project: Project | None, project_id: str, key: str):
+    """(the bot's run settings with its MCP servers added, the environment its tokens travel in,
+    a note for its message on servers it can't use). Unchanged when it has none."""
+    wanted = servers(project, key)
+    if not wanted:
+        return stage, {}, ""
+    values = project_keys.saved_values(project_id)
+    try:
+        config = json.loads(stage.mcp_config) if stage.mcp_config else {"mcpServers": {}}
+    except ValueError:
+        config = {"mcpServers": {}}
+    config.setdefault("mcpServers", {})
+    env: dict[str, str] = {}
+    tools, missing, used = [], [], set(config["mcpServers"])
+    for server in wanted:
+        lacking = [k for k in server["keys"] if not values.get(k)]
+        if lacking:
+            missing.append(f"{server['name']} (needs {', '.join(lacking)})")
+            continue
+        name = NAME.sub("-", server["name"].lower()).strip("-")[:40] or "server"
+        while name in used:
+            name += "-2"
+        used.add(name)
+        if server["transport"] == "stdio":
+            parts = _split(server["command"])
+            entry = {"command": parts[0], "args": parts[1:], "env": {k: "${" + k + "}" for k in server["keys"]}}
+        else:
+            headers = {}
+            for i, k in enumerate(server["keys"]):
+                headers["Authorization" if i == 0 else k] = ("Bearer ${" + k + "}") if i == 0 else "${" + k + "}"
+            entry = {"type": server["transport"], "url": server["url"], **({"headers": headers} if headers else {})}
+        config["mcpServers"][name] = entry
+        tools.append(f"mcp__{name}")
+        env.update({k: values[k] for k in server["keys"]})
+    note = ""
+    if missing:
+        note = ("\n\n[Some of your MCP servers aren't connected yet, because the owner hasn't set their keys: "
+                + "; ".join(missing) + ". Work without them, and say so if your task needs them.]")
+    if not tools:
+        return stage, {}, note
+    stage = dataclasses.replace(stage, mcp_config=json.dumps(config),
+                                allowed_tools=[*stage.allowed_tools, *[t for t in tools if t not in stage.allowed_tools]])
+    return stage, env, note

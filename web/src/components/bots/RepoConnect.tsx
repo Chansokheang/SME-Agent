@@ -1,0 +1,242 @@
+"use client";
+
+import {
+  ArrowsClockwise,
+  CircleNotch,
+  GitBranch,
+  GithubLogo,
+  LinkBreak,
+  LockSimple,
+  WarningCircle,
+} from "@phosphor-icons/react";
+import { useCallback, useEffect, useState } from "react";
+import { btn } from "@/components/ui/kit";
+import { api, type RepoInfo } from "@/lib/api";
+
+const when = (at: string | null) =>
+  at ? new Date(at.endsWith("Z") || at.includes("+") ? at : `${at}Z`).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+
+/**
+ * The GitHub repository the project's bots work on (those with their "GitHub repository" switch on).
+ * Gagesite keeps the token encrypted on the server and does every git operation itself; it's never
+ * shown again here, and no bot sees it. Saving back to GitHub happens only when the owner approves
+ * the work of the bot that asked for it.
+ */
+export default function RepoConnect({
+  projectId,
+  initial,
+  onChange,
+  compact = false,
+  statusOnly = false,
+}: {
+  projectId: string;
+  /** What the page already knows (saves a request). */
+  initial?: RepoInfo | null;
+  onChange?: (info: RepoInfo) => void;
+  /** In a bot's settings: a smaller card. */
+  compact?: boolean;
+  /** Only the state (on the bot's Work tab): connecting and changing it happen in its settings. */
+  statusOnly?: boolean;
+}) {
+  const [info, setInfo] = useState<RepoInfo | null>(initial ?? null);
+  const [editing, setEditing] = useState(false);
+  const [repo, setRepo] = useState("");
+  const [token, setToken] = useState("");
+  const [branch, setBranch] = useState("");
+  const [busy, setBusy] = useState<"" | "connect" | "pull" | "disconnect">("");
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    api
+      .getRepo(projectId)
+      .then(setInfo)
+      .catch(() => undefined);
+  }, [projectId]);
+  useEffect(() => {
+    if (initial) setInfo(initial);
+    else load();
+  }, [initial, load]);
+
+  const done = (next: RepoInfo) => {
+    setInfo(next);
+    onChange?.(next);
+  };
+  const act = async (kind: "connect" | "pull" | "disconnect") => {
+    setBusy(kind);
+    setError("");
+    try {
+      if (kind === "connect") {
+        done(await api.connectRepo(projectId, { repo: repo.trim(), token, branch: branch.trim() }));
+        setToken("");
+        setEditing(false);
+      } else if (kind === "pull") done(await api.pullRepo(projectId));
+      else done(await api.disconnectRepo(projectId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't work");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const card = `rounded-xl border border-line bg-surface ${compact ? "p-4" : "p-5"}`;
+  if (!info) return <div className={`${card} h-24 animate-pulse`} aria-label="Loading the repository" />;
+
+  if (!info.connected && statusOnly)
+    return (
+      <div className={`${card} flex items-center gap-3 text-[13px] text-muted-foreground`}>
+        <GithubLogo size={18} weight="fill" className="shrink-0 text-ink" />
+        No GitHub repository connected yet. Connect one in this bot&apos;s Settings, under GitHub repository.
+      </div>
+    );
+  if (!info.connected || editing) {
+    const changing = info.connected && editing;
+    return (
+      <form
+        className={card}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (repo.trim()) act("connect");
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <GithubLogo size={18} weight="fill" />
+          <p className="text-sm font-semibold">{changing ? "Change the repository" : "Connect a GitHub repository"}</p>
+        </div>
+        <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+          Gagesite copies it in for the bots with their GitHub switch on. They read it and report; saving
+          changes back to GitHub waits for your approval every time.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <label className="block text-[13px] font-medium">
+            Repository
+            <input
+              value={repo}
+              onChange={(e) => setRepo(e.target.value)}
+              placeholder="owner/name or its GitHub link"
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[13px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
+            />
+          </label>
+          <label className="block text-[13px] font-medium">
+            Branch <span className="font-normal text-faint">(optional)</span>
+            <input
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              placeholder="its default branch"
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[13px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
+            />
+          </label>
+        </div>
+        <label className="mt-3 block text-[13px] font-medium">
+          Access token {changing && <span className="font-normal text-faint">(leave empty to keep the saved one)</span>}
+          <input
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="github_pat_..."
+            autoComplete="off"
+            spellCheck={false}
+            className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 font-mono text-[12.5px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
+          />
+        </label>
+        <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-faint">
+          <LockSimple size={13} className="mt-px shrink-0" />
+          A fine-grained token for this one repository: Contents read-only to review, or read and write to
+          save fixes. It&apos;s kept encrypted on the server and never shown again.
+        </p>
+        {error && (
+          <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
+            <WarningCircle size={15} weight="fill" className="mt-px shrink-0" />
+            {error}
+          </p>
+        )}
+        <div className="mt-4 flex items-center gap-2">
+          <button type="submit" disabled={!repo.trim() || (!token && !changing) || busy !== ""} className={btn.primary}>
+            {busy === "connect" ? <CircleNotch size={14} className="animate-spin" /> : <GithubLogo size={14} weight="fill" />}
+            {busy === "connect" ? "Copying it in..." : changing ? "Save" : "Connect"}
+          </button>
+          {changing && (
+            <button type="button" onClick={() => setEditing(false)} className={btn.ghost}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className={card}>
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink text-white">
+          <GithubLogo size={18} weight="fill" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <a href={info.url ?? undefined} target="_blank" rel="noreferrer" className="block truncate text-sm font-semibold hover:underline">
+            {info.repo}
+          </a>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <GitBranch size={12} /> {info.branch}
+            </span>
+            {info.last_commit && <span className="font-mono">{info.last_commit}</span>}
+            <span>{info.can_push ? "Can save changes back" : "Read-only token"}</span>
+          </p>
+        </div>
+        {!statusOnly && <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => act("pull")}
+            disabled={busy !== ""}
+            title={info.change_count ? "Bring in GitHub's newer changes, keeping the changes that wait to be saved" : "Bring the copy up to date with GitHub"}
+            className={btn.secondary}
+          >
+            {busy === "pull" ? <CircleNotch size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />}
+            Update
+          </button>
+          <button type="button" onClick={() => setEditing(true)} disabled={busy !== ""} className={btn.ghost}>
+            Change
+          </button>
+          <button
+            type="button"
+            onClick={() => window.confirm("Disconnect the repository? Gagesite forgets its token and removes its copy.") && act("disconnect")}
+            disabled={busy !== "" || info.change_count > 0}
+            title={info.change_count ? "Save the changes first" : "Disconnect"}
+            aria-label="Disconnect"
+            className={btn.ghost}
+          >
+            {busy === "disconnect" ? <CircleNotch size={14} className="animate-spin" /> : <LinkBreak size={14} />}
+          </button>
+        </div>}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-3 text-xs text-muted-foreground">
+        <span>{info.cloned ? "Copied in" : "Not copied yet: it's copied before a bot's next run"}</span>
+        {info.pulled_at && <span>Updated {when(info.pulled_at)}</span>}
+        {info.pushed_at && <span>Last saved to GitHub {when(info.pushed_at)}</span>}
+        <span className={info.change_count ? "font-medium text-amber-700" : ""}>
+          {info.change_count
+            ? `${info.change_count} change${info.change_count === 1 ? "" : "s"} not saved to GitHub`
+            : "No unsaved changes"}
+        </span>
+      </div>
+      {!compact && info.change_count > 0 && (
+        <ul className="mt-2 max-h-36 overflow-y-auto rounded-lg bg-surface-2/70 px-3 py-2 font-mono text-[11.5px] leading-5 text-muted-foreground">
+          {info.changes.map((line) => (
+            <li key={line} className="truncate">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(error || info.last_error) && (
+        <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
+          <WarningCircle size={15} weight="fill" className="mt-px shrink-0" />
+          {error || info.last_error}
+        </p>
+      )}
+    </div>
+  );
+}

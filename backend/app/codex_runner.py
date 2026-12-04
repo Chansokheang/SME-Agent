@@ -324,10 +324,13 @@ def execute(loop, handle, stage: Stage, workspace: Path, prompt: str, session_id
         result.is_error, result.error = True, "Stopped by the owner"
 
 
-def ask(prompt: str, key: str, timeout: int = 180) -> str:
+def ask(prompt: str, key: str, timeout: int = 180, files: dict[str, str] | None = None) -> str:
     """A one-off question to Codex with no tools that change anything (the lead's decisions, the
-    instruction helper). Returns its last answer, or raises RuntimeError in plain words."""
+    instruction helper). Returns its last answer, or raises RuntimeError in plain words.
+    files: written into the folder it runs in first (the lead's AGENTS.md: its team roster)."""
     folder = tempfile.mkdtemp(prefix="gagesite-codex-ask-")
+    for name, body in (files or {}).items():
+        (Path(folder) / name).write_text(body, encoding="utf-8")
     env = {k: v for k, v in os.environ.items()}
     openai_accounts.run_env(env, key)
     env["NO_COLOR"] = "1"

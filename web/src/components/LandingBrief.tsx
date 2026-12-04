@@ -42,7 +42,7 @@ const SHOWPIECES: {
 ];
 
 const FIELD =
-  "w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm outline-none transition placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent-soft";
+  "w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent";
 
 /**
  * A landing page's short brief: what the plan interview, the data design and UI Design would
@@ -163,13 +163,13 @@ export default function LandingBrief({
   return (
     <div className="h-full overflow-y-auto px-4 py-8 [scrollbar-width:thin] md:px-8">
       <form onSubmit={submit} className="mx-auto max-w-2xl pb-10">
-        <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent">
+        <span className="grid size-11 place-items-center rounded-2xl bg-accent text-primary">
           <Rocket size={22} weight="duotone" />
         </span>
         <h1 className="mt-4 font-display text-3xl font-bold tracking-tight">
           Your landing page brief
         </h1>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted">
+        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
           {locked
             ? "Your page is being built from this brief. To change something now, ask for it in Implementation."
             : saved
@@ -199,7 +199,7 @@ export default function LandingBrief({
               className={`${FIELD} resize-y`}
             />
             {offerLooksLikePrompt && (
-              <p className="mt-1.5 text-xs leading-relaxed text-muted">
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                 This is long for a sentence or two
                 {form.offer.length >= 1500
                   ? " and was cut at 1,500 characters"
@@ -208,7 +208,7 @@ export default function LandingBrief({
                 <button
                   type="button"
                   onClick={() => setMore(true)}
-                  className="font-medium text-accent-ink underline underline-offset-2"
+                  className="font-medium text-accent-foreground underline underline-offset-2"
                 >
                   More → A prompt or brief to follow
                 </button>
@@ -242,20 +242,20 @@ export default function LandingBrief({
                   onClick={() => setShowpiece(s.key)}
                   className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-left transition active:scale-[0.99] ${
                     showpiece === s.key
-                      ? "border-accent bg-accent-soft/60"
-                      : "border-line-strong hover:border-accent"
+                      ? "border-primary bg-accent/60"
+                      : "border-line-strong hover:border-primary"
                   }`}
                 >
                   <s.icon
                     size={17}
                     weight="duotone"
-                    className="mt-0.5 shrink-0 text-accent"
+                    className="mt-0.5 shrink-0 text-primary"
                   />
                   <span>
                     <span className="block text-sm font-semibold">
                       {s.title}
                     </span>
-                    <span className="block text-[11px] leading-snug text-muted">
+                    <span className="block text-[11px] leading-snug text-muted-foreground">
                       {s.text}
                     </span>
                   </span>
@@ -275,14 +275,14 @@ export default function LandingBrief({
                 <span className="block text-sm font-semibold">
                   More (all optional)
                 </span>
-                <span className="block text-xs text-muted">
+                <span className="block text-xs text-muted-foreground">
                   Contact, languages, your current site, logo, colours, photos,
                   a style note or a prompt to follow
                 </span>
               </span>
               <Plus
                 size={16}
-                className={`shrink-0 text-muted transition ${more ? "rotate-45" : ""}`}
+                className={`shrink-0 text-muted-foreground transition ${more ? "rotate-45" : ""}`}
               />
             </button>
             {more && (
@@ -332,7 +332,7 @@ export default function LandingBrief({
                         <UploadSimple size={14} /> {logo ? "Replace" : "Upload"}
                       </button>
                       {logo && (
-                        <span className="min-w-0 truncate text-xs text-muted">
+                        <span className="min-w-0 truncate text-xs text-muted-foreground">
                           {logo.name}
                         </span>
                       )}
@@ -400,7 +400,7 @@ export default function LandingBrief({
                         <UploadSimple size={14} /> Add
                       </button>
                       {photos.length > 0 && (
-                        <span className="text-xs text-muted">
+                        <span className="text-xs text-muted-foreground">
                           {photos.length} added
                         </span>
                       )}
@@ -449,7 +449,7 @@ export default function LandingBrief({
         </fieldset>
 
         {!locked && !ready && (
-          <p className="mt-6 text-center text-xs text-muted">
+          <p className="mt-6 text-center text-xs text-muted-foreground">
             To continue, fill in:{" "}
             <span className="font-medium text-ink">{missing.join(", ")}</span>
           </p>
@@ -466,7 +466,7 @@ export default function LandingBrief({
           <button
             type="button"
             onClick={onDone}
-            className="group mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line-strong px-6 font-semibold transition hover:border-accent hover:text-accent-ink"
+            className="group mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line-strong px-6 font-semibold transition hover:border-primary hover:text-accent-foreground"
           >
             Go to Implementation
             <ArrowRight
@@ -479,7 +479,7 @@ export default function LandingBrief({
           <button
             type="submit"
             disabled={!ready || busy}
-            className={`group ${ready ? "mt-6" : "mt-2"} inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-accent px-6 font-semibold text-white transition hover:bg-accent-hover active:scale-[0.99] disabled:opacity-50`}
+            className={`group ${ready ? "mt-6" : "mt-2"} inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 font-semibold text-white transition hover:bg-primary/90 active:scale-[0.99] disabled:opacity-50`}
           >
             {busy ? <CircleNotch size={18} className="animate-spin" /> : null}
             {busy
@@ -500,7 +500,7 @@ export default function LandingBrief({
 }
 
 const SMALL =
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium transition hover:border-accent hover:text-accent-ink active:scale-[0.98]";
+  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]";
 
 function Field({
   label,
@@ -517,9 +517,9 @@ function Field({
     <div className="block">
       <span className="text-sm font-medium">
         {label}
-        {required && <span className="ml-0.5 text-accent">*</span>}
+        {required && <span className="ml-0.5 text-primary">*</span>}
       </span>
-      {hint && <span className="block text-xs text-muted">{hint}</span>}
+      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
       <div className="mt-1.5">{children}</div>
     </div>
   );

@@ -38,9 +38,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import Logo from "@/components/Logo";
 import { type AgentView, type Canvas, joinNames, LEAD, type McpServer, mcpState, shortDate, type Skill, wouldLoop } from "./agents";
-import { OrbFace } from "./Orb";
+import { leadColor, LeadOrb, OrbFace } from "./Orb";
 
 /** What can be dropped on the canvas: a bot of this project, or a saved bot from Bots. */
 export type DropItem = { kind: "bot"; key: string } | { kind: "saved"; id: string };
@@ -54,7 +53,7 @@ interface Ctx {
   skills: Record<string, Skill[]>;
   setKeys: Set<string> | null;
   ready: Record<string, boolean>;
-  lead: { watching: number; needsYou: number; working: number };
+  lead: { projectId: string; watching: number; needsYou: number; working: number };
   open: (key: string, tab: "chat" | "settings") => void;
   remove: (key: string) => void;
   openLead: () => void;
@@ -194,7 +193,7 @@ function Flow({
   return (
     <TeamCtx.Provider value={ctx}>
       <div
-        className={`team-canvas team-motion relative h-full w-full transition-colors ${over ? "bg-accent-soft/40" : "bg-canvas"}`}
+        className={`team-canvas team-motion relative h-full w-full transition-colors ${over ? "bg-accent/40" : "bg-canvas"}`}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
           e.preventDefault();
@@ -234,32 +233,32 @@ function Flow({
             const c = { source, target, sourceHandle: null, targetHandle: null };
             if (valid(c)) onConnect(source, target);
           }}
-          onNodeClick={(_, node) => (node.id === LEAD ? onLead() : onOpen(node.id, byKey[node.id]?.custom ? "settings" : "chat"))}
+          onNodeClick={(_, node) => (node.id === LEAD ? onLead() : onOpen(node.id, byKey[node.id]?.custom && !byKey[node.id]?.stage.implemented ? "settings" : "chat"))}
           fitView
           fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
           minZoom={0.3}
           maxZoom={1.6}
           defaultEdgeOptions={{ type: "team" }}
-          connectionLineStyle={{ stroke: "#2266d4", strokeWidth: 2, strokeDasharray: "6 4" }}
+          connectionLineStyle={{ stroke: "#a3a3a3", strokeWidth: 2, strokeDasharray: "6 4" }}
           proOptions={{ hideAttribution: true }}
         >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1.4} color="#c4d6ec" />
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.4} color="#d4d4d4" />
           <Controls showInteractive={false} position="bottom-left" className="!rounded-lg !border !border-line !shadow-sm" />
           {banner && <Panel position="top-center">{banner}</Panel>}
           {empty ? (
             <Panel position="bottom-center" className="!mb-10">
               <div className="flex w-[min(1040px,calc(100vw-2rem))] flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-[0_16px_40px_-28px_rgba(14,27,44,0.45)] md:flex-nowrap">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-primary">
                   <UsersThree size={18} weight="duotone" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">Put your team together</p>
-                  <p className="text-[13px] text-muted md:truncate" title="Add bots, then drag from the lead's dot to a bot to hand it work, or from one bot to the next.">
+                  <p className="text-[13px] text-muted-foreground md:truncate" title="Add bots, then drag from the lead's dot to a bot to hand it work, or from one bot to the next.">
                     Add bots, then drag from the lead&apos;s dot to a bot to hand it work, or from one bot to the next.
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  <button type="button" onClick={onAdd} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3.5 text-[13px] font-medium text-white hover:bg-accent-hover">
+                  <button type="button" onClick={onAdd} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-[13px] font-medium text-white hover:bg-primary/90">
                     <Plus size={14} weight="bold" /> Add bots
                   </button>
                   <button type="button" onClick={onUsualTeam} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-3.5 text-[13px] font-medium hover:bg-surface-2">
@@ -269,7 +268,7 @@ function Flow({
               </div>
             </Panel>
           ) : (
-            <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] text-muted backdrop-blur md:block">
+            <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur md:block">
               Drag from a bot&apos;s dot and drop it on another bot to hand on work. Bots with no line between them work at the same time. Click a line to remove it.
             </Panel>
           )}
@@ -283,21 +282,13 @@ function Flow({
 
 function LeadNode() {
   const ctx = useContext(TeamCtx)!;
-  const colors = Object.values(ctx.byKey).map((a) => a.look.color);
-  const ring = colors.length ? `conic-gradient(${[...colors, colors[0]].join(", ")})` : "conic-gradient(#2266d4, #7c5cf0, #1c9b62, #2266d4)";
   return (
     <div className="w-[260px] rounded-2xl border border-line bg-surface p-3.5 shadow-[0_12px_32px_-20px_rgba(14,27,44,0.45)]">
       <div className="flex items-center gap-3">
-        <span className="relative grid size-14 shrink-0 place-items-center rounded-full">
-          <span className="absolute inset-0 rounded-full" style={{ background: ring, animation: "orbit 14s linear infinite" }} aria-hidden />
-          <span className="absolute inset-[3px] rounded-full bg-surface" aria-hidden />
-          <span className="relative">
-            <Logo size={26} />
-          </span>
-        </span>
+        <LeadOrb projectId={ctx.lead.projectId} state={ctx.lead.needsYou ? "your_turn" : ctx.lead.working ? "working" : "idle"} size={56} />
         <div className="min-w-0">
           <p className="text-[15px] font-semibold leading-tight">Gagesite lead</p>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {ctx.lead.watching ? `Watching ${ctx.lead.watching} bot${ctx.lead.watching === 1 ? "" : "s"}` : "No bots yet"}
             {ctx.lead.needsYou ? ` · ${ctx.lead.needsYou} need${ctx.lead.needsYou === 1 ? "s" : ""} you` : ""}
           </p>
@@ -309,12 +300,12 @@ function LeadNode() {
           e.stopPropagation();
           ctx.openLead();
         }}
-        className="nodrag mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium text-ink transition hover:bg-accent-soft hover:text-accent-ink"
+        className="nodrag mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium text-ink transition hover:bg-accent hover:text-accent-foreground"
       >
         <ChatCircleDots size={15} /> Chat with the lead
       </button>
       <p className="mt-2 text-center text-[11px] text-faint">Every bot reports here</p>
-      <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: "#2266d4" }} />
+      <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: leadColor(ctx.lead.projectId) }} />
     </div>
   );
 }
@@ -329,7 +320,7 @@ function BotNode({ id, selected }: NodeProps) {
   return (
     <div
       className={`group relative w-[232px] rounded-2xl border bg-surface p-3 transition-shadow ${loose ? "border-dashed border-line-strong" : "border-line"} ${
-        selected ? "shadow-[0_0_0_2px_var(--color-accent),0_16px_36px_-22px_rgba(14,27,44,0.5)]" : "shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)] hover:shadow-[0_16px_36px_-20px_rgba(14,27,44,0.5)]"
+        selected ? "shadow-[0_0_0_2px_var(--color-primary),0_16px_36px_-22px_rgba(14,27,44,0.5)]" : "shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)] hover:shadow-[0_16px_36px_-20px_rgba(14,27,44,0.5)]"
       }`}
       style={agent.state === "your_turn" || agent.state === "working" ? { borderColor: `${look.color}88`, boxShadow: selected ? undefined : `0 0 0 3px ${look.color}1a, 0 12px 32px -22px rgba(14,27,44,0.45)` } : undefined}
     >
@@ -339,7 +330,7 @@ function BotNode({ id, selected }: NodeProps) {
       <Handle id="out-left" type="source" position={Position.Left} style={{ background: look.color, top: "62%" }} />
       <Handle id="out-right" type="source" position={Position.Right} style={{ background: look.color, top: "62%" }} />
       {agent.connected && (
-        <span className="absolute -top-2.5 left-3 rounded-full border border-line bg-surface px-1.5 font-mono text-[10px] leading-4 text-muted">step {agent.wave}</span>
+        <span className="absolute -top-2.5 left-3 rounded-full border border-line bg-surface px-1.5 font-mono text-[10px] leading-4 text-muted-foreground">step {agent.wave}</span>
       )}
       <button
         type="button"
@@ -365,7 +356,7 @@ function BotNode({ id, selected }: NodeProps) {
             }}
             aria-label={`Edit ${look.name}`}
             title="Settings"
-            className="nodrag absolute -bottom-1 -left-1 grid size-6 place-items-center rounded-full bg-surface text-ink shadow-[0_0_0_1.5px_var(--color-surface),0_1px_4px_rgba(14,27,44,0.25)] transition hover:text-accent"
+            className="nodrag absolute -bottom-1 -left-1 grid size-6 place-items-center rounded-full bg-surface text-ink shadow-[0_0_0_1.5px_var(--color-surface),0_1px_4px_rgba(14,27,44,0.25)] transition hover:text-primary"
           >
             <PencilSimple size={12} weight="bold" />
           </button>
@@ -382,7 +373,8 @@ function BotNode({ id, selected }: NodeProps) {
       <div className="mt-3 grid grid-cols-2 gap-1.5">
         <button
           type="button"
-          disabled={Boolean(agent.custom)}
+          // A bot you made has its chat once the team with it is saved on the server.
+          disabled={Boolean(agent.custom) && !agent.stage.implemented}
           onClick={(e) => {
             e.stopPropagation();
             ctx.open(id, "chat");
@@ -405,7 +397,7 @@ function BotNode({ id, selected }: NodeProps) {
       <Connects id={id} />
       <p className="mt-2.5 flex items-center gap-1.5 truncate text-[11px] text-faint" title={agent.log[agent.log.length - 1]}>
         <TerminalWindow size={12} className="shrink-0" />
-        <span className="truncate">{agent.custom ? look.does : agent.log[agent.log.length - 1] ?? look.does}</span>
+        <span className="truncate">{agent.log[agent.log.length - 1] ?? look.does}</span>
       </p>
       <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: look.color }} />
     </div>
@@ -432,7 +424,7 @@ function Connects({ id }: { id: string }) {
       {shown.map((s) => {
         const st = mcpState(s, ctx.setKeys).state;
         return (
-          <span key={s.id} className="inline-flex h-5 max-w-[110px] items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted">
+          <span key={s.id} className="inline-flex h-5 max-w-[110px] items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted-foreground">
             <span className={`size-1.5 shrink-0 rounded-full ${st === "needs_key" ? "bg-[#d97706]" : st === "ready" ? "bg-[#1c9b62]" : "bg-line-strong"}`} />
             <Plug size={10} className="shrink-0" />
             <span className="truncate">{s.name}</span>
@@ -441,7 +433,7 @@ function Connects({ id }: { id: string }) {
       })}
       {servers.length > shown.length && <span className="text-[10.5px] text-faint">+{servers.length - shown.length} MCP</span>}
       {skills.length > 0 && (
-        <span className="inline-flex h-5 items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted">
+        <span className="inline-flex h-5 items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted-foreground">
           <BookOpenText size={10} /> {skills.length} skill{skills.length === 1 ? "" : "s"}
         </span>
       )}
@@ -463,7 +455,7 @@ function statusOf(agent: AgentView, ready: boolean | undefined, name: (key: stri
     case "new":
       return { label: "Not wired in yet", color: agent.look.color };
     default:
-      return { label: agent.needs.length ? `After ${joinNames(agent.needs.map(name))}` : "Starts when you talk to the lead", color: "var(--color-muted)" };
+      return { label: agent.needs.length ? `After ${joinNames(agent.needs.map(name))}` : "Starts when you talk to the lead", color: "var(--color-muted-foreground)" };
   }
 }
 
@@ -488,7 +480,7 @@ function TeamEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sour
             type="button"
             onClick={() => ctx.cut(source, target)}
             aria-label="Remove this connection"
-            className="nodrag nopan absolute grid size-6 place-items-center rounded-full border border-line bg-surface text-muted shadow-sm hover:text-danger"
+            className="nodrag nopan absolute grid size-6 place-items-center rounded-full border border-line bg-surface text-muted-foreground shadow-sm hover:text-danger"
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, pointerEvents: "all" }}
           >
             <X size={11} weight="bold" />

@@ -3,6 +3,10 @@
 import { Check, DotsSixVertical, MagnifyingGlass, Plus, Trash, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { AGENT_ICONS, type AgentView } from "./agents";
 import type { SavedAgent } from "./library";
 import { OrbFace } from "./Orb";
@@ -10,7 +14,8 @@ import { DRAG_TYPE, type DropItem } from "./TeamCanvas";
 
 /**
  * Every bot you can put on this project's team, in a panel on the right: drag one onto the
- * canvas (or press +), then connect it. The canvas stays usable while it's open.
+ * canvas (or press +), then connect it. The canvas stays usable while it's open, so this is a side
+ * panel made of shadcn parts rather than a modal Sheet (whose overlay would block the drag).
  */
 export default function BotPicker({
   bots,
@@ -45,31 +50,28 @@ export default function BotPicker({
 
   return (
     <aside
-      className="absolute inset-y-0 right-0 z-30 flex w-[340px] max-w-full flex-col border-l border-line bg-surface shadow-[-24px_0_48px_-30px_rgba(14,27,44,0.45)]"
+      className="absolute inset-y-0 right-0 z-30 flex w-[340px] max-w-full flex-col border-l bg-background shadow-lg"
       style={{ animation: "panel-in 220ms cubic-bezier(.2,.8,.2,1)" }}
       aria-label="Add bots"
     >
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-4 pr-2">
-        <p className="text-sm font-semibold">Add bots</p>
-        <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-ink" aria-label="Close">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b pl-4 pr-2">
+        <p className="text-sm font-medium">Add bots</p>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
           <X size={14} />
-        </button>
+        </Button>
       </header>
-      <div className="space-y-2 border-b border-line p-3">
-        <label className="flex h-8 items-center gap-2 rounded-md border border-line px-2.5 focus-within:border-accent">
-          <MagnifyingGlass size={14} className="text-faint" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search bots" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
+      <div className="space-y-2 border-b p-3">
+        <label className="relative flex items-center">
+          <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 text-muted-foreground" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search bots" aria-label="Search bots" className="pl-8" />
         </label>
-        <button
-          type="button"
-          onClick={onCreate}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong text-[13px] font-medium text-muted transition hover:border-accent hover:text-accent-ink"
-        >
+        <Button variant="outline" onClick={onCreate} className="w-full border-dashed text-muted-foreground">
           <Plus size={13} weight="bold" /> Create a new bot
-        </button>
+        </Button>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
+      <ScrollArea className="min-h-0 flex-1">
+      <div className="space-y-5 p-3">
         <Group title="Gagesite bots" count={builtIn.length}>
           {builtIn.map((b) => (
             <Row
@@ -103,7 +105,7 @@ export default function BotPicker({
           title="Your saved bots"
           count={library.length}
           action={
-            <Link href="/bots" className="text-xs font-medium text-accent hover:underline">
+            <Link href="/bots" className="text-xs font-medium text-primary hover:underline">
               Manage
             </Link>
           }
@@ -120,13 +122,14 @@ export default function BotPicker({
               />
             ))
           ) : (
-            <p className="rounded-md bg-surface-2/70 px-3 py-2.5 text-xs text-muted">
+            <p className="rounded-lg bg-muted px-3 py-2.5 text-xs text-muted-foreground">
               None yet. Open a bot&apos;s settings and press Save to Bots to reuse it in any project.
             </p>
           )}
         </Group>
       </div>
-      <p className="border-t border-line px-4 py-2.5 text-[11px] leading-snug text-faint">
+      </ScrollArea>
+      <p className="border-t px-4 py-2.5 text-[11px] leading-snug text-muted-foreground">
         Drag a bot onto the canvas, then drag from the lead&apos;s dot (or another bot&apos;s) to it to hand it work.
       </p>
     </aside>
@@ -137,8 +140,11 @@ function Group({ title, count, action, children }: { title: string; count: numbe
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between px-1">
-        <p className="text-xs font-medium text-muted">
-          {title} <span className="font-mono text-faint">{count}</span>
+        <p className="text-xs font-medium text-muted-foreground">
+          {title}{" "}
+          <Badge variant="secondary" className="ml-1 h-4 px-1.5 font-mono text-[10px]">
+            {count}
+          </Badge>
         </p>
         {action}
       </div>
@@ -173,29 +179,29 @@ function Row({
         e.dataTransfer.effectAllowed = "copy";
       }}
       className={`group flex items-center gap-2.5 rounded-lg border px-2 py-2 transition ${
-        added ? "border-transparent bg-surface-2/50" : "cursor-grab border-line bg-surface hover:border-line-strong hover:shadow-sm active:cursor-grabbing"
+        added ? "border-transparent bg-muted/60" : "cursor-grab bg-card hover:bg-accent/50 hover:shadow-xs active:cursor-grabbing"
       }`}
     >
       <DotsSixVertical size={14} className={added ? "text-transparent" : "text-faint"} />
       {face}
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[13px] font-medium ${added ? "text-muted" : ""}`}>{name}</span>
-        <span className="block truncate text-xs text-muted">{does}</span>
+        <span className={`block truncate text-[13px] font-medium ${added ? "text-muted-foreground" : ""}`}>{name}</span>
+        <span className="block truncate text-xs text-muted-foreground">{does}</span>
       </span>
       {added ? (
-        <span className="inline-flex items-center gap-1 pr-1 text-[11px] text-faint">
+        <Badge variant="outline" className="gap-1 text-muted-foreground">
           <Check size={11} weight="bold" /> On the team
-        </span>
+        </Badge>
       ) : (
         <span className="flex items-center gap-0.5">
           {onDelete && (
-            <button type="button" onClick={onDelete} aria-label={`Delete ${name}`} className="grid size-7 place-items-center rounded-md text-faint opacity-0 hover:bg-danger-soft hover:text-danger group-hover:opacity-100">
+            <Button variant="ghost" size="icon-sm" onClick={onDelete} aria-label={`Delete ${name}`} className="text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100">
               <Trash size={13} />
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={() => onAdd(item)} aria-label={`Add ${name} to the team`} className="grid size-7 place-items-center rounded-md text-muted hover:bg-accent-soft hover:text-accent-ink">
+          <Button variant="ghost" size="icon-sm" onClick={() => onAdd(item)} aria-label={`Add ${name} to the team`} className="text-muted-foreground">
             <Plus size={14} weight="bold" />
-          </button>
+          </Button>
         </span>
       )}
     </li>

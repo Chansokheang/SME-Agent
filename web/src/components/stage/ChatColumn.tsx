@@ -16,7 +16,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, messageFiles, messageSteps, type ChatFile, type Message, type ReplyStep } from "@/lib/api";
+import { api, isReference, messageFiles, messageSteps, type ChatFile, type Message, type ReplyStep } from "@/lib/api";
 import { splitReply, StepsFold } from "@/components/stage/ReplySteps";
 import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread";
 import type { TeamTask } from "@/lib/api";
@@ -149,11 +149,11 @@ export default function ChatColumn({
       <header className="mx-auto flex w-full max-w-[728px] items-center justify-between gap-4 px-6 pb-2 pt-5">
         <div className="min-w-0">
           <h1 className="font-display text-xl font-bold tracking-tight">{title}</h1>
-          <p className="truncate text-[13px] text-muted">{subtitle}</p>
+          <p className="truncate text-[13px] text-muted-foreground">{subtitle}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {running && (
-            <span className="hidden items-center gap-2 rounded-full bg-accent-soft px-3 py-1.5 text-xs font-medium text-accent-ink sm:flex">
+            <span className="hidden items-center gap-2 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground sm:flex">
               <LiveDot />
               Gagesite is working
             </span>
@@ -243,12 +243,12 @@ export default function ChatColumn({
               setDragging(false);
               attach(Array.from(e.dataTransfer.files));
             }}
-            className={`relative rounded-2xl border bg-surface p-2 shadow-[0_12px_40px_-16px_rgba(34,102,212,0.35)] transition focus-within:border-accent focus-within:ring-4 focus-within:ring-accent-soft ${
-              dragging ? "border-accent ring-4 ring-accent-soft" : "border-line-strong"
+            className={`relative rounded-2xl border bg-surface p-2 shadow-[0_12px_40px_-16px_rgba(34,102,212,0.35)] transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent ${
+              dragging ? "border-primary ring-4 ring-accent" : "border-line-strong"
             }`}
           >
             {dragging && (
-              <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl bg-accent-soft/80 text-sm font-medium text-accent-ink">
+              <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl bg-accent/80 text-sm font-medium text-accent-foreground">
                 Drop files to attach them
               </div>
             )}
@@ -266,7 +266,7 @@ export default function ChatColumn({
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={p.preview} alt="" className="h-full w-14 shrink-0 object-cover" />
                     ) : (
-                      <span className="grid h-full w-11 shrink-0 place-items-center bg-surface text-muted">
+                      <span className="grid h-full w-11 shrink-0 place-items-center bg-surface text-muted-foreground">
                         <KindIcon name={p.name} />
                       </span>
                     )}
@@ -277,13 +277,13 @@ export default function ChatColumn({
                       </span>
                     </span>
                     {p.state === "uploading" ? (
-                      <CircleNotch size={14} className="absolute right-2 top-2 animate-spin text-muted" />
+                      <CircleNotch size={14} className="absolute right-2 top-2 animate-spin text-muted-foreground" />
                     ) : (
                       <button
                         type="button"
                         onClick={() => removePending(p.key)}
                         aria-label={`Remove ${p.name}`}
-                        className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-surface text-muted shadow-sm transition hover:text-danger"
+                        className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-surface text-muted-foreground shadow-sm transition hover:text-danger"
                       >
                         <X size={11} weight="bold" />
                       </button>
@@ -329,7 +329,7 @@ export default function ChatColumn({
                       disabled={pending.length >= MAX_FILES}
                       aria-label="Attach files"
                       title="Attach a screenshot, image, PDF or text file (you can also paste or drop them here)"
-                      className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-accent-soft hover:text-accent disabled:opacity-40"
+                      className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
                     >
                       <Paperclip size={18} />
                     </button>
@@ -369,7 +369,7 @@ export default function ChatColumn({
                 <button
                   disabled={running || approved || uploading || (!input.trim() && !ready.length)}
                   aria-label="Send message"
-                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white transition hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong"
+                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong"
                 >
                   <ArrowUp size={16} weight="bold" />
                 </button>
@@ -384,7 +384,7 @@ export default function ChatColumn({
 
 export function Avatar() {
   return (
-    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-sky-400 text-white shadow-[0_4px_12px_-4px_rgba(34,102,212,0.6)]">
+    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-sky-400 text-white shadow-[0_4px_12px_-4px_rgba(34,102,212,0.6)]">
       <Sparkle size={13} weight="fill" />
     </span>
   );
@@ -393,8 +393,8 @@ export function Avatar() {
 export function LiveDot() {
   return (
     <span className="relative flex size-2">
-      <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-      <span className="relative inline-flex size-2 rounded-full bg-accent" />
+      <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-60" />
+      <span className="relative inline-flex size-2 rounded-full bg-primary" />
     </span>
   );
 }
@@ -406,12 +406,30 @@ function KindIcon({ name }: { name: string }) {
   return <FileIcon size={20} />;
 }
 
-/** The files sent with a message: images as thumbnails (open full size), other files as chips. */
+/** The files sent with a message: images as thumbnails (open full size), other files as chips.
+ *  Reference documents (an earlier bot's finished work the lead attached) open that bot's output. */
 function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: string }) {
   if (!files.length || !projectId) return null;
   return (
     <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
       {files.map((f) => {
+        if (isReference(f))
+          return (
+            <a
+              key={f.file}
+              href={`/projects/${projectId}/${f.stage}?embed=1&view=output`}
+              target="_blank"
+              rel="noreferrer"
+              title={`${f.name}, from ${f.from} (${f.file})`}
+              className="flex max-w-[260px] items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-xs transition hover:bg-accent"
+            >
+              <FileText size={18} className="shrink-0 text-muted-foreground" />
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{f.name}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">Reference · from {f.from}</span>
+              </span>
+            </a>
+          );
         const url = api.chatFileUrl(projectId, f.file);
         return f.kind === "image" ? (
           <a key={f.file} href={url} target="_blank" rel="noreferrer" title={f.name} className="block">
@@ -428,9 +446,9 @@ function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: str
             href={url}
             target="_blank"
             rel="noreferrer"
-            className="flex max-w-[220px] items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink transition hover:border-accent"
+            className="flex max-w-[220px] items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink transition hover:border-primary"
           >
-            <span className="shrink-0 text-muted">
+            <span className="shrink-0 text-muted-foreground">
               <KindIcon name={f.name} />
             </span>
             <span className="truncate font-medium">{f.name}</span>
@@ -492,7 +510,7 @@ function ChatMessage({
     return (
       <motion.div {...enter} className="flex flex-col items-end gap-1.5">
         <MessageFiles files={files} projectId={projectId} />
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5 text-sm leading-relaxed text-ink">
+        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-sm leading-relaxed text-ink">
           {text}
         </div>
       </motion.div>
@@ -501,7 +519,7 @@ function ChatMessage({
   if (role === "error" && text.startsWith("Stopped.")) {
     // The owner pressed Stop: a calm note, not an error.
     return (
-      <motion.div {...enter} className="flex items-center gap-2.5 rounded-2xl bg-surface-2 px-4 py-2.5 text-sm text-muted">
+      <motion.div {...enter} className="flex items-center gap-2.5 rounded-2xl bg-surface-2 px-4 py-2.5 text-sm text-muted-foreground">
         <Square size={12} weight="fill" className="shrink-0 text-faint" />
         <span className="break-words leading-relaxed">{text}</span>
       </motion.div>

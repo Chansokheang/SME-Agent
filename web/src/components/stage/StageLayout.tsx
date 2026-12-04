@@ -6,6 +6,10 @@ import EdgeToggle, { usePersistentFlag, useShortcut } from "@/components/stage/E
 
 /** Set by the stage page for "?view=output": only the stage's output, for the lead chat's review panel. */
 export const OutputOnly = createContext(false);
+/** Set by the stage page inside the team view: the bot opens on its chat alone, the right side folded. */
+export const ChatFirst = createContext(false);
+/** Set for "?view=chat": only the bot's chat, for the lead chat's panel (which has its own Work tab). */
+export const ChatOnly = createContext(false);
 
 /**
  * Chat on the left, the stage's output on the right. On desktop the chat collapses to a slim
@@ -36,11 +40,14 @@ export default function StageLayout({
   startPanelClosed?: boolean;
 }) {
   const outputOnly = useContext(OutputOnly);
-  const [pane, setPane] = useState<"chat" | "panel">(startOnPanel ? "panel" : "chat");
+  const chatFirst = useContext(ChatFirst);
+  const chatOnly = useContext(ChatOnly);
+  const [pane, setPane] = useState<"chat" | "panel">(startOnPanel && !chatFirst ? "panel" : "chat");
   const [chatFolded, setCollapsed] = usePersistentFlag("sme-builder:chat-collapsed");
-  // The right side (preview, design, plan...) is open on every page by default, next to the chat.
-  // The owner can fold it away with its handle (or Ctrl/Cmd + /) to give the chat the full width.
-  const [panelOpen, setPanelOpen] = useState(!startPanelClosed);
+  // The right side (preview, design, plan...) is open on every page by default, next to the chat;
+  // inside the team view a bot opens on its chat alone. The owner can fold or open it with its
+  // handle (or Ctrl/Cmd + /).
+  const [panelOpen, setPanelOpen] = useState(!startPanelClosed && !chatFirst);
   const panelHidden = !panelOpen;
   // Never both: with the panel closed, the chat always shows.
   const collapsed = chatFolded && !panelHidden;
@@ -78,7 +85,12 @@ export default function StageLayout({
     />
   );
 
-  if (outputOnly) return <div className="relative flex h-full min-h-0 min-w-0">{panel}</div>;
+  // The output fills the whole width, as it fills its column beside the chat.
+  if (outputOnly)
+    return (
+      <div className="relative flex h-full min-h-0 min-w-0 [&>*:not(button)]:min-w-0 [&>*:not(button)]:flex-1">{panel}</div>
+    );
+  if (chatOnly) return <div className="h-full">{chat}</div>;
 
   return (
     <div className={`flex h-full flex-col lg:grid ${columns}`}>
@@ -90,7 +102,7 @@ export default function StageLayout({
             aria-selected={pane === tab.key}
             onClick={() => setPane(tab.key)}
             className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium transition ${
-              pane === tab.key ? "bg-accent-soft text-accent-ink" : "text-muted"
+              pane === tab.key ? "bg-accent text-accent-foreground" : "text-muted-foreground"
             }`}
           >
             <tab.icon size={16} />
@@ -107,16 +119,16 @@ export default function StageLayout({
             aria-label="Show chat"
             className="group flex h-full w-full flex-col items-center gap-3 pt-16"
           >
-            <span className="relative grid size-9 place-items-center rounded-xl text-accent transition group-hover:bg-accent-soft">
+            <span className="relative grid size-9 place-items-center rounded-xl text-primary transition group-hover:bg-accent">
               <ChatCircleText size={20} weight="duotone" />
               {chatBusy && (
                 <span className="absolute right-0.5 top-0.5 flex size-2.5">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-                  <span className="relative inline-flex size-2.5 rounded-full border-2 border-surface bg-accent" />
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-60" />
+                  <span className="relative inline-flex size-2.5 rounded-full border-2 border-surface bg-primary" />
                 </span>
               )}
             </span>
-            <span className="text-[11px] font-medium tracking-wide text-faint [writing-mode:vertical-rl] group-hover:text-accent-ink">
+            <span className="text-[11px] font-medium tracking-wide text-faint [writing-mode:vertical-rl] group-hover:text-accent-foreground">
               {chatBusy ? "Gagesite is working" : "Chat"}
             </span>
           </button>
@@ -158,22 +170,22 @@ export default function StageLayout({
             className="group flex h-full w-full flex-col items-center gap-3 pt-16"
           >
             <span
-              className={`relative grid size-9 place-items-center rounded-xl text-accent transition group-hover:bg-accent-soft ${
-                startOnPanel ? "bg-accent-soft" : ""
+              className={`relative grid size-9 place-items-center rounded-xl text-primary transition group-hover:bg-accent ${
+                startOnPanel ? "bg-accent" : ""
               }`}
             >
               <PanelIcon size={20} weight="duotone" />
               {/* Something to start or choose is waiting on the right. */}
               {startOnPanel && (
                 <span className="absolute right-0.5 top-0.5 flex size-2.5">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-                  <span className="relative inline-flex size-2.5 rounded-full border-2 border-surface bg-accent" />
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-60" />
+                  <span className="relative inline-flex size-2.5 rounded-full border-2 border-surface bg-primary" />
                 </span>
               )}
             </span>
             <span
-              className={`text-[11px] font-medium tracking-wide [writing-mode:vertical-rl] group-hover:text-accent-ink ${
-                startOnPanel ? "text-accent-ink" : "text-faint"
+              className={`text-[11px] font-medium tracking-wide [writing-mode:vertical-rl] group-hover:text-accent-foreground ${
+                startOnPanel ? "text-accent-foreground" : "text-faint"
               }`}
             >
               {startOnPanel ? `Open ${panelLabel.toLowerCase()} to continue` : panelLabel}

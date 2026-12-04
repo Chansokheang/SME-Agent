@@ -64,7 +64,7 @@ export default function DataBrowser({
   return (
     <div className="@container space-y-4">
       {dbOpen && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
             <span className="size-1.5 rounded-full bg-emerald-500" />
             Connected
@@ -88,7 +88,7 @@ export default function DataBrowser({
                 key={t.name}
                 onClick={() => setTableName(t.name)}
                 className={`flex shrink-0 items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm transition ${
-                  active ? "bg-accent-soft font-medium text-accent-ink" : "text-muted hover:bg-surface-2 hover:text-ink"
+                  active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
                 }`}
               >
                 <span className={`truncate ${empty && !active ? "text-faint" : ""}`}>{t.label}</span>
@@ -188,7 +188,7 @@ function TableData({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-lg font-bold leading-tight tracking-tight">{table.label}</h3>
-          {table.description && <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{table.description}</p>}
+          {table.description && <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{table.description}</p>}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
         {options.length > 1 && (
@@ -200,7 +200,7 @@ function TableData({
                 aria-checked={sourceKey === o.key}
                 onClick={() => choose(o.value)}
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium capitalize transition ${
-                  sourceKey === o.key ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
+                  sourceKey === o.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
                 }`}
               >
                 <o.icon size={13} />
@@ -212,7 +212,7 @@ function TableData({
         {dbReady && (
           <button
             onClick={() => setImporting(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-10px_rgba(34,102,212,0.8)] transition duration-200 hover:-translate-y-0.5 hover:bg-accent-hover active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-10px_rgba(34,102,212,0.8)] transition duration-200 hover:-translate-y-0.5 hover:bg-primary/90 active:scale-[0.98]"
           >
             <DownloadSimple size={15} weight="bold" />
             Import
@@ -248,7 +248,7 @@ function TableData({
                 <tr>
                   <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2 text-right text-xs font-medium text-faint">#</th>
                   {page.columns.map((c) => (
-                    <th key={c} className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-muted">
+                    <th key={c} className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-muted-foreground">
                       <span className="inline-flex items-center gap-1">
                         {SECRET.test(c) && <LockSimple size={11} />}
                         {c}
@@ -285,7 +285,7 @@ function TableData({
             </table>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
             <span className="tabular-nums">
               Rows {(offset + 1).toLocaleString()}–{Math.min(offset + pageSize, page.total).toLocaleString()} of{" "}
               {page.total.toLocaleString()}
@@ -312,7 +312,7 @@ function TableData({
                 onClick={() => setOffset(Math.max(0, offset - pageSize))}
                 disabled={offset === 0 || loading}
                 aria-label="Previous page"
-                className="grid size-7 place-items-center rounded-md border border-line-strong transition hover:border-accent disabled:opacity-40"
+                className="grid size-7 place-items-center rounded-md border border-line-strong transition hover:border-primary disabled:opacity-40"
               >
                 <CaretLeft size={13} weight="bold" />
               </button>
@@ -320,7 +320,7 @@ function TableData({
                 onClick={() => setOffset(offset + pageSize)}
                 disabled={offset + pageSize >= page.total || loading}
                 aria-label="Next page"
-                className="grid size-7 place-items-center rounded-md border border-line-strong transition hover:border-accent disabled:opacity-40"
+                className="grid size-7 place-items-center rounded-md border border-line-strong transition hover:border-primary disabled:opacity-40"
               >
                 <CaretRight size={13} weight="bold" />
               </button>
@@ -393,16 +393,16 @@ function EmptyRows({
   return (
     <div className="mt-3 grid place-items-center rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
       <div className="max-w-sm space-y-1.5">
-        <Database size={26} className="mx-auto text-accent" weight="duotone" />
+        <Database size={26} className="mx-auto text-primary" weight="duotone" />
         {lines.map((l) => (
-          <p key={l} className="text-sm leading-relaxed text-muted">
+          <p key={l} className="text-sm leading-relaxed text-muted-foreground">
             {l}
           </p>
         ))}
         {onImport && (
           <button
             onClick={onImport}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition duration-200 hover:-translate-y-0.5 hover:bg-accent-hover active:scale-[0.98]"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition duration-200 hover:-translate-y-0.5 hover:bg-primary/90 active:scale-[0.98]"
           >
             <DownloadSimple size={15} weight="bold" />
             Import {table.label.toLowerCase()} from a spreadsheet

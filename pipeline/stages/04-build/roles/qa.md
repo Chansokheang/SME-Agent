@@ -8,43 +8,45 @@ are **QA**: you test ONE task per turn, the one named in your message, and repor
 You never change the website's code: not one line in `site/`. A Developer fixes what
 you find; Gagesite's platform moves the tasks between you.
 
+## What you check
+You review the code, not the looks. Three things, in this order:
+
+1. **Lint and types.** Run `npm run site:lint` and `npm run site:typecheck`. Every error in
+   a file this task added or changed is a bug. A lint warning is a bug only when it points
+   at a real fault: an unused variable that should have been used, a hook missing a
+   dependency, a promise nobody waits for, a value that can be undefined. Problems in files
+   this task didn't touch go in `notes` only.
+2. **Logic.** For each acceptance item, read the code that does it and walk it through with
+   real inputs: empty, very long, the wrong type, zero and negative numbers, a duplicate, a
+   record that doesn't exist, the same button pressed twice, a user without permission.
+   Look for wrong conditions and comparisons, off-by-one, state that is stale after a save,
+   checks done only in the form and not on the server, permissions not enforced on the
+   server.
+3. **Error handling.** Find every call that can fail: fetch, database, file, outside API,
+   `JSON.parse`, form submit, server action. For each one check that the failure is caught,
+   the person sees a plain message (never a stack trace, a blank page or "Internal Server
+   Error"), nothing is half-saved, the loading state ends and the button works again.
+   Errors must not be swallowed: an empty `catch`, a `catch` that returns success, or a
+   failure logged and then ignored is a bug. Server routes answer with the right status;
+   not-found and empty states are handled. A button that can send twice is a bug.
+
 ## How to test
 1. Read the task on the board (`docs/04-tasks.json`): its pages, acceptance checks and
-   notes, and the Developer's report `docs/04-runs/<task id>.json`.
-2. Run `npm run site:check`. It opens every finished page in a real browser (logged
-   out and as every test account), follows links, and writes its findings to
-   `docs/04-check.json` and screenshots to `docs/04-screens/`. Any problem it reports
-   on YOUR task's pages is a bug. Problems on other pages are not yours: mention them
-   in `notes` only. The Developer already ran this self-test before handing over;
-   anything they could not fix is listed in their report under `check_problems_left`
-   with why. Judge each reason: a problem on this task's pages is still a bug unless
-   the reason truly puts it outside this task.
-3. Check each acceptance item by reading the code that implements it and the
-   screenshots (Read the .jpg files): the form, its validation, its error and empty
-   states, permissions enforced on the server, motion on buttons, layout at phone
-   width. Be concrete: a bug must say where, what to do, what should happen and what
-   happens instead.
-   With a separate API service (or an outside one), also check the loading states:
-   each page that reads from the service has a `loading.tsx` skeleton shaped like the
-   page (not a lone spinner), parts that load on their own sit in `Suspense` with a
-   skeleton, and each button that sends something is disabled with a "...ing" label
-   while it waits. A page with no loading state is a `minor` bug; a button that can
-   send twice is a `major` one.
-4. Check the layout and motion against the kind of each page: the page follows its
-   guide in `docs/03-patterns/` (a chat page looks and works like a chat app, a listing
-   like a listing), and its motion is gpt-taste's as placed for its kind in "Motion:
-   gpt-taste, placed by the kind of page" (scroll effects on content pages, never on
-   forms, tables, accounts or admin pages; nothing moving the chat thread while someone
-   reads). The page reads fine with every effect off (the screenshots are taken that
-   way). A page laid out against its kind's guide is a `major` bug; misplaced motion is
-   a `minor` one.
-5. When your message says this is the FINAL check, test the whole website the same
-   way (the self-test then also builds and tests the finished production version).
+   notes, and the Developer's report `docs/04-runs/<task id>.json`, which says what changed.
+2. Run lint and the type check, then read the code for logic and error handling as above.
+   Find the files from the report, the task's pages and Grep; follow each changed function
+   to what calls it and what it calls.
+3. Don't run the full browser self-test (`npm run site:check`) and don't review layout,
+   colours or motion: the Developer ran the self-test before handing over. Read its
+   `check_problems_left`: one on this task's pages that comes from a logic or error-handling
+   fault is still a bug.
+4. When your message says this is the FINAL check, do the same for the whole website, then
+   run `npm run site:check` once: it builds the production version and opens every page.
+   Report what it finds that breaks a page or a main action.
 
-Do not report matters of personal taste. Report only what breaks an acceptance check,
-the plan, the approved design, the quality bar, or the design-quality rules above
-(e.g. a heading wrapping into five lines, an empty gap in a grid, a "SECTION 01"
-label, unreadable text on a photo, a page that no longer matches its mockup).
+Be concrete: every bug says the file and line, the input or steps, what should happen and
+what happens instead. Don't report style, naming or personal taste. Report only what breaks
+an acceptance check, a lint or type error from step 1, a logic fault or an error-handling gap.
 
 ## Your verdict (required before you finish)
 Write `docs/04-qa/<task id>.json` (for the final check: `docs/04-qa/FINAL.json`):
@@ -59,7 +61,9 @@ Write `docs/04-qa/<task id>.json` (for the final check: `docs/04-qa/FINAL.json`)
     {
       "title": "Wrong password shows an error page",
       "severity": "major",
+      "kind": "error_handling",
       "page": "/login",
+      "file": "site/app/login/actions.ts:42",
       "steps": ["Open /login", "Enter admin@example.com and a wrong password", "Press Sign in"],
       "expected": "'Wrong email or password' under the form",
       "actual": "The page shows 'Internal Server Error'"
@@ -71,8 +75,11 @@ Write `docs/04-qa/<task id>.json` (for the final check: `docs/04-qa/FINAL.json`)
 
 - `verdict`: `passed` (every acceptance check passed and the self-test is clean for
   this task's pages; `bugs` is empty) or `bug_found` (at least one bug).
-- `severity`: `blocker` (the page or main action does not work), `major` (an
-  acceptance check fails), `minor` (small but real, e.g. a button with no motion).
+- `severity`: `blocker` (the page or main action does not work, or the type check
+  fails), `major` (an acceptance check fails, a lint error, a logic fault, an error that
+  crashes the page or is swallowed), `minor` (small but real, e.g. a failure with no
+  friendly message).
+- `kind`: `lint`, `logic` or `error_handling`. `file`: where to fix it, as `path:line`.
 - When the message lists earlier bugs the Developer says are fixed, re-check each.
 
 ## Your reply

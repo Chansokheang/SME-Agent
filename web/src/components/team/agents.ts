@@ -13,6 +13,7 @@ import {
   Database,
   Eye,
   FileText,
+  GithubLogo,
   Gauge,
   Globe,
   ImageSquare,
@@ -28,6 +29,8 @@ import {
   Translate,
   TreeStructure,
   type Icon,
+  CalendarBlank,
+  UsersThree,
 } from "@phosphor-icons/react";
 import type { StageInfo } from "@/lib/api";
 
@@ -104,11 +107,11 @@ export interface Tool {
 
 /** The tools a bot of your own (or a saved bot) can use, until it has a job in the pipeline. */
 export const CUSTOM_TOOLS: Tool[] = [
-  { id: "files", name: "Project files", does: "read the plan and the website", icon: FileText, required: true, on: true },
+  { id: "files", name: "Project files", does: "read the project, write its own report", icon: FileText, required: true, on: true },
   { id: "links", name: "Read your links", does: "open pages you paste in the chat", icon: Globe, on: true },
   { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
-  { id: "photos", name: "Photo search", does: "openly licensed photos", icon: ImageSquare, on: false },
-  { id: "shots", name: "Screenshots", does: "check pages it works on", icon: Camera, on: false },
+  { id: "code", name: "Change code", does: "edit the website or the repository", icon: Code, on: false },
+  { id: "github", name: "GitHub repository", does: "work on a repository you connect", icon: GithubLogo, on: false },
 ];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
@@ -181,6 +184,10 @@ export const AGENT_ICONS: Record<string, Icon> = {
   cart: ShoppingCart,
   translate: Translate,
   image: ImageSquare,
+  github: GithubLogo,
+  bug: Bug,
+  calendar: CalendarBlank,
+  people: UsersThree,
 };
 
 export const AGENT_COLORS = ["#7c5cf0", "#e0a21b", "#0c8a8a", "#e2533c", "#5b6cff", "#c2410c", "#0f766e", "#9333ea"];
@@ -203,7 +210,7 @@ export function customLook(agent: CustomAgent): AgentLook {
     icon: AGENT_ICONS[agent.icon] ?? Sparkle,
     color: agent.color,
     soft: `${agent.color}17`,
-    turns: 30,
+    turns: 60,
   };
 }
 

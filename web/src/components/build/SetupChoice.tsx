@@ -121,7 +121,7 @@ export default function SetupChoice({
       <h3 className="font-display text-[17px] font-bold tracking-tight">
         How should it be built?
       </h3>
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-1 text-sm text-muted-foreground">
         {setup.design_skipped
           ? "You skipped UI Design, so Gagesite builds a landing page and designs it here."
           : setup.chosen_at_start
@@ -129,7 +129,7 @@ export default function SetupChoice({
             : "Visitors see the same site either way. Not sure? Keep the recommended one."}
       </p>
       {!setup.design_skipped && setup.recommended_why && (
-        <p className="mt-2 rounded-xl bg-accent-soft/50 px-3 py-2 text-xs leading-relaxed text-accent-ink">
+        <p className="mt-2 rounded-xl bg-accent/50 px-3 py-2 text-xs leading-relaxed text-accent-foreground">
           <span className="font-semibold">Recommended for your plan:</span>{" "}
           {setup.recommended_why}
         </p>
@@ -151,15 +151,15 @@ export default function SetupChoice({
                 onClick={() => onChoose(choice({ setup: option.key }))}
                 className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition duration-200 disabled:cursor-not-allowed ${
                   selected
-                    ? "border-accent bg-accent-soft/50 shadow-[0_10px_24px_-18px_rgba(34,102,212,0.7)]"
+                    ? "border-primary bg-accent/50 shadow-[0_10px_24px_-18px_rgba(34,102,212,0.7)]"
                     : "border-line hover:border-line-strong enabled:hover:-translate-y-0.5"
                 } ${available ? "" : "opacity-55"}`}
               >
                 <span
                   className={`grid size-9 shrink-0 place-items-center rounded-xl ${
                     selected
-                      ? "bg-accent text-white"
-                      : "bg-surface-2 text-accent"
+                      ? "bg-primary text-white"
+                      : "bg-surface-2 text-primary"
                   }`}
                 >
                   <option.icon size={18} weight="duotone" />
@@ -170,12 +170,12 @@ export default function SetupChoice({
                     {(setup.recommended
                       ? setup.recommended === option.key
                       : option.tag === "Recommended") && (
-                      <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-accent-ink">
+                      <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
                         Recommended
                       </span>
                     )}
                   </span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-muted">
+                  <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
                     {option.text}
                   </span>
                   <span className="mt-1 block text-xs font-medium leading-relaxed text-ink/80">
@@ -185,11 +185,11 @@ export default function SetupChoice({
                 <span
                   aria-hidden
                   className={`mt-1 grid size-4 shrink-0 place-items-center rounded-full border-2 ${
-                    selected ? "border-accent" : "border-line-strong"
+                    selected ? "border-primary" : "border-line-strong"
                   }`}
                 >
                   {selected && (
-                    <span className="size-2 rounded-full bg-accent" />
+                    <span className="size-2 rounded-full bg-primary" />
                   )}
                 </span>
               </button>
@@ -199,7 +199,7 @@ export default function SetupChoice({
                     className={`mt-1.5 flex gap-2 rounded-xl px-3 py-2 text-xs leading-relaxed ${
                       selected
                         ? "bg-danger-soft text-danger"
-                        : "bg-surface-2 text-muted"
+                        : "bg-surface-2 text-muted-foreground"
                     }`}
                   >
                     <WarningCircle
@@ -220,8 +220,8 @@ export default function SetupChoice({
                   </p>
                 )}
               {selected && option.key === "api_service" && (
-                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-accent/30 bg-surface px-4 py-3 text-xs [animation:rise-in_200ms_ease-out]">
-                  <span className="mr-1 font-semibold text-muted">
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/30 bg-surface px-4 py-3 text-xs [animation:rise-in_200ms_ease-out]">
+                  <span className="mr-1 font-semibold text-muted-foreground">
                     API written in
                   </span>
                   {(
@@ -238,8 +238,8 @@ export default function SetupChoice({
                       onClick={() => onChoose(choice({ api_language: value }))}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 transition active:scale-[0.98] disabled:opacity-60 ${
                         setup.api_language === value
-                          ? "border-accent bg-accent-soft/60 font-semibold text-accent-ink"
-                          : "border-line-strong hover:border-accent"
+                          ? "border-primary bg-accent/60 font-semibold text-accent-foreground"
+                          : "border-line-strong hover:border-primary"
                       }`}
                     >
                       {label}
@@ -249,8 +249,8 @@ export default function SetupChoice({
                 </div>
               )}
               {selected && option.key === "landing" && (
-                <div className="mt-2 rounded-2xl border border-accent/30 bg-surface px-4 py-3 [animation:rise-in_200ms_ease-out]">
-                  <p className="text-xs font-semibold text-muted">
+                <div className="mt-2 rounded-2xl border border-primary/30 bg-surface px-4 py-3 [animation:rise-in_200ms_ease-out]">
+                  <p className="text-xs font-semibold text-muted-foreground">
                     The showpiece at the top of the page
                   </p>
                   <div
@@ -273,22 +273,22 @@ export default function SetupChoice({
                           }
                           className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-left transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 ${
                             on
-                              ? "border-accent bg-accent-soft/60"
-                              : "border-line-strong enabled:hover:border-accent"
+                              ? "border-primary bg-accent/60"
+                              : "border-line-strong enabled:hover:border-primary"
                           }`}
                         >
                           <style.icon
                             size={16}
                             weight="duotone"
-                            className="mt-0.5 shrink-0 text-accent"
+                            className="mt-0.5 shrink-0 text-primary"
                           />
                           <span className="min-w-0">
                             <span
-                              className={`block text-xs ${on ? "font-semibold text-accent-ink" : "font-medium"}`}
+                              className={`block text-xs ${on ? "font-semibold text-accent-foreground" : "font-medium"}`}
                             >
                               {style.title}
                             </span>
-                            <span className="block text-[11px] leading-snug text-muted">
+                            <span className="block text-[11px] leading-snug text-muted-foreground">
                               {style.text}
                             </span>
                           </span>
@@ -316,7 +316,7 @@ export default function SetupChoice({
 }
 
 const SMALL_BUTTON =
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium transition hover:border-accent hover:text-accent-ink active:scale-[0.98] disabled:opacity-50";
+  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50";
 
 /**
  * The landing page's hero video. Gagesite makes it with Google Flow in the background (the
@@ -426,7 +426,7 @@ export function LandingVideo({
         <FilmStrip
           size={18}
           weight="duotone"
-          className="mt-0.5 shrink-0 text-accent"
+          className="mt-0.5 shrink-0 text-primary"
         />
         <div className="min-w-0 flex-1">
           <button
@@ -438,12 +438,12 @@ export function LandingVideo({
             <span className="min-w-0 flex-1 text-xs font-semibold">
               {video ? "Your hero video is in" : "Hero video"}
               {video && (
-                <span className="ml-1.5 font-normal text-muted">
+                <span className="ml-1.5 font-normal text-muted-foreground">
                   ({(video.size / 1024 / 1024).toFixed(1)} MB)
                 </span>
               )}
             </span>
-            <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-muted">
+            <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-muted-foreground">
               {open
                 ? "Hide"
                 : prompts.length
@@ -458,7 +458,7 @@ export function LandingVideo({
           </button>
           {open && (
             <>
-              <p className="text-[11px] leading-snug text-muted">
+              <p className="text-[11px] leading-snug text-muted-foreground">
                 {video
                   ? "The page plays it at the top. Make or upload another to replace it."
                   : prompts.length
@@ -468,7 +468,7 @@ export function LandingVideo({
 
               {/* Google Flow: Gagesite's own sign-in, made once. */}
               {flow && !flow.signed_in && (
-                <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-relaxed text-muted">
+                <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
                   {!flow.chrome_found ? (
                     "Making videos with Google Flow needs Google Chrome on this computer."
                   ) : flow.signing_in ? (
@@ -520,10 +520,10 @@ export function LandingVideo({
           )}
 
           {running && (
-            <p className="mt-2 flex items-center gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-[11px] font-medium text-accent-ink">
+            <p className="mt-2 flex items-center gap-2 rounded-xl bg-accent/60 px-3 py-2 text-[11px] font-medium text-accent-foreground">
               <CircleNotch size={14} className="shrink-0 animate-spin" />
               {running.step.replace(/\(usually [^)]*\)/, "").trim()}
-              <span className="ml-auto shrink-0 font-normal text-muted">
+              <span className="ml-auto shrink-0 font-normal text-muted-foreground">
                 usually 2 to 8 minutes
               </span>
             </p>
@@ -540,13 +540,13 @@ export function LandingVideo({
                 <li key={i} className="rounded-xl border border-line px-3 py-2">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="text-xs font-semibold">{p.title}</span>
-                    <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">
+                    <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground">
                       {p.aspect === "9:16" ? "Phone 9:16" : "Wide 16:9"} ·{" "}
                       {p.seconds}s loop
                     </span>
                   </div>
                   <p
-                    className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted"
+                    className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground"
                     title={p.prompt}
                   >
                     {p.prompt}
@@ -587,7 +587,7 @@ export function LandingVideo({
                   type="button"
                   onClick={remove}
                   disabled={busy !== null || !!running}
-                  className="text-xs font-medium text-muted underline-offset-2 hover:text-danger hover:underline disabled:opacity-50"
+                  className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-danger hover:underline disabled:opacity-50"
                 >
                   Remove
                 </button>

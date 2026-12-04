@@ -212,7 +212,7 @@ export default function DatabaseStage({
         disabled={uploading || run.running}
         aria-label="Add a data file"
         title="Add an Excel, CSV or SQL file"
-        className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-accent-soft hover:text-accent disabled:opacity-40"
+        className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
       >
         {uploading ? (
           <CircleNotch size={18} className="animate-spin" />
@@ -236,20 +236,20 @@ export default function DatabaseStage({
 
   const notice =
     started && (unannounced.length > 0 || uploadError) ? (
-      <div className="mb-2 flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent-soft px-4 py-2.5 text-sm">
+      <div className="mb-2 flex items-center gap-3 rounded-2xl border border-primary/30 bg-accent px-4 py-2.5 text-sm">
         <FileArrowUp
           size={18}
           weight="duotone"
-          className="shrink-0 text-accent"
+          className="shrink-0 text-primary"
         />
-        <span className="min-w-0 flex-1 truncate text-accent-ink">
+        <span className="min-w-0 flex-1 truncate text-accent-foreground">
           {uploadError ?? `Added ${unannounced.join(", ")}`}
         </span>
         {!uploadError && (
           <button
             onClick={announce}
             disabled={run.running}
-            className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-40"
+            className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:opacity-40"
           >
             Ask Gagesite to use it
           </button>
@@ -260,7 +260,7 @@ export default function DatabaseStage({
             setUploadError(null);
           }}
           aria-label="Dismiss"
-          className="text-accent-ink/60 hover:text-accent-ink"
+          className="text-accent-foreground/60 hover:text-accent-foreground"
         >
           <X size={14} />
         </button>

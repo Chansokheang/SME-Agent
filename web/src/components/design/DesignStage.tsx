@@ -157,18 +157,18 @@ export default function DesignStage({
         ) : approved && artifact?.skipped ? (
           <StartPanel title="Design">
             <div className="mx-auto max-w-2xl rounded-3xl border border-line bg-surface p-6">
-              <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent">
+              <span className="grid size-11 place-items-center rounded-2xl bg-accent text-primary">
                 <Rocket size={22} weight="duotone" />
               </span>
               <h2 className="mt-4 font-display text-2xl font-bold tracking-tight">You skipped UI Design</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 Implementation builds one modern landing page and designs it itself, using your logo, colours, photos and
                 notes from this step.
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Link
                   href={`/projects/${projectId}/04-build`}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white transition hover:bg-accent-hover active:scale-[0.98]"
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98]"
                 >
                   Go to Implementation
                   <ArrowRight size={16} weight="bold" />
@@ -177,7 +177,7 @@ export default function DesignStage({
                   type="button"
                   onClick={() => act("reopen")}
                   disabled={busy}
-                  className="inline-flex h-10 items-center rounded-xl border border-line-strong px-4 text-sm font-medium transition hover:border-accent hover:text-accent-ink active:scale-[0.98] disabled:opacity-60"
+                  className="inline-flex h-10 items-center rounded-xl border border-line-strong px-4 text-sm font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-60"
                 >
                   Design a full website instead
                 </button>

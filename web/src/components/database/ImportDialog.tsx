@@ -13,10 +13,10 @@ import {
   LockSimple,
   Sparkle,
   Warning,
-  X,
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   api,
   type ImportCheck,
@@ -78,15 +78,6 @@ export default function ImportDialog({
       .then(setSources)
       .catch(() => setSources({ uploads: [], existing: null, job: null }));
   }, [projectId]);
-
-  // Close on Escape (not while rows are being added).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && step !== "adding") close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
 
   function close() {
     if (uploaded) api.importForget(projectId, uploaded.id).catch(() => undefined); // the file is never kept
@@ -156,18 +147,21 @@ export default function ImportDialog({
 
   const stepIndex = STEPS.findIndex((s) => s.key === (step === "adding" ? "done" : step));
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-ink/30 p-0 backdrop-blur-[2px] motion-safe:animate-[overlay-in_160ms_ease-out] sm:items-center sm:p-6">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Import into ${table.label}`}
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-surface shadow-2xl motion-safe:animate-[rise-in_220ms_ease-out] sm:rounded-3xl"
+  // A shadcn Dialog. Escape closes it, except while rows are being added; a click outside never
+  // does, so a half-finished import isn't lost by accident.
+  return (
+    <Dialog open onOpenChange={(open) => !open && step !== "adding" && close()}>
+      <DialogContent
+        showCloseButton={step !== "adding"}
+        onEscapeKeyDown={(e) => step === "adding" && e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
       >
-        <header className="flex items-start justify-between gap-4 border-b border-line px-6 pb-4 pt-5">
+        <header className="flex items-start justify-between gap-4 border-b px-6 pb-4 pt-5 pr-12">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-accent-ink">Import data</p>
-            <h2 className="mt-0.5 font-display text-xl font-bold tracking-tight">Add rows to {table.label}</h2>
+            <p className="text-xs font-medium text-muted-foreground">Import data</p>
+            <DialogTitle className="mt-0.5 text-lg font-semibold tracking-tight">Add rows to {table.label}</DialogTitle>
+            <DialogDescription className="sr-only">Pick a file or source, match its columns, check the rows, then add them.</DialogDescription>
             <ol className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               {STEPS.map((s, i) => (
                 <li key={s.key} className="flex items-center gap-2">
@@ -181,7 +175,7 @@ export default function ImportDialog({
                         i < stepIndex
                           ? "bg-emerald-100 text-emerald-700"
                           : i === stepIndex
-                            ? "bg-accent text-white"
+                            ? "bg-primary text-white"
                             : "bg-surface-2 text-faint"
                       }`}
                     >
@@ -194,14 +188,6 @@ export default function ImportDialog({
               ))}
             </ol>
           </div>
-          <button
-            onClick={close}
-            disabled={step === "adding"}
-            aria-label="Close"
-            className="grid size-9 shrink-0 place-items-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink active:scale-95 disabled:opacity-40"
-          >
-            <X size={18} />
-          </button>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
@@ -231,21 +217,17 @@ export default function ImportDialog({
           {(step === "adding" || step === "done") && job && <ResultStep job={job} table={table.label} />}
         </div>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-2/50 px-6 py-3.5">
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/50 px-6 py-3">
           <p className="flex items-center gap-1.5 text-xs text-faint">
             <LockSimple size={13} />
             Only you see your rows. Rows are only added: nothing is changed or deleted.
           </p>
           <div className="flex items-center gap-2">
             {(step === "match" || step === "check") && (
-              <button
-                onClick={() => setStep(step === "check" ? "match" : "source")}
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong px-3.5 py-2 text-sm font-semibold transition hover:border-accent hover:text-accent-ink active:scale-[0.98] disabled:opacity-40"
-              >
+              <Button variant="outline" onClick={() => setStep(step === "check" ? "match" : "source")} disabled={busy}>
                 <ArrowLeft size={14} weight="bold" />
                 Back
-              </button>
+              </Button>
             )}
             {step === "match" && (
               <PrimaryButton onClick={runCheck} busy={busy}>
@@ -265,9 +247,8 @@ export default function ImportDialog({
             )}
           </div>
         </footer>
-      </div>
-    </div>,
-    document.body, // above every panel, whatever their stacking
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -283,14 +264,10 @@ function PrimaryButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={busy || disabled}
-      className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-10px_rgba(34,102,212,0.8)] transition hover:bg-accent-hover active:scale-[0.98] disabled:bg-line-strong disabled:shadow-none"
-    >
+    <Button onClick={onClick} disabled={busy || disabled}>
       {busy && <CircleNotch size={15} className="animate-spin" />}
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -347,14 +324,14 @@ function SourceStep({
         }}
         disabled={uploading || busy}
         className={`group flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-6 py-9 text-center transition duration-200 ${
-          dragging ? "scale-[1.01] border-accent bg-accent-soft/60" : "border-line-strong hover:border-accent hover:bg-accent-soft/30"
+          dragging ? "scale-[1.01] border-primary bg-accent/60" : "border-line-strong hover:border-primary hover:bg-accent/30"
         }`}
       >
-        <span className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent transition-transform duration-200 group-hover:-translate-y-0.5">
+        <span className="grid size-12 place-items-center rounded-2xl bg-accent text-primary transition-transform duration-200 group-hover:-translate-y-0.5">
           {uploading || busy ? <CircleNotch size={24} className="animate-spin" /> : <FileArrowUp size={24} weight="duotone" />}
         </span>
         <span className="font-semibold">{uploading ? "Reading your file..." : "Upload a spreadsheet"}</span>
-        <span className="text-sm text-muted">Drop a CSV or Excel file here, or click to choose one. Up to 50 MB.</span>
+        <span className="text-sm text-muted-foreground">Drop a CSV or Excel file here, or click to choose one. Up to 50 MB.</span>
       </button>
       <input
         ref={input}
@@ -405,7 +382,7 @@ function SourceStep({
           {existing && (
             <OptionGroup title={`From your ${existing.label.toLowerCase()} (read only)`}>
               {existing.tables === null ? (
-                <p className="px-1 text-sm text-muted">Couldn&apos;t reach that database right now.</p>
+                <p className="px-1 text-sm text-muted-foreground">Couldn&apos;t reach that database right now.</p>
               ) : (
                 existing.tables.map((t) => (
                   <Option
@@ -452,12 +429,12 @@ function Option({
     <button
       onClick={onClick}
       disabled={disabled}
-      className="flex min-w-0 items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-accent hover:shadow-sm active:scale-[0.99] disabled:opacity-50"
+      className="flex min-w-0 items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-primary hover:shadow-sm active:scale-[0.99] disabled:opacity-50"
     >
-      <Icon size={20} weight="duotone" className="shrink-0 text-accent" />
+      <Icon size={20} weight="duotone" className="shrink-0 text-primary" />
       <span className="min-w-0">
         <span className="block truncate text-sm font-semibold">{title}</span>
-        <span className="block text-xs text-muted">{detail}</span>
+        <span className="block text-xs text-muted-foreground">{detail}</span>
       </span>
     </button>
   );
@@ -493,7 +470,7 @@ function MatchStep({
 
   return (
     <div className="space-y-4">
-      <p className="flex items-start gap-2 rounded-xl bg-accent-soft/50 px-3.5 py-2.5 text-sm text-accent-ink">
+      <p className="flex items-start gap-2 rounded-xl bg-accent/50 px-3.5 py-2.5 text-sm text-accent-foreground">
         <Sparkle size={16} weight="fill" className="mt-0.5 shrink-0" />
         Gagesite matched {matched} of {shown.length} fields by their names. Check each one: pick the column from your data that
         fills it, or leave it empty.
@@ -546,15 +523,15 @@ function FieldRow({
         <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
           {column.label}
           {column.required && <span className="rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase text-amber-800">Required</span>}
-          {column.unique && <span className="rounded-full bg-surface-2 px-1.5 py-px text-[10px] font-semibold text-muted">No repeats</span>}
+          {column.unique && <span className="rounded-full bg-surface-2 px-1.5 py-px text-[10px] font-semibold text-muted-foreground">No repeats</span>}
           {link && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-semibold text-accent-ink">
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent px-1.5 py-px text-[10px] font-semibold text-accent-foreground">
               <LinkSimple size={10} weight="bold" />
               {link.table}
             </span>
           )}
         </p>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
           {column.hint || column.kind}
           {column.choices.length > 0 && <> One of: {column.choices.join(", ")}.</>}
           {column.auto === "id" && " Left empty, Gagesite makes a new one."}
@@ -570,7 +547,7 @@ function FieldRow({
               : onChange({ from: e.target.value || null, value: null })
           }
           aria-label={`Column for ${column.label}`}
-          className={`w-full rounded-xl border bg-surface px-3 py-2 text-sm transition focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 ${
+          className={`w-full rounded-xl border bg-surface px-3 py-2 text-sm transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 ${
             column.required && !filled ? "border-amber-300" : "border-line-strong"
           }`}
         >
@@ -588,7 +565,7 @@ function FieldRow({
               value={mapping?.value ?? ""}
               onChange={(e) => onChange({ value: e.target.value })}
               aria-label={`Value for ${column.label}`}
-              className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+              className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
               <option value="">Choose...</option>
               {column.choices.map((c) => (
@@ -603,11 +580,11 @@ function FieldRow({
               onChange={(e) => onChange({ value: e.target.value })}
               placeholder="The value for every row"
               aria-label={`Value for ${column.label}`}
-              className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+              className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
           ))}
         {link && mapping?.from && (link.match_options?.length ?? 0) > 1 && (
-          <label className="flex items-center gap-2 text-xs text-muted">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
             Find the {link.table.toLowerCase()} by its
             <select
               value={mapping.match ?? link.column}
@@ -684,7 +661,7 @@ function CheckStep({ check, plan, provider }: { check: ImportCheck; plan: Import
               <thead className="bg-surface-2">
                 <tr>
                   {check.columns.map((c) => (
-                    <th key={c} className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-muted">
+                    <th key={c} className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-muted-foreground">
                       {label(c)}
                     </th>
                   ))}
@@ -706,8 +683,8 @@ function CheckStep({ check, plan, provider }: { check: ImportCheck; plan: Import
         </section>
       )}
 
-      <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm leading-relaxed text-muted">
-        <Database size={16} className="mt-0.5 shrink-0 text-accent" />
+      <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm leading-relaxed text-muted-foreground">
+        <Database size={16} className="mt-0.5 shrink-0 text-primary" />
         <span>
           {check.ready > 0
             ? `${check.ready.toLocaleString()} rows go into your ${providerName(provider)} database, the one your website uses. `
@@ -726,7 +703,7 @@ function Stat({ tone, value, label }: { tone: "good" | "warn" | "quiet"; value: 
       ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
       : tone === "warn"
         ? "border-amber-200 bg-amber-50/70 text-amber-950"
-        : "border-line bg-surface-2/60 text-muted";
+        : "border-line bg-surface-2/60 text-muted-foreground";
   return (
     <div className={`rounded-2xl border px-4 py-3 motion-safe:animate-[rise-in_260ms_ease-out] ${style}`}>
       <p className="font-display text-2xl font-bold tabular-nums">{value.toLocaleString()}</p>
@@ -742,12 +719,12 @@ function ResultStep({ job, table }: { job: ImportJob; table: string }) {
   if (job.status === "running") {
     return (
       <div className="py-8 text-center">
-        <CircleNotch size={32} className="mx-auto animate-spin text-accent" />
+        <CircleNotch size={32} className="mx-auto animate-spin text-primary" />
         <p className="mt-3 font-semibold">Adding rows to {table}...</p>
         <div className="mx-auto mt-4 h-2 max-w-sm overflow-hidden rounded-full bg-surface-2">
-          <div className="h-full rounded-full bg-accent transition-[width] duration-500 ease-out" style={{ width: `${percent}%` }} />
+          <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${percent}%` }} />
         </div>
-        <p className="mt-2 text-sm tabular-nums text-muted">
+        <p className="mt-2 text-sm tabular-nums text-muted-foreground">
           {job.added.toLocaleString()} of {job.total.toLocaleString()}
         </p>
       </div>
@@ -770,7 +747,7 @@ function ResultStep({ job, table }: { job: ImportJob; table: string }) {
       <p className="mt-3 font-display text-xl font-bold">
         Added {job.added.toLocaleString()} row{job.added === 1 ? "" : "s"} to {table}
       </p>
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-1 text-sm text-muted-foreground">
         {job.skipped > 0 ? `${job.skipped.toLocaleString()} were already there and skipped. ` : ""}
         They&apos;re in your database now, and your website shows them.
       </p>

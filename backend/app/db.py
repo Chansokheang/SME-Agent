@@ -30,6 +30,22 @@ class Project(SQLModel, table=True):
     lead_state: str | None = None
 
 
+class Template(SQLModel, table=True):
+    """A project's pipeline saved for reuse: its team as wired (bots, order, approvals, notes,
+    skills, connectors, canvas layout), which account each bot runs on, and the kind of project it
+    was. A new project made from it starts with that team, ready to run."""
+    id: str = Field(default_factory=new_id, primary_key=True)
+    name: str
+    description: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    # The project it was saved from, as it was named then.
+    source_name: str | None = None
+    team_config: str
+    bot_accounts: str | None = None
+    # How the project started (JSON: kind, setup, api_language).
+    start: str | None = None
+
+
 class StageState(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     project_id: str = Field(index=True, foreign_key="project.id")
@@ -147,6 +163,25 @@ class GitHubConnection(SQLModel, table=True):
     encrypted_token: str
     connected_at: datetime = Field(default_factory=utcnow)
     last_push_at: datetime | None = None
+    last_commit: str | None = None
+    last_error: str | None = None
+
+
+class SourceRepo(SQLModel, table=True):
+    """A GitHub repository the GitHub bot works on (copied into the workspace's repo/): the code the
+    Code reviewer reads and the Bug fixer changes. Separate from GitHubConnection, which is where the
+    generated website is saved."""
+
+    project_id: str = Field(primary_key=True, foreign_key="project.id")
+    repo: str  # "owner/name"
+    url: str
+    branch: str
+    # Fernet-encrypted token. Never returned by the API, written to the workspace or put on a command line.
+    encrypted_token: str
+    can_push: bool = False
+    connected_at: datetime = Field(default_factory=utcnow)
+    pulled_at: datetime | None = None
+    pushed_at: datetime | None = None
     last_commit: str | None = None
     last_error: str | None = None
 

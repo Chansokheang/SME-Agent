@@ -176,7 +176,7 @@ export default function ScopeStage({
         disabled={uploading || run.running}
         aria-label="Add a document to the plan"
         title="Add a document for the plan to keep (menu, price list, brochure...). To show Gagesite something just for this message, use the paperclip."
-        className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-accent-soft hover:text-accent disabled:opacity-40"
+        className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
       >
         {uploading ? (
           <CircleNotch size={18} className="animate-spin" />
@@ -221,7 +221,7 @@ export default function ScopeStage({
                   className={`inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${
                     unreadable
                       ? "border-danger/40 bg-danger-soft text-danger"
-                      : "border-line bg-surface text-muted"
+                      : "border-line bg-surface text-muted-foreground"
                   }`}
                 >
                   <Icon size={13} className="shrink-0" />
@@ -243,10 +243,10 @@ export default function ScopeStage({
           </div>
         )}
         {reading && (
-          <div className="flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent-soft px-4 py-2.5 text-sm text-accent-ink">
+          <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-accent px-4 py-2.5 text-sm text-accent-foreground">
             <CircleNotch
               size={16}
-              className="shrink-0 animate-spin text-accent"
+              className="shrink-0 animate-spin text-primary"
             />
             <span className="min-w-0 flex-1 truncate">
               Opening {reading}... This takes a few seconds.
@@ -254,16 +254,16 @@ export default function ScopeStage({
           </div>
         )}
         {(unread.length > 0 || uploadError) && (
-          <div className="flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent-soft px-4 py-2.5 text-sm">
-            <Paperclip size={16} className="shrink-0 text-accent" />
-            <span className="min-w-0 flex-1 truncate text-accent-ink">
+          <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-accent px-4 py-2.5 text-sm">
+            <Paperclip size={16} className="shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-accent-foreground">
               {uploadError ?? `Added ${unread.join(", ")}`}
             </span>
             {!uploadError && (
               <button
                 onClick={askToRead}
                 disabled={run.running}
-                className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent-hover disabled:opacity-40"
+                className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:opacity-40"
               >
                 Ask Gagesite to read {unread.length === 1 ? "it" : "them"}
               </button>
@@ -274,7 +274,7 @@ export default function ScopeStage({
                 setUploadError(null);
               }}
               aria-label="Dismiss"
-              className="text-accent-ink/60 hover:text-accent-ink"
+              className="text-accent-foreground/60 hover:text-accent-foreground"
             >
               <X size={14} />
             </button>
@@ -390,13 +390,13 @@ function Welcome({
 }) {
   return (
     <div className="rounded-3xl border border-line bg-surface p-7">
-      <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent">
+      <span className="grid size-11 place-items-center rounded-2xl bg-accent text-primary">
         <Sparkle size={22} weight="fill" />
       </span>
       <h2 className="mt-4 font-display text-xl font-bold tracking-tight">
         Start with a sentence or two
       </h2>
-      <p className="mt-1.5 max-w-[56ch] text-[15px] leading-relaxed text-muted">
+      <p className="mt-1.5 max-w-[56ch] text-[15px] leading-relaxed text-muted-foreground">
         What does your business do, and what should the website help with?
         Gagesite asks a few questions and fills in the plan as you go.
       </p>
@@ -405,7 +405,7 @@ function Welcome({
           <button
             key={example}
             onClick={() => onPick(example)}
-            className="rounded-xl bg-surface-2 px-4 py-3 text-left text-sm transition hover:bg-accent-soft hover:text-accent-ink active:scale-[0.99]"
+            className="rounded-xl bg-surface-2 px-4 py-3 text-left text-sm transition hover:bg-accent hover:text-accent-foreground active:scale-[0.99]"
           >
             {example}
           </button>
@@ -415,9 +415,9 @@ function Welcome({
         <button
           type="button"
           onClick={onAttach}
-          className="mt-4 flex w-full items-center gap-3 rounded-xl border border-dashed border-line-strong px-4 py-3 text-left text-sm text-muted transition hover:border-accent hover:bg-accent-soft hover:text-accent-ink"
+          className="mt-4 flex w-full items-center gap-3 rounded-xl border border-dashed border-line-strong px-4 py-3 text-left text-sm text-muted-foreground transition hover:border-primary hover:bg-accent hover:text-accent-foreground"
         >
-          <Paperclip size={18} className="shrink-0 text-accent" />
+          <Paperclip size={18} className="shrink-0 text-primary" />
           <span>
             <span className="font-medium text-ink">
               Have a menu, price list or brochure?

@@ -62,6 +62,8 @@ export interface Project {
   folder?: string | null;
   /** The bots wired on its team canvas, in order; only in the project list. Empty: no team yet. */
   team?: { key: string; name: string }[];
+  /** The lead or a bot on its team is waiting for the owner; only in the project list. */
+  needs_you?: boolean;
 }
 
 /** Gagesite running on your own computer: projects can live in folders you pick on it. */
@@ -93,6 +95,76 @@ export interface ProjectDetail {
   brief_needed?: boolean;
   /** Stages a landing page's brief stood in for. */
   handled_by_brief?: string[];
+  /** Bots the owner made on the team view, with their stage's status (they run like the stages). */
+  bots?: { key: string; status: StageStatus; approved_at: string | null; name: string; does: string; color?: string; icon?: string }[];
+  /** False when the team has only bots the owner made: the website's steps don't apply. */
+  website?: boolean;
+}
+
+/** One item on a custom bot's task board: a finding, a task, a feature... */
+export interface BotItem {
+  id: string;
+  title: string;
+  kind: string;
+  status: "open" | "doing" | "done" | "wont_do";
+  priority: "high" | "medium" | "low";
+  file: string;
+  line: number | null;
+  details: string;
+  steps: string;
+  note: string;
+  source: string;
+}
+
+/** The GitHub repository the owner connected for their bots (never the token). */
+export interface RepoInfo {
+  connected: boolean;
+  repo: string | null;
+  url: string | null;
+  branch: string | null;
+  can_push: boolean;
+  cloned: boolean;
+  changes: string[];
+  change_count: number;
+  pulled_at: string | null;
+  pushed_at: string | null;
+  last_commit: string | null;
+  last_error: string | null;
+}
+
+/** What a bot the owner made has produced: its report, its task board, and its GitHub state. */
+/** For the lead's chat: whether one press puts the website online, and whether it's going now. */
+export interface DeployQuick {
+  /** Ship Bot finished getting the website ready. */
+  ready: boolean;
+  status: string;
+  url: string | null;
+  /** What still needs the owner in Ship Bot's panel, or null: "Go online" starts it right away. */
+  blocker: string | null;
+  /** Online already, with changes made since that aren't online yet. */
+  changes?: boolean;
+}
+
+export interface BotArtifact {
+  ready: boolean;
+  /** A save to GitHub waits: it can be approved even if its board is still a draft. */
+  approvable?: boolean;
+  errors: string[];
+  summary: string;
+  items: BotItem[];
+  counts: Record<BotItem["status"], number>;
+  report: string;
+  updated_at: number | null;
+  tools: Record<string, boolean>;
+  repo: RepoInfo | null;
+  /** A save to GitHub waiting: one commit, or several in order (`grouped`). */
+  push: {
+    message: string;
+    summary: string;
+    commits?: { message: string; files: string[] }[];
+    grouped?: boolean;
+    problems?: string[];
+  } | null;
 }
 
 export interface Message {
@@ -128,9 +200,15 @@ export interface ChatFile {
   file: string;
   /** The name the owner's file had. */
   name: string;
-  kind: "image" | "pdf" | "text" | "word" | "slides" | string;
+  kind: "image" | "pdf" | "text" | "word" | "slides" | "reference" | string;
   size?: number;
+  /** A reference document (kind "reference"): the bot that made it, by stage key and name. */
+  stage?: string;
+  from?: string;
 }
+
+/** A message's reference documents: earlier bots' finished work the lead attached to a task. */
+export const isReference = (f: ChatFile) => f.kind === "reference";
 
 export function messageFiles(message: Message): ChatFile[] {
   if (!message.attachments) return [];
@@ -1457,6 +1535,25 @@ export interface DeployArtifact {
   ready: boolean;
 }
 
+/** A project's pipeline saved for reuse: a new project made from it starts with the same team. */
+export interface Template {
+  /** Gagesite's own five-stage pipeline: always there, can't be renamed or deleted. */
+  builtin?: boolean;
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  /** The project it was saved from, as it was named then. */
+  source_name: string | null;
+  kind: ProjectKind;
+  /** The bots it runs, in order (built-in stage keys). */
+  bots: { key: string; name: string; does: string; connected: boolean; approval: "ask" | "auto" }[];
+  /** The owner's own bots on its canvas. */
+  custom: { id: string; name: string; does: string; color: string; icon: string; after: string }[];
+  /** How many bots have their own account set. */
+  accounts: number;
+}
+
 export const api = {
   listProjects: () => request<Project[]>("/api/projects"),
   createProject: (
@@ -1464,11 +1561,22 @@ export const api = {
     kind: ProjectKind = "website",
     setup: StartSetup = "unsure",
     folder?: string | null,
+    template?: string | null,
   ) =>
     request<Project>("/api/projects", {
       method: "POST",
-      body: JSON.stringify({ name, kind, setup, folder: folder || null }),
+      body: JSON.stringify({ name, kind, setup, folder: folder || null, template: template || null }),
     }),
+  listTemplates: () => request<Template[]>("/api/templates"),
+  /** Saves a project's team as it is now (bots, wiring, settings, accounts) to start other projects with. */
+  saveTemplate: (projectId: string, name: string, description = "") =>
+    request<Template>("/api/templates", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId, name, description }),
+    }),
+  editTemplate: (id: string, change: { name?: string; description?: string }) =>
+    request<Template>(`/api/templates/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+  deleteTemplate: (id: string) => request<{ ok: boolean }>(`/api/templates/${id}`, { method: "DELETE" }),
   localInfo: (name = "") => request<LocalInfo>(`/api/local?name=${encodeURIComponent(name)}`),
   /** Opens this computer's folder picker; null when it was cancelled. */
   pickFolder: () => request<{ folder: string | null }>("/api/local/pick-folder", { method: "POST" }),
@@ -1911,6 +2019,7 @@ export const api = {
     request<{ email: string; password: string }>(
       `/api/projects/${id}/deploy/first-login`,
     ),
+  getDeployQuick: (id: string) => request<DeployQuick>(`/api/projects/${id}/deploy/quick`),
   goOnline: (
     id: string,
     owner: { email: string; name: string; password: string } | null,
@@ -2013,6 +2122,16 @@ export const api = {
   previewUrl: (id: string, path: string) =>
     `${API_URL}/api/projects/${id}/preview/${path}`,
   downloadUrl: (id: string) => `${API_URL}/api/projects/${id}/download`,
+  /** A custom bot's output: its report (Markdown) or its task board (JSON). */
+  botDownloadUrl: (id: string, key: string, kind: "report" | "board") =>
+    `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/download/${kind}`,
+  getBotArtifact: (id: string, key: string) =>
+    request<BotArtifact>(`/api/projects/${id}/stages/${encodeURIComponent(key)}/artifact`),
+  getRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo`),
+  connectRepo: (id: string, body: { repo: string; token: string; branch: string }) =>
+    request<RepoInfo>(`/api/projects/${id}/repo`, { method: "PUT", body: JSON.stringify(body) }),
+  pullRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo/pull`, { method: "POST" }),
+  disconnectRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo`, { method: "DELETE" }),
   getKeys: (id: string) => request<ProjectKeys>(`/api/projects/${id}/keys`),
   setKeys: (id: string, values: Record<string, string>) =>
     request<ProjectKeys>(`/api/projects/${id}/keys`, {

@@ -83,11 +83,11 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
         title="Which Claude account Gagesite uses"
         className={
           inSidebar
-            ? "flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted transition hover:bg-surface-2 hover:text-ink"
-            : "flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-muted transition hover:bg-accent-soft hover:text-accent-ink"
+            ? "flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+            : "flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
         }
       >
-        <UserCircle size={inSidebar ? 16 : 18} weight={active ? "fill" : "regular"} className={`shrink-0 ${active ? "text-accent" : ""}`} />
+        <UserCircle size={inSidebar ? 16 : 18} weight={active ? "fill" : "regular"} className={`shrink-0 ${active ? "text-primary" : ""}`} />
         {inSidebar ? (
           <span className="min-w-0 flex-1 leading-tight">
             <span className="block text-[11px] text-faint">Claude account</span>
@@ -110,7 +110,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="font-display text-base font-bold">Claude account</p>
-              <p className="mt-0.5 text-xs text-muted">Every AI step in Gagesite runs on the account you pick here.</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Every AI step in Gagesite runs on the account you pick here.</p>
             </div>
             <button
               onClick={() => setOpen(false)}
@@ -152,7 +152,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
                       >
                         Remove
                       </button>
-                      <button onClick={() => setConfirmRemove(null)} className="rounded-md px-2 py-1 text-muted">
+                      <button onClick={() => setConfirmRemove(null)} className="rounded-md px-2 py-1 text-muted-foreground">
                         Keep
                       </button>
                     </span>
@@ -172,7 +172,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
 
           {adding ? (
             <div className="mt-3 space-y-2 rounded-xl border border-line bg-surface-2 p-3">
-              <p className="text-xs leading-relaxed text-muted">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 In a terminal signed in to that account, run{" "}
                 <code className="rounded bg-surface px-1 py-0.5 font-mono text-[11px] text-ink">claude setup-token</code>{" "}
                 and paste the token it prints. Gagesite checks it with one tiny request, then keeps it encrypted.
@@ -182,7 +182,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Name, e.g. Lab account"
                 maxLength={60}
-                className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
+                className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
               />
               <input
                 value={token}
@@ -191,13 +191,13 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="Token (sk-ant-...)"
-                className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-accent"
+                className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-primary"
               />
               <div className="flex items-center gap-2">
                 <button
                   onClick={add}
                   disabled={busy === "add"}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-primary/90 disabled:opacity-60"
                 >
                   {busy === "add" ? <CircleNotch size={14} className="animate-spin" /> : <Check size={14} weight="bold" />}
                   {busy === "add" ? "Checking the token..." : "Check and add"}
@@ -208,7 +208,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
                     setError(null);
                   }}
                   disabled={busy === "add"}
-                  className="rounded-lg px-3 py-1.5 text-sm text-muted hover:text-ink"
+                  className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:text-ink"
                 >
                   Cancel
                 </button>
@@ -220,7 +220,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
                 setAdding(true);
                 setError(null);
               }}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 py-1.5 text-sm font-medium text-muted transition hover:border-accent hover:text-accent-ink"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:border-primary hover:text-accent-foreground"
             >
               <Plus size={14} weight="bold" />
               Add an account
@@ -258,7 +258,7 @@ function Option({
   return (
     <li
       className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 transition ${
-        selected ? "border-accent bg-accent-soft" : "border-line hover:border-line-strong"
+        selected ? "border-primary bg-accent" : "border-line hover:border-line-strong"
       }`}
     >
       <button
@@ -267,12 +267,12 @@ function Option({
         aria-pressed={selected}
         className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
       >
-        <span className={`grid size-5 shrink-0 place-items-center ${selected ? "text-accent" : "text-faint"}`}>
+        <span className={`grid size-5 shrink-0 place-items-center ${selected ? "text-primary" : "text-faint"}`}>
           {busy ? <CircleNotch size={14} className="animate-spin" /> : selected ? <Check size={16} weight="bold" /> : icon}
         </span>
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-ink">{title}</span>
-          <span className="block truncate text-xs text-muted">{detail}</span>
+          <span className="block truncate text-xs text-muted-foreground">{detail}</span>
         </span>
       </button>
       {action}

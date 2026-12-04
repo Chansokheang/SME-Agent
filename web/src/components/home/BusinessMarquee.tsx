@@ -36,7 +36,7 @@ export default function BusinessMarquee() {
             <ul key={copy} aria-hidden={copy === 1} className="flex shrink-0 items-center gap-14 pr-14">
               {BUSINESSES.map(({ icon: Icon, label }) => (
                 <li key={label} className="flex items-center gap-3 whitespace-nowrap">
-                  <Icon size={30} weight="duotone" className="text-accent" />
+                  <Icon size={30} weight="duotone" className="text-primary" />
                   <span className="font-display text-2xl font-bold tracking-tight text-ink/80">{label}</span>
                 </li>
               ))}
