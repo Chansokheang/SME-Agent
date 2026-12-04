@@ -25,6 +25,7 @@ export const CATALOG: CatalogItem[] = [
   { brand: "supabase", name: "Supabase", does: "Tables, queries and projects", category: "Data", transport: "http", url: "https://mcp.supabase.com/mcp", keys: ["SUPABASE_ACCESS_TOKEN"] },
   { brand: "neon", name: "Neon", does: "Postgres databases and branches", category: "Data", transport: "http", url: "https://mcp.neon.tech/mcp", keys: ["NEON_API_KEY"] },
   { brand: "notion", name: "Notion", does: "Pages, docs and databases", category: "Work", transport: "http", url: "https://mcp.notion.com/mcp" },
+  { brand: "slack", name: "Slack", does: "Channels, messages and threads", category: "Work", transport: "http", url: "https://mcp.slack.com/mcp" },
   { brand: "linear", name: "Linear", does: "Issues, projects and cycles", category: "Work", transport: "http", url: "https://mcp.linear.app/mcp" },
   { brand: "stripe", name: "Stripe", does: "Payments, customers and products", category: "Payments", transport: "http", url: "https://mcp.stripe.com", keys: ["STRIPE_SECRET_KEY"] },
   { brand: "figma", name: "Figma", does: "Designs, from the Figma desktop app", category: "Design", transport: "http", url: "http://127.0.0.1:3845/mcp" },

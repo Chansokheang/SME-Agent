@@ -2,6 +2,7 @@ import {
   GithubLogo,
   MaskHappy,
   NotionLogo,
+  SlackLogo,
   StripeLogo,
 } from "@phosphor-icons/react";
 
@@ -91,7 +92,8 @@ export type Brand =
   | "stripe"
   | "sentry"
   | "figma"
-  | "playwright";
+  | "playwright"
+  | "slack";
 
 /** A service's logo on its own colour, as a square tile. */
 export function BrandTile({
@@ -136,6 +138,11 @@ export function BrandTile({
       bg: "#2EAD33",
       fg: "#fff",
       mark: <MaskHappy size={icon} weight="fill" />,
+    },
+    slack: {
+      bg: "#4A154B",
+      fg: "#fff",
+      mark: <SlackLogo size={icon} weight="fill" />,
     },
   };
   const t = tiles[brand];

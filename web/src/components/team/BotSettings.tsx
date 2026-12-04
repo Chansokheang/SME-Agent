@@ -9,9 +9,11 @@ import { RowMenu } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
 import BotConnectors from "./BotConnectors";
 import BrowserSites from "./BrowserSites";
+import CheckCommands from "./CheckCommands";
 import FileAccess from "./FileAccess";
 import ImageAccount from "./ImageAccount";
 import LookPicker from "./LookPicker";
+import { BotAutomations } from "@/components/automations/AutomationsPanel";
 import AttachConnectors, { useConnectors } from "@/components/connectors/AttachConnectors";
 import Skills, { useLibrarySkills } from "./Skills";
 import {
@@ -199,6 +201,10 @@ export default function BotSettings({
         />
       </Section>
 
+      <Section title="Automations" description="Work it does on a schedule.">
+        <BotAutomations projectId={projectId} bot={key} />
+      </Section>
+
       <button
         type="button"
         onClick={() => setAdvanced((v) => !v)}
@@ -265,6 +271,12 @@ export default function BotSettings({
                     bot={key}
                     value={prefs.browserSites?.[key] ?? []}
                     onChange={(sites) => update((p) => ({ ...p, browserSites: { ...p.browserSites, [key]: sites } }))}
+                  />
+                )}
+                {tool.id === "checks" && on && agent.custom && (
+                  <CheckCommands
+                    value={prefs.checks?.[key] ?? []}
+                    onChange={(commands) => update((p) => ({ ...p, checks: { ...p.checks, [key]: commands } }))}
                   />
                 )}
               </li>
@@ -435,7 +447,8 @@ export function BotActions({
   agent: AgentView;
   onTeam: boolean;
   update: (change: (p: Prefs) => Prefs) => void;
-  onSave: () => void;
+  /** Save to Bots; no button without it (/v2). */
+  onSave?: () => void;
   onRemove: () => void;
 }) {
   const key = agent.stage.key;
@@ -459,6 +472,7 @@ export function BotActions({
     });
   return (
     <>
+      {onSave && (
       <button
         type="button"
         onClick={() => {
@@ -473,6 +487,7 @@ export function BotActions({
         {saved ? <Check size={14} weight="bold" /> : <BookmarkSimple size={14} />}
         <span className="hidden sm:inline">{saved ? "Saved to Bots" : "Save to Bots"}</span>
       </button>
+      )}
       <RowMenu
         label={`More for ${agent.look.name}`}
         items={[

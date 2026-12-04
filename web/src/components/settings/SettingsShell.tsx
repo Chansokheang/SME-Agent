@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpenText, Key, Plugs, UserCircle, type Icon } from "@phosphor-icons/react";
+import { BookOpenText, Clock, Key, Plugs, UserCircle, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import AppShell from "@/components/shell/AppShell";
@@ -10,12 +10,13 @@ export const SETTINGS_SECTIONS: { href: string; label: string; icon: Icon }[] = 
   { href: "/settings", label: "AI accounts", icon: UserCircle },
   { href: "/settings/connectors", label: "Connectors", icon: Plugs },
   { href: "/settings/skills", label: "Skills", icon: BookOpenText },
+  { href: "/settings/automations", label: "Automations", icon: Clock },
   { href: "/settings/keys", label: "Keys", icon: Key },
 ];
 
 /**
  * Settings: one place for what every bot shares. AI accounts they run on, connectors (the services
- * they can reach), skills, and the keys projects use. A list of sections on the left (a row of chips on
+ * they can reach), skills, automations (bots on a schedule), and the keys projects use. A list of sections on the left (a row of chips on
  * a phone), the chosen one on the right.
  */
 export default function SettingsShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {

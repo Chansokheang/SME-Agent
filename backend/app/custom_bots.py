@@ -37,11 +37,15 @@ MODELS = ("opus", "sonnet", "haiku")
 DEFAULT_TURNS, MAX_TURNS = 60, 250
 # The switches in a bot's settings, and their defaults (web/team/agents.ts CUSTOM_TOOLS).
 TOOL_DEFAULTS = {"files": True, "links": True, "web": False, "code": False, "github": False, "images": False,
-                 "browser": False}
+                 "browser": False, "checks": False}
 STATUSES = ("open", "doing", "done", "wont_do")
 PRIORITIES = ("high", "medium", "low")
 # Without "Change code", a bot can't touch the code (its own folder and notes stay writable).
 CODE_DIRS = ("repo", "site", "service")
+# "Run checks": the commands the owner lists (view "checks"), each run from the project folder or after
+# `cd <dir>` into one of CODE_DIRS. No shell operators, so one entry is exactly one command.
+MAX_CHECKS, CHECK_LENGTH = 10, 200
+_CHECK_BANNED = re.compile(r"[;|&><`$\n\r]")
 
 
 def folder(key: str) -> str:
@@ -108,6 +112,22 @@ def browser_sites(project: Project | None, key: str) -> list[str]:
     return bot_browser.clean_sites((_view(project).get("browserSites") or {}).get(key))
 
 
+def clean_checks(value) -> list[str]:
+    """The owner's check commands, cleaned: plain commands only (no `;`, `|`, `&`, `>`, `<`, `$`, backticks
+    or new lines), at most MAX_CHECKS, each at most CHECK_LENGTH characters, no repeats."""
+    out: list[str] = []
+    for item in value if isinstance(value, list) else []:
+        command = re.sub(r"[ \t]+", " ", str(item or "")).strip()
+        if command and len(command) <= CHECK_LENGTH and not _CHECK_BANNED.search(command) and command not in out:
+            out.append(command)
+    return out[:MAX_CHECKS]
+
+
+def check_commands(project: Project | None, key: str) -> list[str]:
+    """The commands a bot with "Run checks" on may run (tests, type check, lint, build)."""
+    return clean_checks((_view(project).get("checks") or {}).get(key))
+
+
 def browser_problem(project: Project | None, key: str) -> str | None:
     """Why the bot can't use its browser though its switch is on. None: it can (or the switch is off)."""
     return bot_browser.problem() if tools(project, key)["browser"] else None
@@ -148,6 +168,12 @@ def _identity(project_id: str, project: Project, key: str, me: dict, allowed: di
                                "on (the `browser_*` tools and `hand_to_owner`" + (
                                    f"; only these sites: {', '.join(browser_sites(project, key))})"
                                    if browser_sites(project, key) else "; any site)")),
+        "- Run checks: " + ("off: you can't run commands; say which command the owner should run" if not allowed["checks"]
+                            else "on, but the owner hasn't listed any commands yet" if not check_commands(project, key)
+                            else "on. Only these commands, each on its own, from the project folder or after `cd repo`, "
+                                 "`cd site` or `cd service` (e.g. `cd repo && <command>`): "
+                                 + "; ".join(f"`{c}`" for c in check_commands(project, key))
+                                 + ". Quote the part of the output that matters in your report"),
     ]
     if notes:
         lines += ["", "## The owner's instructions for you",
@@ -172,6 +198,10 @@ def stage(project_id: str, key: str) -> Stage | None:
         can.append("Edit")
     else:
         cannot += [f"{tool}(./{d}/**)" for d in CODE_DIRS for tool in ("Edit", "Write")]
+    checks = check_commands(project, key) if allowed["checks"] else []
+    if checks:
+        cannot.remove("Bash")
+        can += [*(f"Bash(cd {d})" for d in CODE_DIRS), *(f"Bash({c}:*)" for c in checks)]
     if allowed["web"]:
         can += ["WebFetch", "WebSearch"]
     else:

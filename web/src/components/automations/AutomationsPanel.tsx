@@ -1,0 +1,575 @@
+"use client";
+
+import { ArrowSquareOut, CalendarBlank, CircleNotch, Clock, PencilSimple, Play, Plus, Trash } from "@phosphor-icons/react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "@/components/shell/AppShell";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Badge, btn, RowMenu, type Tone } from "@/components/ui/kit";
+import { Toggle } from "@/components/ui/motion";
+import { api, type Automation, type AutomationDetails, type AutomationRepeat, type AutomationRun, type Automations, type AutomationTarget } from "@/lib/api";
+
+const input =
+  "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
+const label = "mb-1 block text-[12px] font-medium text-muted-foreground";
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const REPEATS: { value: AutomationRepeat; label: string }[] = [
+  { value: "daily", label: "Every day" },
+  { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "On certain days" },
+  { value: "hours", label: "Every few hours" },
+  { value: "monthly", label: "Every month" },
+  { value: "once", label: "Once" },
+];
+const EVERY_HOURS = [1, 2, 3, 4, 6, 8, 12];
+
+/** Ideas for a first automation: picking one fills the form. */
+const IDEAS: { name: string; instruction: string; repeat: AutomationRepeat; at_time: string; days?: number[] }[] = [
+  {
+    name: "Morning website check",
+    instruction: "Open the live website, check the main pages load and the forms work, and report anything broken.",
+    repeat: "weekdays",
+    at_time: "08:30",
+  },
+  {
+    name: "Weekly summary",
+    instruction: "Summarise what changed in the project this week and list what is still open, most important first.",
+    repeat: "weekly",
+    at_time: "17:00",
+    days: [4],
+  },
+  {
+    name: "Competitor prices",
+    instruction: "Look up our main competitors' prices and tell me what changed since the last check.",
+    repeat: "daily",
+    at_time: "09:00",
+  },
+];
+
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+/** "Weekdays at 09:00", "Every 6 hours from 09:00", ... */
+export function scheduleText(a: Pick<AutomationDetails, "repeat" | "at_time" | "days" | "every_hours" | "month_day" | "on_date">): string {
+  switch (a.repeat) {
+    case "hours":
+      return a.every_hours === 1 ? `Every hour at :${a.at_time.slice(3)}` : `Every ${a.every_hours} hours from ${a.at_time}`;
+    case "weekdays":
+      return `Weekdays at ${a.at_time}`;
+    case "weekly":
+      return `Every ${a.days.map((d) => DAYS[d]).join(", ")} at ${a.at_time}`;
+    case "monthly":
+      return `Monthly on day ${a.month_day} at ${a.at_time}`;
+    case "once":
+      return `Once, ${a.on_date ? new Date(`${a.on_date}T00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "no date"} at ${a.at_time}`;
+    default:
+      return `Every day at ${a.at_time}`;
+  }
+}
+
+function when(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const today = new Date();
+  const tomorrow = new Date(today.getTime() + 86_400_000);
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (d.toDateString() === today.toDateString()) return `today ${time}`;
+  if (d.toDateString() === tomorrow.toDateString()) return `tomorrow ${time}`;
+  return `${d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
+}
+
+const RUN_TONE: Record<AutomationRun["status"], Tone> = { sent: "green", skipped: "amber", missed: "gray", failed: "red" };
+const RUN_LABEL: Record<AutomationRun["status"], string> = { sent: "Ran", skipped: "Skipped", missed: "Missed", failed: "Failed" };
+
+/** Loads every automation (or one project's), and keeps them fresh as runs happen. */
+export function useAutomations(projectId?: string) {
+  const [data, setData] = useState<Automations | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(
+    () =>
+      api
+        .getAutomations(projectId)
+        .then((d) => {
+          setData(d);
+          setError(null);
+        })
+        .catch((e) => setError((e as Error).message)),
+    [projectId],
+  );
+  useEffect(() => {
+    load();
+    const t = window.setInterval(load, 30_000);
+    return () => window.clearInterval(t);
+  }, [load]);
+  return { data, setData, error, setError, reload: load };
+}
+
+type Editing = { id?: string; draft: AutomationDetails } | null;
+
+function blank(targets: AutomationTarget[], fixed?: { projectId: string; bot: string }): AutomationDetails {
+  const first = targets[0];
+  return {
+    project_id: fixed?.projectId ?? first?.project_id ?? "",
+    bot: fixed?.bot ?? first?.bots[0]?.key ?? "",
+    name: "",
+    instruction: "",
+    repeat: "daily",
+    at_time: "09:00",
+    days: [0],
+    every_hours: 4,
+    month_day: 1,
+    on_date: "",
+    tz: zone(),
+    enabled: true,
+  };
+}
+
+const detailsOf = (a: Automation): AutomationDetails => ({
+  project_id: a.project_id,
+  bot: a.bot,
+  name: a.name,
+  instruction: a.instruction,
+  repeat: a.repeat,
+  at_time: a.at_time,
+  days: a.days.length ? a.days : [0],
+  every_hours: a.every_hours,
+  month_day: a.month_day,
+  on_date: a.on_date,
+  tz: a.tz,
+  enabled: a.enabled,
+});
+
+/**
+ * Automations: bots that work on a schedule. Each one gives a bot an instruction at set times; it
+ * reaches the bot through its project's lead chat, so the bot works as it does for the owner, and its
+ * reply is in that chat.
+ */
+export default function AutomationsPanel() {
+  const { data, setData, error, setError } = useAutomations();
+  const [editing, setEditing] = useState<Editing>(null);
+  const targets = data?.targets ?? [];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Automations"
+        description="Put bots on a schedule. At each time the bot gets its instruction in the project's chat, and its reply waits for you there."
+        actions={
+          data && targets.length > 0 ? (
+            <button type="button" className={btn.primary} onClick={() => setEditing({ draft: blank(targets) })}>
+              <Plus size={14} /> New automation
+            </button>
+          ) : undefined
+        }
+      />
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {!data ? (
+        <div className="space-y-2" aria-hidden>
+          {[0, 1].map((i) => (
+            <div key={i} className="h-[92px] animate-pulse rounded-xl bg-surface-2" />
+          ))}
+        </div>
+      ) : !targets.length && !data.automations.length ? (
+        <div className="rounded-xl border border-dashed border-line-strong px-5 py-8 text-center">
+          <p className="text-sm font-medium">No bots to schedule yet</p>
+          <p className="mx-auto mt-1 max-w-md text-[13px] text-muted-foreground">Make a project and wire a bot to the lead on its canvas. Then any of its bots can work on a schedule.</p>
+          <Link href="/projects" className={`${btn.secondary} mt-4`}>
+            Go to projects
+          </Link>
+        </div>
+      ) : !data.automations.length ? (
+        <Ideas onPick={(idea) => setEditing({ draft: { ...blank(targets), ...idea, days: idea.days ?? [0] } })} />
+      ) : (
+        <AutomationList
+          list={data.automations}
+          onChange={setData}
+          onError={setError}
+          onEdit={(a) => setEditing({ id: a.id, draft: detailsOf(a) })}
+        />
+      )}
+      {editing && (
+        <Dialog open onOpenChange={(o) => !o && setEditing(null)}>
+          <DialogContent className="max-h-[min(760px,calc(100vh-2rem))] gap-0 overflow-y-auto p-0 sm:max-w-[540px]">
+            <Editor
+              editing={editing}
+              targets={targets}
+              onDone={(next) => {
+                setData(next);
+                setEditing(null);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Ideas({ onPick }: { onPick: (idea: (typeof IDEAS)[number]) => void }) {
+  return (
+    <div className="rounded-xl border border-line px-5 py-5">
+      <p className="text-sm font-medium">No automations yet</p>
+      <p className="mt-0.5 text-[13px] text-muted-foreground">Start from an idea, or press New automation.</p>
+      <ul className="mt-4 grid gap-2 md:grid-cols-3">
+        {IDEAS.map((idea) => (
+          <li key={idea.name}>
+            <button
+              type="button"
+              onClick={() => onPick(idea)}
+              className="row-hover flex h-full w-full flex-col items-start gap-1 rounded-lg border border-line px-3 py-3 text-left transition active:scale-[0.99]"
+            >
+              <span className="text-[13px] font-medium">{idea.name}</span>
+              <span className="text-xs text-muted-foreground">{scheduleText({ every_hours: 1, month_day: 1, on_date: "", days: [], ...idea })}</span>
+              <span className="line-clamp-2 text-xs text-faint">{idea.instruction}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The automations as cards: switch, schedule, bot, next and last run, and actions. */
+export function AutomationList({
+  list,
+  onChange,
+  onError,
+  onEdit,
+  showBot = true,
+}: {
+  list: Automation[];
+  onChange: (next: Automations) => void;
+  onError: (message: string | null) => void;
+  onEdit: (a: Automation) => void;
+  showBot?: boolean;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
+
+  const act = async (id: string, work: () => Promise<Automations & { note?: string }>) => {
+    setBusy(id);
+    onError(null);
+    try {
+      const next = await work();
+      onChange(next);
+      if (next.note) setNotice({ id, text: next.note });
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <ul className="space-y-2">
+      {list.map((a) => {
+        const last = a.history[0];
+        return (
+          <li key={a.id} className="rounded-xl border border-line bg-surface px-4 py-3.5">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-[9px] bg-surface-2 text-muted-foreground">
+                {a.repeat === "once" ? <CalendarBlank size={17} /> : <Clock size={17} />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className={`truncate text-sm font-medium ${a.enabled ? "" : "text-muted-foreground"}`}>{a.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {scheduleText(a)}
+                  {showBot && (
+                    <>
+                      {" · "}
+                      <span className="text-ink">{a.bot_name ?? "A removed bot"}</span>
+                      {a.project && !a.solo && <> in {a.project}</>}
+                    </>
+                  )}
+                </p>
+                <p className="mt-1 line-clamp-2 text-xs text-faint">{a.instruction}</p>
+              </div>
+              <Toggle
+                on={a.enabled}
+                label={`${a.enabled ? "Pause" : "Turn on"} ${a.name}`}
+                disabled={busy === a.id}
+                onClick={() => act(a.id, () => api.changeAutomation(a.id, { ...detailsOf(a), enabled: !a.enabled }))}
+              />
+              <RowMenu
+                label={`More for ${a.name}`}
+                items={[
+                  { label: "Edit", icon: PencilSimple, onClick: () => onEdit(a) },
+                  { label: "Delete", icon: Trash, danger: true, onClick: () => act(a.id, () => api.removeAutomation(a.id)) },
+                ]}
+              />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-2.5 text-xs text-muted-foreground">
+              <span>{a.enabled && a.next_at ? <>Next: <span className="text-ink">{when(a.next_at)}</span></> : a.enabled ? "Nothing planned" : "Paused"}</span>
+              {last && (
+                <span className="flex min-w-0 items-center gap-1.5" title={last.note}>
+                  <Badge tone={RUN_TONE[last.status]}>{RUN_LABEL[last.status]}</Badge>
+                  <span className="truncate">
+                    {when(last.at)}
+                    {last.status !== "sent" && `: ${last.note}`}
+                  </span>
+                </span>
+              )}
+              <span className="ml-auto flex items-center gap-1">
+                <Link href={`/projects/${a.project_id}`} className={`${btn.ghost} h-7 px-2 text-xs`}>
+                  Open chat <ArrowSquareOut size={12} />
+                </Link>
+                <button type="button" disabled={busy === a.id} className={`${btn.line} h-7`} onClick={() => act(a.id, () => api.runAutomation(a.id))}>
+                  {busy === a.id ? <CircleNotch size={12} className="animate-spin" /> : <Play size={12} weight="fill" />}
+                  Run now
+                </button>
+              </span>
+            </div>
+            {notice?.id === a.id && <p className="mt-2 text-xs text-muted-foreground">{notice.text}.</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function problem(d: AutomationDetails): string | null {
+  if (!d.bot) return "Pick a bot";
+  if (!d.name.trim()) return "Give it a name";
+  if (!d.instruction.trim()) return "Say what the bot should do";
+  if (d.repeat === "weekly" && !d.days.length) return "Pick at least one day";
+  if (d.repeat === "once" && !d.on_date) return "Pick the date";
+  return null;
+}
+
+/** Add or change one automation. `fixed` keeps it on one bot (from that bot's settings). */
+export function Editor({
+  editing,
+  targets,
+  fixed,
+  onDone,
+}: {
+  editing: NonNullable<Editing>;
+  targets: AutomationTarget[];
+  fixed?: boolean;
+  onDone: (next: Automations) => void;
+}) {
+  const [d, setD] = useState<AutomationDetails>(editing.draft);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (change: Partial<AutomationDetails>) => setD((x) => ({ ...x, ...change }));
+  const missing = problem(d);
+  const botName = targets.find((t) => t.project_id === d.project_id)?.bots.find((b) => b.key === d.bot)?.name;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onDone(editing.id ? await api.changeAutomation(editing.id, d) : await api.addAutomation(d));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!missing && !busy) save();
+      }}
+    >
+      <DialogTitle>{editing.id ? "Edit automation" : "New automation"}</DialogTitle>
+      <DialogDescription className="mt-0.5 text-[13px]">
+        {fixed && botName ? `${botName} gets this instruction at each time.` : "A bot gets this instruction at each time, in its project's chat."}
+      </DialogDescription>
+      <div className="mt-5 space-y-4">
+        <div>
+          <label className={label} htmlFor="auto-name">
+            Name
+          </label>
+          <input id="auto-name" className={input} value={d.name} maxLength={80} placeholder="Morning website check" onChange={(e) => set({ name: e.target.value })} />
+        </div>
+        {!fixed && (
+          <div>
+            <label className={label} htmlFor="auto-bot">
+              Bot
+            </label>
+            <select
+              id="auto-bot"
+              className={input}
+              value={`${d.project_id}|${d.bot}`}
+              onChange={(e) => {
+                const [project_id, bot] = e.target.value.split("|");
+                set({ project_id, bot });
+              }}
+            >
+              {!d.bot && <option value="|">Pick a bot</option>}
+              {targets.map((t) => (
+                <optgroup key={t.project_id} label={t.solo ? `${t.project} (on its own)` : t.project}>
+                  {t.bots.map((b) => (
+                    <option key={b.key} value={`${t.project_id}|${b.key}`}>
+                      {b.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+        )}
+        <div>
+          <label className={label} htmlFor="auto-instruction">
+            Instruction
+          </label>
+          <textarea
+            id="auto-instruction"
+            rows={4}
+            maxLength={4000}
+            value={d.instruction}
+            placeholder="Check the live website and report anything broken."
+            onChange={(e) => set({ instruction: e.target.value })}
+            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[13px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
+          />
+          <p className="mt-1 text-[11px] text-faint">Written as you would to the bot in chat. It uses its own connectors, skills and switches.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={label} htmlFor="auto-repeat">
+              How often
+            </label>
+            <select id="auto-repeat" className={input} value={d.repeat} onChange={(e) => set({ repeat: e.target.value as AutomationRepeat })}>
+              {REPEATS.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={label} htmlFor="auto-time">
+              {d.repeat === "hours" ? "Starting at" : "Time"}
+            </label>
+            <input id="auto-time" type="time" className={input} value={d.at_time} onChange={(e) => e.target.value && set({ at_time: e.target.value })} />
+          </div>
+        </div>
+        {d.repeat === "hours" && (
+          <div>
+            <label className={label} htmlFor="auto-every">
+              Every
+            </label>
+            <select id="auto-every" className={input} value={d.every_hours} onChange={(e) => set({ every_hours: Number(e.target.value) })}>
+              {EVERY_HOURS.map((h) => (
+                <option key={h} value={h}>
+                  {h === 1 ? "hour" : `${h} hours`}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {d.repeat === "weekly" && (
+          <div>
+            <span className={label}>Days</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
+              {DAYS.map((name, i) => {
+                const on = d.days.includes(i);
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set({ days: on ? d.days.filter((x) => x !== i) : [...d.days, i].sort() })}
+                    className={`h-8 w-11 rounded-full border text-[12px] font-medium transition active:scale-[0.96] ${
+                      on ? "border-ink bg-ink text-white" : "border-line text-muted-foreground hover:bg-surface-2 hover:text-ink"
+                    }`}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {d.repeat === "monthly" && (
+          <div>
+            <label className={label} htmlFor="auto-day">
+              Day of the month
+            </label>
+            <select id="auto-day" className={input} value={d.month_day} onChange={(e) => set({ month_day: Number(e.target.value) })}>
+              {Array.from({ length: 28 }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {d.repeat === "once" && (
+          <div>
+            <label className={label} htmlFor="auto-date">
+              Date
+            </label>
+            <input id="auto-date" type="date" className={input} value={d.on_date} onChange={(e) => set({ on_date: e.target.value })} />
+          </div>
+        )}
+        <p className="text-[11px] text-faint">
+          {scheduleText(d)}, {d.tz.replace(/_/g, " ")} time. Stackee must be running at that time; a time missed while it was off is skipped. If the bot is
+          still busy with earlier work, that time is skipped too.
+        </p>
+      </div>
+      {error && <p className="mt-3 text-xs text-danger">{error}</p>}
+      <div className="mt-6 flex items-center justify-end gap-2">
+        {missing && <span className="mr-auto text-xs text-faint">{missing}</span>}
+        <button type="submit" disabled={Boolean(missing) || busy} className={btn.primary}>
+          {busy && <CircleNotch size={13} className="animate-spin" />}
+          {editing.id ? "Save" : "Create automation"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * One bot's automations, for its settings: what it does on a schedule, with a button to add one for it.
+ * The full list (every bot) is under Settings, Automations.
+ */
+export function BotAutomations({ projectId, bot }: { projectId: string; bot: string }) {
+  const { data, setData: setAll, error, setError } = useAutomations(projectId);
+  const [editing, setEditing] = useState<Editing>(null);
+  // Changes answer with every project's automations: keep this project's.
+  const setData = (next: Automations) => setAll({ ...next, automations: next.automations.filter((a) => a.project_id === projectId) });
+  if (!data) return <div className="h-16 animate-pulse rounded-lg bg-surface-2" aria-hidden />;
+  const mine = data.automations.filter((a) => a.bot === bot);
+  const known = data.targets.some((t) => t.project_id === projectId && t.bots.some((b) => b.key === bot));
+  return (
+    <div className="space-y-2">
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {mine.length > 0 ? (
+        <AutomationList list={mine} showBot={false} onChange={setData} onError={setError} onEdit={(a) => setEditing({ id: a.id, draft: detailsOf(a) })} />
+      ) : (
+        <p className="text-[13px] text-muted-foreground">
+          {known ? "This bot works only when asked. Give it work on a schedule, like a check every morning." : "Wire this bot to the lead to put it on a schedule."}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        {known && (
+          <button type="button" className={btn.line} onClick={() => setEditing({ draft: blank(data.targets, { projectId, bot }) })}>
+            <Plus size={13} /> Add automation
+          </button>
+        )}
+        <Link href="/settings/automations" className="inline-flex items-center gap-1 text-xs font-medium text-accent-foreground hover:underline">
+          All automations
+        </Link>
+      </div>
+      {editing && (
+        <Dialog open onOpenChange={(o) => !o && setEditing(null)}>
+          <DialogContent className="max-h-[min(760px,calc(100vh-2rem))] gap-0 overflow-y-auto p-0 sm:max-w-[540px]">
+            <Editor
+              editing={editing}
+              targets={data.targets}
+              fixed
+              onDone={(next) => {
+                setData(next);
+                setEditing(null);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}

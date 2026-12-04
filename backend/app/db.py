@@ -28,6 +28,9 @@ class Project(SQLModel, table=True):
     team_config: str | None = None
     # What the lead is doing (JSON, see lead.py): idle, working with a bot, or waiting for the owner.
     lead_state: str | None = None
+    # A saved bot run on its own, outside any project: the saved bot's id. Such a project holds only
+    # that bot, has its own chat and files, and isn't listed with the owner's projects.
+    solo_bot: str | None = Field(default=None, index=True)
 
 
 class Template(SQLModel, table=True):
@@ -362,5 +365,28 @@ class Connector(SQLModel, table=True):
     # Fernet-encrypted JSON {key name: value}. Never returned by the API, logged, written to a
     # workspace or put on a command line: values reach a run as environment variables only.
     encrypted_values: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Automation(SQLModel, table=True):
+    """Work a bot does on a schedule (automations.py): at each time, the instruction goes to the bot
+    through the project's lead chat, as if the owner had @mentioned it, and its reply lands there."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    project_id: str = Field(index=True)
+    bot: str  # the bot's key on that project's team
+    name: str
+    instruction: str
+    repeat: str = "daily"  # hours | daily | weekdays | weekly | monthly | once
+    at_time: str = "09:00"  # HH:MM, in tz
+    days: str = "[]"  # weekly: JSON list of weekdays, 0 = Monday
+    every_hours: int = 1  # hours: every this many hours, from at_time
+    month_day: int = 1  # monthly: this day of the month (1-28)
+    on_date: str = ""  # once: YYYY-MM-DD
+    tz: str = "UTC"  # the owner's time zone (IANA name), for at_time and the days
+    enabled: bool = True
+    next_at: datetime | None = Field(default=None, index=True)  # UTC
+    history: str = "[]"  # JSON list, latest first: {at, status: sent|skipped|missed|failed, note}
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)

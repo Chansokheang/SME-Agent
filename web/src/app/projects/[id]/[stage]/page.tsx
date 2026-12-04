@@ -13,7 +13,9 @@ import LandingBrief from "@/components/LandingBrief";
 import PlaceholderStage from "@/components/PlaceholderStage";
 import ScopeStage from "@/components/ScopeStage";
 import StageSidebar, { MobileStageBar } from "@/components/StageSidebar";
+import { ChatFace } from "@/components/stage/ChatColumn";
 import { ChatFirst, ChatOnly, OutputOnly } from "@/components/stage/StageLayout";
+import { AGENTS } from "@/components/team/agents";
 import { api, type ProjectDetail } from "@/lib/api";
 
 // Each stage is its own page, so switching stages starts this component afresh. The last
@@ -32,6 +34,8 @@ export default function StagePage() {
   const outputOnly = embedded && search.get("view") === "output";
   // Opened from the lead chat by clicking a bot: only its chat (the panel's Work tab shows the rest).
   const chatOnly = embedded && search.get("view") === "chat";
+  // On /v2 (box=pill) the chat shows the bot's own face, as the screen around it does.
+  const face = search.get("box") === "pill" ? (AGENTS[stage] ?? null) : null;
   const [detail, setDetail] = useState<ProjectDetail | null>(() => lastDetail.get(id) ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,9 +95,9 @@ export default function StagePage() {
           <div className="min-h-0 flex-1">
             <OutputOnly.Provider value={outputOnly}>
               <ChatFirst.Provider value={embedded && !outputOnly}>
-                <ChatOnly.Provider value={chatOnly}>
+                <ChatOnly.Provider value={chatOnly}><ChatFace.Provider value={face}>
                   <CustomBotStage key={stage} projectId={id} stage={info} activeRunId={runId} onStageChange={refresh} />
-                </ChatOnly.Provider>
+                </ChatFace.Provider></ChatOnly.Provider>
               </ChatFirst.Provider>
             </OutputOnly.Provider>
           </div>
@@ -182,7 +186,7 @@ export default function StagePage() {
         <div className="min-h-0 flex-1">
           <OutputOnly.Provider value={outputOnly}>
           <ChatFirst.Provider value={embedded && !outputOnly}>
-          <ChatOnly.Provider value={chatOnly}>
+          <ChatOnly.Provider value={chatOnly}><ChatFace.Provider value={face}>
           {showBrief ? (
             <LandingBrief
               projectId={id}
@@ -234,7 +238,7 @@ export default function StagePage() {
           ) : (
             <PlaceholderStage stage={current} byLead={embedded} />
           )}
-          </ChatOnly.Provider>
+          </ChatFace.Provider></ChatOnly.Provider>
           </ChatFirst.Provider>
           </OutputOnly.Provider>
         </div>

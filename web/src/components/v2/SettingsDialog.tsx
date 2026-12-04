@@ -1,0 +1,117 @@
+"use client";
+
+import { ArrowSquareOut, X } from "@phosphor-icons/react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import AutomationsPanel from "@/components/automations/AutomationsPanel";
+import ConnectorsPanel from "@/components/connectors/ConnectorsPanel";
+import KeysPage from "@/components/dashboard/KeysPage";
+import SettingsPage from "@/components/settings/SettingsPage";
+import { SETTINGS_SECTIONS } from "@/components/settings/SettingsShell";
+import SkillLibraryPage from "@/components/skills/SkillLibraryPage";
+
+/** A section of Settings, by its page's address (as in SETTINGS_SECTIONS). */
+export type SettingsSection = string;
+
+/** What each section shows here. A section added to Settings later, before it's listed here, opens
+ *  its own page instead. */
+const PANELS: Record<string, () => React.ReactNode> = {
+  "/settings": () => <SettingsPage />,
+  "/settings/connectors": () => <ConnectorsPanel />,
+  "/settings/skills": () => <SkillLibraryPage />,
+  "/settings/automations": () => <AutomationsPanel />,
+  "/settings/keys": () => <KeysPage />,
+};
+
+/**
+ * Settings as a popup over the /v2 screen: the same sections as the Settings page (AI accounts,
+ * connectors, skills, keys), a list on the left and the chosen one on the right. Escape, the close
+ * button or a click outside closes it.
+ *
+ * It sits one layer under the app's own dialogs (z-40), so a section's dialogs (add a connector,
+ * edit a key) open above it.
+ */
+export default function SettingsDialog({ start = "/settings", onClose }: { start?: SettingsSection; onClose: () => void }) {
+  const [section, setSection] = useState<SettingsSection>(start);
+  const body = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // A section's own dialog closes first; this one only when nothing is open above it.
+      if (e.key === "Escape" && !document.querySelector('[role="dialog"]:not([data-settings-popup]), [role="alertdialog"]')) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const was = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = was;
+    };
+  }, [onClose]);
+
+  useEffect(() => {
+    // In braces: newer browsers return a promise from scrollTo, which React would take for a cleanup.
+    body.current?.scrollTo({ top: 0 });
+  }, [section]);
+
+  return (
+    <div className="fixed inset-0 z-40 grid place-items-center p-4 max-md:p-0">
+      <button
+        type="button"
+        aria-label="Close settings"
+        tabIndex={-1}
+        onClick={onClose}
+        className="absolute inset-0 cursor-default bg-ink/25 [animation:overlay-in_160ms_ease-out]"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        data-settings-popup
+        className="relative flex h-[min(860px,calc(100dvh-2rem))] w-[min(1180px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-canvas shadow-[0_32px_80px_-24px_rgba(15,23,42,0.45)] [animation:rise-in_220ms_ease-out] max-md:h-[100dvh] max-md:w-full max-md:flex-col max-md:rounded-none"
+      >
+        <nav aria-label="Settings sections" className="flex w-[230px] shrink-0 flex-col gap-0.5 border-r border-line bg-sidebar p-3 max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:border-b max-md:border-r-0">
+          <p className="px-2.5 pb-2 pt-1 text-[17px] font-semibold max-md:hidden">Settings</p>
+          {SETTINGS_SECTIONS.map((s) => {
+            const on = section === s.href;
+            return (
+              <button
+                key={s.href}
+                type="button"
+                onClick={() => setSection(s.href)}
+                aria-current={on ? "page" : undefined}
+                className={`flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[15px] font-medium transition-colors ${
+                  on ? "bg-[#ececec] text-ink" : "text-[#525252] hover:bg-[#f0f0f0] hover:text-ink"
+                }`}
+              >
+                <s.icon size={18} weight={on ? "fill" : "regular"} />
+                {s.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div ref={body} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <div className="px-6 py-6 md:px-8">
+            {PANELS[section] ? (
+              PANELS[section]()
+            ) : (
+              <Link href={section} className="inline-flex items-center gap-1.5 text-[15px] font-medium text-primary hover:underline">
+                Open this section <ArrowSquareOut size={15} />
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close settings"
+          className="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-canvas/90 text-muted-foreground backdrop-blur transition hover:bg-surface-2 hover:text-ink"
+        >
+          <X size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}

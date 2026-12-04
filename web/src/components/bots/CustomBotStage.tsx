@@ -21,7 +21,9 @@ import remarkGfm from "remark-gfm";
 import ChatColumn from "@/components/stage/ChatColumn";
 import StageLayout from "@/components/stage/StageLayout";
 import { ChatGreeting } from "@/components/stage/StartPanel";
-import { AGENT_ICONS, type CustomAgent } from "@/components/team/agents";
+import { AGENT_ICONS, type CustomAgent, customLook } from "@/components/team/agents";
+import { ChatFace } from "@/components/stage/ChatColumn";
+import { useSearchParams } from "next/navigation";
 import { Badge, btn } from "@/components/ui/kit";
 import { api, type BotArtifact, type BotImage, type BotItem, type StageInfo } from "@/lib/api";
 import { useStageRun } from "@/lib/useStageRun";
@@ -78,6 +80,9 @@ export default function CustomBotStage({
   const run = useStageRun({ projectId, stageKey: key, activeRunId, onArtifactChange: loadArtifact, onDone: onStageChange });
   const approved = stage.status === "approved";
   const name = me?.name || stage.title || "Your bot";
+  // On /v2 (box=pill) its chat shows its own face, as the screen around it does.
+  const pill = useSearchParams().get("box") === "pill";
+  const face = pill && me ? customLook(me) : null;
   const BotIcon = (me && AGENT_ICONS[me.icon]) || Sparkle;
 
   async function act(action: "approve" | "reopen") {
@@ -101,6 +106,7 @@ export default function CustomBotStage({
       panelIcon={Kanban}
       wide
       chat={
+        <ChatFace.Provider value={face}>
         <ChatColumn
           projectId={projectId}
           title={name}
@@ -115,11 +121,13 @@ export default function CustomBotStage({
           stopping={run.stopping}
           emptyState={
             <ChatGreeting title={`${name} is ready`}>
-              The Stackee lead hands it work along the lines you drew on the team. You can also write to it
-              here. It keeps a report and a task board on the right, which you can download.
+              {key === "agent-solo"
+                ? "It runs on its own, without a project: tell it what to do here. It keeps a report and a task board, which you can download."
+                : "The Stackee lead hands it work along the lines you drew on the team. You can also write to it here. It keeps a report and a task board on the right, which you can download."}
             </ChatGreeting>
           }
         />
+        </ChatFace.Provider>
       }
       panel={
         <WorkPanel

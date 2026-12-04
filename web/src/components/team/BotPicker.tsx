@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { AGENT_ICONS, type AgentView } from "./agents";
+import { api } from "@/lib/api";
+import { AGENT_ICONS, type AgentView, customLook } from "./agents";
 import type { SavedAgent } from "./library";
 import { OrbFace } from "./Orb";
 import { DRAG_TYPE, type DropItem } from "./TeamCanvas";
@@ -26,7 +27,7 @@ export default function BotPicker({
   onDelete,
   onClose,
 }: {
-  /** This project's bots: Stackee's five and the ones you added. */
+  /** This project's bots: the five website bots and the ones you added. */
   bots: AgentView[];
   onTeam: Set<string>;
   saved: SavedAgent[];
@@ -41,6 +42,7 @@ export default function BotPicker({
   const builtIn = bots.filter((b) => !b.custom && match(`${b.look.name} ${b.look.does}`));
   const own = bots.filter((b) => b.custom && match(`${b.look.name} ${b.look.does}`));
   const library = saved.filter((s) => match(`${s.name} ${s.does}`));
+  const ready = useReadyBots().filter((r) => !bots.some((b) => b.stage.key === r.id) && match(`${r.name} ${r.does}`));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -72,7 +74,8 @@ export default function BotPicker({
 
       <ScrollArea className="min-h-0 flex-1">
       <div className="space-y-5 p-3">
-        <Group title="Stackee bots" count={builtIn.length}>
+        {/* The website bots and the developer teams' bots, together: every bot that comes ready to use. */}
+        <Group title="Ready-made bots" count={builtIn.length + ready.length}>
           {builtIn.map((b) => (
             <Row
               key={b.stage.key}
@@ -84,6 +87,19 @@ export default function BotPicker({
               onAdd={onAdd}
             />
           ))}
+          {ready.map((r) => {
+            const look = customLook(r);
+            return (
+              <Row
+                key={r.id}
+                item={{ kind: "template", template: r.template, id: r.id }}
+                name={r.name}
+                does={r.does}
+                face={<OrbFace color={look.color} icon={look.icon} state="idle" size={34} />}
+                onAdd={onAdd}
+              />
+            );
+          })}
         </Group>
         {own.length > 0 && (
           <Group title="Made for this project" count={own.length}>
@@ -134,6 +150,28 @@ export default function BotPicker({
       </p>
     </aside>
   );
+}
+
+type ReadyBot = { id: string; name: string; does: string; color: string; icon: string; after: string; template: string };
+
+/** The bots of Stackee's developer and GitHub teams, each once, with the template that carries its settings. */
+function useReadyBots(): ReadyBot[] {
+  const [list, setList] = useState<ReadyBot[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .listTemplates()
+      .then((all) => {
+        const seen = new Map<string, ReadyBot>();
+        for (const t of all) if (t.builtin) for (const c of t.custom) if (!seen.has(c.id)) seen.set(c.id, { ...c, template: t.id });
+        if (live) setList([...seen.values()]);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return list;
 }
 
 function Group({ title, count, action, children }: { title: string; count: number; action?: React.ReactNode; children: React.ReactNode }) {

@@ -6,14 +6,20 @@ import {
   File as FileIcon,
   FilePdf,
   FileText,
+  Microphone,
   Paperclip,
+  Plus,
   Sparkle,
   Square,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import type { Icon } from "@phosphor-icons/react";
+import { OrbFace } from "@/components/team/Orb";
+import { useDictation } from "@/components/team/useDictation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, isReference, messageFiles, messageSteps, type ChatFile, type Message, type ReplyStep } from "@/lib/api";
@@ -92,6 +98,12 @@ export default function ChatColumn({
   const canAttach = !!projectId && !approved;
   const uploading = pending.some((p) => p.state === "uploading");
   const ready = pending.filter((p) => p.state === "ready" && p.file).map((p) => p.file!);
+  // The /v2 screen's message box (box=pill): one rounded line that grows as you write. `tallAt` is
+  // the length the text outgrew one line at, so it doesn't flip back while the wider box fits it.
+  const pill = useSearchParams().get("box") === "pill";
+  const [tallAt, setTallAt] = useState<number | null>(null);
+  const tall = tallAt !== null;
+  const dictation = useDictation((spoken) => setInput((t) => (t.trim() ? `${t.replace(/\s+$/, "")} ${spoken}` : spoken)));
 
   function attach(files: File[]) {
     if (!projectId || !files.length) return;
@@ -123,8 +135,11 @@ export default function ChatColumn({
     const box = textarea.current;
     if (!box) return;
     box.style.height = "auto";
-    box.style.height = `${box.scrollHeight}px`;
-  }, [input]);
+    box.style.height = `${pill ? Math.min(box.scrollHeight, 260) : box.scrollHeight}px`;
+    if (!pill) return;
+    if (!tall && (input.includes("\n") || box.scrollHeight > 46)) setTallAt(input.length);
+    else if (tall && !input.includes("\n") && input.length < (tallAt ?? 0)) setTallAt(null);
+  }, [input, pill, tall, tallAt]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -146,6 +161,8 @@ export default function ChatColumn({
 
   return (
     <section className="relative flex h-full min-h-0 flex-col">
+      {/* On /v2 the bot's name, state and menu are in the screen's own header. */}
+      {!pill && (
       <header className="mx-auto flex w-full max-w-[728px] items-center justify-between gap-4 px-6 pb-2 pt-5">
         <div className="min-w-0">
           <h1 className="font-display text-xl font-bold tracking-tight">{title}</h1>
@@ -161,6 +178,7 @@ export default function ChatColumn({
           {!running && headerAction}
         </div>
       </header>
+      )}
 
       <div className="relative min-h-0 flex-1 overflow-y-auto px-6 pb-8">
         <div className="mx-auto max-w-[680px] space-y-5 pt-3">
@@ -243,12 +261,18 @@ export default function ChatColumn({
               setDragging(false);
               attach(Array.from(e.dataTransfer.files));
             }}
-            className={`relative rounded-2xl border bg-surface p-2 shadow-[0_12px_40px_-16px_rgba(34,102,212,0.35)] transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent ${
-              dragging ? "border-primary ring-4 ring-accent" : "border-line-strong"
-            }`}
+            className={
+              pill
+                ? `relative border bg-surface p-1.5 shadow-[0_10px_30px_-14px_rgba(15,23,42,0.28)] transition-[border-radius,border-color] duration-200 focus-within:border-line-strong ${
+                    tall || pending.length ? "rounded-[24px]" : "rounded-[28px]"
+                  } ${dragging ? "border-primary ring-4 ring-accent" : "border-line"}`
+                : `relative rounded-2xl border bg-surface p-2 shadow-[0_12px_40px_-16px_rgba(34,102,212,0.35)] transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent ${
+                    dragging ? "border-primary ring-4 ring-accent" : "border-line-strong"
+                  }`
+            }
           >
             {dragging && (
-              <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl bg-accent/80 text-sm font-medium text-accent-foreground">
+              <div className={`pointer-events-none absolute inset-0 z-10 grid place-items-center bg-accent/80 text-sm font-medium text-accent-foreground ${pill ? "rounded-[inherit]" : "rounded-2xl"}`}>
                 Drop files to attach them
               </div>
             )}
@@ -292,6 +316,49 @@ export default function ChatColumn({
                 ))}
               </ul>
             )}
+            <div
+              className={
+                pill
+                  ? `grid grid-cols-[auto_1fr_auto_auto] items-end gap-x-1 ${
+                      tall
+                        ? "[grid-template-areas:'text_text_text_text'_'plus_gap_mic_send']"
+                        : "[grid-template-areas:'plus_text_mic_send']"
+                    }`
+                  : undefined
+              }
+            >
+            {pill && (
+              <div className="flex items-center gap-1 [grid-area:plus]">
+                {canAttach ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => fileInput.current?.click()}
+                      disabled={pending.length >= MAX_FILES}
+                      aria-label="Attach files"
+                      title="Attach a screenshot, image, PDF or text file (you can also paste or drop them here)"
+                      className="grid size-10 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-line active:scale-95 disabled:opacity-40"
+                    >
+                      <Plus size={18} weight="bold" />
+                    </button>
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      multiple
+                      accept={ATTACH_ACCEPT}
+                      className="hidden"
+                      onChange={(e) => {
+                        attach(Array.from(e.target.files ?? []));
+                        e.target.value = "";
+                      }}
+                    />
+                  </>
+                ) : (
+                  <span className="w-1" />
+                )}
+                {composerAccessory}
+              </div>
+            )}
             <label htmlFor="chat-input" className="sr-only">
               Your message
             </label>
@@ -315,10 +382,59 @@ export default function ChatColumn({
               }}
               ref={textarea}
               disabled={approved}
-              rows={2}
+              rows={pill ? 1 : 2}
               placeholder={approved ? "This step is approved. Reopen it to make changes." : placeholder}
-              className="block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[15px] leading-[1.6] text-ink outline-none transition-[height] duration-150 [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:text-faint disabled:cursor-not-allowed"
+              className={
+                pill
+                  ? `block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[15px] leading-6 text-ink outline-none [grid-area:text] [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:text-faint disabled:cursor-not-allowed ${
+                      tall ? "px-2.5 pb-1" : "px-2"
+                    }`
+                  : "block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[15px] leading-[1.6] text-ink outline-none transition-[height] duration-150 [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:text-faint disabled:cursor-not-allowed"
+              }
             />
+            {pill ? (
+              <>
+                {dictation.supported && !approved && (
+                  <button
+                    type="button"
+                    onClick={dictation.toggle}
+                    aria-pressed={dictation.listening}
+                    aria-label={dictation.listening ? "Stop dictating" : "Dictate a message"}
+                    title={dictation.listening ? "Stop dictating" : "Speak your message"}
+                    className={`relative grid size-10 place-items-center rounded-full transition [grid-area:mic] ${
+                      dictation.listening ? "bg-danger-soft text-danger" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
+                    }`}
+                  >
+                    {dictation.listening && <span className="absolute inset-0 animate-ping rounded-full bg-danger/20" aria-hidden />}
+                    <Microphone size={19} weight={dictation.listening ? "fill" : "regular"} className="relative" />
+                  </button>
+                )}
+                {running && onStop ? (
+                  <button
+                    type="button"
+                    onClick={onStop}
+                    disabled={stopping}
+                    aria-label="Stop Stackee"
+                    title="Stop. What Stackee already wrote is kept."
+                    className="grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-ink transition [grid-area:send] hover:border-danger/40 hover:bg-danger-soft hover:text-danger active:scale-95 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {stopping ? (
+                      <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+                    ) : (
+                      <Square size={13} weight="fill" />
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    disabled={running || approved || uploading || (!input.trim() && !ready.length)}
+                    aria-label="Send message"
+                    className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
+                  >
+                    <ArrowUp size={17} weight="bold" />
+                  </button>
+                )}
+              </>
+            ) : (
             <div className="mt-1 flex items-center justify-between gap-2 border-t border-line/70 px-1.5 pt-2">
               <div className="flex min-w-0 items-center gap-2">
                 {canAttach && (
@@ -375,6 +491,8 @@ export default function ChatColumn({
                 </button>
               )}
             </div>
+            )}
+            </div>
           </form>
         </div>
       </div>
@@ -382,7 +500,12 @@ export default function ChatColumn({
   );
 }
 
+/** On /v2 (box=pill), the bot the chat belongs to: its face replaces Stackee's sparkle. */
+export const ChatFace = createContext<{ color: string; icon: Icon } | null>(null);
+
 export function Avatar() {
+  const face = useContext(ChatFace);
+  if (face) return <OrbFace color={face.color} icon={face.icon} state="idle" size={28} />;
   return (
     <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-sky-400 text-white shadow-[0_4px_12px_-4px_rgba(34,102,212,0.6)]">
       <Sparkle size={13} weight="fill" />
@@ -410,9 +533,11 @@ function KindIcon({ name }: { name: string }) {
  *  Reference documents (an earlier bot's finished work the lead attached) open that bot's output. */
 function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: string }) {
   if (!files.length || !projectId) return null;
+  // The lead can attach the same document twice to one message (two tasks citing one report): show it once.
+  const shown = files.filter((f, i) => files.findIndex((g) => g.file === f.file) === i);
   return (
     <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
-      {files.map((f) => {
+      {shown.map((f) => {
         if (isReference(f))
           return (
             <a

@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import bot_mcp, bot_skills, connectors, custom_bots, local_access, references, skill_library, source_repo
+from . import automations, bot_mcp, bot_skills, connectors, custom_bots, local_access, references, skill_library, source_repo
 from . import access, api_server, build_team, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
 from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
@@ -97,9 +97,12 @@ async def lifespan(_: FastAPI):
     reaper = asyncio.create_task(custom_bots.reap_browsers())
     # Now and then: look at what the bots keep doing, for playbooks to suggest.
     watcher = asyncio.create_task(skill_library.watch_forever())
+    # Bots on a schedule: due automations go to their bots.
+    scheduler = asyncio.create_task(automations.watch_forever())
     yield
     reaper.cancel()
     watcher.cancel()
+    scheduler.cancel()
     site_runner.previews.stop_all()  # no website previews left running after the platform stops
 
 
@@ -108,6 +111,7 @@ app.include_router(access.router)
 app.include_router(custom_bots.router)  # bots the owner made: their saved output
 app.include_router(skill_library.router)
 app.include_router(connectors.router)  # skills installed once for every bot, and suggested playbooks
+app.include_router(automations.router)  # bots on a schedule
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
 app.add_middleware(errors.CatchAll)
@@ -926,8 +930,9 @@ def built_in_template() -> Template:
     canvas = {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": (i - 2) * 290, "y": 260} for i, key in enumerate(keys)}},
               "edges": [{"from": "lead" if i == 0 else keys[i - 1], "to": key} for i, key in enumerate(keys)]}
     return Template(
-        id=BUILT_IN_TEMPLATE, name="Stackee's 5 stages",
-        description="Scope, database, design, build and deploy, one after another. Each bot's work waits for your approval.",
+        id=BUILT_IN_TEMPLATE, name="Website builder",
+        description="Five bots build your website step by step: plan, database, design, build and put it online. "
+                    "Each step waits for your OK.",
         created_at=utcnow(), source_name=None, start="{}",
         team_config=json.dumps({"mode": "both", "bots": bots, "view": {"canvas": canvas}}))
 
@@ -944,17 +949,32 @@ REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first.
 FIX_NOTES = 'Fix the open bugs and risks on the Code reviewer\'s task board (its output.json), most important first. For each one: read the code around it, make the smallest correct fix in repo/, and add an item to your board with the same title, source set to the reviewer\'s item id, status "done" and a note on what you changed, or "wont_do" with the reason when the fix needs the owner\'s decision or is too risky. Change nothing else. Never save to GitHub yourself: when the owner wants the fixes saved, the GitHub bot does it, with their OK.'
 
 
-def _custom_template(template_id: str, name: str, description: str, chain: list[tuple[dict, str, dict, str]]) -> Template:
-    """A pipeline of custom bots, one after another: (look, instructions, switches, approval) each."""
+ENGINEERING_SKILLS = settings.pipeline_dir / "agents" / "engineering"
+
+
+def _skill(name: str) -> dict:
+    """One of the engineering skills (pipeline/agents/engineering/<name>.md), as a bot's own skill."""
+    body = (ENGINEERING_SKILLS / f"{name}.md").read_text(encoding="utf-8")
+    found = re.search(r"^description:\s*(.+)$", body, re.MULTILINE)
+    return {"id": f"skill-{name}", "name": name, "description": found.group(1).strip() if found else "",
+            "body": body, "enabled": True}
+
+
+def _custom_template(template_id: str, name: str, description: str, chain: list[tuple]) -> Template:
+    """A pipeline of custom bots, one after another: (look, instructions, switches, approval) each, and
+    optionally the names of the skills it comes with (pipeline/agents/engineering)."""
     keys = [look["id"] for look, *_ in chain]
+    skills = {link[0]["id"]: [_skill(n) for n in link[4]] for link in chain if len(link) > 4}
     bots = [{"key": key, "name": look["name"], "does": look["does"], "wave": i + 1, "connected": True,
-             "needs": keys[max(0, i - 1):i], "approval": approval, "notes": notes, "skills_off": [], "skills": []}
-            for i, (key, (look, notes, _tools, approval)) in enumerate(zip(keys, chain))]
+             "needs": keys[max(0, i - 1):i], "approval": approval, "notes": notes, "skills_off": [],
+             "skills": [{"name": k["name"], "body": k["body"]} for k in skills.get(key, [])]}
+            for i, (key, (look, notes, _tools, approval, *_)) in enumerate(zip(keys, chain))]
     view = {
         "custom": [{**look, "after": keys[i - 1] if i else ""} for i, (look, *_) in enumerate(chain)],
         "notes": {look["id"]: notes for look, notes, *_ in chain},
-        "tools": {look["id"]: tools for look, _n, tools, _a in chain},
-        "approval": {look["id"]: approval for look, *_, approval in chain},
+        "tools": {look["id"]: tools for look, _n, tools, *_ in chain},
+        "approval": {look["id"]: approval for look, _n, _t, approval, *_ in chain},
+        "skills": skills,
         # Reading and fixing code takes the careful model and room to work; the GitHub bot only describes.
         "models": {look["id"]: "sonnet" if look["id"] == "agent-github" else "opus" for look, *_ in chain},
         "turns": {look["id"]: 30 if look["id"] == "agent-github" else 150 for look, *_ in chain},
@@ -985,8 +1005,94 @@ def github_fix_template() -> Template:
          (_FIXER, FIX_NOTES, {"github": True, "code": True}, "ask")])
 
 
+# The engineering team: map the system, reproduce, change, verify. Each step proves its work.
+_MAPPER = {"id": "agent-mapper", "name": "System mapper", "color": "#0c8a8a", "icon": "map",
+           "does": "maps the code, its data, APIs, screens and the contracts between them"}
+_REPRODUCER = {"id": "agent-reproducer", "name": "Bug reproducer", "color": "#e2533c", "icon": "bug",
+               "does": "turns a bug report into a failing test and finds the likely cause"}
+_ENGINEER = {"id": "agent-engineer", "name": "Change engineer", "color": "#5b6cff", "icon": "wrench",
+             "does": "fixes the root cause or makes changes across database, API and screens"}
+_VERIFIER = {"id": "agent-verifier", "name": "Change verifier", "color": "#7c5cf0", "icon": "verified",
+             "does": "re-runs the checks and says Verified or Not verified, with proof"}
+_CHECKS_NOTE = ('Your "Run checks" switch only runs the commands the owner lists under it. When none are listed, '
+                'say in your report which ones the owner should add (from the "How to run and check it" part of '
+                'docs/system-map.md) and do the rest of your work by reading.')
+MAPPER_NOTES = ('Build the shared system map of the code in repo/, following your system-map skill, in '
+                'docs/system-map.md. Read the GitHub bot\'s overview first. The other bots read your map before '
+                'they change anything, so be exact and mark what you are unsure of. In your report, list the '
+                'commands the owner should put under "Run checks" for the other bots (test, type check, lint, '
+                'build), each with the folder it runs from. Never change the code.')
+REPRODUCER_NOTES = ('Reproduce the bug in the owner\'s message (or, without one, the open bugs on the task boards), '
+                    'following your reproduce-first skill. Read docs/system-map.md first. You may only add test '
+                    'files in repo/: never change the application code, its configuration or existing tests. '
+                    'End with a root-cause hypothesis and the evidence for it. ' + _CHECKS_NOTE)
+ENGINEER_NOTES = ('Make the change the owner asks for, or fix the bugs the Bug reproducer reproduced, most important '
+                  'first. Read docs/system-map.md and the reproducer\'s board first. For a bug, follow your '
+                  'root-cause-fix skill; for a change that crosses database, API and screens, follow your '
+                  'cross-layer-change skill and write the impact analysis and rollback plan before editing. Keep '
+                  'each change small, keep types and contracts in sync, and update the map. Never drop data or '
+                  'remove an API others use without the owner\'s OK, and never save to GitHub yourself: the GitHub '
+                  'bot does it with the owner\'s OK. ' + _CHECKS_NOTE)
+VERIFIER_NOTES = ('Check the changes the bots before you made, following your verify-with-evidence skill: read the '
+                  'diff, re-run the reproduction, run every check, look at the neighbours the map lists and the '
+                  'affected screens. When nothing was changed (after a review, say), test the project as it is: run '
+                  'every check, try the main screens, and confirm or rule out each bug the reviewer reported. Trust '
+                  'no claim you did not check yourself. Never change the code. End your report with Verified or '
+                  'Not verified and the evidence. ' + _CHECKS_NOTE)
+
+
+_CHECKS = {"github": True, "checks": True}
+# Each engineering bot as a link in a chain (look, instructions, switches, approval, skills).
+_LINKS = {
+    "github": (_GITHUB, GITHUB_NOTES, {"github": True, "code": False}, "auto"),
+    "mapper": (_MAPPER, MAPPER_NOTES, {"github": True, "code": False}, "auto", ["system-map"]),
+    "reproducer": (_REPRODUCER, REPRODUCER_NOTES, {**_CHECKS, "code": True, "browser": True}, "ask",
+                   ["reproduce-first"]),
+    "engineer": (_ENGINEER, ENGINEER_NOTES, {**_CHECKS, "code": True}, "ask",
+                 ["root-cause-fix", "cross-layer-change", "system-map"]),
+    "verifier": (_VERIFIER, VERIFIER_NOTES, {**_CHECKS, "code": False, "browser": True}, "ask",
+                 ["verify-with-evidence"]),
+    "reviewer": (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask"),
+}
+
+
+def _harness(template_id: str, name: str, description: str, *links: str):
+    return lambda: _custom_template(template_id, name, description, [_LINKS[link] for link in links])
+
+
+# Ready-made teams for developer work (shown first on /v2's New project and "Add a team").
+HARNESSES = {
+    "engineering-team": _harness(
+        "engineering-team", "Engineering team",
+        "For a codebase you're building or fixing. The System mapper maps the code and the contracts between "
+        "its layers; the Bug reproducer makes the bug fail on demand; the Change engineer fixes the root cause "
+        "or makes the change across database, API and screens; the Change verifier proves it works.",
+        "github", "mapper", "reproducer", "engineer", "verifier"),
+    "bug-fixing": _harness(
+        "bug-fixing", "Daily bug fixing",
+        "Hand it a bug, or let it work through the open ones: reproduce it with a failing test, fix the root "
+        "cause, then prove the fix with the checks. Pair it with an automation to run every day.",
+        "github", "reproducer", "engineer", "verifier"),
+    "fullstack-feature": _harness(
+        "fullstack-feature", "Full-stack feature",
+        "Describe a feature that touches the database, the API and the screens: the map shows what it affects, "
+        "the Change engineer builds it in safe steps with a rollback plan, and the verifier checks every layer.",
+        "github", "mapper", "engineer", "verifier"),
+    "review-test": _harness(
+        "review-test", "Review and test",
+        "A code review with proof: the Code reviewer reports features and bugs, then the Change verifier runs "
+        "the tests and the screens to confirm or rule out each one. Nothing in the code changes.",
+        "github", "reviewer", "verifier"),
+    "codebase-map": _harness(
+        "codebase-map", "Get to know a codebase",
+        "Connect a repository and get a system map: how to run and test it, its data, APIs, screens, the "
+        "contracts between them and the risky areas. A good first step before any other team.",
+        "github", "mapper"),
+}
+engineering_template = HARNESSES["engineering-team"]
+
 BUILT_IN_TEMPLATES = {BUILT_IN_TEMPLATE: built_in_template, "github-review": github_review_template,
-                      "github-fix": github_fix_template}
+                      "github-fix": github_fix_template, **HARNESSES}
 
 
 def template_out(t: Template) -> dict:
@@ -1004,7 +1110,7 @@ def template_out(t: Template) -> dict:
     bots.sort(key=lambda b: (not b.get("connected"), b.get("wave") or 99))
     return {
         "id": t.id, "name": t.name, "description": t.description, "created_at": t.created_at,
-        "builtin": t.id in BUILT_IN_TEMPLATES,
+        "builtin": t.id in BUILT_IN_TEMPLATES, "harness": t.id in HARNESSES,
         "source_name": t.source_name, "kind": start.get("kind", "website"),
         "bots": [{"key": b["key"], "name": b.get("name") or b["key"], "does": b.get("does") or "",
                   "connected": bool(b.get("connected")), "approval": b.get("approval", "ask")} for b in bots],
@@ -1019,6 +1125,21 @@ def template_out(t: Template) -> dict:
 def list_templates(session: Session = Depends(get_session)):
     rows = session.exec(select(Template).order_by(Template.created_at.desc())).all()
     return [template_out(make()) for make in BUILT_IN_TEMPLATES.values()] + [template_out(t) for t in rows]
+
+
+@app.get("/api/templates/{template_id}/view")
+def template_view(template_id: str, session: Session = Depends(get_session)):
+    """A template's team as the team view lays it out (bots, their settings and skills, the canvas), to add
+    to a project that's already running ("Add a team"). Accounts stay with the template."""
+    make = BUILT_IN_TEMPLATES.get(template_id)
+    template = make() if make else session.get(Template, template_id)
+    if not template:
+        raise HTTPException(404, "That template was removed.")
+    try:
+        view = json.loads(template.team_config or "{}").get("view")
+    except ValueError:
+        view = None
+    return {"name": template.name, "view": view if isinstance(view, dict) else {}}
 
 
 @app.post("/api/templates")
@@ -1111,7 +1232,7 @@ def lead_chats(session: Session = Depends(get_session)):
     """Every project's lead chat for the sidebar, latest first: its last line, and whether the lead
     is working or needs the owner."""
     chats = []
-    for project in session.exec(select(Project)).all():
+    for project in session.exec(select(Project).where(Project.solo_bot == None)).all():  # noqa: E711
         last = session.exec(select(Message).where(Message.project_id == project.id, Message.stage_key == lead.LEAD)
                             .order_by(Message.id.desc())).first()
         kind = bot = None
@@ -1160,6 +1281,19 @@ async def tell_lead(project_id: str, body: LeadMessage, session: Session = Depen
         raise HTTPException(409, "Wire your team on the canvas first, so the lead knows who does what.")
     attached = chat_files.describe(project_id, body.attachments)
     lead.start(project_id, body.content.strip(), [a["file"] for a in attached], chat_files.dumps(attached))
+    return lead.info(project_id)
+
+
+@app.post("/api/projects/{project_id}/lead/decide")
+async def lead_decides(project_id: str, session: Session = Depends(get_session)):
+    """"Let the lead decide": the lead answers the waiting bot's questions it can, for the owner."""
+    get_project(session, project_id)
+    try:
+        await lead.decide_for_owner(project_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)[:300]) from None
     return lead.info(project_id)
 
 
@@ -1469,7 +1603,9 @@ def read_start(project_id: str) -> dict:
 
 @app.get("/api/projects")
 def list_projects(session: Session = Depends(get_session)):
-    projects = session.exec(select(Project).order_by(Project.created_at.desc())).all()
+    # A saved bot run on its own lives in a project of its own, not listed here (see solo_bot).
+    projects = session.exec(select(Project).where(Project.solo_bot == None)  # noqa: E711
+                            .order_by(Project.created_at.desc())).all()
     live = {
         d.project_id: d.url
         for d in session.exec(select(Deployment).where(Deployment.url != None)).all()  # noqa: E711
@@ -1666,6 +1802,101 @@ def create_project(body: CreateProject, session: Session = Depends(get_session))
     return project
 
 
+class SoloSkill(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=64)
+    description: str = PydanticField(default="", max_length=1000)
+    body: str = PydanticField(min_length=1, max_length=20_000)
+    enabled: bool = True
+
+
+class SoloBot(BaseModel):
+    """A saved bot (from Bots) to run on its own: who it is, its instructions, tools and skills."""
+    bot_id: str = PydanticField(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = PydanticField(min_length=1, max_length=120)
+    does: str = PydanticField(default="", max_length=300)
+    color: str = PydanticField(default="#5b6cff", max_length=32)
+    icon: str = PydanticField(default="sparkle", max_length=40)
+    notes: str = PydanticField(default="", max_length=8000)
+    tools: dict[str, bool] = PydanticField(default_factory=dict, max_length=20)
+    skills: list[SoloSkill] = PydanticField(default_factory=list, max_length=12)
+
+
+SOLO_KEY = "agent-solo"  # the bot's key in its own project: there's only ever one
+# Two requests for the same bot at once (a page opened twice) must not each make a project.
+_solo_lock = threading.Lock()
+
+
+@app.post("/api/solo-bots")
+def open_solo_bot(body: SoloBot, session: Session = Depends(get_session)):
+    """A saved bot run on its own, outside any project: its own project (made the first time, hidden
+    from the projects list), with its own chat, files and sessions, separate from its copies in projects.
+    Later changes go through that project's team view like any bot's settings."""
+    with _solo_lock:
+        return _solo_project(body, session)
+
+
+def _solo_project(body: SoloBot, session: Session) -> dict:
+    project = session.exec(select(Project).where(Project.solo_bot == body.bot_id)
+                           .order_by(Project.created_at)).first()
+    if not project:
+        project = create_project(CreateProject(name=body.name), session)
+        key = SOLO_KEY
+        view = {
+            "custom": [{"id": key, "name": body.name, "does": body.does, "color": body.color, "icon": body.icon,
+                        "after": ""}],
+            "notes": {key: body.notes} if body.notes.strip() else {},
+            "tools": {key: body.tools} if body.tools else {},
+            "skills": {key: [{"id": f"s{i}", **s.model_dump()} for i, s in enumerate(body.skills)]} if body.skills else {},
+            "canvas": {"nodes": {"lead": {"x": 0, "y": 0}, key: {"x": 0, "y": 260}},
+                       "edges": [{"from": "lead", "to": key}]},
+        }
+        bots = [{"key": key, "name": body.name, "does": body.does, "wave": 1, "connected": True, "needs": [],
+                 "approval": "ask", "notes": body.notes, "skills_off": [],
+                 "skills": [{"name": s.name, "body": s.body} for s in body.skills if s.enabled]}]
+        project = session.get(Project, project.id)
+        project.solo_bot = body.bot_id
+        project.team_config = json.dumps({"mode": "both", "bots": bots, "view": view})
+        session.add(project)
+        session.commit()
+    return {"project_id": project.id, "bot": SOLO_KEY}
+
+
+@app.get("/api/bots")
+def list_project_bots(session: Session = Depends(get_session)):
+    """Every bot the owner made in a project, as a bot that can also run on its own (Bots in /v2).
+
+    Running one makes an independent copy (its own hidden project, see open_solo_bot): later changes
+    in the project don't reach the copy, and the copy's chat and files stay apart from the project's.
+    """
+    out = []
+    for project in session.exec(select(Project).where(Project.solo_bot == None)  # noqa: E711
+                                .order_by(Project.created_at.desc())).all():
+        try:
+            view = (json.loads(project.team_config or "{}") or {}).get("view") or {}
+        except ValueError:
+            continue
+        for bot in view.get("custom") or []:
+            key = bot.get("id")
+            if not key or not bot.get("name"):
+                continue
+            skills = (view.get("skills") or {}).get(key) or []
+            out.append({
+                "id": f"{project.id}-{key}",
+                "name": bot["name"][:120],
+                "does": (bot.get("does") or "")[:300],
+                "color": bot.get("color") or "#0f766e",
+                "icon": bot.get("icon") or "sparkle",
+                "notes": ((view.get("notes") or {}).get(key) or "")[:8000],
+                "tools": {k: bool(v) for k, v in ((view.get("tools") or {}).get(key) or {}).items()},
+                "skills": [{"name": s.get("name", "")[:64], "description": (s.get("description") or "")[:1000],
+                            "body": s.get("body", "")[:20_000], "enabled": s.get("enabled", True) is not False}
+                           for s in skills if s.get("name") and s.get("body")][:12],
+                "project_id": project.id,
+                "project": project.name,
+            })
+    return out
+
+
 @app.get("/api/projects/{project_id}")
 def project_detail(project_id: str, session: Session = Depends(get_session)):
     project = get_project(session, project_id)
@@ -1795,7 +2026,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         stage = landing_stage(stage)
     # The bot's skills as the owner set them: built-in ones turned off, their own added.
     stage = bot_skills.apply(stage, session.get(Project, project_id))
-    stage = lead.with_openai_model(session.get(Project, project_id), stage_key, stage)
+    stage = lead.with_models(session.get(Project, project_id), stage_key, stage)
     # The bot's permissions from its settings: read only, and a folder outside the project it may read.
     stage, access_note = local_access.apply(stage, project_id, stage_key)
     # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).

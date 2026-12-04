@@ -239,6 +239,9 @@ Field notes:
   A tool's main screen is NOT a landing page: a chatbot's home is `chat`.
 - `priority`: one of `must`, `should`, `could`.
 - `roles`, `pages` inside a feature refer to role and page names.
+- A feature's `name` is short: 2 to 5 words, starting with what it does where it can
+  ("Book a table", "Send booking emails", "Manage today's bookings"). The chat shows
+  the names as a list, so the details go in `description`, never in the name.
 - `entities`: the kinds of information the site stores (Booking, Product,
   Customer...), with plain field names ("date", "time", "number of guests").
 - `integrations`: outside services, e.g. "Stripe payments", "Google Maps".
@@ -465,8 +468,14 @@ status "ready" unless new open questions appear).
 
 ## Limits
 - Only write `docs/01-scope.json` and `docs/01-scope.md`. Do not write code.
-- Keep replies short and warm: a sentence or two of acknowledgement, then
-  your questions.
+- Keep replies short and warm, in this shape:
+  1. One sentence of acknowledgement (what you understood or changed).
+  2. While you are still gathering information: "What the site will do so far:" and
+     the `must` features as a plain list of their names only, one per line, no
+     descriptions. Skip the list when nothing changed since your last reply.
+  3. Your questions (at most 3), numbered, with short options or an example
+     answer.
+  No other sections and no repeated summaries of the plan.
 
 ## When the owner chose how the website is built at the start
 `docs/04-setup.json` may already exist: the owner chose the build setup when creating the

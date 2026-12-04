@@ -8,15 +8,17 @@ import {
   CircleNotch,
   Eye,
   FileText,
+  Microphone,
   Paperclip,
   Plus,
+  Robot,
   RocketLaunch,
   SealCheck,
   UsersThree,
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { QUICK } from "@/components/ui/motion";
 import StageLayout from "@/components/stage/StageLayout";
 import {
@@ -32,6 +34,8 @@ import {
 import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
+import ScopeCard from "./ScopeCard";
+import { useDictation } from "./useDictation";
 
 /** Something the lead said in this browser: where it passed a message, or why it couldn't. */
 export interface LeadNote {
@@ -153,6 +157,8 @@ interface LeadProps {
   approval: Record<string, "ask" | "auto">;
   /** Resolves true once it's delivered. */
   onSend: (text: string, files: ChatFile[]) => Promise<boolean>;
+  /** "Let the lead decide" under a bot's questions: the lead answers what it can. */
+  onDecide?: () => Promise<void>;
   onApprove: (key: string) => Promise<void>;
   onOpenChat: (key: string) => void;
   onAddToTeam: (key: string) => void;
@@ -160,6 +166,10 @@ interface LeadProps {
   onClose: () => void;
   /** On its own page (the Chats view): the page's header names the chat, so no title here. */
   bare?: boolean;
+  /** Opens a bot somewhere else (the /v2 screen's middle column) instead of sliding it in over the chat. */
+  onOpenBot?: (key: string) => void;
+  /** The /v2 message box: one rounded line (+, text, microphone, send) that grows as you write. */
+  pill?: boolean;
 }
 
 /**
@@ -223,12 +233,16 @@ export function LeadChat({
   shipping = null,
   approval,
   onSend,
+  onDecide,
   onApprove,
   onAddToTeam,
   inputRef,
   bare = false,
+  onOpenBot,
+  pill = false,
 }: LeadProps) {
   const [text, setText] = useState("");
+  const [deciding, setDeciding] = useState(false);
   const [sending, setSending] = useState(false);
   const [approving, setApproving] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -239,15 +253,24 @@ export function LeadChat({
   // "@" being typed: where it starts and what follows it, for the list of bots.
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [pick, setPick] = useState(0);
+  // The pill box: the + menu, and whether the text outgrew one line (it then takes the full width,
+  // with the buttons on a row under it). `tallAt` is the length it outgrew at, so it doesn't flip
+  // back and forth while the wider box fits the same text again.
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [tallAt, setTallAt] = useState<number | null>(null);
+  const tall = tallAt !== null;
+  const dictation = useDictation((spoken) => setText((t) => (t.trim() ? `${t.replace(/\s+$/, "")} ${spoken}` : spoken)));
   // The bot whose work slides in over the chat for review (its output only, not its chat).
   const [review, setReview] = useState<string | null>(null);
   // The panel over the chat shows a bot's own chat (what it's doing now) or its work (the output).
   const [reviewView, setReviewView] = useState<PanelView>("output");
   const openWork = (key: string) => {
+    if (onOpenBot) return onOpenBot(key);
     setReviewView("output");
     setReview(key);
   };
   const openBot = (key: string) => {
+    if (onOpenBot) return onOpenBot(key);
     setReviewView("chat");
     setReview(key);
   };
@@ -419,6 +442,20 @@ export function LeadChat({
               (i.bot?.stage.key ?? null) === (lead.state.bot ?? null),
           )?.id
       : undefined;
+  // The lead's open questions to the owner about the bot it waits on: the lead can answer them itself.
+  const decideId =
+    lead?.state.status === "waiting_owner" && !["approve", "permit"].includes(lead.state.question ?? "")
+      ? [...items].reverse().find((i) => i.kind === "ask" && i.bot?.stage.key === lead.state.bot && /^\d+[.)]\s/m.test(i.text))?.id
+      : undefined;
+  async function decide() {
+    if (!onDecide) return;
+    setDeciding(true);
+    try {
+      await onDecide();
+    } finally {
+      setDeciding(false);
+    }
+  }
   async function answer(text: string) {
     setSending(true);
     await onSend(text, []);
@@ -475,6 +512,15 @@ export function LeadChat({
       return p.filter((x) => x.key !== key);
     });
   }
+
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!pill || !el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    if (!tall && (text.includes("\n") || el.scrollHeight > 46)) setTallAt(text.length);
+    else if (tall && !text.includes("\n") && text.length < (tallAt ?? 0)) setTallAt(null);
+  }, [text, pill, tall, tallAt, inputRef]);
 
   async function send() {
     const body = text.trim();
@@ -535,7 +581,13 @@ export function LeadChat({
               onReview={openWork}
               onOpenBot={openBot}
               onAnswer={item.id === permitId && !sending ? answer : undefined}
+              onDecide={item.id === decideId && onDecide && !sending ? decide : undefined}
+              deciding={deciding}
               showWork={latestAsk.has(item.id)}
+              extra={
+                // On /v2, the Scope analyst's latest plan in brief: what the site will do.
+                pill && latestAsk.has(item.id) && item.bot?.stage.key === "01-scope" ? <ScopeCard projectId={projectId} /> : undefined
+              }
             />
           ))}
 
@@ -701,14 +753,20 @@ export function LeadChat({
               setDragging(false);
               attach(Array.from(e.dataTransfer.files));
             }}
-            className={`relative rounded-2xl border bg-surface p-2 shadow-[0_12px_40px_-16px_rgba(34,102,212,0.35)] transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent ${
-              dragging
-                ? "border-primary ring-4 ring-accent"
-                : "border-line-strong"
-            }`}
+            className={
+              pill
+                ? `relative border bg-surface p-1.5 shadow-[0_10px_30px_-14px_rgba(15,23,42,0.28)] transition-[border-radius,border-color] duration-200 focus-within:border-line-strong ${
+                    tall || pending.length ? "rounded-[24px]" : "rounded-[28px]"
+                  } ${dragging ? "border-primary ring-4 ring-accent" : "border-line"}`
+                : `relative rounded-2xl border bg-surface p-2 shadow-[0_12px_40px_-16px_rgba(34,102,212,0.35)] transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent ${
+                    dragging
+                      ? "border-primary ring-4 ring-accent"
+                      : "border-line-strong"
+                  }`
+            }
           >
             {dragging && (
-              <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-2xl bg-accent/80 text-sm font-medium text-accent-foreground">
+              <div className={`pointer-events-none absolute inset-0 z-10 grid place-items-center bg-accent/80 text-sm font-medium text-accent-foreground ${pill ? "rounded-[inherit]" : "rounded-2xl"}`}>
                 Drop files to attach them
               </div>
             )}
@@ -777,6 +835,81 @@ export function LeadChat({
               onHover={setPick}
               onPick={insertMention}
             />
+            <div
+              className={
+                pill
+                  ? `grid items-end gap-x-1 ${
+                      tall
+                        ? "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'text_text_text_text'_'plus_gap_mic_send']"
+                        : "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'plus_text_mic_send']"
+                    }`
+                  : undefined
+              }
+            >
+            {pill && (
+              <div
+                className="relative [grid-area:plus]"
+                onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setPlusOpen(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && plusOpen) {
+                    e.stopPropagation();
+                    setPlusOpen(false);
+                  }
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setPlusOpen((v) => !v)}
+                  aria-label="Add files or mention a bot"
+                  aria-expanded={plusOpen}
+                  className="grid size-10 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-line active:scale-95"
+                >
+                  <Plus size={18} weight="bold" className={`transition-transform duration-200 ${plusOpen ? "rotate-45" : ""}`} />
+                </button>
+                {plusOpen && (
+                  <div
+                    role="menu"
+                    className="absolute bottom-full left-0 z-30 mb-2 w-56 rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-18px_rgba(14,27,44,0.45)]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={pending.length >= MAX_FILES}
+                      onClick={() => {
+                        setPlusOpen(false);
+                        fileInput.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[14px] transition hover:bg-surface-2 disabled:opacity-40"
+                    >
+                      <Paperclip size={17} className="text-muted-foreground" /> Attach files
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!people.length}
+                      onClick={() => {
+                        setPlusOpen(false);
+                        startMention();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[14px] transition hover:bg-surface-2 disabled:opacity-40"
+                    >
+                      <At size={17} className="text-muted-foreground" /> Mention a bot
+                    </button>
+                  </div>
+                )}
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  accept={ATTACH_ACCEPT}
+                  className="hidden"
+                  onChange={(e) => {
+                    attach(Array.from(e.target.files ?? []));
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+            )}
             <textarea
               ref={inputRef}
               value={text}
@@ -821,16 +954,50 @@ export function LeadChat({
                   send();
                 }
               }}
-              rows={2}
+              rows={pill ? 1 : 2}
               aria-label="Your message to the team"
               aria-autocomplete="list"
               placeholder={
-                team.length
+                pill && team.length
+                  ? "Message the team, or @ a bot"
+                  : team.length
                   ? "Tell the lead what you need, or @ a bot..."
                   : "Add bots to the team first, then tell the lead what you need..."
               }
-              className="block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[15px] leading-[1.6] text-ink outline-none placeholder:text-faint"
+              className={
+                pill
+                  ? `block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[15px] leading-6 text-ink outline-none [grid-area:text] placeholder:text-faint ${
+                      tall ? "px-2.5 pb-1" : "px-2"
+                    }`
+                  : "block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[15px] leading-[1.6] text-ink outline-none placeholder:text-faint"
+              }
             />
+            {pill ? (
+              <>
+                {dictation.supported && (
+                  <button
+                    type="button"
+                    onClick={dictation.toggle}
+                    aria-pressed={dictation.listening}
+                    aria-label={dictation.listening ? "Stop dictating" : "Dictate a message"}
+                    title={dictation.listening ? "Stop dictating" : "Speak your message"}
+                    className={`relative grid size-10 place-items-center rounded-full transition [grid-area:mic] ${
+                      dictation.listening ? "bg-danger-soft text-danger" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
+                    }`}
+                  >
+                    {dictation.listening && <span className="absolute inset-0 animate-ping rounded-full bg-danger/20" aria-hidden />}
+                    <Microphone size={19} weight={dictation.listening ? "fill" : "regular"} className="relative" />
+                  </button>
+                )}
+                <button
+                  disabled={(!text.trim() && !files.length) || sending || uploading}
+                  aria-label="Send message"
+                  className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
+                >
+                  {sending ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={17} weight="bold" />}
+                </button>
+              </>
+            ) : (
             <div className="mt-1 flex items-center justify-between gap-2 border-t border-line/70 px-1.5 pt-2">
               <div className="flex min-w-0 items-center gap-2">
                 <button
@@ -886,7 +1053,16 @@ export function LeadChat({
                 )}
               </button>
             </div>
+            )}
+            </div>
           </form>
+          {pill && (lead?.busy || (lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot])) && (
+            <p className="mt-1.5 truncate px-4 text-xs text-faint">
+              {lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot]
+                ? `Your answer goes to @${byKey[lead.state.bot].look.name}`
+                : "Bots are working. You can still write: the lead takes it next"}
+            </p>
+          )}
         </div>
       </div>
 
@@ -1440,9 +1616,17 @@ function FeedItem({
   onReview,
   onOpenBot,
   onAnswer,
+  onDecide,
+  deciding = false,
   showWork = false,
+  extra,
 }: {
   item: Item;
+  /** "Let the lead decide": on the lead's open questions about the bot it waits on. */
+  onDecide?: () => void;
+  deciding?: boolean;
+  /** Shown under the message's text (the plan in brief, for the Scope analyst). */
+  extra?: React.ReactNode;
   people: AgentView[];
   /** The lead's latest word to the owner about this bot: a button opens its work (the website). */
   showWork?: boolean;
@@ -1454,6 +1638,8 @@ function FeedItem({
   onAnswer?: (text: string) => void;
 }) {
   const { who } = item;
+  // Something shown with the message (the plan in brief) goes between the lead's note and its questions.
+  const split = extra ? Math.max(0, item.text.indexOf("\n\nOnly you can answer these:")) : 0;
   const [open, setOpen] = useState(false);
   const leadTint = useLeadColor();
   // A task or a report shown in brief: the whole text opens under it.
@@ -1540,8 +1726,16 @@ function FeedItem({
             {forOwner && <Mention name="Human" color={HUMAN} />}
             {item.kind === "to_bot" && botTag}
             <span className={`whitespace-pre-wrap ${item.kind === "to_bot" ? "text-muted-foreground" : ""}`}>
-              <WithMentions text={item.text} people={people} />
+              <WithMentions text={split ? item.text.slice(0, split) : item.text} people={people} />
             </span>
+            {split > 0 && (
+              <>
+                {extra}
+                <span className="mt-3 block whitespace-pre-wrap">
+                  <WithMentions text={item.text.slice(split).trimStart()} people={people} />
+                </span>
+              </>
+            )}
             {full}
             {item.refs && item.refs.length > 0 && (
               <span className="mt-2 flex flex-wrap gap-1.5">
@@ -1562,16 +1756,34 @@ function FeedItem({
                 ))}
               </span>
             )}
-            {forOwner && item.bot && showWork && item.kind !== "permit" && (
-              // What the lead asks about, one click away: the bot's work (for the builder, the website).
-              <button
-                type="button"
-                onClick={() => item.bot && onReview(item.bot.stage.key)}
-                className="mt-1.5 inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-300 bg-surface px-2.5 text-xs font-semibold text-ink shadow-xs transition hover:bg-amber-100 active:scale-[0.97]"
-              >
-                <Eye size={13} weight="bold" />
-                {item.bot.stage.key === "04-build" ? "View the website" : `See ${item.bot.look.name}'s work`}
-              </button>
+            {!split && extra}
+            {((forOwner && item.bot && showWork && item.kind !== "permit") || onDecide) && (
+              <span className="mt-1.5 flex flex-wrap gap-2">
+                {onDecide && (
+                  // The lead answers what it can (choices, defaults); facts only the owner knows stay with them.
+                  <button
+                    type="button"
+                    onClick={onDecide}
+                    disabled={deciding}
+                    title="The lead answers what it can for you. Facts only you know, like your business's name, stay with you."
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ink px-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
+                  >
+                    {deciding ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="bold" />}
+                    {deciding ? "The lead is deciding" : "Let the lead decide"}
+                  </button>
+                )}
+                {forOwner && item.bot && showWork && item.kind !== "permit" && (
+                  // What the lead asks about, one click away: the bot's work (for the builder, the website).
+                  <button
+                    type="button"
+                    onClick={() => item.bot && onReview(item.bot.stage.key)}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-300 bg-surface px-2.5 text-xs font-semibold text-ink shadow-xs transition hover:bg-amber-100 active:scale-[0.97]"
+                  >
+                    <Eye size={13} weight="bold" />
+                    {item.bot.stage.key === "04-build" ? "View the website" : `See ${item.bot.look.name}'s work`}
+                  </button>
+                )}
+              </span>
             )}
             {onAnswer && item.kind === "permit" && (
               <span className="anim-in mt-2 flex flex-wrap gap-2">

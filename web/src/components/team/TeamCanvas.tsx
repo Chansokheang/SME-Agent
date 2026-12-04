@@ -44,7 +44,11 @@ import ClaudeLogo from "./ClaudeLogo";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 
 /** What can be dropped on the canvas: a bot of this project, or a saved bot from Bots. */
-export type DropItem = { kind: "bot"; key: string } | { kind: "saved"; id: string };
+export type DropItem =
+  | { kind: "bot"; key: string }
+  | { kind: "saved"; id: string }
+  /** One ready-made bot from a template (a developer team's), with the settings it has there. */
+  | { kind: "template"; template: string; id: string };
 export const DRAG_TYPE = "application/x-gagesite-bot";
 
 const CARD_W = 232;

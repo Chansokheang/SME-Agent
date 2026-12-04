@@ -267,7 +267,7 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
         stage = landing_stage(stage)
     with Session(engine) as session:
         stage = bot_skills.apply(stage, session.get(Project, job.project_id))
-        stage = lead.with_openai_model(session.get(Project, job.project_id), STAGE, stage)
+        stage = lead.with_models(session.get(Project, job.project_id), STAGE, stage)
         # The MCP servers the owner connected to the Build team, for each of its agents.
         stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, job.project_id), job.project_id, STAGE)
     prompt += mcp_note

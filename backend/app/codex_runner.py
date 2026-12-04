@@ -402,7 +402,7 @@ def execute(loop, handle, stage: Stage, workspace: Path, prompt: str, session_id
         result.is_error, result.error = True, "Stopped by the owner"
 
 
-def ask(prompt: str, key: str, timeout: int = 180, files: dict[str, str] | None = None) -> str:
+def ask(prompt: str, key: str, timeout: int = 180, files: dict[str, str] | None = None, model: str = "") -> str:
     """A one-off question to Codex with no tools that change anything (the lead's decisions, the
     instruction helper). Returns its last answer, or raises RuntimeError in plain words.
     files: written into the folder it runs in first (the lead's AGENTS.md: its team roster)."""
@@ -414,8 +414,8 @@ def ask(prompt: str, key: str, timeout: int = 180, files: dict[str, str] | None 
     env["NO_COLOR"] = "1"
     command = [openai_accounts.codex_binary(), "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
                "--ephemeral", "--sandbox", "read-only", "-C", folder, *sandbox_options()]
-    if settings.codex_model:
-        command += ["-m", settings.codex_model]
+    if model or settings.codex_model:
+        command += ["-m", model or settings.codex_model]
     try:
         out = subprocess.run(command + ["-"], input=prompt, env=env, cwd=folder, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=timeout)

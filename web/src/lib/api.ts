@@ -1049,6 +1049,48 @@ export interface SkillLibrary {
 }
 
 /** A service set up once on the Connectors page (an MCP server). Bots get it when it's attached in their settings. */
+/** A bot's work on a schedule (Settings, Automations): the instruction reaches the bot through its
+ * project's lead chat at each time. */
+export type AutomationRepeat = "hours" | "daily" | "weekdays" | "weekly" | "monthly" | "once";
+export interface AutomationRun {
+  at: string;
+  status: "sent" | "skipped" | "missed" | "failed";
+  note: string;
+}
+export interface AutomationDetails {
+  project_id: string;
+  bot: string;
+  name: string;
+  instruction: string;
+  repeat: AutomationRepeat;
+  at_time: string;
+  days: number[];
+  every_hours: number;
+  month_day: number;
+  on_date: string;
+  tz: string;
+  enabled: boolean;
+}
+export interface Automation extends AutomationDetails {
+  id: string;
+  project: string | null;
+  solo: boolean;
+  bot_name: string | null;
+  next_at: string | null;
+  history: AutomationRun[];
+  updated_at: string;
+}
+export interface AutomationTarget {
+  project_id: string;
+  project: string;
+  solo: boolean;
+  bots: { key: string; name: string }[];
+}
+export interface Automations {
+  automations: Automation[];
+  targets: AutomationTarget[];
+}
+
 export interface Connector {
   id: string;
   name: string;
@@ -1083,6 +1125,20 @@ export interface OpenAIAccounts {
 export const OPENAI_COMPUTER = "openai:codex";
 
 /** What the bots may do from the chat, per project: change files or only read, and folders outside the project they may read. */
+/** A bot made in a project, as Bots lists it to run on its own. */
+export interface ProjectBot {
+  id: string;
+  name: string;
+  does: string;
+  color: string;
+  icon: string;
+  notes: string;
+  tools: Record<string, boolean>;
+  skills: { name: string; description: string; body: string; enabled: boolean }[];
+  project_id: string;
+  project: string;
+}
+
 export interface ChatAccess {
   mode: "edit" | "read";
   folders: string[];
@@ -1649,6 +1705,8 @@ export interface DeployArtifact {
 export interface Template {
   /** Stackee's own five-stage pipeline: always there, can't be renamed or deleted. */
   builtin?: boolean;
+  /** A ready-made developer team (backend HARNESSES): offered first on /v2. */
+  harness?: boolean;
   id: string;
   name: string;
   description: string;
@@ -1678,6 +1736,9 @@ export const api = {
       body: JSON.stringify({ name, kind, setup, folder: folder || null, template: template || null }),
     }),
   listTemplates: () => request<Template[]>("/api/templates"),
+  /** A template's team as the team view lays it out, to add to a running project ("Add a team"). */
+  getTemplateView: (id: string) =>
+    request<{ name: string; view: Record<string, unknown> }>(`/api/templates/${encodeURIComponent(id)}/view`),
   /** Saves a project's team as it is now (bots, wiring, settings, accounts) to start other projects with. */
   saveTemplate: (projectId: string, name: string, description = "") =>
     request<Template>("/api/templates", {
@@ -2321,6 +2382,14 @@ export const api = {
   setServiceValues: (id: string, values: Record<string, string | null>) =>
     request<{ connectors: Connector[] }>(`/api/services/${id}/values`, { method: "PUT", body: JSON.stringify({ values }) }),
   removeService: (id: string) => request<{ connectors: Connector[] }>(`/api/services/${id}`, { method: "DELETE" }),
+  getAutomations: (projectId?: string) =>
+    request<Automations>(`/api/automations${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
+  addAutomation: (a: AutomationDetails) => request<Automations>("/api/automations", { method: "POST", body: JSON.stringify(a) }),
+  changeAutomation: (id: string, a: AutomationDetails) =>
+    request<Automations>(`/api/automations/${id}`, { method: "PUT", body: JSON.stringify(a) }),
+  removeAutomation: (id: string) => request<Automations>(`/api/automations/${id}`, { method: "DELETE" }),
+  runAutomation: (id: string) =>
+    request<Automations & { status: AutomationRun["status"]; note: string }>(`/api/automations/${id}/run`, { method: "POST" }),
   getSkillLibrary: () => request<SkillLibrary>("/api/skill-library"),
   addLibrarySkill: (body: string) => request<SkillLibrary>("/api/skill-library", { method: "POST", body: JSON.stringify({ body }) }),
   changeLibrarySkill: (id: string, change: { body?: string; enabled?: boolean }) =>
@@ -2332,6 +2401,19 @@ export const api = {
   lookForPlaybooks: () => request<SkillLibrary & { found: number; note: string | null }>("/api/skill-library/look", { method: "POST" }),
   setPlaybookWatch: (on: boolean) => request<SkillLibrary>("/api/skill-library-watch", { method: "PUT", body: JSON.stringify({ on }) }),
   getOpenAIModels: () => request<{ models: OpenAIModel[] }>("/api/openai/models"),
+  /** A saved bot run on its own: its own hidden project (made the first time), and its key there. */
+  openSoloBot: (bot: {
+    bot_id: string;
+    name: string;
+    does: string;
+    color: string;
+    icon: string;
+    notes?: string;
+    tools?: Record<string, boolean>;
+    skills?: { name: string; description: string; body: string; enabled: boolean }[];
+  }) => request<{ project_id: string; bot: string }>("/api/solo-bots", { method: "POST", body: JSON.stringify(bot) }),
+  /** Every bot made in a project, to run on its own too (an independent copy). */
+  listProjectBots: () => request<ProjectBot[]>("/api/bots"),
   /** A bot's file access (its own, else the project's); without a bot, the project's. */
   getChatAccess: (projectId: string, bot?: string) =>
     request<ChatAccess>(`/api/projects/${projectId}/access${bot ? `?bot=${encodeURIComponent(bot)}` : ""}`),
@@ -2351,6 +2433,8 @@ export const api = {
   leadChats: () => request<LeadChatSummary[]>(`/api/lead/chats`),
   cancelLeadTask: (id: string, taskId: number) =>
     request<LeadInfo>(`/api/projects/${id}/lead/tasks/${taskId}`, { method: "DELETE" }),
+  /** "Let the lead decide": the lead answers the waiting bot's questions it can, for the owner. */
+  leadDecide: (id: string) => request<LeadInfo>(`/api/projects/${id}/lead/decide`, { method: "POST" }),
   tellLead: (id: string, content: string, attachments: string[] = []) =>
     request<LeadInfo>(`/api/projects/${id}/lead/messages`, {
       method: "POST",

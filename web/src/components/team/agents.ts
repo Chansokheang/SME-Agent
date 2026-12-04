@@ -24,14 +24,17 @@ import {
   PaintBrush,
   PencilLine,
   RocketLaunch,
+  SealCheck,
   ShieldCheck,
   Table,
   Terminal,
+  TestTube,
   Translate,
   TreeStructure,
   type Icon,
   CalendarBlank,
   UsersThree,
+  Wrench,
 } from "@phosphor-icons/react";
 import type { StageInfo } from "@/lib/api";
 
@@ -115,6 +118,7 @@ export const CUSTOM_TOOLS: Tool[] = [
   { id: "github", name: "GitHub repository", does: "work on a repository you connect", icon: GithubLogo, on: false },
   { id: "images", name: "Generate images", does: "make pictures with OpenAI (ChatGPT plan or API key)", icon: ImageSquare, on: false },
   { id: "browser", name: "Use a browser", does: "open sites, click and fill in forms while you watch", icon: Browser, on: false },
+  { id: "checks", name: "Run checks", does: "run the tests and checks you list, in the repository", icon: TestTube, on: false },
 ];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
@@ -191,6 +195,9 @@ export const AGENT_ICONS: Record<string, Icon> = {
   bug: Bug,
   calendar: CalendarBlank,
   people: UsersThree,
+  map: TreeStructure,
+  wrench: Wrench,
+  verified: SealCheck,
 };
 
 export const AGENT_COLORS = ["#7c5cf0", "#e0a21b", "#0c8a8a", "#e2533c", "#5b6cff", "#c2410c", "#0f766e", "#9333ea"];
@@ -371,6 +378,8 @@ export interface Prefs {
   libraryOff?: Record<string, string[]>;
   /** The sites each bot may open with its browser ("Use a browser"); unset or empty: any site. */
   browserSites?: Record<string, string[]>;
+  /** The commands each bot may run ("Run checks"): tests, type check, lint, build. None: it runs nothing. */
+  checks?: Record<string, string[]>;
   /** Older teams: the MCP servers each bot kept itself. Moved to connectors (the server does it). */
   mcp: Record<string, McpServer[]>;
   /** The connectors (ids, set up on the Connectors page) attached to each bot. */

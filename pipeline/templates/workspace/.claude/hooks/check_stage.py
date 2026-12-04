@@ -137,7 +137,7 @@ def check_scope() -> None:
         "version", "status", "business", "details", "brief", "site_type", "site_category", "site_categories", "roles", "pages", "features",
         "business_rules", "permissions", "flows", "lifecycles", "notifications", "data_storage",
         "program_access", "existing_site", "entities", "integrations", "keys", "branding", "content_checklist",
-        "compliance", "assumptions", "open_questions",
+        "compliance", "assumptions", "open_questions", "gpu_work",
     }
     unknown = sorted(set(scope) - known)
     if unknown:

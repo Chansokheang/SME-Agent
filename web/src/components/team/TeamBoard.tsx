@@ -71,10 +71,12 @@ import {
   saveToLibrary,
 } from "./library";
 import NewAgentDialog from "./NewAgentDialog";
+import { mergeTeam, oneBot } from "./harness";
 import { leadColor, OrbFace } from "./Orb";
 import StageDrawer, { type DrawerTab } from "./StageDrawer";
 import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
 import TeamCanvas, { type DropItem, type Engine } from "./TeamCanvas";
+import ProjectV2 from "@/components/v2/ProjectV2";
 
 /** Is a stage's work ready for approval? Asked only of the step that's waiting for the owner. */
 async function stageReady(projectId: string, key: string): Promise<boolean> {
@@ -104,10 +106,14 @@ async function stageReady(projectId: string, key: string): Promise<boolean> {
  * and the lead asks for approval (or approves, for bots set to). The layout and settings are a
  * preview kept in this browser; Stackee's five steps still run one after another on the server.
  */
-export default function TeamBoard({ projectId, chatOnly = false }: {
+export default function TeamBoard({ projectId, chatOnly = false, v2 = false, solo }: {
   projectId: string;
   /** The Chats page: only the lead's chat, like a messenger, with the project one click away. */
   chatOnly?: boolean;
+  /** The chat-first preview at /v2: the same project and team, laid out as team chat, bots and details. */
+  v2?: boolean;
+  /** In /v2: this project only runs one saved bot on its own (the saved bot's id). */
+  solo?: string;
 }) {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
@@ -539,6 +545,18 @@ ${layout}`;
     if (item.kind === "saved") {
       const saved = library.find((s) => s.id === item.id);
       if (saved) addFromLibrary(saved, at);
+    } else if (item.kind === "template") {
+      // A ready-made bot: its settings and skills as in its team, wired to the bots here that feed it there.
+      api
+        .getTemplateView(item.template)
+        .then(({ view }) =>
+          update((p) => {
+            const { next } = mergeTeam(p, oneBot(view as Partial<Prefs>, item.id));
+            if (at && next.canvas?.nodes[item.id]) next.canvas = { ...next.canvas, nodes: { ...next.canvas.nodes, [item.id]: at } };
+            return next;
+          }),
+        )
+        .catch(() => undefined);
     } else if (!canvas.nodes[item.key]) place(item.key, at);
     else if (at) place(item.key, at);
   };
@@ -640,6 +658,15 @@ ${layout}`;
     } catch (e) {
       note(`Couldn't reach the lead: ${e instanceof Error ? e.message : "it didn't go through"}`, "error");
       return false;
+    }
+  };
+
+  const decide = async () => {
+    try {
+      setLead(await api.leadDecide(projectId));
+      refresh();
+    } catch (e) {
+      note(`The lead couldn't decide: ${e instanceof Error ? e.message : "it didn't go through"}`, "error");
     }
   };
 
@@ -814,6 +841,178 @@ ${layout}`;
     </div>
   ) : null;
 
+  if (v2) {
+    const chatBots = bots.filter((b) => onTeam.has(b.stage.key) || hasChat(b) || b.state === "working");
+    return (
+      <>
+        <ProjectV2
+          projectId={projectId}
+          name={detail.project.name}
+          solo={solo}
+          library={library}
+          status={status}
+          agents={agents}
+          lead={lead}
+          approvable={approvable}
+          onApprove={(key) => approve(key)}
+          teamChat={(openBot) => (
+            <LeadChat
+              bare
+              projectId={projectId}
+              detail={detail}
+              agents={chatBots}
+              onTeam={onTeam}
+              messages={messages}
+              notes={notes}
+              lead={lead}
+              ready={approvable}
+              shipping={shipping}
+              approval={prefs.approval}
+              onSend={send}
+              onDecide={decide}
+              onApprove={(key) => approve(key)}
+              onOpenChat={openBot}
+              onOpenBot={openBot}
+              pill
+              onAddToTeam={(key) => place(key)}
+              inputRef={composer}
+              onClose={() => undefined}
+            />
+          )}
+          settings={(agent) => (
+            <BotSettings
+              projectId={projectId}
+              agent={agent}
+              prefs={prefs}
+              isApi={setup?.setup === "api_service"}
+              update={update}
+              attach={(h) => attach(agent.stage.key, h)}
+              detach={(h) => detach(agent.stage.key, h)}
+              who={who}
+              onDisconnect={disconnect}
+              setKeys={setKeys}
+              onKeysChanged={loadKeys}
+              projectName={detail.project.name}
+              onEdit={agent.custom ? (change) => editBot(agent.stage.key, change) : undefined}
+            />
+          )}
+          actions={(agent, close) => (
+            <BotActions
+              agent={agent}
+              onTeam={onTeam.has(agent.stage.key)}
+              update={update}
+              onRemove={() => {
+                removeFromTeam(agent.stage.key);
+                close();
+              }}
+            />
+          )}
+          tasks={(openBot, openTeam) => (
+            <TaskBoard
+              tasks={lead?.tasks ?? []}
+              who={who}
+              onOpenBot={openBot}
+              onLead={openTeam}
+              onCancel={async (id) => {
+                try {
+                  const next = await api.cancelLeadTask(projectId, id);
+                  setLead((l) => (l ? { ...l, ...next, messages: l.messages } : l));
+                } catch (e) {
+                  window.alert(e instanceof Error ? e.message : "Couldn't remove the task");
+                }
+              }}
+            />
+          )}
+          map={(openBot, openTeam, add) => (
+            <TeamCanvas
+              agents={agents}
+              canvas={canvas}
+              ready={approvable}
+              lead={{
+                projectId,
+                watching: agents.length,
+                needsYou: needsYou && onTeam.has(needsYou.stage.key) ? 1 : 0,
+                working: working.length,
+                busy: leadBusy,
+              }}
+              onMove={(positions) => setCanvas((c) => ({ ...c, nodes: { ...c.nodes, ...positions } }))}
+              onConnect={connect}
+              onDisconnect={disconnect}
+              onRemove={removeFromTeam}
+              onOpen={openBot}
+              onLead={openTeam}
+              onDropItem={addItem}
+              onAdd={add}
+              onUsualTeam={() => update((p) => ({ ...p, canvas: usualTeam() }))}
+              mcp={attachedServers(connectorList, prefs.connectors)}
+              skills={prefs.skills ?? {}}
+              setKeys={setKeys}
+              engines={engines}
+            />
+          )}
+          model={(key) => ({
+            claude: prefs.models[key] ?? "",
+            openai: prefs.openai?.[key] ?? "",
+            // As the backend runs them: the lead and bots you made on Sonnet, Stackee's own bots on their stage's model.
+            fallback: key === "lead" || agents.find((a) => a.stage.key === key)?.custom ? "sonnet" : "opus",
+          })}
+          onModel={(key, engine, id) =>
+            update((p) => {
+              if (engine === "claude") return { ...p, models: { ...p.models, [key]: id as Prefs["models"][string] } };
+              const next = { ...(p.openai ?? {}) };
+              if (id) next[key] = id;
+              else delete next[key];
+              return { ...p, openai: next };
+            })
+          }
+          autopilot={{
+            auto: agents.filter((a) => onTeam.has(a.stage.key) && prefs.approval[a.stage.key] === "auto").length,
+            of: agents.filter((a) => onTeam.has(a.stage.key)).length,
+            // Every bot at once, the website bots not on the team too, so putting one on later keeps the choice.
+            set: (on) =>
+              update((p) => ({
+                ...p,
+                approval: { ...p.approval, ...Object.fromEntries(agents.map((a) => [a.stage.key, on ? "auto" : "ask"])) },
+              })),
+          }}
+          services={{
+            ids: prefs.connectors?.lead ?? [],
+            names: (prefs.connectors?.lead ?? []).flatMap((id) => connectorList?.find((c) => c.id === id)?.name ?? []),
+            onChange: (ids) => update((p) => ({ ...p, connectors: { ...(p.connectors ?? {}), lead: ids } })),
+          }}
+          addTeam={async (templateId) => {
+            const { name, view } = await api.getTemplateView(templateId);
+            const { added } = mergeTeam(prefs, view as Partial<Prefs>);
+            update((p) => mergeTeam(p, view as Partial<Prefs>).next);
+            return added.length ? `Added ${added.join(", ")}.` : `${name}: its bots are already on this team.`;
+          }}
+          picker={(close) => (
+            <BotPicker
+              bots={bots}
+              onTeam={onTeam}
+              saved={library}
+              onAdd={(item) => addItem(item)}
+              onCreate={() => setCreating(true)}
+              onDelete={deleteBot}
+              onClose={close}
+            />
+          )}
+        />
+        {creating && (
+          <NewAgentDialog
+            mode="project"
+            agents={agents}
+            onClose={() => setCreating(false)}
+            onCreate={(a) => {
+              createBot(a);
+              setCreating(false);
+            }}
+          />
+        )}
+      </>
+    );
+  }
+
   if (chatOnly) {
     return (
       // On a phone the chat fills the screen and slides in over the list, as in a messenger.
@@ -865,6 +1064,7 @@ ${layout}`;
             shipping={shipping}
             approval={prefs.approval}
             onSend={send}
+              onDecide={decide}
             onApprove={(key) => approve(key)}
             onOpenChat={() => router.push(`/projects/${projectId}`)}
             onAddToTeam={() => router.push(`/projects/${projectId}`)}
@@ -1113,6 +1313,7 @@ ${layout}`;
           shipping={shipping}
           approval={prefs.approval}
           onSend={send}
+              onDecide={decide}
           onApprove={(key) => approve(key)}
           onOpenChat={(key) => {
             setLeadOpen(false);

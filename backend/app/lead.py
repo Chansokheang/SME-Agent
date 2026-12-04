@@ -106,16 +106,29 @@ def web_on(project: Project | None, key: str) -> bool:
     return isinstance(tools.get(key), dict) and tools[key].get("web") is True
 
 
-def with_openai_model(project: Project | None, key: str, stage):
-    """A bot's run with the OpenAI model the owner picked for it (used when it runs on an OpenAI
-    account with Codex; a Claude run ignores it)."""
+CLAUDE_MODELS = ("opus", "sonnet", "haiku")
+
+
+def picked_models(project: Project | None, key: str) -> tuple[str, str]:
+    """The models the owner picked for a bot (or "lead"): (Claude alias, OpenAI model id), "" when unset."""
     from . import openai_accounts
 
-    picked = ((view(project) if project else None) or {}).get("openai") or {}
-    model = picked.get(key) if isinstance(picked, dict) else None
-    if not isinstance(model, str) or not openai_accounts.MODEL_ID.match(model):
-        return stage
-    return dataclasses.replace(stage, openai_model=model)
+    saved = (view(project) if project else None) or {}
+    claude = (saved.get("models") or {}).get(key) if isinstance(saved.get("models"), dict) else None
+    openai = (saved.get("openai") or {}).get(key) if isinstance(saved.get("openai"), dict) else None
+    return (claude if claude in CLAUDE_MODELS else "",
+            openai if isinstance(openai, str) and openai_accounts.MODEL_ID.match(openai) else "")
+
+
+def with_models(project: Project | None, key: str, stage):
+    """A bot's run with the models the owner picked for it: the Claude one, and the OpenAI one used when it
+    runs on an OpenAI account with Codex (a Claude run ignores that). Unpicked: the bot's own default."""
+    claude, openai = picked_models(project, key)
+    if claude:
+        stage = dataclasses.replace(stage, model=claude)
+    if openai:
+        stage = dataclasses.replace(stage, openai_model=openai)
+    return stage
 
 
 def with_web(project_id: str, key: str, stage):
@@ -557,37 +570,53 @@ def _plan(project_id: str) -> str:
     return text[:4000]
 
 
+@dataclasses.dataclass
+class _Services:
+    """The bit of a run's settings bot_mcp.apply fills in, for the lead's own services."""
+
+    mcp_config: str = ""
+    allowed_tools: list[str] = dataclasses.field(default_factory=list)
+
+
 def _brain(project: Project, prompt: str, research: bool = False, memo: str = "") -> str:
     """One answer from the lead's account: Claude (Sonnet, no tools) or OpenAI (Codex, read-only).
     research: the lead may look things up on the web first (a link the owner gave, a site to match).
     memo: the team roster, given as the lead's CLAUDE.md (AGENTS.md for Codex) in the folder it runs in."""
+    from . import bot_mcp
     from .runner import NESTED_SESSION_VARS, claude_binary
 
     account = claude_accounts.bot_accounts(project).get("lead")
+    claude_model, openai_model = picked_models(project, "lead")  # the owner's pick in the lead's settings
     if openai_accounts.is_openai(account):  # the lead set to an OpenAI account thinks with Codex
         from . import codex_runner
 
         key = openai_accounts.for_run(account)[0]
         try:
             return codex_runner.ask(prompt + "\n\nAnswer with the JSON object only.", key,
-                                    files={"AGENTS.md": memo} if memo else None)
+                                    files={"AGENTS.md": memo} if memo else None, model=openai_model)
         except RuntimeError as exc:
             raise RuntimeError("The lead couldn't decide: " + str(exc)[:200]) from exc
     env = {k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS}
     claude_accounts.run_env(env, claude_accounts.for_run(account))
+    # The project's services the owner put on the lead ("Add a service"): their MCP tools, tokens in env.
+    services, service_env, _ = bot_mcp.apply(_Services(), project, project.id, "lead")
+    env.update(service_env)
+    allowed = (["WebFetch", "WebSearch"] if research else []) + list(services.allowed_tools)
     folder = tempfile.mkdtemp(prefix="gagesite-lead-")
     if memo:  # "--setting-sources project" loads it, like any project's CLAUDE.md
         Path(folder, "CLAUDE.md").write_text(memo, encoding="utf-8")
     try:
         out = subprocess.run(
-            [claude_binary(), "-p", "--max-turns", "8" if research else "1", "--model", "sonnet",
+            [claude_binary(), "-p", "--max-turns", "8" if research or services.allowed_tools else "1",
+             "--model", claude_model or "sonnet",
              "--output-format", "text", "--setting-sources", "project", "--strict-mcp-config", "--disallowedTools",
              "Bash,Edit,Write,Read,Glob,Grep,Task,NotebookEdit,TodoWrite,PowerShell"
              + ("" if research else ",WebFetch,WebSearch")]
-            # Without a prompt to answer, looking things up needs allowing up front.
-            + (["--allowedTools", "WebFetch,WebSearch"] if research else []),
+            + (["--mcp-config", services.mcp_config] if services.mcp_config else [])
+            # Without a prompt to answer, looking things up (and the services' tools) needs allowing up front.
+            + (["--allowedTools", ",".join(allowed)] if allowed else []),
             input=prompt, cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=300 if research else 180,
+            errors="replace", timeout=300 if research or services.allowed_tools else 180,
         )
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -730,6 +759,13 @@ def roster(project_id: str, team: list[dict]) -> str:
            "You are the Stackee lead. These are the bots the owner set up and wired, in order. Stackee "
            "rewrites this file from their settings each time you think, so it is always current. Read it "
            "before you plan or hand out work.", ""]
+    from . import bot_mcp
+
+    services = [s["name"] for s in bot_mcp.servers(project, "lead")]
+    if services:  # the project's services, on the lead itself ("Add a service"), not on a bot
+        out += [f"Services you can use yourself, through their tools: {', '.join(services)}. Use them when "
+                "the owner asks (check an issue, post an update, look at a deployment), and say what you did. "
+                "Never change or delete anything there unless the owner asked for exactly that.", ""]
     if not team:
         return "\n".join(out + ["No bots are wired yet: there is no one to hand work to."]) + "\n"
     out.append(f"{len(team)} bot{'' if len(team) == 1 else 's'} on the team.")
@@ -929,17 +965,22 @@ Answer with JSON only:
   "answer": "<your answers to the open questions you can settle yourself, numbered like them, complete enough for the bot to finish with: options, defaults, wording, layout, structure and small trade-offs (pick the sensible choice), anything the owner's words, the plan or the conversation above already answer, and anything Stackee already gave the bot (a web page Stackee opened for it, with its screenshots, is something it can look at itself). Empty when you can settle none.>",
   "questions": "<only the open questions only the owner can answer, short and numbered, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Empty otherwise.>"}}"""
 
+# The chat shows the plan's features as a card under the lead's note about the Scope analyst's work.
+SCOPE_CARD = ("Right under your note, the chat shows the plan's feature list as a card. Don't list or describe the "
+              "features in the note: one plain sentence on where the plan stands is enough.")
+
 AUTO_LEAN = ("The owner set {name} to approve automatically: they want its work to go on without them. Settle its "
              "preference questions yourself too; put only the true business facts and permissions in \"questions\".")
 
 
-def _review(project: Project, name: str, title: str, reply: str, auto: bool = False) -> dict:
+def _review(project: Project, name: str, title: str, reply: str, auto: bool = False, card: bool = False) -> dict:
     """The lead reads a finished bot's report: its note for the owner, the questions the report leaves
     open, the lead's own answers to the ones it can settle, and the ones only the owner can answer."""
     found = _json(_brain(project, REVIEW_PROMPT.format(
         project=project.name, name=name, title=title or "(none)", reply=reply[:6000],
         owner=_owner_words(project.id), plan=_plan(project.id) or "(no plan yet)", recent=_recent(project.id),
-        lean=AUTO_LEAN.format(name=name) if auto else ""), memo=save_roster(project.id, _team(project.id, project))))
+        lean=" ".join(x for x in (AUTO_LEAN.format(name=name) if auto else "", SCOPE_CARD if card else "") if x)),
+        memo=save_roster(project.id, _team(project.id, project))))
     note = str(found.get("note") or "").strip()
     if not note:
         raise RuntimeError("The lead wrote no review")
@@ -1489,6 +1530,75 @@ def _resume(project_id: str, task_id: int, text: str, files: list[str]) -> None:
     _set_task(task_id, "todo", "Your answer is on its way")
 
 
+DECIDE_PROMPT = """You are the Stackee lead for "{project}". {name} asked the owner the questions below, and the
+owner pressed "Let the lead decide": they want you to answer for them.
+
+{name}'s questions:
+{questions}
+
+What the owner has said so far:
+{owner}
+
+The plan so far:
+{plan}
+
+Answer every question you can with the sensible choice for this business, each with a short reason. Never
+invent business facts only the owner knows (its name, address or area, prices, opening hours, contact
+details, brand colours): leave those for the owner. A setting the owner can change later (how many tables,
+a group size, a time limit) is a choice: pick a sensible start and say they can change it. Each question
+goes in one list only, never both. Answer with this JSON only:
+{{"answers": "<the questions you answered, one per line, numbered as above: '2. Staff confirm each booking, because ...'>",
+  "questions": "<the questions only the owner can answer, one per line, numbered as above; empty when none>"}}"""
+
+
+def _decide_answers(project_id: str) -> dict:
+    """The lead's answers to the questions a waiting bot left the owner, and the ones only the owner can answer."""
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        now = state(project) if project else {}
+        key = now.get("bot") if now.get("status") == "waiting_owner" and now.get("question") not in ("approve", "permit") else None
+        task = _task_for(project_id, key, "waiting") if key else None
+        questions = _open_questions(session, project_id, key) if task else ""
+    if not project or not task or not questions:
+        raise ValueError("No questions are waiting for you right now.")
+    name = _names(config(project)["bots"]).get(key, key)
+    found = _json(_brain(project, DECIDE_PROMPT.format(
+        project=project.name, name=name, questions=questions, owner=_owner_words(project_id),
+        plan=_plan(project_id) or "(no plan yet)"), memo=save_roster(project_id, _team(project_id, project))))
+    answers = str(found.get("answers") or "").strip()[:4000]
+    left = str(found.get("questions") or "").strip()[:2000]
+    if not answers:
+        raise RuntimeError("These all need your own answer: the lead can't decide them for you.")
+    return {"key": key, "task": task, "name": name, "answers": answers, "left": left}
+
+
+async def decide_for_owner(project_id: str) -> None:
+    """The owner pressed "Let the lead decide" under a bot's questions: the lead answers what it can. With
+    nothing left the bot carries on; otherwise the owner hears what was decided and what only they can answer."""
+    save_state(project_id, status="thinking", detail="Deciding for you")
+    try:
+        got = await asyncio.to_thread(_decide_answers, project_id)
+    except Exception:
+        _sync_state(project_id)
+        raise
+    key, task, name = got["key"], got["task"], got["name"]
+    # As bullets: the chat's numbered lines are the questions still open.
+    decided = "\n".join(f"- {line.strip()}" for line in got["answers"].splitlines() if line.strip())
+    if got["left"]:
+        _settled[task] = "\n".join(x for x in (_settled.get(task), got["answers"]) if x)
+        _questions[task] = "ask"
+        say(project_id, f"I decided these for you (tell me if you'd rather differently):\n{decided}\n\n"
+                        f"Only you can answer these:\n{got['left']}\n\nAnswer here and I'll pass it on to {name}.",
+            kind="ask", bot=key)
+        save_state(project_id, status="waiting_owner", bot=key, question="ask", detail=None)
+        return
+    say(project_id, f"I decided for you, and {name} is carrying on (tell me if you'd rather differently):\n{decided}",
+        kind="note", bot=key)
+    _resume(project_id, task, "Your questions, answered by the Stackee lead (the owner asked it to decide):\n"
+                              f"{got['answers']}\n\nFinish the work with these answers and update your output.", [])
+    _run(project_id)
+
+
 async def _decide(project_id: str, project: Project, team: list[dict], event: str):
     """Ask the lead's brain what to do; act on everything but a handoff, which is returned as (bot, text)."""
     allowed = [b["key"] for b in team]
@@ -1749,7 +1859,8 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
             # The lead reads the report first: what was made, and whether the bot still needs answers.
             save_state(project_id, status="thinking", detail=f"Reviewing {name}'s work")
             try:
-                seen = await asyncio.to_thread(_review, project, name, title, reply, me.get("approval") == "auto")
+                seen = await asyncio.to_thread(_review, project, name, title, reply, me.get("approval") == "auto",
+                                               target["key"] == "01-scope")
             except Exception:  # no account, a failed run, an unreadable answer: the plain line will do
                 seen = {"note": f"{name} finished its work. Review it and approve, and the bots after it start.",
                         "open": "", "answer": "", "questions": ""}
