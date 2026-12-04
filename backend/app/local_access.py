@@ -1,4 +1,5 @@
-"""What the owner lets the bots do from the chat (the mode picker in the chat box), per project.
+"""What the owner lets each bot do (in the bot's settings): edit files or only read them, and one folder
+outside the project it may read. A bot with nothing set of its own follows the project's setting.
 
 - mode "edit" (the default): bots read and change the project's files, as always.
 - mode "read": bots read and answer, and change no file at all (their own reports included).
@@ -80,12 +81,21 @@ def check_folder(raw: str) -> str:
     return str(path)
 
 
-def get(project_id: str) -> dict:
-    """{mode, folders} as saved; folders gone or no longer allowed since then are left out."""
+def _load(project_id: str) -> dict:
     try:
         data = json.loads(_file(project_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def get(project_id: str, bot: str | None = None) -> dict:
+    """{mode, folders} for a bot (its own setting, else the project's) as saved; folders gone or no
+    longer allowed since then are left out."""
+    data = _load(project_id)
+    own = (data.get("bots") or {}).get(bot) if bot else None
+    if isinstance(own, dict):
+        data = own
     mode = data.get("mode") if data.get("mode") in MODES else "edit"
     folders = []
     for folder in data.get("folders") or []:
@@ -96,15 +106,20 @@ def get(project_id: str) -> dict:
     return {"mode": mode, "folders": list(dict.fromkeys(folders))[:MAX_FOLDERS]}
 
 
-def save(project_id: str, mode: str, folders: list[str]) -> dict:
+def save(project_id: str, mode: str, folders: list[str], bot: str | None = None) -> dict:
     if mode not in MODES:
         raise AccessError("Unknown mode.")
     checked = list(dict.fromkeys(check_folder(f) for f in folders))
     if len(checked) > MAX_FOLDERS:
         raise AccessError("Bots can read one folder outside the project. Remove the current one to pick another.")
+    data = _load(project_id)
+    if bot:
+        data["bots"] = {**(data.get("bots") or {}), bot: {"mode": mode, "folders": checked}}
+    else:
+        data.update(mode=mode, folders=checked)
     path = _file(project_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"mode": mode, "folders": checked}, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return {"mode": mode, "folders": checked}
 
 
@@ -116,17 +131,17 @@ def rule_path(folder: str) -> str:
     return "/" + posix if posix.startswith("/") else "//" + posix
 
 
-def apply(stage: Stage, project_id: str) -> tuple[Stage, str]:
-    """The run with the owner's chat permissions applied, and a note for the bot's message."""
-    access = get(project_id)
+def apply(stage: Stage, project_id: str, bot: str | None = None) -> tuple[Stage, str]:
+    """The run with the bot's permissions applied, and a note for the bot's message."""
+    access = get(project_id, bot)
     notes = []
     allowed, disallowed = list(stage.allowed_tools), list(stage.disallowed_tools)
     if access["mode"] == "read":
         allowed = [t for t in allowed if t.split("(")[0] not in WRITE_TOOLS]
         disallowed += [t for t in WRITE_TOOLS if t not in disallowed]
-        notes.append("The owner set this chat to read only: don't create, change or delete any file, your own "
+        notes.append("The owner set you to read only: don't create, change or delete any file, your own "
                      "report and task board included. Read what you need and answer in your reply; if the answer "
-                     "needs changes, describe them and say the owner can switch the chat back to editing.")
+                     "needs changes, describe them and say the owner can let you edit files in your settings.")
     folders = access["folders"]
     for folder in folders:
         root = rule_path(folder)

@@ -1,7 +1,7 @@
 "use client";
 
 import RepoConnect from "@/components/bots/RepoConnect";
-import { ArrowCounterClockwise, BookmarkSimple, Check, CircleNotch, Lock, MagicWand, Plus, SealCheck, Lightning, X, LinkBreak, type Icon } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, BookmarkSimple, CaretDown, Check, CircleNotch, Lock, MagicWand, Plus, SealCheck, Lightning, X, LinkBreak, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
@@ -9,6 +9,7 @@ import { RowMenu } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
 import BotConnectors from "./BotConnectors";
 import BrowserSites from "./BrowserSites";
+import FileAccess from "./FileAccess";
 import ImageAccount from "./ImageAccount";
 import LookPicker from "./LookPicker";
 import AttachConnectors, { useConnectors } from "@/components/connectors/AttachConnectors";
@@ -90,6 +91,8 @@ export default function BotSettings({
   const onTeam = Boolean(prefs.canvas?.nodes[key]);
   // The account it runs on, as its picker reports it: an OpenAI one shows OpenAI's models instead of Claude's.
   const [account, setAccount] = useState("");
+  // The short part (job, approval, files, connectors) shows; the rest waits under Advanced.
+  const [advanced, setAdvanced] = useState(false);
   const onOpenAI = account.startsWith("openai:");
   const library = useLibrarySkills();
   const connectors = useConnectors();
@@ -101,14 +104,14 @@ export default function BotSettings({
   return (
     <div>
       {agent.custom && onEdit && (
-        <Section title="Bot" description="Name, job and look.">
-          <div className="flex items-center gap-3.5">
+        <Section title="Bot" description="Its name and job.">
+          <div className="flex items-center gap-3">
             <span
-              className="grid size-[60px] shrink-0 place-items-center rounded-2xl transition-colors duration-200"
+              className="grid size-[76px] shrink-0 place-items-center rounded-2xl transition-colors duration-200"
               style={{ background: look.soft, color: look.color }}
               aria-hidden
             >
-              <look.icon size={26} weight="fill" />
+              <look.icon size={30} weight="fill" />
             </span>
             <div className="min-w-0 flex-1 space-y-2">
               <input
@@ -127,14 +130,6 @@ export default function BotSettings({
                 style={{ ["--tw-ring-color" as string]: `${look.color}40` }}
               />
             </div>
-          </div>
-          <div className="mt-5 border-t border-line pt-4">
-            <LookPicker
-              color={agent.custom.color}
-              icon={agent.custom.icon}
-              onColor={(color) => onEdit({ color })}
-              onIcon={(icon) => onEdit({ icon })}
-            />
           </div>
         </Section>
       )}
@@ -159,7 +154,43 @@ export default function BotSettings({
         </Section>
       )}
 
-      <Section title="Connectors" description="Services it may use. Set them up on the Connectors page." hint={`${onConnectors.length} on`}>
+      <Section title="When its work is ready" description="It reports to the lead either way.">
+        <div role="radiogroup" aria-label="When its work is ready" className="grid grid-cols-2 gap-2">
+          {APPROVAL.map((a) => {
+            const on = approval === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => set("approval", a.id)}
+                className="flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2 text-left transition-[background-color,border-color,transform] duration-150 hover:bg-surface-2 active:scale-[0.98]"
+                style={on ? { borderColor: look.color, background: `${look.color}0d` } : { borderColor: "var(--color-line)" }}
+              >
+                <a.icon
+                  size={15}
+                  weight={on ? "fill" : "regular"}
+                  className="mt-0.5 shrink-0"
+                  style={{ color: on ? look.color : "var(--color-muted-foreground)" }}
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold" style={{ color: on ? look.color : "var(--color-ink)" }}>
+                    {a.name}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-muted-foreground">{a.note}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section title="Files" description="What it may do with files.">
+        <FileAccess projectId={projectId} bot={key} color={look.color} />
+      </Section>
+
+      <Section title="Connectors" description="Services it may use. Set them up in Settings, Connectors." hint={`${onConnectors.length} on`}>
         <AttachConnectors
           connectors={connectors}
           value={onConnectors}
@@ -168,6 +199,23 @@ export default function BotSettings({
         />
       </Section>
 
+      <button
+        type="button"
+        onClick={() => setAdvanced((v) => !v)}
+        aria-expanded={advanced}
+        className="group mt-2 flex w-full items-center gap-3 rounded-lg px-1 py-3 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-ink">Advanced</span>
+          <span className="block truncate text-[13px] text-muted-foreground">
+            Instructions, tools, skills, helpers, account, model{agent.custom ? ", look" : ""} and wiring. The defaults work.
+          </span>
+        </span>
+        <CaretDown size={14} weight="bold" className={`shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-ink ${advanced ? "rotate-180" : ""}`} />
+      </button>
+
+      {advanced && (
+      <div className="anim-in border-t border-line">
       <Section title="Extra instructions" description="Added to every run.">
         <textarea
           value={notes}
@@ -349,37 +397,16 @@ export default function BotSettings({
         <p className="mt-1 text-[11px] text-faint">Usually {look.turns}</p>
       </Section>
 
-      <Section title="When its work is ready" description="It reports to the lead either way.">
-        <div role="radiogroup" aria-label="When its work is ready" className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-          {APPROVAL.map((a) => {
-            const on = approval === a.id;
-            return (
-              <button
-                key={a.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => set("approval", a.id)}
-                className="row-hover flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-200"
-                style={on ? { background: `${look.color}0d` } : undefined}
-              >
-                <Tile icon={a.icon} on={on} color={look.color} soft={look.soft} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{a.name}</span>
-                  <span className="block text-xs text-muted-foreground">{a.note}</span>
-                </span>
-                <span
-                  className="grid size-[18px] shrink-0 place-items-center rounded-full border-2 transition-colors duration-200"
-                  style={{ borderColor: on ? look.color : "var(--color-line-strong)" }}
-                  aria-hidden
-                >
-                  {on && <span className="anim-in size-2 rounded-full" style={{ background: look.color }} />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </Section>
+      {agent.custom && onEdit && (
+        <Section title="Look" description="Its colour and icon on the team.">
+          <LookPicker
+            color={agent.custom.color}
+            icon={agent.custom.icon}
+            onColor={(color) => onEdit({ color })}
+            onIcon={(icon) => onEdit({ icon })}
+          />
+        </Section>
+      )}
 
       <Section title="Wiring" description="Who it gets work from and hands to." hint={agent.connected ? `step ${agent.wave}` : onTeam ? "not connected" : "not on the team"}>
         {!onTeam ? (
@@ -391,6 +418,8 @@ export default function BotSettings({
           </div>
         )}
       </Section>
+      </div>
+      )}
     </div>
   );
 }
@@ -781,15 +810,16 @@ function Tile({ icon: Mark, on, color, soft }: { icon: Icon; on: boolean; color:
 
 function Section({ title, description, hint, children }: { title: string; description?: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-3 border-b border-line py-6 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
-      <div>
-        <div className="flex min-h-6 flex-wrap items-center gap-2">
+    // Title above its control: the settings sit in a narrow right column beside the page.
+    <section className="border-b border-line py-5">
+      <div className="mb-3">
+        <div className="flex min-h-5 flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-ink">{title}</h3>
           {hint && (
             <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">{hint}</span>
           )}
         </div>
-        {description && <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
+        {description && <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       <div className="min-w-0">{children}</div>
     </section>

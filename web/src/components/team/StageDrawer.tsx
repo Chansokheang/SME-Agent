@@ -1,15 +1,20 @@
 "use client";
 
 import { ChatCircleDots, GearSix, X } from "@phosphor-icons/react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OrbFace, StateChip } from "./Orb";
 import type { AgentView } from "./agents";
 
 export type DrawerTab = "chat" | "settings";
 
+const WIDTH_KEY = "gagesite:panel-width";
+const MIN_WIDTH = 380;
+
 /**
- * The side panel every chat opens in (a bot's, and the Stackee lead's): the same width, the
- * same header, so moving between them feels like one place.
+ * The right column every chat opens in (a bot's, and the Stackee lead's): docked beside the page,
+ * which narrows to make room, instead of sliding over it. The same header for both, and the owner
+ * can drag its left edge to make it wider or narrower (remembered on this computer). On a phone it
+ * takes the whole screen.
  */
 export function DrawerShell({
   label,
@@ -34,26 +39,59 @@ export function DrawerShell({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const [width, setWidth] = useState<number | null>(null);
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  const panel = useRef<HTMLElement>(null);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  }, [onClose]);
+    const saved = Number(window.localStorage.getItem(WIDTH_KEY));
+    if (saved >= MIN_WIDTH) setWidth(saved);
+  }, []);
+
+  // Dragging the left edge: wider to the left, never past most of the screen.
+  const startDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    drag.current = { x: e.clientX, w: panel.current?.offsetWidth ?? MIN_WIDTH };
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onDrag = (e: React.PointerEvent) => {
+    if (!drag.current) return;
+    const max = Math.max(MIN_WIDTH, window.innerWidth * 0.7);
+    setWidth(Math.round(Math.min(max, Math.max(MIN_WIDTH, drag.current.w + drag.current.x - e.clientX))));
+  };
+  const endDrag = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    if (width) window.localStorage.setItem(WIDTH_KEY, String(width));
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={label}>
-      <button type="button" className="absolute inset-0 bg-ink/25 backdrop-blur-[2px]" style={{ animation: "overlay-in 160ms ease-out" }} onClick={onClose} aria-label="Close" />
-      <aside
-        className="relative flex h-full w-full max-w-[min(1180px,94vw)] flex-col overflow-hidden bg-canvas shadow-[-30px_0_60px_-30px_rgba(14,27,44,0.45)] max-sm:max-w-full"
-        style={{ animation: "drawer-in 240ms cubic-bezier(.2,.8,.2,1)" }}
-      >
+    <aside
+      ref={panel}
+      aria-label={label}
+      // Escape closes the panel when you're in it, not while you type somewhere else on the page.
+      onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && onClose()}
+      className="relative flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-line bg-canvas max-md:fixed max-md:inset-0 max-md:z-50 max-md:!w-full max-md:border-l-0 md:w-[clamp(400px,40vw,680px)]"
+      style={{ width: width ?? undefined, animation: "drawer-in 200ms cubic-bezier(.2,.8,.2,1)" }}
+    >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Drag to resize the panel"
+        onPointerDown={startDrag}
+        onPointerMove={onDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={() => {
+          setWidth(null);
+          window.localStorage.removeItem(WIDTH_KEY);
+        }}
+        title="Drag to resize. Double-click to reset."
+        className="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize transition-colors hover:bg-primary/10 active:bg-primary/20 max-md:hidden"
+      />
         <header className="shrink-0 border-b border-line bg-surface" style={{ boxShadow: `inset 0 3px 0 ${color}` }}>
-          <div className="flex h-16 items-center gap-3 px-5">
-            <span className="grid size-10 shrink-0 place-items-center">{avatar}</span>
+          <div className="flex h-14 items-center gap-3 px-4">
+            <span className="grid size-9 shrink-0 place-items-center">{avatar}</span>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-2">
                 <p className="truncate text-[15px] font-semibold leading-tight">{title}</p>
@@ -69,14 +107,13 @@ export function DrawerShell({
             </div>
           </div>
           {tabs && (
-            <div className="flex h-10 items-end gap-5 px-5" role="tablist">
+            <div className="flex h-10 items-end gap-5 px-4" role="tablist">
               {tabs}
             </div>
           )}
         </header>
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      </aside>
-    </div>
+    </aside>
   );
 }
 
@@ -98,8 +135,8 @@ export function DrawerTabButton({ active, onClick, icon, label }: { active: bool
 }
 
 /**
- * A bot's side panel: its own chat (the stage's page) and its settings in tabs, opened over the
- * team without leaving it. Approval isn't here: the Stackee lead asks for it.
+ * A bot's right column: its own chat (the stage's page) and its settings in tabs, beside the team
+ * without leaving it. Approval isn't here: the Stackee lead asks for it.
  */
 export default function StageDrawer({
   projectId,
@@ -128,7 +165,7 @@ export default function StageDrawer({
     <DrawerShell
       label={look.name}
       color={look.color}
-      avatar={<OrbFace color={look.color} icon={look.icon} state={agent.state} size={38} />}
+      avatar={<OrbFace color={look.color} icon={look.icon} state={agent.state} size={34} />}
       title={look.name}
       chip={<StateChip state={agent.state} color={look.color} />}
       subtitle={`${agent.custom ? look.does : stage.title} · reports to the Stackee lead`}
@@ -152,7 +189,7 @@ export default function StageDrawer({
       )}
       {shown === "settings" && (
         <div className="min-h-0 flex-1 overflow-y-auto bg-surface">
-          <div className="mx-auto max-w-[1000px] px-6 pb-10 md:px-10">
+          <div className="px-5 pb-10">
             {agent.custom && !hasChat && (
               <p className="mt-6 rounded-lg border border-dashed border-line-strong bg-surface-2/60 px-4 py-3 text-[13px] text-muted-foreground">
                 {look.name} is your own bot. Its chat opens in a moment, once the team with it is saved.

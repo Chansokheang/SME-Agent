@@ -2332,9 +2332,14 @@ export const api = {
   lookForPlaybooks: () => request<SkillLibrary & { found: number; note: string | null }>("/api/skill-library/look", { method: "POST" }),
   setPlaybookWatch: (on: boolean) => request<SkillLibrary>("/api/skill-library-watch", { method: "PUT", body: JSON.stringify({ on }) }),
   getOpenAIModels: () => request<{ models: OpenAIModel[] }>("/api/openai/models"),
-  getChatAccess: (projectId: string) => request<ChatAccess>(`/api/projects/${projectId}/access`),
-  setChatAccess: (projectId: string, access: ChatAccess) =>
-    request<ChatAccess>(`/api/projects/${projectId}/access`, { method: "PUT", body: JSON.stringify(access) }),
+  /** A bot's file access (its own, else the project's); without a bot, the project's. */
+  getChatAccess: (projectId: string, bot?: string) =>
+    request<ChatAccess>(`/api/projects/${projectId}/access${bot ? `?bot=${encodeURIComponent(bot)}` : ""}`),
+  setChatAccess: (projectId: string, access: ChatAccess, bot?: string) =>
+    request<ChatAccess>(`/api/projects/${projectId}/access${bot ? `?bot=${encodeURIComponent(bot)}` : ""}`, {
+      method: "PUT",
+      body: JSON.stringify(access),
+    }),
   addOpenAIAccount: (name: string, key: string) =>
     request<OpenAIAccounts>("/api/openai/accounts", { method: "POST", body: JSON.stringify({ name, key }) }),
   removeOpenAIAccount: (id: string) => request<OpenAIAccounts>(`/api/openai/accounts/${id}`, { method: "DELETE" }),

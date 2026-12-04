@@ -1188,17 +1188,18 @@ class AccessBody(BaseModel):
 
 
 @app.get("/api/projects/{project_id}/access")
-def get_access(project_id: str, session: Session = Depends(get_session)):
-    """What the bots may do from the chat: read only or edit, and the folders outside the project they may read."""
+def get_access(project_id: str, bot: str | None = None, session: Session = Depends(get_session)):
+    """What a bot may do (its settings; the project's when it has none of its own): read only or edit,
+    and the folder outside the project it may read."""
     get_project(session, project_id)
-    return local_access.get(project_id)
+    return local_access.get(project_id, bot)
 
 
 @app.put("/api/projects/{project_id}/access")
-def set_access(project_id: str, body: AccessBody, session: Session = Depends(get_session)):
+def set_access(project_id: str, body: AccessBody, bot: str | None = None, session: Session = Depends(get_session)):
     get_project(session, project_id)
     try:
-        return local_access.save(project_id, body.mode, body.folders)
+        return local_access.save(project_id, body.mode, body.folders, bot)
     except local_access.AccessError as exc:
         raise HTTPException(400, str(exc)) from None
 
@@ -1795,8 +1796,8 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     # The bot's skills as the owner set them: built-in ones turned off, their own added.
     stage = bot_skills.apply(stage, session.get(Project, project_id))
     stage = lead.with_openai_model(session.get(Project, project_id), stage_key, stage)
-    # The owner's chat permissions: read only, and folders outside the project the bots may read.
-    stage, access_note = local_access.apply(stage, project_id)
+    # The bot's permissions from its settings: read only, and a folder outside the project it may read.
+    stage, access_note = local_access.apply(stage, project_id, stage_key)
     # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).
     stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, project_id), project_id, stage_key)
     extra_env.update(mcp_env)

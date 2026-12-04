@@ -553,9 +553,6 @@ ${layout}`;
       };
     });
   };
-  // Who approves finished work (the switch under the lead chat's input): saved with the team.
-  const setApproval = (keys: string[], value: "ask" | "auto") =>
-    update((p) => ({ ...p, approval: { ...p.approval, ...Object.fromEntries(keys.map((k) => [k, value])) } }));
   const removeFromTeam = (key: string) => {
     setOpen((o) => (o?.key === key ? null : o));
     setCanvas((c) => {
@@ -618,6 +615,7 @@ ${layout}`;
 
   const openLead = () => {
     setPicking(false);
+    setOpen(null);
     setLeadOpen(true);
     window.setTimeout(() => composer.current?.focus(), 80);
   };
@@ -866,7 +864,6 @@ ${layout}`;
             ready={approvable}
             shipping={shipping}
             approval={prefs.approval}
-            onApproval={setApproval}
             onSend={send}
             onApprove={(key) => approve(key)}
             onOpenChat={() => router.push(`/projects/${projectId}`)}
@@ -1001,7 +998,9 @@ ${layout}`;
         </div>
       </header>
 
-      <main className="relative min-h-0 flex-1">
+      {/* The page and its right column side by side: a chat opens beside the team, not over it. */}
+      <div className="flex min-h-0 flex-1">
+      <main className="relative min-h-0 min-w-0 flex-1">
         {view === "team" ? (
           <TeamCanvas
             agents={agents}
@@ -1098,7 +1097,7 @@ ${layout}`;
         )}
       </main>
 
-      {leadOpen && (
+      {leadOpen && !drawer && (
         <LeadConsole
           projectId={projectId}
           detail={detail}
@@ -1113,7 +1112,6 @@ ${layout}`;
           ready={approvable}
           shipping={shipping}
           approval={prefs.approval}
-          onApproval={setApproval}
           onSend={send}
           onApprove={(key) => approve(key)}
           onOpenChat={(key) => {
@@ -1171,6 +1169,7 @@ ${layout}`;
           }
         />
       )}
+      </div>
       {creating && (
         <NewAgentDialog
           mode="project"

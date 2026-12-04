@@ -3,10 +3,7 @@
 import {
   ArrowUp,
   At,
-  CaretUp,
   ChatCircleDots,
-  Lightning,
-  ShieldCheck,
   Check,
   CircleNotch,
   Eye,
@@ -35,7 +32,6 @@ import {
 import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
-import AccessPicker from "@/components/stage/AccessPicker";
 
 /** Something the lead said in this browser: where it passed a message, or why it couldn't. */
 export interface LeadNote {
@@ -155,8 +151,6 @@ interface LeadProps {
   /** Ship Bot has the website ready to go online and it isn't online yet: the owner presses the button. */
   shipping?: DeployQuick | null;
   approval: Record<string, "ask" | "auto">;
-  /** Change who approves finished work, for these bots: the owner ("ask") or the lead ("auto"). */
-  onApproval?: (keys: string[], value: "ask" | "auto") => void;
   /** Resolves true once it's delivered. */
   onSend: (text: string, files: ChatFile[]) => Promise<boolean>;
   onApprove: (key: string) => Promise<void>;
@@ -215,129 +209,6 @@ export default function LeadConsole(props: LeadProps) {
   );
 }
 
-/* ---------- who approves: the switch under the input ---------- */
-
-/**
- * Under the chat's input, like a mode switch: whether finished work waits for the owner's approval
- * or the lead approves it (and settles the bots' small questions itself), for the whole team or
- * bot by bot. Some things always wait for the owner, whatever it says: going online, saving to
- * GitHub, and facts only they know.
- */
-function PermissionSwitch({
-  bots,
-  approval,
-  onChange,
-}: {
-  bots: AgentView[];
-  approval: Record<string, "ask" | "auto">;
-  onChange: (keys: string[], value: "ask" | "auto") => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("pointerdown", away);
-    window.addEventListener("keydown", esc);
-    return () => {
-      window.removeEventListener("pointerdown", away);
-      window.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  const of = (key: string) => approval[key] ?? "ask";
-  const auto = bots.filter((b) => of(b.stage.key) === "auto").length;
-  const mode = auto === 0 ? "ask" : auto === bots.length ? "auto" : "mixed";
-  const keys = bots.map((b) => b.stage.key);
-  const label = mode === "ask" ? "Ask me to approve" : mode === "auto" ? "Auto-approve" : `Auto-approve ${auto} of ${bots.length}`;
-
-  return (
-    <div ref={box} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Who approves finished work: you, or the lead"
-        className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition ${
-          mode === "ask" ? "text-muted-foreground hover:bg-accent hover:text-primary" : "bg-amber-50 text-amber-800 hover:bg-amber-100"
-        }`}
-      >
-        {mode === "ask" ? <ShieldCheck size={16} /> : <Lightning size={16} weight="fill" />}
-        <span className="whitespace-nowrap">{label}</span>
-        <CaretUp size={11} weight="bold" className={`transition ${open ? "" : "rotate-180"}`} />
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            role="menu"
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-            transition={QUICK}
-            className="absolute bottom-full left-0 z-30 mb-2 w-[min(340px,86vw)] origin-bottom-left overflow-hidden rounded-xl border border-line bg-surface shadow-[0_18px_40px_-18px_rgba(14,27,44,0.45)]"
-          >
-            {(
-              [
-                ["ask", ShieldCheck, "Ask me to approve", "Finished work waits for you. Bots' questions come to you when the lead can't settle them."],
-                ["auto", Lightning, "Auto-approve", "The lead approves finished work and settles the bots' small questions itself, so the team keeps going."],
-              ] as const
-            ).map(([value, Mark, title, text]) => (
-              <button
-                key={value}
-                type="button"
-                role="menuitemradio"
-                aria-checked={mode === value}
-                onClick={() => onChange(keys, value)}
-                className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-surface-2"
-              >
-                <Mark size={16} weight={value === "auto" ? "fill" : "regular"} className={`mt-0.5 shrink-0 ${value === "auto" ? "text-amber-600" : "text-primary"}`} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-semibold">{title}</span>
-                  <span className="block text-xs leading-snug text-muted-foreground">{text}</span>
-                </span>
-                {mode === value && <Check size={14} weight="bold" className="mt-0.5 shrink-0 text-primary" />}
-              </button>
-            ))}
-            <div className="border-t border-line px-3.5 pb-2 pt-2.5">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-faint">Bot by bot</p>
-              <ul className="mt-1.5 max-h-48 space-y-0.5 overflow-y-auto">
-                {bots.map((b) => {
-                  const key = b.stage.key;
-                  return (
-                    <li key={key} className="flex items-center gap-2 py-1">
-                      <OrbFace color={b.look.color} icon={b.look.icon} state="idle" size={20} />
-                      <span className="min-w-0 flex-1 truncate text-[13px]">{b.look.name}</span>
-                      <span className="inline-flex rounded-md bg-surface-2 p-0.5 text-[11px] font-medium">
-                        {(["ask", "auto"] as const).map((v) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => onChange([key], v)}
-                            aria-pressed={of(key) === v}
-                            className={`rounded px-2 py-0.5 transition ${
-                              of(key) === v ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
-                            }`}
-                          >
-                            {v === "ask" ? "Ask me" : "Auto"}
-                          </button>
-                        ))}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-            <p className="border-t border-line bg-surface-2/60 px-3.5 py-2 text-[11px] leading-snug text-muted-foreground">
-              On auto-approve the lead decides, saving to GitHub and going online included. It still asks you before running commands on your computer, using your accounts or keys somewhere new, and for facts only you know.
-            </p>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
 /* ---------- the conversation ---------- */
 
 export function LeadChat({
@@ -351,7 +222,6 @@ export function LeadChat({
   ready,
   shipping = null,
   approval,
-  onApproval,
   onSend,
   onApprove,
   onAddToTeam,
@@ -983,10 +853,6 @@ export function LeadChat({
                 >
                   <At size={18} />
                 </button>
-                {onApproval && people.length > 0 && (
-                  <PermissionSwitch bots={people} approval={approval} onChange={onApproval} />
-                )}
-                <AccessPicker projectId={projectId} />
                 <input
                   ref={fileInput}
                   type="file"

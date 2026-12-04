@@ -36,7 +36,6 @@ type Pending = {
 };
 import type { LiveTurn } from "@/lib/useStageRun";
 import type { LiveGroup } from "@/lib/useTeamLive";
-import AccessPicker from "./AccessPicker";
 
 export default function ChatColumn({
   title,
@@ -347,7 +346,6 @@ export default function ChatColumn({
                     />
                   </>
                 )}
-                {projectId && !approved && <AccessPicker projectId={projectId} />}
                 {composerAccessory}
                 <span className="hidden truncate text-xs text-faint sm:inline">Enter to send, Shift + Enter for a new line</span>
               </div>
