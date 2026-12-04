@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import BrandMark from "@/components/BrandMark";
-import { chatTime, preview, useLeadChats } from "@/components/shell/ChatList";
+import { chatTime, preview, useLeadChats, WorkingRing } from "@/components/shell/ChatList";
 import { LeadOrb } from "@/components/team/Orb";
 
 /** The /v2 preview's start: opens the latest project (its left column lists the others). */
@@ -37,7 +37,9 @@ export default function V2Home() {
           ) : (
             chats.map((c) => (
               <Link key={c.id} href={`/v2/${c.id}`} className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-surface-2/60">
-                <LeadOrb projectId={c.id} mark={false} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={34} />
+                <WorkingRing busy={c.busy && !c.needs_you} className="size-[34px]">
+                  <LeadOrb projectId={c.id} mark={false} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={c.busy && !c.needs_you ? 28 : 34} asleep />
+                </WorkingRing>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{c.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{preview(c)}</span>

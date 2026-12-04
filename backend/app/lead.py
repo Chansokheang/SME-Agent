@@ -397,6 +397,23 @@ def _ready(project_id: str, key: str) -> bool:
         return False
 
 
+def _owner_pick(project_id: str, key: str) -> str:
+    """The question for the owner when a bot drew options and waits for their pick (the UI designer's
+    styles); empty otherwise."""
+    from . import main
+
+    try:
+        artifact = main.artifact_reader(project_id, key)[0](project_id)
+    except Exception:
+        return ""
+    options = [d for d in artifact.get("directions") or [] if isinstance(d, dict) and d.get("exists", True)]
+    if not options or artifact.get("chosen_direction") or artifact.get("ready"):
+        return ""
+    names = [f"Style {d.get('id')}" + (f" “{d['name']}”" if d.get("name") else "") for d in options]
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" or {names[-1]}"
+    return f"Which style do you want: {listed}? You can also ask for a change, like the colours of another."
+
+
 def _team(project_id: str, project: Project) -> list[dict]:
     """The wired bots in order, each with its stage's status. Bots without a stage of their own
     (added by the owner) can't run yet and are left out."""
@@ -532,6 +549,9 @@ Rules:
   colours): never invent them. If the owner's words or the plan don't give them, ask_owner.
 - Only send work to a bot listed as allowed, and only work it can do (your CLAUDE.md says what each bot
   can do and is connected to). Write to a bot as its manager: what to do, with the owner's wishes passed on faithfully.
+- A bot that can't go on until the owner chooses or answers something (one of its styles, a question
+  it can't settle itself): ask_owner with that bot's key, unless it's a small choice you settle yourself
+  (send_to_bot). tell_owner is only for news that needs nothing from the owner.
 - "approve" only for a bot whose work is ready AND whose approval is "auto". Ready work whose
   approval is "ask": tell_owner that it's ready for their review.
 - Don't repeat what the owner already knows. One question at a time."""
@@ -1592,7 +1612,12 @@ What the owner has said so far:
 The plan so far:
 {plan}
 
-Answer every question you can with the sensible choice for this business, each with a short reason. Never
+The recent conversation in your chat (the bots' reports and what you already settled):
+{recent}
+
+Answer every question you can with the sensible choice for this business, each with a short reason. Go with
+what the bot itself recommends and what the plan and the conversation already settled, unless the owner's
+words point elsewhere. Never
 invent business facts only the owner knows (its name, address or area, prices, opening hours, contact
 details, brand colours): leave those for the owner. A setting the owner can change later (how many tables,
 a group size, a time limit) is a choice: pick a sensible start and say they can change it. Each question
@@ -1624,7 +1649,7 @@ def _decide_answers(project_id: str, target: dict) -> dict:
     name = _names(config(project)["bots"]).get(key, key)
     found = _json(_brain(project, DECIDE_PROMPT.format(
         project=project.name, name=name, questions=questions, owner=_owner_words(project_id),
-        plan=_plan(project_id) or "(no plan yet)"), memo=save_roster(project_id, _team(project_id, project))))
+        plan=_plan(project_id) or "(no plan yet)", recent=_recent(project_id)), memo=save_roster(project_id, _team(project_id, project))))
     answers = str(found.get("answers") or "").strip()[:4000]
     left = str(found.get("questions") or "").strip()[:2000]
     if not answers:
@@ -1967,6 +1992,15 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                  + f":\n<bot-reply>\n{reply[:5000]}\n</bot-reply>"
                  + (f"\nIt was working on the task \"{title}\". If its reply shows that task is done, don't send "
                     "it more work for it: tell the owner in a line." if title else ""))
+        # Options drawn for the owner to pick from (the designer's styles): the lead describes them, and
+        # the chat asks for the pick right after, so the project waits on the owner (or on "Let the lead
+        # decide"). A bot on auto gets the lead's own pick instead.
+        if _owner_pick(project_id, target["key"]):
+            event += ("\nIt's waiting for a pick of one of its styles. The owner left the decisions to you: pick "
+                      "one yourself with send_to_bot (its own pick, unless the owner's words point elsewhere), "
+                      "and say in the message which one and why." if me.get("approval") == "auto" else
+                      "\nIt's waiting for the owner to pick one of its styles. Use tell_owner: describe the "
+                      "styles in a few plain sentences, without asking; the chat asks for the pick right after.")
         decided = await _decide(project_id, project, team, event)
         if decided is None:
             with Session(engine) as session:
@@ -1974,6 +2008,13 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
             if now["status"] == "waiting_owner" and now.get("bot") in (target["key"], None) and now.get("question"):
                 _questions[task] = now["question"]
                 _set_task(task, "waiting", "Needs your answer")
+                return
+            if pick := _owner_pick(project_id, target["key"]):
+                _questions[task] = "ask"
+                _set_task(task, "waiting", "Needs your answer")
+                say(project_id, f"{name} is waiting for your pick.\n\n{OWNER_ONLY}\n1. {pick}\n\n"
+                                f"Answer here and I'll pass it on to {name}.", kind="ask", bot=target["key"])
+                save_state(project_id, status="waiting_owner", bot=target["key"], question="ask", detail=None)
                 return
             _set_task(task, "done")
             return

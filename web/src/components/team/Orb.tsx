@@ -17,6 +17,7 @@ export function OrbFace({
   state,
   size = 96,
   selected = false,
+  asleep = false,
 }: {
   color: string;
   icon?: Icon;
@@ -25,9 +26,12 @@ export function OrbFace({
   state: AgentState;
   size?: number;
   selected?: boolean;
+  /** Resting (a project with nothing running): eyes closed, slow breaths and a drifting "z". */
+  asleep?: boolean;
 }) {
   const id = useId().replace(/:/g, "");
   const sleepy = state === "new" || state === "skipped";
+  const dozing = asleep && state === "idle";
   const bumps = 18;
   return (
     <span className="relative inline-grid shrink-0 place-items-center" style={{ width: size, height: size }}>
@@ -39,7 +43,11 @@ export function OrbFace({
         width={size}
         height={size}
         className="relative overflow-visible"
-        style={{ animation: state === "working" ? "bot-bob 1.6s ease-in-out infinite" : undefined }}
+        style={{
+          animation:
+            state === "working" ? "bot-bob 1.6s ease-in-out infinite" : dozing ? "bot-breathe 4s ease-in-out infinite" : undefined,
+          transformOrigin: "center bottom",
+        }}
         aria-hidden
       >
         <defs>
@@ -64,7 +72,13 @@ export function OrbFace({
         <circle cx="19" cy="41" r="3.4" fill="#fff" opacity="0.22" />
         <circle cx="45" cy="41" r="3.4" fill="#fff" opacity="0.22" />
         {/* eyes */}
-        {state === "done" ? (
+        {dozing ? (
+          // closed, resting lids
+          <g fill="none" stroke="#0e1b2c" strokeWidth="2.6" strokeLinecap="round">
+            <path d="M20 32 q5 4.5 10 0" />
+            <path d="M34 32 q5 4.5 10 0" />
+          </g>
+        ) : state === "done" ? (
           <g fill="none" stroke="#0e1b2c" strokeWidth="2.6" strokeLinecap="round">
             <path d="M20 33 q5 -6 10 0" />
             <path d="M34 33 q5 -6 10 0" />
@@ -90,11 +104,25 @@ export function OrbFace({
           </g>
         )}
         {/* mouth */}
-        {state === "your_turn" ? (
+        {dozing ? (
+          <ellipse cx="32" cy="44.5" rx="1.8" ry="1.5" fill="#0e1b2c" />
+        ) : state === "your_turn" ? (
           <ellipse cx="32" cy="45" rx="2.6" ry="3" fill="#0e1b2c" />
         ) : !sleepy ? (
           <path d="M28.5 44 q3.5 3 7 0" fill="none" stroke="#0e1b2c" strokeWidth="2.2" strokeLinecap="round" />
         ) : null}
+        {dozing && (
+          // a small "z" drifting up from the top right
+          <path
+            d="M50 4 h6 l-6 7 h6"
+            fill="none"
+            stroke={color}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ animation: "bot-snooze 3s ease-out infinite", transformBox: "fill-box" }}
+          />
+        )}
       </svg>
       {/* the job badge (none when there's no mark to wear) */}
       {(badge || IconMark) && (
@@ -154,13 +182,24 @@ export function LeadOrb({
   state = "idle",
   size = 40,
   mark = true,
+  asleep = false,
 }: {
   projectId: string;
+  /** Sleep while idle (project lists): eyes closed, slow breaths and a drifting "z". */
+  asleep?: boolean;
   /** Wear the Stackee mark as the badge. Off where the orb stands for the project (lead chats list, Projects). */
   mark?: boolean;
   /** working: thinking or running bots; your_turn: needs the owner; idle otherwise. */
   state?: AgentState;
   size?: number;
 }) {
-  return <OrbFace color={leadColor(projectId)} state={state} size={size} badge={mark ? <Logo size={Math.max(9, size * 0.24)} /> : undefined} />;
+  return (
+    <OrbFace
+      color={leadColor(projectId)}
+      state={state}
+      size={size}
+      asleep={asleep}
+      badge={mark ? <Logo size={Math.max(9, size * 0.24)} /> : undefined}
+    />
+  );;
 }

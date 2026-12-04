@@ -21,7 +21,7 @@ import RemoveProjectDialog from "@/components/home/RemoveProjectDialog";
 import { Toggle } from "@/components/ui/motion";
 import { api, type Project } from "@/lib/api";
 import BrandMark from "@/components/BrandMark";
-import { preview, useLeadChats } from "@/components/shell/ChatList";
+import { preview, useLeadChats, WorkingRing } from "@/components/shell/ChatList";
 import type { LeadChatSummary, LeadInfo } from "@/lib/api";
 import { type AgentView, customLook, firstLine } from "@/components/team/agents";
 import type { SavedAgent } from "@/components/team/library";
@@ -206,7 +206,14 @@ export default function ProjectV2(props: V2Props) {
             {(solo || projects?.some((c) => c.id === projectId) ? (projects ?? []) : [{ id: projectId } as LeadChatSummary]).map((c) =>
               c.id === projectId ? (
                 <button key={c.id} type="button" onClick={openTeam} className={row(pane.kind === "team")} aria-current={pane.kind === "team" || undefined}>
-                  <LeadOrb projectId={projectId} state={leadAsks ? "your_turn" : working.length || lead?.busy ? "working" : "idle"} size={40} />
+                  <WorkingRing busy={!leadAsks && !!(working.length || lead?.busy)} className="size-10">
+                    <LeadOrb
+                      projectId={projectId}
+                      state={leadAsks ? "your_turn" : working.length || lead?.busy ? "working" : "idle"}
+                      size={!leadAsks && (working.length || lead?.busy) ? 32 : 40}
+                      asleep
+                    />
+                  </WorkingRing>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[16.5px] font-semibold text-ink">{name}</span>
                     <span className="block truncate text-[14px] text-muted-foreground">{teamLine}</span>
@@ -214,7 +221,9 @@ export default function ProjectV2(props: V2Props) {
                 </button>
               ) : (
                 <Link key={c.id} href={`/v2/${c.id}`} className={row(false)}>
-                  <LeadOrb projectId={c.id} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={40} />
+                  <WorkingRing busy={c.busy && !c.needs_you} className="size-10">
+                    <LeadOrb projectId={c.id} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={c.busy && !c.needs_you ? 32 : 40} asleep />
+                  </WorkingRing>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[16.5px] font-medium text-ink">{c.name}</span>
                     <span className="block truncate text-[14px] text-muted-foreground">{preview(c)}</span>
@@ -535,18 +544,17 @@ export default function ProjectV2(props: V2Props) {
                   const { auto, of, set } = props.autopilot;
                   const on = of > 0 && auto === of;
                   return (
-                    <div className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 ${on ? "border-ink/30 bg-surface-2" : "border-line"}`}>
+                    <div className="flex items-center gap-3 rounded-lg border border-line px-3 py-2.5">
                       <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink">
                         <Robot size={19} />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-[16px] font-medium text-ink">Let the lead decide</span>
-                        <span className="block text-[14px] leading-snug text-muted-foreground">
-                          {on
-                            ? "Every bot's work is approved without you, putting the site online and saving to GitHub included. You're still asked for facts only you know."
-                            : auto > 0
-                              ? `${auto} of ${of} bots approve on their own. Switch on for all of them.`
-                              : "The lead answers the bots' choices and approves their work for you"}
+                        <span
+                          className="block truncate text-[14px] text-muted-foreground"
+                          title={on ? "Every bot's work is approved without you, putting the site online and saving to GitHub included. You're still asked for facts only you know." : undefined}
+                        >
+                          {on ? "Approves all work, going online included" : auto > 0 ? `${auto} of ${of} bots approve on their own` : "Approves the bots' work for you"}
                         </span>
                       </span>
                       <Toggle on={on} size="md" label="Let the lead decide" disabled={of === 0} onClick={() => set(!on)} />
@@ -676,9 +684,15 @@ export default function ProjectV2(props: V2Props) {
                   .then((d) => setRemoving(d.project))
                   .catch(() => undefined)
               }
-              className="mt-auto inline-flex items-center gap-1.5 self-start rounded-md px-1 py-1 text-[14px] text-muted-foreground transition hover:text-danger"
+              className="group mt-auto flex w-full items-center gap-3 rounded-lg border border-line px-3 py-2.5 text-left transition hover:border-danger/30 hover:bg-danger-soft"
             >
-              <Trash size={15} /> Delete project
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-danger-soft text-danger">
+                <Trash size={19} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[16px] font-medium text-danger">Delete project</span>
+                <span className="block truncate text-[14px] text-muted-foreground">Removes it and everything made for it</span>
+              </span>
             </button>
           )}
           </div>

@@ -182,6 +182,16 @@
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-2px); }
 }
+/* A project at rest: it breathes slowly and a "z" drifts up and fades. */
+@keyframes bot-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
+}
+@keyframes bot-snooze {
+  0% { opacity: 0; transform: translate(0, 2px); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate(3px, -5px); }
+}
 /* The team canvas: connection dots in the bot's colour, larger when you aim for them. */
 .team-canvas .react-flow__handle {
   width: 12px;
@@ -246,7 +256,7 @@
   to { --ring-angle: 360deg; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .team-motion, .team-motion *, [style*="bot-blink"], [style*="bot-bob"] { animation: none !important; }
+  .team-motion, .team-motion *, [style*="bot-blink"], [style*="bot-bob"], [style*="bot-breathe"], [style*="bot-snooze"] { animation: none !important; }
 }
 /*
  ---break---

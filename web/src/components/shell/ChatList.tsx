@@ -60,6 +60,28 @@ const WORKING_RING =
   "conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #2266d4, #7c5cf0, #ec4899, #ef4444)";
 
 /**
+ * The working ring: a spectrum turning around whatever it holds (a project's face) while `busy`.
+ * The box keeps its size either way; the caller shrinks what's inside while the ring shows.
+ */
+export function WorkingRing({ busy, className, children }: { busy: boolean; className: string; children: React.ReactNode }) {
+  return (
+    <span className={`relative grid ${className} shrink-0 place-items-center rounded-full`}>
+      {busy && (
+        <>
+          <span
+            className="absolute inset-0 animate-[orbit_2.4s_linear_infinite] rounded-full motion-reduce:animate-none"
+            style={{ background: WORKING_RING }}
+            aria-hidden
+          />
+          <span className="absolute inset-[2px] rounded-full bg-surface" aria-hidden />
+        </>
+      )}
+      <span className="relative grid place-items-center">{children}</span>
+    </span>
+  );
+}
+
+/**
  * A chat's avatar: the project's own character. While the project is working a gradient ring
  * turns around it; when it needs the owner an amber dot sits on it; otherwise it rests.
  */
