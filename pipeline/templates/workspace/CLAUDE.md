@@ -27,6 +27,12 @@ follow them. Read them; never edit them.
 each is set): managed by the platform, never a value. Secret values exist only in
 Stackee's encrypted store and in the running website's environment, never in this
 workspace, the chat or the code.
+`docs/memory.md` (when it exists) is the team's shared memory: what has been settled for this
+project, one short note each (decisions, the owner's business facts in their own words, their
+preferences), kept by the Stackee lead and the owner. It isn't in your task: open it when your work
+touches something the owner, the lead or another bot may have decided, and before asking the owner
+anything it might already answer. Read it, never edit it. When you settle something the other bots
+will need, end your reply with a line starting "For the team:" and the lead adds it.
 `docs/pipeline.json` records which stages are approved, and
 `docs/02-data-profile.md` / `.json` profile the owner's uploaded data. Both are
 managed by the platform: read them, never edit them. The owner's raw uploads in

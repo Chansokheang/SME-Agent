@@ -327,7 +327,7 @@ def prepare_project_research(project_id: str) -> tuple:
     ])
     (folder / "brief.md").write_text(brief, encoding="utf-8")
     prompt = ("Research this website as your instructions say. Start by reading brief.md and the guides in guides/, "
-              "then write out/research.md and out/candidates.json.")
+              "then write out/research.md, out/candidates.json, out/visual.md and out/visual.json.")
     return folder, prompt
 
 
@@ -347,7 +347,48 @@ def adopt_project_research(folder, project_id: str) -> bool:
     (root / "research.md").write_text(text, encoding="utf-8")
     (root / "candidates.json").write_text(json.dumps(listed, indent=2, ensure_ascii=False), encoding="utf-8")
     (root / "meta.json").write_text(json.dumps({"scope_hash": _scope_hash(project_id)}), encoding="utf-8")
+    _adopt_visual(folder, root)
     return True
+
+
+MAX_VISUAL_REFS = 6  # public pages showing the leading products' real interface, screenshotted
+
+
+def _adopt_visual(folder, root) -> None:
+    """The visual side of the research: the notes on how the leading products look, and screenshots
+    of the public pages the researcher found that show their real interface. The designer has no web
+    access, so these are what it looks at before drawing."""
+    from . import link_reader
+
+    visual = folder / "out" / "visual.md"
+    if visual.is_file():
+        (root / "visual.md").write_text(visual.read_text(encoding="utf-8"), encoding="utf-8")
+    try:
+        listed = json.loads((folder / "out" / "visual.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(listed, list):
+        return
+    shots = root / "shots"
+    if shots.exists():
+        shutil.rmtree(shots, ignore_errors=True)
+    shots.mkdir(parents=True, exist_ok=True)
+    kept = []
+    for n, item in enumerate(x for x in listed if isinstance(x, dict) and isinstance(x.get("url"), str)):
+        if len(kept) >= MAX_VISUAL_REFS:
+            break
+        images = link_reader.shoot(item["url"])
+        if not images:
+            continue
+        name = re.sub(r"[^a-z0-9]+", "-", str(item.get("product") or "ref").lower()).strip("-")[:30] or "ref"
+        files = []
+        for i, data in enumerate(images, 1):
+            path = shots / f"{n + 1:02d}-{name}-{i}.jpg"
+            path.write_bytes(data)
+            files.append(f"{PROJECT_OUT}/shots/{path.name}")
+        kept.append({"product": str(item.get("product") or "")[:80], "url": item["url"][:500],
+                     "shows": str(item.get("shows") or "")[:300], "files": files})
+    (root / "visual.json").write_text(json.dumps(kept, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def project_candidates(project_id: str) -> list:

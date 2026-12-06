@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowDown,
   ArrowUp,
   At,
   ChatCircleDots,
@@ -19,6 +20,8 @@ import {
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { QUICK } from "@/components/ui/motion";
 import StageLayout from "@/components/stage/StageLayout";
 import {
@@ -27,6 +30,7 @@ import {
   messageFiles,
   type ChatFile,
   type DeployQuick,
+  type DesignArtifact,
   type LeadInfo,
   type Message,
   type ProjectDetail,
@@ -34,6 +38,7 @@ import {
 import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
+import ChatCards, { ACCOUNTS_CHANGED, AccountsCard, type CardContext, type ChatCard, readCards } from "./ChatCards";
 import ScopeCard from "./ScopeCard";
 import { useDictation } from "./useDictation";
 
@@ -88,6 +93,8 @@ interface Item {
   refs?: ChatFile[];
   /** Replies the owner can tap (a question's quick answers; a request for OK: yes first, then no). */
   options?: string[];
+  /** What the lead put under its words to act on right here: a plan, a form to connect, the website... */
+  cards?: ChatCard[];
 }
 
 const time =(iso: string) =>
@@ -168,6 +175,8 @@ interface LeadProps {
   bare?: boolean;
   /** Opens a bot somewhere else (the /v2 screen's middle column) instead of sliding it in over the chat. */
   onOpenBot?: (key: string) => void;
+  /** Opens a bot's work (its output, a checklist to finish) beside the chat, so the owner stays here (/v2). */
+  onOpenWork?: (key: string) => void;
   /** The /v2 message box: one rounded line (+, text, microphone, send) that grows as you write. */
   pill?: boolean;
 }
@@ -239,6 +248,7 @@ export function LeadChat({
   inputRef,
   bare = false,
   onOpenBot,
+  onOpenWork,
   pill = false,
 }: LeadProps) {
   const [text, setText] = useState("");
@@ -249,6 +259,8 @@ export function LeadChat({
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
+  // Scrolled well up the chat: a round arrow floats above the composer to jump back to the latest.
+  const [away, setAway] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // "@" being typed: where it starts and what follows it, for the list of bots.
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
@@ -265,6 +277,7 @@ export function LeadChat({
   // The panel over the chat shows a bot's own chat (what it's doing now) or its work (the output).
   const [reviewView, setReviewView] = useState<PanelView>("output");
   const openWork = (key: string) => {
+    if (onOpenWork) return onOpenWork(key);
     if (onOpenBot) return onOpenBot(key);
     setReviewView("output");
     setReview(key);
@@ -330,12 +343,14 @@ export function LeadChat({
       let botKey: string | null = null;
       let brief: string | null = null;
       let options: string[] | undefined;
+      let cards: ChatCard[] | undefined;
       try {
         const step = JSON.parse(m.steps ?? "[]")[0] ?? {};
         kind = step.kind ?? "note";
         botKey = step.bot ?? null;
         brief = step.brief ?? null;
         options = Array.isArray(step.options) ? step.options.map(String).slice(0, 3) : undefined;
+        cards = readCards(step.cards);
       } catch {
         /* an older line: shown as the lead's */
       }
@@ -351,7 +366,11 @@ export function LeadChat({
         if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind, text: short, full });
         else list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: short, full, refs: messageFiles(m).filter(isReference) });
       }
-      else list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" ? kind : undefined, bot, botName, text: m.content, options });
+      else {
+        // A plan shown as its card: the words keep only the lead's note before the numbered list.
+        const text = cards?.some((c) => c.type === "plan") ? m.content.split(/\n*Here's the plan, \d+ tasks?:/)[0].trim() : m.content;
+        list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" ? kind : undefined, bot, botName, text, options, cards });
+      }
     }
     for (const agent of agents) {
       const key = agent.stage.key;
@@ -424,6 +443,14 @@ export function LeadChat({
     return ids;
   }, [items]);
   const reviewing = review ? byKey[review] : undefined;
+  const cardCtx: CardContext = {
+    projectId,
+    projectName: detail.project.name,
+    agents,
+    tasks: lead?.tasks ?? [],
+    openWork,
+    openBot,
+  };
   const team = agents.filter((a) => onTeam.has(a.stage.key));
   const people = team.filter((a) => a.connected);
   const working = agents.filter((a) => a.state === "working");
@@ -472,6 +499,21 @@ export function LeadChat({
     const el = feed.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [items.length, needsYou.length]);
+  // A card under the newest message fills in after it shows (the board, the accounts): while the owner
+  // is at the bottom, the chat stays at the bottom as it grows.
+  useEffect(() => {
+    const el = feed.current;
+    const inner = el?.firstElementChild;
+    if (!el || !inner) return;
+    let height = el.scrollHeight;
+    const watch = new ResizeObserver(() => {
+      const grew = el.scrollHeight - height;
+      height = el.scrollHeight;
+      if (grew > 0 && el.scrollHeight - el.scrollTop - el.clientHeight - grew < 120) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(inner);
+    return () => watch.disconnect();
+  }, []);
 
   function attach(list: File[]) {
     const room = MAX_FILES - pending.length;
@@ -562,6 +604,10 @@ export function LeadChat({
 
       <div
         ref={feed}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 320);
+        }}
         className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-8 lg:px-6"
         aria-live="polite"
       >
@@ -586,6 +632,7 @@ export function LeadChat({
               onDecide={item.id === decideId && onDecide && !sending ? decide : undefined}
               deciding={deciding}
               showWork={latestAsk.has(item.id)}
+              cardCtx={cardCtx}
               extra={
                 // On /v2, the Scope analyst's latest plan in brief: what the site will do.
                 pill && latestAsk.has(item.id) && item.bot?.stage.key === "01-scope" ? <ScopeCard projectId={projectId} /> : undefined
@@ -640,11 +687,22 @@ export function LeadChat({
               </span>
             </button>
           ))}
+          {byKey["03-design"] && onTeam.has("03-design") && byKey["03-design"].state !== "working" && (
+            <StylePickCard
+              projectId={projectId}
+              name={byKey["03-design"].look.name}
+              refresh={items.length}
+              busy={sending}
+              onPick={(text) => answer(text)}
+              onOpen={() => openWork("03-design")}
+            />
+          )}
           {shipping && byKey["05-deploy"] && !needsYou.some((a) => a.stage.key === "05-deploy") && (
             <GoOnlineCard
               projectId={projectId}
               name={byKey["05-deploy"].look.name}
               quick={shipping}
+              cardCtx={cardCtx}
               onOpen={() => openWork("05-deploy")}
             />
           )}
@@ -702,7 +760,20 @@ export function LeadChat({
                         )}{" "}
                         {saving ? "Approve and save" : "Approve"}
                       </button>
-                    ) : (
+                    ) : null}
+                    {isReady ? (
+                      // Not right yet: write to the bot itself, here, what to change.
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setText(`@${a.look.name} `);
+                          window.setTimeout(() => inputRef.current?.focus(), 0);
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink shadow-sm transition hover:border-primary/40 active:scale-[0.97]"
+                      >
+                        <ChatCircleDots size={14} weight="bold" /> Ask for changes
+                      </button>
+                    ) : off ? null : (
                       <button
                         type="button"
                         onClick={() => inputRef.current?.focus()}
@@ -735,6 +806,23 @@ export function LeadChat({
           aria-hidden
           className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-canvas to-transparent"
         />
+        <AnimatePresence>
+          {away && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: 6, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.9 }}
+              transition={{ duration: 0.16 }}
+              onClick={() => feed.current?.scrollTo({ top: feed.current.scrollHeight, behavior: "smooth" })}
+              aria-label="Go to the latest message"
+              title="Go to the latest message"
+              className="absolute -top-12 left-1/2 z-10 -ml-[18px] grid size-9 place-items-center rounded-full border border-line bg-surface text-ink shadow-[0_8px_22px_-10px_rgba(14,27,44,0.45)] transition-colors hover:bg-surface-2"
+            >
+              <ArrowDown size={16} weight="bold" />
+            </motion.button>
+          )}
+        </AnimatePresence>
         <div className="mx-auto max-w-[820px]">
           <form
             onSubmit={(e) => {
@@ -1101,7 +1189,127 @@ const LeadProject = createContext("");
  * it right here (the address comes into this chat once it's live); the panel opens only when something
  * still needs the owner, or to watch the steps.
  */
-function GoOnlineCard({ projectId, name, quick, onOpen }: { projectId: string; name: string; quick: DeployQuick; onOpen: () => void }) {
+/**
+ * The UI designer drew several styles and waits for the owner's pick: the styles right in the chat,
+ * each with its colours and a button that picks it (sent through the lead, as if typed). The owner can
+ * see them side by side beside the chat, or let the lead pick.
+ */
+function StylePickCard({
+  projectId,
+  name,
+  refresh,
+  busy,
+  onPick,
+  onOpen,
+}: {
+  projectId: string;
+  name: string;
+  /** Changes when the chat does: the styles are read again. */
+  refresh: number;
+  busy: boolean;
+  onPick: (text: string) => void;
+  onOpen: () => void;
+}) {
+  const [design, setDesign] = useState<DesignArtifact | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .getDesign(projectId)
+      .then((d) => live && setDesign(d))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [projectId, refresh]);
+  const styles = design?.directions.filter((d) => d.exists) ?? [];
+  if (!design || design.status !== "choosing" || design.chosen_direction != null || design.ready || styles.length < 2) return null;
+  return (
+    <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
+      <LeadAvatar />
+      <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+        <p className="text-[15px] leading-relaxed">
+          <span className="font-semibold">{name}</span> drew {styles.length} styles. Pick one and it draws the rest of your
+          pages in it.
+        </p>
+        <ul className="mt-2.5 space-y-1.5">
+          {styles.map((s) => (
+            <li key={s.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2">
+              <span className="flex shrink-0 overflow-hidden rounded-md border border-line" aria-hidden>
+                {[s.palette.background, s.palette.primary, s.palette.accent, s.palette.text].map((c, i) => (
+                  <span key={i} className="block h-7 w-3" style={{ background: c }} />
+                ))}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-[14.5px] font-semibold text-ink">
+                    {s.id}. {s.name}
+                  </span>
+                  {s.recommended && (
+                    <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Its pick</span>
+                  )}
+                </span>
+                {s.summary && <span className="block truncate text-[13px] text-muted-foreground">{s.summary}</span>}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onPick(`Use style ${s.id}, "${s.name}".`)}
+                className="inline-flex h-8 shrink-0 items-center rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
+              >
+                Use this
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink transition hover:bg-amber-100"
+          >
+            <Eye size={13} weight="bold" /> See them side by side
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onPick("You pick the style that fits best, and carry on.")}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink transition hover:bg-amber-100 disabled:opacity-60"
+          >
+            <Robot size={13} weight="bold" /> Let the lead pick
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GoOnlineCard({
+  projectId,
+  name,
+  quick: given,
+  cardCtx,
+  onOpen,
+}: {
+  projectId: string;
+  name: string;
+  quick: DeployQuick;
+  cardCtx: CardContext;
+  onOpen: () => void;
+}) {
+  // An account connected right here: read it again at once, not at the board's next refresh.
+  const [fresh, setFresh] = useState<DeployQuick | null>(null);
+  useEffect(() => setFresh(null), [given]);
+  useEffect(() => {
+    const load = () =>
+      api
+        .getDeployQuick(projectId)
+        .then(setFresh)
+        .catch(() => undefined);
+    window.addEventListener(ACCOUNTS_CHANGED, load);
+    return () => window.removeEventListener(ACCOUNTS_CHANGED, load);
+  }, [projectId]);
+  const quick = fresh ?? given;
+  const here = quick.blocker && quick.need === "accounts";
   const [starting, setStarting] = useState(false);
   // Started, and the next refresh hasn't shown it running yet.
   const [sent, setSent] = useState(false);
@@ -1144,6 +1352,11 @@ function GoOnlineCard({ projectId, name, quick, onOpen }: { projectId: string; n
               <span className="font-semibold">{name}</span> is putting your website online. It takes a few minutes;
               I&apos;ll post its address here as soon as it&apos;s live.
             </>
+          ) : here ? (
+            <>
+              <span className="font-semibold">{name}</span> has your website ready to go online. One thing first:{" "}
+              {(quick.blocker ?? "").replace(/ first$/, "")}. You can do it right here.
+            </>
           ) : quick.blocker ? (
             <>
               <span className="font-semibold">{name}</span> has your website ready to go online, but one thing still
@@ -1163,10 +1376,19 @@ function GoOnlineCard({ projectId, name, quick, onOpen }: { projectId: string; n
           )}
         </p>
         {error && <p role="alert" className="mt-1.5 text-[13px] text-danger">{error}</p>}
+        {here && !going && (
+          <div className="mt-2.5">
+            <AccountsCard ctx={cardCtx} bare />
+          </div>
+        )}
         <div className="mt-2.5 flex flex-wrap gap-2">
           {going ? (
             <button type="button" onClick={onOpen} className={secondary}>
               <CircleNotch size={14} className="animate-spin" /> Watch the steps
+            </button>
+          ) : here ? (
+            <button type="button" onClick={onOpen} className={secondary}>
+              Details
             </button>
           ) : quick.blocker ? (
             <button type="button" onClick={onOpen} className={primary}>
@@ -1496,7 +1718,7 @@ function Mention({ name, color, onClick }: { name: string; color: string; onClic
         type="button"
         onClick={onClick}
         title={`Open ${name}'s chat`}
-        className="mr-0.5 inline-flex items-center rounded px-1 font-medium transition hover:brightness-90 hover:underline hover:underline-offset-2"
+        className="mr-0.5 inline-flex cursor-pointer items-center rounded px-1 font-medium transition hover:brightness-90 hover:underline hover:underline-offset-2"
         style={style}
       >
         @{name}
@@ -1531,6 +1753,65 @@ function WithMentions({ text, people }: { text: string; people: AgentView[] }) {
   }
   parts.push(<Linked key="end" text={text.slice(last)} />);
   return <>{parts}</>;
+}
+
+/** A message laid out with lists, a table or bold labels (Markdown), rather than one block of text. */
+const STRUCTURED = /^\s*([-*+]\s|\d+[.)]\s|#{1,4}\s|\|.+\|\s*$)|\*\*[^*\n]+\*\*/m;
+
+/**
+ * The lead's words: plain text as before, or, when it wrote a list, a table or bold labels, those laid
+ * out (comparisons in a table, features as a list). @mentions and web addresses still show as tags and links.
+ */
+function LeadText({ text, people }: { text: string; people: AgentView[] }) {
+  const leadTint = useLeadColor();
+  const components = useMemo<Components>(() => {
+    const tags = [
+      ...people.map((a) => ({ name: a.look.name, color: a.look.color })),
+      { name: "Human", color: HUMAN },
+      { name: "Stackee lead", color: leadTint },
+      { name: "Lead", color: leadTint },
+    ];
+    const heading = ({ children }: { children?: React.ReactNode }) => <p className="!mb-1 !mt-3 font-semibold first:!mt-0">{children}</p>;
+    return {
+      a: ({ href, children }) => {
+        const tag = href?.startsWith("#mention:") ? tags.find((t) => t.name === decodeURIComponent(href.slice(9))) : undefined;
+        if (tag) return <Mention name={tag.name} color={tag.color} />;
+        return (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="break-all font-medium text-[#1d4ed8] underline decoration-[#1d4ed8]/35 underline-offset-2 hover:decoration-[#1d4ed8]"
+          >
+            {children}
+          </a>
+        );
+      },
+      h1: heading,
+      h2: heading,
+      h3: heading,
+      h4: heading,
+      // Wide tables scroll sideways inside the message instead of stretching the chat (phones).
+      table: ({ children }) => (
+        <div className="my-2 max-w-full overflow-x-auto">
+          <table className="!my-0 min-w-full text-[13.5px]">{children}</table>
+        </div>
+      ),
+    };
+  }, [people, leadTint]);
+  if (!STRUCTURED.test(text)) return <WithMentions text={text} people={people} />;
+  // @Name becomes a link the renderer turns back into the tag.
+  const names = [...people.map((a) => a.look.name), "Human", "Stackee lead", "Lead"].sort((a, b) => b.length - a.length);
+  const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`@(${names.map(escape).join("|")})(?![\\w])`, "g");
+  const marked = text.replace(pattern, (_, name: string) => `[@${name}](#mention:${encodeURIComponent(name)})`);
+  return (
+    <div className="prose-doc whitespace-normal text-[15px] [&_li]:my-0.5 [&_ol]:my-1.5 [&_ul]:my-1.5">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {marked}
+      </ReactMarkdown>
+    </div>
+  );
 }
 
 /** Web addresses in a message as links that open in a new tab (a live website's address, say). */
@@ -1623,8 +1904,11 @@ function FeedItem({
   deciding = false,
   showWork = false,
   extra,
+  cardCtx,
 }: {
   item: Item;
+  /** What the lead's cards need: the project, the team, the board, and the panels they open. */
+  cardCtx?: CardContext;
   /** "Let the lead decide": on the lead's open questions about the bot it waits on. */
   onDecide?: () => void;
   deciding?: boolean;
@@ -1729,13 +2013,14 @@ function FeedItem({
             {forOwner && <Mention name="Human" color={HUMAN} />}
             {item.kind === "to_bot" && botTag}
             <span className={`whitespace-pre-wrap ${item.kind === "to_bot" ? "text-muted-foreground" : ""}`}>
-              <WithMentions text={split ? item.text.slice(0, split) : item.text} people={people} />
+              <LeadText text={split ? item.text.slice(0, split) : item.text} people={people} />
             </span>
+            {item.cards && cardCtx && <ChatCards cards={item.cards} ctx={cardCtx} />}
             {split > 0 && (
               <>
                 {extra}
                 <span className="mt-3 block whitespace-pre-wrap">
-                  <WithMentions text={item.text.slice(split).trimStart()} people={people} />
+                  <LeadText text={item.text.slice(split).trimStart()} people={people} />
                 </span>
               </>
             )}
@@ -1833,7 +2118,8 @@ function FeedItem({
         type="button"
         onClick={() => onOpenBot(who.stage.key)}
         aria-label={`Open ${who.look.name}'s chat`}
-        className="h-fit shrink-0 rounded-full"
+        title={`Open ${who.look.name}'s chat`}
+        className="h-fit shrink-0 cursor-pointer rounded-full transition hover:opacity-85"
       >
         <OrbFace color={who.look.color} icon={who.look.icon} state="idle" size={28} />
       </button>
@@ -1843,7 +2129,7 @@ function FeedItem({
             type="button"
             onClick={() => onOpenBot(who.stage.key)}
             title={`Open ${who.look.name}'s chat`}
-            className="font-semibold hover:underline hover:underline-offset-2"
+            className="cursor-pointer font-semibold hover:underline hover:underline-offset-2"
             style={{ color: who.look.color }}
           >
             {who.look.name}
@@ -1852,7 +2138,7 @@ function FeedItem({
           <button
             type="button"
             onClick={() => onReview(who.stage.key)}
-            className="ml-1 font-medium text-faint hover:text-primary"
+            className="ml-1 cursor-pointer font-medium text-faint hover:text-primary"
           >
             See its work
           </button>

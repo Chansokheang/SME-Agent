@@ -44,15 +44,27 @@ export const chatTime = (iso: string) => {
     : at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
 
+/** The lead may lay a message out (lists, a table, bold labels): one line of its words for the preview. */
+const plain = (text: string) =>
+  text
+    .replace(/^\s*\|?\s*:?-{2,}.*$/gm, "") // a table's divider row
+    .replace(/^\s*(#{1,4}\s|[-*+]\s|\d+[.)]\s)/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\s*\|\s*/g, " · ")
+    .replace(/\s+/g, " ")
+    .replace(/^ · | · $/g, "")
+    .trim();
+
 /** The last line of a chat, as a messenger shows it: who said it, then what. */
 export function preview(chat: LeadChatSummary): string {
   const last = chat.last;
   if (!last) return "Say hello to the lead";
   if (last.role === "user") return `You: ${last.text}`;
-  if (last.kind === "to_bot") return `@${last.bot_name ?? "a bot"} ${last.text}`;
-  if (last.kind === "from_bot") return `${last.bot_name ?? "A bot"}: ${last.text}`;
-  if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return `@Human ${last.text}`;
-  return `Lead: ${last.text}`;
+  const text = plain(last.text);
+  if (last.kind === "to_bot") return `@${last.bot_name ?? "a bot"} ${text}`;
+  if (last.kind === "from_bot") return `${last.bot_name ?? "A bot"}: ${text}`;
+  if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return `@Human ${text}`;
+  return `Lead: ${text}`;
 }
 
 /** The spectrum the ring turns through while a project's lead or bots are working. */
@@ -139,7 +151,7 @@ export function ChatRows({ chats, activeId, variant }: { chats: LeadChatSummary[
             style={screen ? { animation: `appear 260ms cubic-bezier(0.2, 0, 0, 1) ${Math.min(i, 10) * 35}ms both` } : undefined}
           >
             <Link
-              href={`/chats/${c.id}`}
+              href={`/v2/${c.id}`}
               aria-current={active ? "page" : undefined}
               className={
                 screen

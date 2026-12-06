@@ -566,7 +566,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
   );
 }
 
-function TokenRow({ name, set, busy, onSave, onClear }: { name: string; set: boolean; busy: boolean; onSave: (value: string) => Promise<boolean>; onClear: () => void }) {
+export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; set: boolean; busy: boolean; onSave: (value: string) => Promise<boolean>; onClear: () => void }) {
   const [replacing, setReplacing] = useState(!set);
   const [value, setValue] = useState("");
   useEffect(() => setReplacing(!set), [set]);

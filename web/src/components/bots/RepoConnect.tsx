@@ -11,7 +11,14 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { btn } from "@/components/ui/kit";
-import { api, type RepoInfo } from "@/lib/api";
+import { api, type RepoInfo, type RepoSaveMode } from "@/lib/api";
+
+// How approved changes go back to GitHub (the repository's save mode).
+const MODES: { mode: RepoSaveMode; label: (branch: string) => string; hint: (branch: string) => string }[] = [
+  { mode: "pr", label: () => "Pull request", hint: (b) => `Each approved save opens a pull request into ${b} from a new branch. You merge it on GitHub.` },
+  { mode: "push", label: (b) => `Push to ${b}`, hint: (b) => `Each approved save is committed and pushed straight to ${b}.` },
+  { mode: "clone", label: () => "Clone only", hint: () => "The bots work on a copy. Nothing is ever saved back to GitHub." },
+];
 
 const when = (at: string | null) =>
   at ? new Date(at.endsWith("Z") || at.includes("+") ? at : `${at}Z`).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
@@ -43,7 +50,7 @@ export default function RepoConnect({
   const [repo, setRepo] = useState("");
   const [token, setToken] = useState("");
   const [branch, setBranch] = useState("");
-  const [busy, setBusy] = useState<"" | "connect" | "pull" | "disconnect">("");
+  const [busy, setBusy] = useState<"" | "connect" | "pull" | "disconnect" | "mode">("");
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -71,6 +78,18 @@ export default function RepoConnect({
         setEditing(false);
       } else if (kind === "pull") done(await api.pullRepo(projectId));
       else done(await api.disconnectRepo(projectId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't work");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const pickMode = async (mode: RepoSaveMode) => {
+    setBusy("mode");
+    setError("");
+    try {
+      done(await api.setRepoSaveMode(projectId, mode));
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't work");
     } finally {
@@ -235,7 +254,47 @@ export default function RepoConnect({
           </span>
         )}
       </div>
-      {info.pushed_at && <p className="mt-1.5 text-[11px] text-faint">Last saved to GitHub {when(info.pushed_at)}</p>}
+      {info.can_push && (
+        <div className="mt-3 border-t border-line pt-3">
+          {statusOnly ? (
+            <p className="text-xs text-muted-foreground">{(MODES.find((m) => m.mode === info.save_mode) ?? MODES[0]).hint(info.branch ?? "the branch")}</p>
+          ) : (
+            <>
+              <div role="radiogroup" aria-label="How changes go back to GitHub" className="flex w-full rounded-lg bg-surface-2 p-0.5">
+                {MODES.map((m) => (
+                  <button
+                    key={m.mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={info.save_mode === m.mode}
+                    disabled={busy !== ""}
+                    onClick={() => info.save_mode !== m.mode && pickMode(m.mode)}
+                    className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-xs font-medium transition ${
+                      info.save_mode === m.mode ? "bg-surface text-ink shadow-xs" : "text-muted-foreground hover:text-ink"
+                    }`}
+                  >
+                    {m.label(info.branch ?? "branch")}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">{(MODES.find((m) => m.mode === info.save_mode) ?? MODES[0]).hint(info.branch ?? "the branch")}</p>
+            </>
+          )}
+        </div>
+      )}
+      {info.pushed_at && (
+        <p className="mt-1.5 text-[11px] text-faint">
+          Last saved to GitHub {when(info.pushed_at)}
+          {info.last_pr_url && (
+            <>
+              {" · "}
+              <a href={info.last_pr_url} target="_blank" rel="noreferrer" className="font-medium text-ink hover:underline">
+                {info.last_pr_url.includes("/pull/") ? "Open the pull request" : "Open the branch"}
+              </a>
+            </>
+          )}
+        </p>
+      )}
       {!compact && info.change_count > 0 && (
         <ul className="mt-2 max-h-36 overflow-y-auto rounded-lg bg-surface-2/70 px-3 py-2 font-mono text-[11.5px] leading-5 text-muted-foreground">
           {info.changes.map((line) => (

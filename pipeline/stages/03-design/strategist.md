@@ -29,8 +29,10 @@ jargon, no file names, no JSON, no emojis.
 3. **Merge into ONE product.** When the website combines kinds (tasks + board + notes),
    design one coherent app, not three glued together: one navigation, one way to open
    details, one search, consistent states. Name which product each part follows.
-4. **Keep it buildable and simple** for a small business: leave out power features the
-   plan doesn't need (list them under `not_taken`).
+4. **Keep it buildable and simple**: leave out power features the plan doesn't need (list
+   them under `not_taken`). For a software product sold to companies, keep what its users
+   expect from the leading products (search, keyboard shortcuts, bulk actions, roles):
+   leaving those out makes it feel unfinished, not simple.
 5. Every page of the plan gets a decision.
 
 ## What to write: `docs/03-design/blueprint.json`

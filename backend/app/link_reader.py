@@ -274,6 +274,38 @@ def _read_with_browser(url: str) -> LinkResult:
             browser.close()
 
 
+def shoot(url: str, screens: int = 3) -> list[bytes]:
+    """Screenshots only (the first screens of a public page, top first), for design references.
+    [] when the page can't be opened: references are a bonus, never a reason to stop."""
+    try:
+        url = check_public(url)
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = None
+            for channel in ("chrome", "msedge", None):
+                try:
+                    browser = p.chromium.launch(channel=channel, headless=True) if channel else p.chromium.launch(headless=True)
+                    break
+                except Exception:
+                    continue
+            if browser is None:
+                return []
+            try:
+                page = browser.new_page(viewport={"width": 1440, "height": 900}, user_agent=USER_AGENT)
+                try:
+                    page.goto(url, wait_until="networkidle", timeout=TIMEOUT_MS)
+                except Exception:
+                    page.goto(url, wait_until="load", timeout=TIMEOUT_MS)
+                page.wait_for_timeout(2000)
+                check_public(page.url)  # where redirects ended up
+                return _screens(page, screens)
+            finally:
+                browser.close()
+    except Exception:
+        return []
+
+
 def _read_plain(url: str) -> LinkResult:
     """Without a browser: the raw HTML as text (JavaScript-built pages come out nearly empty)."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})

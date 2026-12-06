@@ -3,6 +3,11 @@
 import {
   BookOpenText,
   ChatCircleDots,
+  CornersOut,
+  Database,
+  GithubLogo,
+  MagnifyingGlassMinus,
+  MagnifyingGlassPlus,
   GearSix,
   OpenAiLogo,
   Plug,
@@ -10,9 +15,12 @@ import {
   Plus,
   Sparkle,
   TerminalWindow,
+  Triangle,
   UsersThree,
+  Warning,
   X,
 } from "@phosphor-icons/react";
+import Link from "next/link";
 import {
   applyEdgeChanges,
   applyNodeChanges,
@@ -20,7 +28,6 @@ import {
   BackgroundVariant,
   BaseEdge,
   type Connection,
-  Controls,
   type Edge,
   type EdgeChange,
   type EdgeProps,
@@ -39,6 +46,10 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { catalogFor } from "@/components/connectors/catalog";
+import { ConnectorTile, missingKeys } from "@/components/connectors/ConnectorsPanel";
+import { api, type Connector } from "@/lib/api";
+import { ACCOUNTS_CHANGED, AccountsCard, type CardContext, ServiceCard } from "./ChatCards";
 import { type AgentView, type Canvas, joinNames, LEAD, type McpServer, mcpState, shortDate, type Skill, wouldLoop } from "./agents";
 import ClaudeLogo from "./ClaudeLogo";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
@@ -50,6 +61,23 @@ export type DropItem =
   /** One ready-made bot from a template (a developer team's), with the settings it has there. */
   | { kind: "template"; template: string; id: string };
 export const DRAG_TYPE = "application/x-gagesite-bot";
+/** A service (connector) dragged from the map's Services tray onto a bot or the lead. */
+const SERVICE_DRAG = "application/x-stackee-service";
+/** A service's node on the map: its connector's id behind this prefix. */
+const SVC = "svc:";
+const SVC_W = 196;
+/**
+ * Ship Bot's own accounts (GitHub, Vercel, the live database) on the map, as services under it:
+ * "svc:@github". Not connectors: they're connected in its panel, or right here.
+ */
+const ACCOUNT = "@";
+const ACCOUNTS: Record<string, { name: string; icon: React.ReactNode; bg: string }> = {
+  github: { name: "GitHub", icon: <GithubLogo size={19} weight="fill" />, bg: "#111111" },
+  vercel: { name: "Vercel", icon: <Triangle size={15} weight="fill" />, bg: "#000000" },
+  database: { name: "Live database", icon: <Database size={18} weight="fill" />, bg: "#1f6f5c" },
+};
+/** A moved service stays where it was put while it's near its card; farther off, it comes back under it. */
+const NEAR = 420;
 
 const CARD_W = 232;
 
@@ -72,6 +100,12 @@ interface Ctx {
   remove: (key: string) => void;
   openLead: () => void;
   cut: (from: string, to: string) => void;
+  services: Record<string, Connector>;
+  /** How many cards on the map use each service (by connector id). */
+  users: Record<string, number>;
+  /** Ship Bot's accounts: connected or not (absent when it isn't on the map). */
+  accounts: Record<string, boolean>;
+  detach: (holder: string, id: string) => void;
 }
 const TeamCtx = createContext<Ctx | null>(null);
 
@@ -101,6 +135,19 @@ export default function TeamCanvas(props: {
   setKeys?: Set<string> | null;
   /** Each bot's engine, from the account it runs on (a bot not listed runs on Claude). */
   engines?: Record<string, Engine>;
+  /**
+   * Services (the connectors set up on the Connectors page), shown on the map as things a bot or the
+   * lead uses: a round node per service in use, joined by a dashed line to each card that uses it (drawn
+   * while either is selected or pointed at). Dragging one from the Services tray onto a card attaches it.
+   */
+  services?: Connector[] | null;
+  /** The connector ids attached to each bot, and to the lead ("lead"). */
+  attached?: Record<string, string[]>;
+  servicePos?: Record<string, { x: number; y: number }>;
+  onAttach?: (holder: string, id: string, on: boolean) => void;
+  onMoveService?: (positions: Record<string, { x: number; y: number }>) => void;
+  /** For the service panel's forms (a repository name to suggest). */
+  projectName?: string;
 }) {
   return (
     <ReactFlowProvider>
@@ -128,6 +175,12 @@ function Flow({
   skills = {},
   setKeys = null,
   engines = {},
+  services = null,
+  attached = {},
+  servicePos = {},
+  onAttach,
+  onMoveService,
+  projectName = "",
 }: React.ComponentProps<typeof TeamCanvas>) {
   const flow = useReactFlow();
   const byKey = useMemo(() => Object.fromEntries(agents.map((a) => [a.stage.key, a])), [agents]);
@@ -135,6 +188,16 @@ function Flow({
   const [edges, setEdges] = useState<Edge[]>([]);
   const [over, setOver] = useState(false);
   const empty = agents.length === 0;
+  // The service line picked (to take it off with its X), the card under the pointer, and a word after a drop.
+  const [svcPick, setSvcPick] = useState<string | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  const [dropNote, setDropNote] = useState<string | null>(null);
+  const [tray, setTray] = useState(false);
+  useEffect(() => {
+    if (!dropNote) return;
+    const t = window.setTimeout(() => setDropNote(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [dropNote]);
 
   // Nodes follow the saved layout, but keep what React Flow tracks (selection, a drag under way).
   const layout = useMemo(
@@ -144,9 +207,50 @@ function Flow({
         .map(([key, at]) => ({ key, at })),
     [canvas.nodes, byKey],
   );
+  // Services in use on the map: each attached to the lead or to a bot on it, and who uses it.
+  const byId = useMemo(() => Object.fromEntries((services ?? []).map((c) => [c.id, c])), [services]);
+  const shipOn = layout.some((l) => l.key === "05-deploy");
+  const accounts = useAccounts(lead.projectId, shipOn);
+  const holders = useMemo(() => {
+    const on = new Set(layout.map((l) => l.key));
+    const out: Record<string, string[]> = {};
+    // Ship Bot's accounts first, right under it.
+    if (shipOn && accounts) for (const name of Object.keys(accounts)) out[ACCOUNT + name] = ["05-deploy"];
+    for (const [holder, ids] of Object.entries(attached)) {
+      if (!on.has(holder)) continue;
+      for (const id of ids) if (byId[id]) (out[id] ??= []).push(holder);
+    }
+    return out;
+  }, [attached, layout, byId, shipOn, accounts]);
+  const svcLayout = useMemo(() => {
+    // Under the first card that uses it, stacked when several share that card (the lead's: to its
+    // right, clear of the lines down to the bots). A service the owner moved stays put while it's still
+    // near its own spot.
+    const at = Object.fromEntries(layout.map((l) => [l.key, l.at]));
+    const under: Record<string, number> = {};
+    return Object.entries(holders).map(([id, keys]) => {
+      const first = keys[0];
+      const card = at[first] ?? { x: 0, y: 0 };
+      const n = (under[first] = (under[first] ?? -1) + 1);
+      const spot =
+        first === LEAD
+          ? { x: card.x + 260 + 48, y: card.y + 12 + n * 60 }
+          : { x: card.x + (CARD_W - SVC_W) / 2, y: card.y + 236 + n * 60 };
+      const moved = servicePos[id];
+      if (moved && Math.abs(moved.x - spot.x) < NEAR && Math.abs(moved.y - spot.y) < NEAR) return { id, at: moved };
+      return { id, at: spot };
+    });
+  }, [holders, layout, servicePos]);
+  // Ready to use: a connector with every key set, an account that's connected.
+  const svcOk = (id: string) => {
+    if (id.startsWith(ACCOUNT)) return Boolean(accounts?.[id.slice(1)]);
+    const c = byId[id];
+    return Boolean(c) && missingKeys(c).filter((k) => !setKeys?.has(k)).length === 0;
+  };
+
   useEffect(() => {
-    setNodes((prev) =>
-      layout.map(({ key, at }) => {
+    setNodes((prev) => [
+      ...layout.map(({ key, at }) => {
         const was = prev.find((n) => n.id === key);
         return {
           id: key,
@@ -157,8 +261,41 @@ function Flow({
           data: {},
         };
       }),
+      ...svcLayout.map(({ id, at }) => {
+        const was = prev.find((n) => n.id === SVC + id);
+        return { id: SVC + id, type: "service", position: was?.dragging ? was.position : at, selected: was?.selected, deletable: false, data: {} };
+      }),
+    ]);
+  }, [layout, svcLayout]);
+
+  // Every service's lines show all the time (amber while it isn't ready); they stand out while it, or
+  // a card using it, is selected or under the pointer.
+  const focus = useMemo(() => new Set([...nodes.filter((n) => n.selected).map((n) => n.id), ...(hover ? [hover] : [])]), [nodes, hover]);
+  const svcEdges: Edge[] = useMemo(() => {
+    const where = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
+    return Object.entries(holders).flatMap(([id, keys]) =>
+      keys.map((holder) => {
+        const edge = `${SVC}${id}->${holder}`;
+        const from = where[SVC + id];
+        const to = where[holder];
+        // Under the card: from its top to the card's bottom. Beside it: side to side.
+        const under = Boolean(from && to && from.y > to.y + 90);
+        const leftOf = !from || !to || from.x + SVC_W / 2 < to.x + (holder === LEAD ? 130 : CARD_W / 2);
+        return {
+          id: edge,
+          source: SVC + id,
+          target: holder,
+          sourceHandle: under ? "svc-t" : leftOf ? "svc-r" : "svc-l",
+          targetHandle: under ? "svc-in-b" : holder === LEAD ? (leftOf ? "svc-in-l" : "svc-in-r") : leftOf ? "in-left" : "in-right",
+          type: "service",
+          selected: svcPick === edge,
+          deletable: !id.startsWith(ACCOUNT),
+          data: { holder, id, ok: svcOk(id), lit: focus.has(SVC + id) || focus.has(holder) },
+        };
+      }),
     );
-  }, [layout]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- svcOk reads byId, accounts and setKeys
+  }, [holders, nodes, focus, svcPick, byId, accounts, setKeys]);
 
   const count = layout.length;
   const lastCount = useRef(count);
@@ -199,10 +336,121 @@ function Flow({
     );
   }, [canvas.edges, canvas.nodes, byKey]);
 
-  const ctx: Ctx = { byKey, mcp, skills, setKeys, engines, ready, lead, open: onOpen, remove: onRemove, openLead: onLead, cut: onDisconnect };
+  // The service selected on the map: a panel to set it up (its keys, or the account) and who uses it.
+  const chosen = nodes.find((n) => n.selected && n.id.startsWith(SVC))?.id.slice(SVC.length) ?? null;
+  const deselect = () => setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
+  const cardCtx: CardContext = {
+    projectId: lead.projectId,
+    projectName,
+    agents,
+    tasks: [],
+    openWork: (key) => onOpen(key, "settings"),
+    openBot: (key) => onOpen(key, "chat"),
+    setKeys: setKeys ?? undefined,
+  };
+  const users = Object.fromEntries(Object.entries(holders).map(([id, keys]) => [id, keys.length]));
+  const detach = (holder: string, id: string) => {
+    setSvcPick(null);
+    onAttach?.(holder, id, false);
+  };
+  const ctx: Ctx = {
+    byKey,
+    mcp,
+    skills,
+    setKeys,
+    engines,
+    ready,
+    lead,
+    open: onOpen,
+    remove: onRemove,
+    openLead: onLead,
+    cut: onDisconnect,
+    services: byId,
+    users,
+    detach,
+    accounts: accounts ?? {},
+  };
+
+  // A service dropped on a card is attached there (the lead or a bot). Elsewhere: a word on where to drop it.
+  const dropService = (id: string, x: number, y: number) =>
+    attachTo(document.elementFromPoint(x, y)?.closest(".react-flow__node")?.getAttribute("data-id") ?? null, id);
+  // Picked in the tray (a tap, or a click): the next card tapped gets it. Works where dragging doesn't (phones).
+  const [placing, setPlacing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!placing) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPlacing(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [placing]);
+  const attachTo = (card: string | null, id: string) => {
+    const service = byId[id];
+    if (!service) return;
+    if (!card || card.startsWith(SVC)) return setDropNote(`Drop ${service.name} on a bot, or on the lead.`);
+    const name = card === LEAD ? "the lead" : (byKey[card]?.look.name ?? "this bot");
+    if ((attached[card] ?? []).includes(id)) return setDropNote(`${card === LEAD ? "The lead" : name} already uses ${service.name}.`);
+    onAttach?.(card, id, true);
+    setHover(SVC + id);
+    window.setTimeout(() => setHover((h) => (h === SVC + id ? null : h)), 2500);
+    // A new service sits beside its card, which can be off screen (a phone): then show the whole map.
+    window.setTimeout(() => {
+      const node = flow.getInternalNode(SVC + id);
+      const pane = document.querySelector(".react-flow")?.getBoundingClientRect();
+      if (!node || !pane) return;
+      const at = flow.flowToScreenPosition(node.internals.positionAbsolute);
+      const w = (node.measured.width ?? SVC_W) * flow.getZoom();
+      if (at.x < pane.left || at.y < pane.top || at.x + w > pane.right || at.y > pane.bottom - 40)
+        flow.fitView({ padding: 0.2, maxZoom: 1, duration: 300 });
+    }, 150);
+    const lacking = missingKeys(service).filter((k) => !setKeys?.has(k));
+    setDropNote(lacking.length ? `${service.name} is on ${name}. It still needs ${lacking.join(", ")}: click it on the map to add it.` : `${service.name} is on ${name}.`);
+  };
+
+  const tools = (vertical: boolean) => (
+    <div
+      role="toolbar"
+      aria-label="Map tools"
+      aria-orientation={vertical ? "vertical" : "horizontal"}
+      className={`flex gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)] backdrop-blur ${vertical ? "flex-col" : "items-center"}`}
+    >
+      <ToolButton label="Add bots" onClick={onAdd}>
+        <Plus size={18} weight="bold" />
+      </ToolButton>
+      {services && onAttach && (
+        <ToolButton label="Services" on={tray} onClick={() => setTray((v) => !v)}>
+          <Plug size={18} />
+        </ToolButton>
+      )}
+      <span className={vertical ? "mx-1.5 my-0.5 h-px bg-line" : "mx-0.5 h-5 w-px bg-line"} aria-hidden />
+      <ToolButton label="Zoom in" onClick={() => flow.zoomIn({ duration: 200 })}>
+        <MagnifyingGlassPlus size={18} />
+      </ToolButton>
+      <ToolButton label="Zoom out" onClick={() => flow.zoomOut({ duration: 200 })}>
+        <MagnifyingGlassMinus size={18} />
+      </ToolButton>
+      <ToolButton label="Fit the team on screen" onClick={() => flow.fitView({ padding: 0.25, maxZoom: 1, duration: 300 })}>
+        <CornersOut size={18} />
+      </ToolButton>
+    </div>
+  );
+  const serviceTray = (width: string) =>
+    services && onAttach ? (
+      <ServiceTray
+        className={width}
+        services={services}
+        users={users}
+        setKeys={setKeys}
+        onClose={() => setTray(false)}
+        onPick={(id) => {
+          setTray(false);
+          setPlacing(id);
+        }}
+      />
+    ) : null;
 
   const valid = (c: Connection | Edge) =>
     Boolean(c.source && c.target) &&
+    !c.source?.startsWith(SVC) &&
+    !c.target?.startsWith(SVC) &&
     c.target !== LEAD &&
     !canvas.edges.some((e) => e.from === c.source && e.to === c.target) &&
     !wouldLoop(canvas.edges, c.source, c.target);
@@ -212,7 +460,7 @@ function Flow({
       <div
         className={`team-canvas team-motion relative h-full w-full transition-colors ${over ? "bg-accent/40" : "bg-canvas"}`}
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+          if (!e.dataTransfer.types.includes(DRAG_TYPE) && !e.dataTransfer.types.includes(SERVICE_DRAG)) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
           setOver(true);
@@ -220,6 +468,11 @@ function Flow({
         onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as globalThis.Node) && setOver(false)}
         onDrop={(e) => {
           setOver(false);
+          const service = e.dataTransfer.getData(SERVICE_DRAG);
+          if (service) {
+            e.preventDefault();
+            return dropService(service, e.clientX, e.clientY);
+          }
           const raw = e.dataTransfer.getData(DRAG_TYPE);
           if (!raw) return;
           e.preventDefault();
@@ -229,14 +482,32 @@ function Flow({
       >
         <ReactFlow
           nodes={nodes}
-          edges={edges}
+          edges={[...edges, ...svcEdges]}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           onNodesChange={(changes: NodeChange[]) => setNodes((ns) => applyNodeChanges(changes, ns))}
-          onEdgesChange={(changes: EdgeChange[]) => setEdges((es) => applyEdgeChanges(changes.filter((c) => c.type !== "remove"), es))}
-          onNodeDragStop={(_, __, dragged) => onMove(Object.fromEntries(dragged.map((n) => [n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }])))}
-          onNodesDelete={(gone) => gone.filter((n) => n.id !== LEAD).forEach((n) => onRemove(n.id))}
-          onEdgesDelete={(gone) => gone.forEach((e) => onDisconnect(e.source, e.target))}
+          onEdgesChange={(changes: EdgeChange[]) => {
+            // Service lines are drawn from the attachments, not kept: only which one is picked is.
+            for (const c of changes)
+              if (c.type === "select" && c.id.startsWith(SVC) && !c.id.startsWith(SVC + ACCOUNT))
+                setSvcPick((was) => (c.selected ? c.id : was === c.id ? null : was));
+            setEdges((es) => applyEdgeChanges(changes.filter((c) => c.type !== "remove" && !("id" in c && c.id.startsWith(SVC))), es));
+          }}
+          onNodeDragStop={(_, __, dragged) => {
+            const at = (n: Node) => ({ x: Math.round(n.position.x), y: Math.round(n.position.y) });
+            const cards = dragged.filter((n) => !n.id.startsWith(SVC));
+            const svcs = dragged.filter((n) => n.id.startsWith(SVC));
+            if (cards.length) onMove(Object.fromEntries(cards.map((n) => [n.id, at(n)])));
+            if (svcs.length) onMoveService?.(Object.fromEntries(svcs.map((n) => [n.id.slice(SVC.length), at(n)])));
+          }}
+          onNodesDelete={(gone) => gone.filter((n) => n.id !== LEAD && !n.id.startsWith(SVC)).forEach((n) => onRemove(n.id))}
+          onEdgesDelete={(gone) =>
+            gone.forEach((e) =>
+              e.id.startsWith(SVC + ACCOUNT) ? undefined : e.id.startsWith(SVC) ? detach(e.target, e.source.slice(SVC.length)) : onDisconnect(e.source, e.target),
+            )
+          }
+          onNodeMouseEnter={(_, node) => setHover(node.id)}
+          onNodeMouseLeave={() => setHover(null)}
           onConnect={(c) => valid(c) && onConnect(c.source, c.target)}
           isValidConnection={valid}
           onConnectEnd={(event, state) => {
@@ -250,7 +521,18 @@ function Flow({
             const c = { source, target, sourceHandle: null, targetHandle: null };
             if (valid(c)) onConnect(source, target);
           }}
-          onNodeClick={(_, node) => (node.id === LEAD ? onLead() : onOpen(node.id, byKey[node.id]?.custom && !byKey[node.id]?.stage.implemented ? "settings" : "chat"))}
+          onNodeClick={(_, node) => {
+            if (placing) {
+              if (node.id.startsWith(SVC)) return;
+              attachTo(node.id, placing);
+              return setPlacing(null);
+            }
+            if (node.id.startsWith(SVC)) return;
+            if (node.id === LEAD) return onLead();
+            onOpen(node.id, byKey[node.id]?.custom && !byKey[node.id]?.stage.implemented ? "settings" : "chat");
+          }}
+          onPaneClick={() => setPlacing(null)}
+          onKeyDown={(e) => e.key === "Escape" && chosen && deselect()}
           fitView
           fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
           minZoom={0.3}
@@ -260,8 +542,52 @@ function Flow({
           proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.4} color="#d4d4d4" />
-          <Controls showInteractive={false} position="bottom-left" className="!rounded-lg !border !border-line !shadow-sm" />
-          {banner && <Panel position="top-center">{banner}</Panel>}
+          {(banner || placing || dropNote) && (
+            <Panel position="top-center" className="flex w-[min(520px,calc(100vw-1.5rem))] flex-col items-center gap-2">
+              {banner}
+              {placing ? (
+                <div role="status" className="anim-in flex w-full items-center gap-2.5 rounded-xl bg-ink py-2 pl-3.5 pr-2 text-[13px] text-white shadow-lg">
+                  <span className="min-w-0 flex-1">Tap a bot or the lead to give it {byId[placing]?.name ?? "this service"}.</span>
+                  <button type="button" onClick={() => setPlacing(null)} className="h-7 shrink-0 rounded-md bg-white/15 px-2.5 text-[12px] font-medium transition hover:bg-white/25">
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                dropNote && (
+                  <p role="status" className="anim-in w-full rounded-xl border border-line bg-surface px-3.5 py-2 text-center text-[13px] text-ink shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)]">
+                    {dropNote}
+                  </p>
+                )
+              )}
+            </Panel>
+          )}
+          {chosen && !placing && (
+            // The service picked on the map: set it up right here, and see (or change) who uses it.
+            <Panel position="top-right" className="!m-3 max-md:!left-0 max-md:!right-0 max-md:!mx-3 md:w-[340px]">
+              <ServicePanel
+                id={chosen}
+                ok={svcOk(chosen)}
+                holders={holders[chosen] ?? []}
+                ctx={ctx}
+                cardCtx={cardCtx}
+                onClose={deselect}
+              />
+            </Panel>
+          )}
+          {!empty && (
+            <>
+              {/* The map's tools, floating, so it works without the details panel: a column on the left on
+                  wider screens, a dock along the bottom on phones. The Services tray opens beside or above it. */}
+              <Panel position="center-left" className="!ml-3 flex items-center gap-2 max-md:!hidden">
+                {tools(true)}
+                {tray && serviceTray("w-[248px]")}
+              </Panel>
+              <Panel position="bottom-center" className="!mb-3 flex w-[calc(100vw-1.5rem)] max-w-[420px] flex-col items-center gap-2 md:!hidden">
+                {tray && serviceTray("w-full")}
+                {tools(false)}
+              </Panel>
+            </>
+          )}
           {empty ? (
             <Panel position="bottom-center" className="!mb-10">
               <div className="flex w-[min(1040px,calc(100vw-2rem))] flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-[0_16px_40px_-28px_rgba(14,27,44,0.45)] md:flex-nowrap">
@@ -286,7 +612,11 @@ function Flow({
             </Panel>
           ) : (
             <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur md:block">
-              Drag from a bot&apos;s dot and drop it on another bot to hand on work. Bots with no line between them work at the same time. Click a line to remove it.
+              Drag from a bot&apos;s dot and drop it on another bot to hand on work. Bots with no line between them work at the same time
+              {byKey["04-build"] && byKey["05-deploy"]
+                ? ` (except ${byKey["04-build"].look.name} and ${byKey["05-deploy"].look.name}, which always take turns)`
+                : ""}
+              . A bot with no line from the lead gets no work. Click a line to remove it.
             </Panel>
           )}
         </ReactFlow>
@@ -327,6 +657,10 @@ function LeadNode() {
       </button>
       <p className="mt-2 text-center text-[11px] text-faint">Every bot reports here</p>
       <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: leadColor(ctx.lead.projectId) }} />
+      {/* Where service lines end (not for drawing lines by hand). */}
+      <Handle id="svc-in-l" type="target" position={Position.Left} isConnectable={false} className="!pointer-events-none !opacity-0" />
+      <Handle id="svc-in-r" type="target" position={Position.Right} isConnectable={false} className="!pointer-events-none !opacity-0" />
+      <Handle id="svc-in-b" type="target" position={Position.Bottom} isConnectable={false} className="!pointer-events-none !opacity-0" style={{ left: "24%" }} />
     </div>
   );
 }
@@ -425,6 +759,8 @@ function BotNode({ id, selected }: NodeProps) {
         <span className="truncate">{agent.log[agent.log.length - 1] ?? look.does}</span>
       </p>
       <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: look.color }} />
+      {/* Where the lines from its services end (not for drawing lines by hand). */}
+      <Handle id="svc-in-b" type="target" position={Position.Bottom} isConnectable={false} className="!pointer-events-none !opacity-0" style={{ left: "24%" }} />
     </div>
   );
 }
@@ -542,5 +878,298 @@ function TeamEdge({ id, source, target, sourceX, sourceY, targetX, targetY, sour
   );
 }
 
-const NODE_TYPES = { lead: LeadNode, bot: BotNode };
-const EDGE_TYPES = { team: TeamEdge };
+/* ---------- services ---------- */
+
+/** Ship Bot's accounts: connected or not, read again when one changes (the chat's card, the panel). */
+function useAccounts(projectId: string, on: boolean): Record<string, boolean> | null {
+  const [state, setState] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    if (!on) {
+      setState(null);
+      return;
+    }
+    let live = true;
+    const load = () =>
+      Promise.all([
+        api.getGitHub(projectId).catch(() => null),
+        api.getVercel(projectId).catch(() => null),
+        api.getConnection(projectId).catch(() => null),
+        api.getDeploy(projectId).catch(() => null),
+      ]).then(([github, vercel, database, deploy]) => {
+        if (!live) return;
+        const next: Record<string, boolean> = { github: !!github, vercel: !!vercel };
+        if (deploy?.has_database) next.database = !!database;
+        setState(next);
+      });
+    load();
+    window.addEventListener(ACCOUNTS_CHANGED, load);
+    return () => {
+      live = false;
+      window.removeEventListener(ACCOUNTS_CHANGED, load);
+    };
+  }, [projectId, on]);
+  return state;
+}
+
+function AccountTile({ name, size = 34 }: { name: string; size?: number }) {
+  const a = ACCOUNTS[name];
+  return (
+    <span className="grid shrink-0 place-items-center rounded-full text-white" style={{ width: size, height: size, background: a?.bg ?? "#333" }}>
+      {a?.icon}
+    </span>
+  );
+}
+
+/**
+ * A service a card uses: its logo and name, and whether it's ready. One that isn't (a key not set, an
+ * account not connected) is amber, with what it needs: click it to set it up right on the map.
+ */
+function ServiceNode({ id, selected }: NodeProps) {
+  const ctx = useContext(TeamCtx)!;
+  const key = id.slice(SVC.length);
+  const accountName = key.startsWith(ACCOUNT) ? key.slice(ACCOUNT.length) : null;
+  const account = accountName ? ACCOUNTS[accountName] : null;
+  const service = account ? null : ctx.services[key];
+  if (!account && !service) return null;
+  const lacking = service ? missingKeys(service).filter((k) => !ctx.setKeys?.has(k)) : [];
+  const ok = accountName ? Boolean(ctx.accounts[accountName]) : lacking.length === 0;
+  const users = ctx.users[key] ?? 0;
+  const name = account?.name ?? service!.name;
+  const line = ok
+    ? account
+      ? "Connected"
+      : `Ready · ${users} ${users === 1 ? "card" : "cards"}`
+    : account
+      ? "Not connected"
+      : `Needs ${lacking[0]}${lacking.length > 1 ? ` +${lacking.length - 1}` : ""}`;
+  return (
+    <div
+      className={`relative flex cursor-pointer items-center gap-2.5 rounded-full border py-1.5 pl-1.5 pr-3 transition-shadow ${
+        ok ? "border-line bg-surface" : "border-amber-300 bg-[#fff8eb]"
+      } ${
+        selected
+          ? "shadow-[0_0_0_2px_var(--color-primary),0_12px_28px_-20px_rgba(14,27,44,0.5)]"
+          : "shadow-[0_10px_26px_-20px_rgba(14,27,44,0.45)] hover:shadow-[0_14px_30px_-18px_rgba(14,27,44,0.5)]"
+      }`}
+      style={{ width: SVC_W }}
+      title={ok ? `${name}: ready. Click it to see or change its set-up.` : `${name}: ${line.toLowerCase()}. Click it to set it up here.`}
+    >
+      <Handle id="svc-t" type="source" position={Position.Top} isConnectable={false} className="!pointer-events-none !opacity-0" />
+      <Handle id="svc-l" type="source" position={Position.Left} isConnectable={false} className="!pointer-events-none !opacity-0" />
+      <Handle id="svc-r" type="source" position={Position.Right} isConnectable={false} className="!pointer-events-none !opacity-0" />
+      {accountName ? <AccountTile name={accountName} /> : <ConnectorTile brand={service!.brand ?? catalogFor(service!)?.brand} transport={service!.transport} size={34} />}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold leading-tight">{name}</span>
+          {!ok && (
+            <span className="shrink-0 rounded-full bg-amber-500 px-1.5 py-[3px] text-[10px] font-semibold leading-none text-white">Set up</span>
+          )}
+        </span>
+        <span className={`flex items-center gap-1 text-[11px] ${ok ? "text-[#16714a]" : "font-medium text-[#94570f]"}`}>
+          {ok ? <span className="size-1.5 shrink-0 rounded-full bg-[#1c9b62]" aria-hidden /> : <Warning size={11} weight="fill" className="shrink-0" />}
+          <span className="truncate">{line}</span>
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** "Can use": a dashed line with no arrow, so it never reads as work handed on. Amber while the service isn't ready. */
+function ServiceEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data }: EdgeProps) {
+  const ctx = useContext(TeamCtx)!;
+  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const { holder, id: service, ok, lit } = (data ?? {}) as { holder: string; id: string; ok: boolean; lit: boolean };
+  const name = holder === LEAD ? "the lead" : (ctx.byKey[holder]?.look.name ?? "this bot");
+  const strong = selected || lit;
+  const stroke = ok ? (strong ? "#525252" : "#b5b5b5") : strong ? "#c07a12" : "#e3a63c";
+  return (
+    <>
+      <BaseEdge id={id} path={path} interactionWidth={22} style={{ stroke, strokeWidth: strong ? 2.2 : 1.6, strokeDasharray: "5 5" }} />
+      {selected && !service.startsWith(ACCOUNT) && (
+        <EdgeLabelRenderer>
+          <button
+            type="button"
+            onClick={() => ctx.detach(holder, service)}
+            aria-label={`Take ${ctx.services[service]?.name ?? "this service"} off ${name}`}
+            title={`Take it off ${name}`}
+            className="nodrag nopan absolute grid size-6 place-items-center rounded-full border border-line bg-surface text-muted-foreground shadow-sm hover:text-danger"
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, pointerEvents: "all" }}
+          >
+            <X size={11} weight="bold" />
+          </button>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+/** The service picked on the map: whether it's ready, its set-up form, and the cards that use it. */
+function ServicePanel({
+  id,
+  ok,
+  holders,
+  ctx,
+  cardCtx,
+  onClose,
+}: {
+  id: string;
+  ok: boolean;
+  holders: string[];
+  ctx: Ctx;
+  cardCtx: CardContext;
+  onClose: () => void;
+}) {
+  const accountName = id.startsWith(ACCOUNT) ? id.slice(ACCOUNT.length) : null;
+  const service = accountName ? null : ctx.services[id];
+  const name = accountName ? (ACCOUNTS[accountName]?.name ?? accountName) : (service?.name ?? "Service");
+  const who = (holder: string) => (holder === LEAD ? "The lead" : (ctx.byKey[holder]?.look.name ?? "A bot"));
+  return (
+    <div className="anim-in flex max-h-[min(560px,calc(100dvh-9rem))] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[0_18px_44px_-24px_rgba(14,27,44,0.5)]">
+      <div className={`flex items-center gap-2.5 border-b px-3.5 py-2.5 ${ok ? "border-line" : "border-amber-200 bg-[#fff8eb]"}`}>
+        {accountName ? (
+          <AccountTile name={accountName} size={30} />
+        ) : service ? (
+          <ConnectorTile brand={service.brand ?? catalogFor(service)?.brand} transport={service.transport} size={30} />
+        ) : null}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-semibold">{name}</span>
+          <span className={`block text-[12px] ${ok ? "text-[#16714a]" : "font-medium text-[#94570f]"}`}>
+            {ok ? (accountName ? "Connected" : "Ready to use") : accountName ? "Not connected yet" : "Not set up yet"}
+          </span>
+        </span>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-surface-2 hover:text-ink">
+          <X size={14} weight="bold" />
+        </button>
+      </div>
+      <div className="min-h-0 overflow-y-auto px-3.5 py-3">
+        <p className="mb-1.5 text-[11.5px] font-medium uppercase tracking-wide text-faint">Used by</p>
+        <div className="mb-3.5 flex flex-wrap gap-1.5">
+          {holders.map((holder) => (
+            <span key={holder} className="flex h-7 items-center gap-1.5 rounded-full bg-surface-2 pl-2.5 pr-1 text-[12.5px]">
+              {holder !== LEAD && ctx.byKey[holder] && <span className="size-1.5 rounded-full" style={{ background: ctx.byKey[holder].look.color }} />}
+              {who(holder)}
+              {accountName ? (
+                <span className="w-1.5" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => ctx.detach(holder, id)}
+                  aria-label={`Take ${name} off ${holder === LEAD ? "the lead" : who(holder)}`}
+                  title={`Take it off ${holder === LEAD ? "the lead" : who(holder)}`}
+                  className="grid size-5 place-items-center rounded-full text-muted-foreground transition hover:bg-surface hover:text-danger"
+                >
+                  <X size={10} weight="bold" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+        {accountName ? (
+          <AccountsCard ctx={cardCtx} bare />
+        ) : (
+          <ServiceCard id={id} bot={holders.find((h) => h !== LEAD) ?? null} ctx={cardCtx} bare />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Every service set up on the Connectors page, to drag onto a bot (or the lead), or to pick and then
+ * tap a card (on a phone, where nothing drags).
+ */
+function ServiceTray({
+  services,
+  users,
+  setKeys,
+  onClose,
+  onPick,
+  className = "",
+}: {
+  services: Connector[];
+  users: Record<string, number>;
+  setKeys: Set<string> | null;
+  onClose: () => void;
+  /** Picked with a tap or a click: the next card tapped on the map gets it. */
+  onPick: (id: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`anim-in ${className} overflow-hidden rounded-xl border border-line bg-surface/95 shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)] backdrop-blur`}>
+      <div className="flex items-center gap-2 py-1.5 pl-3 pr-1.5">
+        <Plug size={15} className="text-muted-foreground" />
+        <span className="flex-1 text-[13px] font-semibold">Services</span>
+        <span className="text-[11px] text-faint">{services.length}</span>
+        <button type="button" onClick={onClose} aria-label="Close services" className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-surface-2 hover:text-ink">
+          <X size={13} weight="bold" />
+        </button>
+      </div>
+      <div className="border-t border-line">
+        {services.length ? (
+          <>
+            <p className="px-3 pt-2 text-[11px] text-faint">
+              <span className="max-md:hidden">Drag one onto a bot or the lead, or click it and then a card.</span>
+              <span className="md:hidden">Tap one, then tap a bot or the lead.</span>
+            </p>
+            <ul className="max-h-[min(300px,40dvh)] space-y-0.5 overflow-y-auto p-1.5">
+              {services.map((c) => {
+                const lacking = missingKeys(c).filter((k) => !setKeys?.has(k));
+                const n = users[c.id] ?? 0;
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(SERVICE_DRAG, c.id);
+                        e.dataTransfer.effectAllowed = "copy";
+                      }}
+                      onClick={() => onPick(c.id)}
+                      title="Drag onto a bot or the lead, or click it and then a card"
+                      className="flex w-full cursor-grab items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-surface-2 active:cursor-grabbing"
+                    >
+                      <ConnectorTile brand={c.brand ?? catalogFor(c)?.brand} transport={c.transport} size={28} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium">{c.name}</span>
+                        <span className={`block truncate text-[11px] ${lacking.length ? "text-[#94570f]" : "text-muted-foreground"}`}>
+                          {lacking.length ? `Needs ${lacking.join(", ")}` : n ? `Used by ${n} ${n === 1 ? "card" : "cards"}` : "Not used yet"}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : (
+          <p className="px-3 py-3 text-[12px] text-muted-foreground">No services yet. Connect GitHub, Notion, Slack and more, then drag them onto bots here.</p>
+        )}
+        <Link
+          href="/settings/connectors"
+          className="flex items-center gap-1.5 border-t border-line px-3 py-2 text-[12px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+        >
+          <Plus size={12} weight="bold" /> Add a service
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/** One of the map's floating tools: an icon, its name on hover. */
+function ToolButton({ label, on = false, onClick, children }: { label: string; on?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={on || undefined}
+      title={label}
+      className={`grid size-9 place-items-center rounded-lg transition active:scale-[0.94] ${on ? "bg-ink text-white hover:bg-ink/85" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+const NODE_TYPES = { lead: LeadNode, bot: BotNode, service: ServiceNode };
+const EDGE_TYPES = { team: TeamEdge, service: ServiceEdge };

@@ -1,0 +1,523 @@
+"use client";
+
+import {
+  ArrowSquareOut,
+  CalendarCheck,
+  Check,
+  CheckCircle,
+  CircleNotch,
+  Copy,
+  Eye,
+  Globe,
+  ListChecks,
+  Plug,
+  Warning,
+  XCircle,
+} from "@phosphor-icons/react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { scheduleText } from "@/components/automations/AutomationsPanel";
+import RepoConnect from "@/components/bots/RepoConnect";
+import { CONNECTORS_CHANGED } from "@/components/connectors/AttachConnectors";
+import { catalogFor } from "@/components/connectors/catalog";
+import { ConnectorTile, missingKeys, TokenRow } from "@/components/connectors/ConnectorsPanel";
+import AccountRows, { ACCOUNTS_CHANGED } from "@/components/deploy/AccountRows";
+import {
+  api,
+  type AutomationRepeat,
+  type Connector,
+  type DbConnection,
+  type GitHubInfo,
+  type LeadTask,
+  type VercelInfo,
+} from "@/lib/api";
+import type { AgentView } from "./agents";
+import { OrbFace } from "./Orb";
+
+/**
+ * What the lead puts under its words, to act on right in the chat: no need to open the side panel.
+ * The server checks each card against the team (lead.py, _cards); the chat reads the rest live.
+ */
+export type ChatCard =
+  | { type: "plan"; tasks: number[] }
+  | { type: "board" }
+  | { type: "site"; url?: string }
+  | { type: "work"; bot: string }
+  | { type: "connect"; what: "accounts"; focus?: "github" | "vercel" | "database" }
+  | { type: "connect"; what: "repo"; bot?: string | null }
+  | { type: "connect"; what: "service"; service: string; bot?: string | null }
+  | {
+      type: "automation";
+      bot: string;
+      name: string;
+      instruction: string;
+      repeat: AutomationRepeat;
+      at_time: string;
+      days: number[];
+      every_hours?: number;
+      on_date?: string;
+    };
+
+export { ACCOUNTS_CHANGED };
+
+const text = (v: unknown) => typeof v === "string" && v.length > 0;
+
+/** A card this chat knows how to show, with everything it needs: anything else (an old or odd one) is left out. */
+function wellFormed(c: unknown): c is ChatCard {
+  if (!c || typeof c !== "object") return false;
+  const card = c as Record<string, unknown>;
+  switch (card.type) {
+    case "plan":
+      return Array.isArray(card.tasks) && card.tasks.every((t) => typeof t === "number");
+    case "board":
+      return true;
+    case "site":
+      return card.url === undefined || text(card.url);
+    case "work":
+      return text(card.bot);
+    case "connect":
+      return card.what === "accounts" || card.what === "repo" || (card.what === "service" && text(card.service));
+    case "automation":
+      return (
+        text(card.bot) &&
+        text(card.name) &&
+        text(card.instruction) &&
+        text(card.repeat) &&
+        text(card.at_time) &&
+        Array.isArray(card.days) &&
+        card.days.every((d) => typeof d === "number")
+      );
+    default:
+      return false;
+  }
+}
+
+/** The cards of a lead message's step, the ones this chat knows how to show. */
+export function readCards(raw: unknown): ChatCard[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cards = raw.filter(wellFormed);
+  return cards.length ? cards.slice(0, 3) : undefined;
+}
+
+export interface CardContext {
+  projectId: string;
+  projectName: string;
+  agents: AgentView[];
+  tasks: LeadTask[];
+  /** Slides a bot's work in over the chat. */
+  openWork: (key: string) => void;
+  /** Slides a bot's own chat in over the lead's. */
+  openBot: (key: string) => void;
+  /** Keys set for the whole project (Settings): a service needing one of them is ready. */
+  setKeys?: Set<string>;
+}
+
+export default function ChatCards({ cards, ctx }: { cards: ChatCard[]; ctx: CardContext }) {
+  return (
+    <span className="mt-2.5 flex max-w-[600px] flex-col gap-2">
+      {cards.map((card, i) => (
+        <Card key={`${card.type}-${i}`} card={card} ctx={ctx} />
+      ))}
+    </span>
+  );
+}
+
+function Card({ card, ctx }: { card: ChatCard; ctx: CardContext }) {
+  switch (card.type) {
+    case "plan":
+      return <TasksCard title="The plan" tasks={card.tasks.map((id) => ctx.tasks.find((t) => t.id === id)).filter((t): t is LeadTask => !!t)} ctx={ctx} />;
+    case "board": {
+      const open = ctx.tasks.filter((t) => t.status !== "done" && t.status !== "failed");
+      const finished = ctx.tasks.filter((t) => t.status === "done" || t.status === "failed").slice(-Math.max(2, 6 - open.length));
+      return <TasksCard title="Task board" tasks={[...finished, ...open]} ctx={ctx} />;
+    }
+    case "site":
+      return <SiteCard url={card.url} ctx={ctx} />;
+    case "work":
+      return <WorkCard bot={card.bot} ctx={ctx} />;
+    case "connect":
+      if (card.what === "accounts") return <AccountsCard ctx={ctx} />;
+      if (card.what === "repo") return <RepoCard ctx={ctx} />;
+      return <ServiceCard id={card.service} bot={card.bot ?? null} ctx={ctx} />;
+    case "automation":
+      return <AutomationCard card={card} ctx={ctx} />;
+  }
+}
+
+/* ---------- the shell every card shares ---------- */
+
+function Shell({
+  icon,
+  title,
+  aside,
+  bare = false,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: React.ReactNode;
+  aside?: React.ReactNode;
+  /** Only the body: somewhere that has its own heading (the map's service panel). */
+  bare?: boolean;
+  children: React.ReactNode;
+}) {
+  if (bare) return <span className="block">{children}</span>;
+  return (
+    <span className="block overflow-hidden rounded-xl border border-line bg-surface text-[14px] shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
+      <span className="flex items-center gap-2 border-b border-line bg-surface-2/50 px-3.5 py-2">
+        <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{icon}</span>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{title}</span>
+        {aside}
+      </span>
+      <span className="block px-3.5 py-3">{children}</span>
+    </span>
+  );
+}
+
+const primary =
+  "inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60";
+const secondary =
+  "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink transition hover:bg-surface-2 active:scale-[0.97]";
+
+/* ---------- tasks: the plan, or the board ---------- */
+
+const STATUS: Record<LeadTask["status"], { label: string; tone: string }> = {
+  todo: { label: "To do", tone: "bg-surface-2 text-muted-foreground" },
+  doing: { label: "Working", tone: "bg-[#e8f0fd] text-[#1d4ed8]" },
+  waiting: { label: "Needs you", tone: "bg-[#fdf3e4] text-[#94570f]" },
+  done: { label: "Done", tone: "bg-[#e6f5ee] text-[#16714a]" },
+  failed: { label: "Stopped", tone: "bg-danger-soft text-danger" },
+};
+
+function TasksCard({ title, tasks, ctx }: { title: string; tasks: LeadTask[]; ctx: CardContext }) {
+  const done = tasks.filter((t) => t.status === "done").length;
+  const byKey = Object.fromEntries(ctx.agents.map((a) => [a.stage.key, a]));
+  return (
+    <Shell
+      icon={<ListChecks size={15} weight="bold" />}
+      title={title}
+      aside={tasks.length > 0 && <span className="text-[12px] text-muted-foreground">{done} of {tasks.length} done</span>}
+    >
+      {tasks.length ? (
+        <>
+          <span className="mb-2.5 block h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+            <span className="block h-full rounded-full bg-[#1c9b62] transition-[width] duration-500" style={{ width: `${(done / tasks.length) * 100}%` }} />
+          </span>
+          <span className="block space-y-1">
+            {tasks.map((t) => {
+              const bot = byKey[t.bot];
+              const s = STATUS[t.status] ?? STATUS.todo;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => ctx.openBot(t.bot)}
+                  title={bot ? `Open ${bot.look.name}'s chat` : undefined}
+                  className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition hover:bg-surface-2"
+                >
+                  <TaskMark status={t.status} />
+                  <span className={`min-w-0 flex-1 truncate ${t.status === "done" ? "text-muted-foreground" : "text-ink"}`}>{t.title}</span>
+                  {bot && (
+                    <span className="hidden shrink-0 items-center gap-1 text-[12px] text-muted-foreground sm:flex">
+                      <span className="size-1.5 rounded-full" style={{ background: bot.look.color }} />
+                      {bot.look.name}
+                    </span>
+                  )}
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium ${s.tone}`}>{s.label}</span>
+                </button>
+              );
+            })}
+          </span>
+        </>
+      ) : (
+        <span className="block text-[13px] text-muted-foreground">Nothing on the board yet.</span>
+      )}
+    </Shell>
+  );
+}
+
+function TaskMark({ status }: { status: LeadTask["status"] }) {
+  if (status === "done") return <CheckCircle size={16} weight="fill" className="shrink-0 text-[#1c9b62]" />;
+  if (status === "failed") return <XCircle size={16} weight="fill" className="shrink-0 text-danger" />;
+  if (status === "doing") return <CircleNotch size={15} weight="bold" className="shrink-0 animate-spin text-[#1d4ed8]" />;
+  if (status === "waiting") return <Warning size={15} weight="fill" className="shrink-0 text-amber-500" />;
+  return <span className="ml-px size-[14px] shrink-0 rounded-full border-[1.5px] border-line-strong" aria-hidden />;
+}
+
+/* ---------- the website ---------- */
+
+function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
+  const [url, setUrl] = useState<string | null | undefined>(given);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (given) return;
+    api.getDeployQuick(ctx.projectId).then(
+      (q) => setUrl(q.status === "live" ? q.url : null),
+      () => setUrl(null),
+    );
+  }, [given, ctx.projectId]);
+  const ship = ctx.agents.find((a) => a.stage.key === "05-deploy");
+  if (url === undefined) return <Loading />;
+  if (!url)
+    return (
+      <Shell icon={<Globe size={15} weight="bold" />} title="Your website">
+        <span className="block text-[13px] text-muted-foreground">It isn&apos;t online yet.</span>
+        {ship && (
+          <span className="mt-2.5 flex gap-2">
+            <button type="button" onClick={() => ctx.openWork("05-deploy")} className={secondary}>
+              <Eye size={13} weight="bold" /> See {ship.look.name}&apos;s work
+            </button>
+          </span>
+        )}
+      </Shell>
+    );
+  const host = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return (
+    <Shell icon={<Globe size={15} weight="bold" />} title="Your website" aside={<span className="flex items-center gap-1 text-[12px] font-medium text-[#16714a]"><span className="size-1.5 rounded-full bg-[#1c9b62]" /> Online</span>}>
+      <span className="block truncate font-medium text-ink">{host}</span>
+      <span className="mt-2.5 flex flex-wrap gap-2">
+        <a href={url} target="_blank" rel="noreferrer" className={primary}>
+          <ArrowSquareOut size={13} weight="bold" /> Open the website
+        </a>
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard?.writeText(url).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1600);
+            });
+          }}
+          className={secondary}
+        >
+          {copied ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />} {copied ? "Copied" : "Copy the address"}
+        </button>
+      </span>
+    </Shell>
+  );
+}
+
+/* ---------- a bot's work ---------- */
+
+function WorkCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
+  const agent = ctx.agents.find((a) => a.stage.key === bot);
+  if (!agent) return null;
+  return (
+    <span className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
+      <OrbFace color={agent.look.color} icon={agent.look.icon} state="idle" size={30} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-semibold text-ink">{agent.look.name}&apos;s work</span>
+        <span className="block truncate text-[12.5px] text-muted-foreground">{agent.look.does}</span>
+      </span>
+      <button type="button" onClick={() => ctx.openWork(bot)} className={primary}>
+        <Eye size={13} weight="bold" /> See it
+      </button>
+      <button type="button" onClick={() => ctx.openBot(bot)} className={`${secondary} max-sm:hidden`}>
+        Its chat
+      </button>
+    </span>
+  );
+}
+
+/* ---------- connecting ---------- */
+
+/** GitHub, the live database and Vercel: the accounts the website goes online with, connected right here. */
+export function AccountsCard({ ctx, bare = false }: { ctx: CardContext; bare?: boolean }) {
+  const [github, setGithub] = useState<GitHubInfo | null | undefined>(undefined);
+  const [vercel, setVercel] = useState<VercelInfo | null>(null);
+  const [database, setDatabase] = useState<DbConnection | null>(null);
+  const [needsDatabase, setNeedsDatabase] = useState(false);
+  useEffect(() => {
+    const id = ctx.projectId;
+    let live = true;
+    const load = () =>
+      Promise.all([
+        api.getGitHub(id).catch(() => null),
+        api.getVercel(id).catch(() => null),
+        api.getConnection(id).catch(() => null),
+        api.getDeploy(id).catch(() => null),
+      ]).then(([g, v, d, deploy]) => {
+        if (!live) return;
+        setGithub(g);
+        setVercel(v);
+        setDatabase(d);
+        setNeedsDatabase(!!deploy?.has_database);
+      });
+    load();
+    window.addEventListener(ACCOUNTS_CHANGED, load);
+    return () => {
+      live = false;
+      window.removeEventListener(ACCOUNTS_CHANGED, load);
+    };
+  }, [ctx.projectId]);
+  if (github === undefined) return <Loading />;
+  const all = !!github && !!vercel && (!needsDatabase || !!database);
+  return (
+    <Shell
+      bare={bare}
+      icon={<Plug size={15} weight="bold" />}
+      title="Accounts for going online"
+      aside={all && <span className="flex items-center gap-1 text-[12px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> All connected</span>}
+    >
+      <AccountRows
+        projectId={ctx.projectId}
+        github={github}
+        database={database}
+        vercel={vercel}
+        needsDatabase={needsDatabase}
+        suggestedName={ctx.projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}
+        locked={false}
+        onGitHubChange={setGithub}
+        onDatabaseChange={setDatabase}
+        onVercelChange={setVercel}
+      />
+    </Shell>
+  );
+}
+
+function RepoCard({ ctx }: { ctx: CardContext }) {
+  return (
+    <Shell icon={<Plug size={15} weight="bold" />} title="GitHub repository">
+      <RepoConnect projectId={ctx.projectId} compact />
+    </Shell>
+  );
+}
+
+/** A service from the Connectors page: its keys set right here (never typed into the chat). */
+export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: string | null; ctx: CardContext; bare?: boolean }) {
+  const [service, setService] = useState<Connector | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.getServices().then(
+      ({ connectors }) => setService(connectors.find((c) => c.id === id) ?? null),
+      () => setService(null),
+    );
+  }, [id]);
+  if (service === undefined) return <Loading />;
+  if (!service) return null;
+  const lacking = missingKeys(service).filter((k) => !ctx.setKeys?.has(k));
+  const on = ctx.agents.find((a) => a.stage.key === bot);
+  const save = async (values: Record<string, string | null>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { connectors } = await api.setServiceValues(service.id, values);
+      setService(connectors.find((c) => c.id === service.id) ?? service);
+      window.dispatchEvent(new Event(CONNECTORS_CHANGED));
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Shell
+      bare={bare}
+      icon={<ConnectorTile brand={service.brand ?? catalogFor(service)?.brand} transport={service.transport} size={18} />}
+      title={service.name}
+      aside={
+        lacking.length ? (
+          <span className="text-[12px] font-medium text-[#94570f]">Needs {lacking.length === 1 ? "a key" : `${lacking.length} keys`}</span>
+        ) : (
+          <span className="flex items-center gap-1 text-[12px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> Ready</span>
+        )
+      }
+    >
+      <span className="block text-[13px] text-muted-foreground">
+        {lacking.length
+          ? `Paste ${lacking.length === 1 ? "its key" : "its keys"} here${on ? ` so ${on.look.name} can use it` : ""}. ${lacking.length === 1 ? "It's" : "They're"} saved encrypted, never shown in the chat.`
+          : `${service.name} is set up${on ? ` for ${on.look.name}` : ""}.`}
+      </span>
+      {service.keys.length > 0 && (
+        <ul className="mt-2 space-y-1.5">
+          {service.keys.map((k) => (
+            <TokenRow key={k} name={k} set={service.set.includes(k)} busy={busy} onSave={(value) => save({ [k]: value })} onClear={() => void save({ [k]: null })} />
+          ))}
+        </ul>
+      )}
+      {error && <span role="alert" className="mt-1.5 block text-[12.5px] text-danger">{error}</span>}
+      <span className="mt-2.5 flex">
+        <Link href="/settings/connectors" className="text-[12.5px] font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
+          All services
+        </Link>
+      </span>
+    </Shell>
+  );
+}
+
+/* ---------- a schedule ---------- */
+
+function AutomationCard({ card, ctx }: { card: Extract<ChatCard, { type: "automation" }>; ctx: CardContext }) {
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [next, setNext] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const bot = ctx.agents.find((a) => a.stage.key === card.bot);
+  // Already on the schedule (put there from this card before, or on the Automations page).
+  useEffect(() => {
+    api.getAutomations(ctx.projectId).then(
+      ({ automations }) => {
+        const made = automations.find((a) => a.name === card.name && a.bot === card.bot);
+        if (made) {
+          setNext(made.next_at);
+          setState("saved");
+        }
+      },
+      () => undefined,
+    );
+  }, [ctx.projectId, card.name, card.bot]);
+  const details = {
+    project_id: ctx.projectId,
+    bot: card.bot,
+    name: card.name,
+    instruction: card.instruction,
+    repeat: card.repeat,
+    at_time: card.at_time,
+    days: card.days,
+    every_hours: card.every_hours ?? 1,
+    month_day: 1,
+    on_date: card.on_date ?? new Date().toISOString().slice(0, 10),
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    enabled: true,
+  };
+  const save = async () => {
+    setState("saving");
+    setError(null);
+    try {
+      const { automations } = await api.addAutomation(details);
+      const made = automations.filter((a) => a.name === card.name && a.bot === card.bot).at(-1);
+      setNext(made?.next_at ?? null);
+      setState("saved");
+    } catch (e) {
+      setError((e as Error).message);
+      setState("idle");
+    }
+  };
+  return (
+    <Shell icon={<CalendarCheck size={15} weight="bold" />} title={card.name} aside={<span className="text-[12px] text-muted-foreground">{scheduleText(details)}</span>}>
+      <span className="block text-[13px] text-muted-foreground">
+        {bot ? <span className="font-medium text-ink">{bot.look.name}</span> : "A bot"}: {card.instruction}
+      </span>
+      {error && <span role="alert" className="mt-1.5 block text-[12.5px] text-danger">{error}</span>}
+      <span className="mt-2.5 flex flex-wrap items-center gap-2">
+        {state === "saved" ? (
+          <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#16714a]">
+            <CheckCircle size={15} weight="fill" /> On schedule
+            {next && <span className="font-normal text-muted-foreground">· next {new Date(next).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>}
+          </span>
+        ) : (
+          <button type="button" onClick={save} disabled={state === "saving"} className={primary}>
+            {state === "saving" ? <CircleNotch size={13} className="animate-spin" /> : <CalendarCheck size={13} weight="bold" />} Put it on a schedule
+          </button>
+        )}
+        <Link href="/settings/automations" className={secondary}>
+          {state === "saved" ? "Change it" : "Change it first"}
+        </Link>
+      </span>
+    </Shell>
+  );
+}
+
+function Loading() {
+  return <span className="block h-[86px] animate-pulse rounded-xl border border-line bg-surface-2/60" aria-label="Loading" />;
+}

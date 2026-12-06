@@ -3,13 +3,16 @@
 
 The platform copies the repository into the workspace's `repo/` and does every git operation itself,
 so no bot sees the token or runs git. A bot asks to save its changes by writing
-`docs/bots/<bot>/push.json` ({"message", "summary"}); approving that bot's work commits and pushes
-them. Separate from GitHubConnection, which is where Stackee saves a website it built.
+`docs/bots/<bot>/push.json` ({"message", "summary"}); approving that bot's work saves them the way the
+owner chose for the repository (SAVE_MODES): a pull request from a new branch (the default), a push
+straight to the branch, or never (clone only). Separate from GitHubConnection, which is where Stackee
+saves a website it built.
 """
 
 import asyncio
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -29,6 +32,20 @@ def copy_path(project_id: str) -> Path:
     return workspace.workspace_path(project_id) / REPO_DIR
 
 
+# How approved changes go back to GitHub.
+SAVE_MODES = ("pr", "push", "clone")
+
+
+def save_mode(row: SourceRepo | None) -> str:
+    return row.save_mode if row and row.save_mode in SAVE_MODES else "pr"
+
+
+def _pr_branch(message: str) -> str:
+    """A new branch for a pull request: stackee/<the change, in a few words>-<when>."""
+    slug = re.sub(r"[^a-z0-9]+", "-", message.lower()).strip("-")[:40].rstrip("-") or "changes"
+    return f"stackee/{slug}-{datetime.now():%m%d-%H%M%S}"
+
+
 def push_file(key: str) -> str:
     return f"docs/bots/{key}/push.json"
 
@@ -46,6 +63,7 @@ def _write_state(project_id: str, row: SourceRepo | None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "repo": row.repo, "url": row.url, "branch": row.branch, "can_push": row.can_push, "folder": f"{REPO_DIR}/",
+        "save_mode": save_mode(row),
         "commit": row.last_commit, "pulled_at": row.pulled_at.isoformat() if row.pulled_at else None,
         "pushed_at": row.pushed_at.isoformat() if row.pushed_at else None,
     }, indent=2), encoding="utf-8")
@@ -63,6 +81,7 @@ def info(project_id: str) -> dict:
         "changes": changed[:200], "change_count": len(changed),
         "pulled_at": row.pulled_at if row else None, "pushed_at": row.pushed_at if row else None,
         "last_commit": row.last_commit if row else None, "last_error": row.last_error if row else None,
+        "save_mode": save_mode(row), "last_pr_url": row.last_pr_url if row else None,
     }
 
 
@@ -83,11 +102,14 @@ def _repo_path(value) -> str | None:
 
 
 def push_request(project_id: str, key: str) -> dict | None:
-    """The bot asked to save the copy's changes to GitHub, and there are changes to save.
+    """The bot asked to save the copy's changes to GitHub, and there are changes to save (never on a
+    repository set to clone only: its changes don't go back).
 
     `{"message", "summary"}` saves everything as one commit. `{"commits": [{"message", "files"}],
     "summary"}` saves one commit per entry, in order: every changed file in exactly one of them.
     `problems` lists what's wrong with the request; the work can't be approved until it's empty."""
+    if save_mode(row_for(project_id)) == "clone":
+        return None
     raw = workspace.read_text(project_id, push_file(key))
     if not raw:
         return None
@@ -146,7 +168,9 @@ def push_request(project_id: str, key: str) -> dict | None:
 
 
 def save_changes(project_id: str, key: str) -> None:
-    """Approving the bot's work with a save request waiting: commit and push the copy's changes."""
+    """Approving the bot's work with a save request waiting: save the copy's changes the owner's way.
+    "pr": commit them on a new branch, push it and open a pull request into the branch, then put the copy
+    back on the branch (the next fix starts from GitHub's code). "push": commit and push to the branch."""
     asked = push_request(project_id, key)
     if not asked:
         return
@@ -161,34 +185,58 @@ def save_changes(project_id: str, key: str) -> None:
                                      "that can save to it (Contents: Read and write).")
         token = secrets_store.decrypt(row.encrypted_token)
         copy = copy_path(project_id)
+        mode = save_mode(row)
+        title = asked.get("message") or (asked["commits"][0]["message"] if asked.get("commits") else "Changes from Stackee")
+        target = _pr_branch(title) if mode == "pr" else row.branch
 
         def send() -> str:
             if asked["grouped"]:
-                return github.commit_each(copy, row.branch, asked["commits"], token)[-1]
-            return github.commit_push(copy, row.branch, asked["message"], token)
+                return github.commit_each(copy, target, asked["commits"], token)[-1]
+            return github.commit_push(copy, target, asked["message"], token)
 
+        pr_url = None
         try:
             try:
                 commit = send()
             except github.GitHubError as exc:
-                if "newer changes" not in str(exc):
+                if mode == "pr" or "newer changes" not in str(exc):
                     raise
                 # GitHub moved on since the copy was made: bring those commits in (the waiting changes
                 # stay on top, or the copy is left as it was if they clash), then save once more.
                 github.pull(copy, row.branch, token)
                 row.pulled_at = utcnow()
                 commit = send()
+            if mode == "pr":
+                body = (asked.get("summary") or "").strip()
+                if asked.get("grouped") and len(asked["commits"]) > 1:
+                    body += "\n\nCommits:\n" + "\n".join(f"- {c['message']}" for c in asked["commits"])
+                body = (body + "\n\nOpened by Stackee after the owner approved the bot's work.").strip()
+                pr_url = github.open_pull_request(row.repo, row.branch, target, title, body, token) \
+                    or f"https://github.com/{row.repo}/compare/{row.branch}...{target}?expand=1"
+                commit = github.back_to(copy, row.branch, token)
+                row.pulled_at = utcnow()
         except github.GitHubError as exc:
             row.last_error = str(exc)
             session.add(row)
             session.commit()
             raise HTTPException(409, str(exc)) from None
         row.pushed_at, row.last_commit, row.last_error = utcnow(), commit, None
+        if pr_url:
+            row.last_pr_url = pr_url
         session.add(row)
         session.commit()
         session.refresh(row)
         _write_state(project_id, row)
+        branch, repo = row.branch, row.repo
     (workspace.workspace_path(project_id) / push_file(key)).unlink(missing_ok=True)
+    from . import lead
+
+    if pr_url and "/pull/" in pr_url:
+        lead.say(project_id, f"Opened a pull request on {repo}: {pr_url}\nNothing changes on {branch} until "
+                             "you merge it on GitHub.", kind="note", bot=key)
+    elif pr_url:
+        lead.say(project_id, f"The changes are on GitHub in the branch {target}, but the token can't open pull "
+                             f"requests. Open one here: {pr_url}", kind="note", bot=key)
 
 
 async def prepare(project_id: str, key: str) -> str:
@@ -225,7 +273,12 @@ async def prepare(project_id: str, key: str) -> str:
         notes.append(f"The copy has {len(changed)} change(s) not saved to GitHub yet (git status):\n{listed}")
     elif (copy / ".git").is_dir():
         notes.append("The copy matches GitHub: no changes waiting.")
-    access = "" if row.can_push else " The token can only read it: changes can't be saved back to GitHub."
+    mode = save_mode(row)
+    access = (" The token can only read it: changes can't be saved back to GitHub." if not row.can_push
+              else " The owner set it to clone only: changes are never saved back to GitHub, so don't write push.json."
+              if mode == "clone"
+              else " Approved saves go to GitHub as a pull request from a new branch; the owner merges it." if mode == "pr"
+              else f" Approved saves are pushed straight to {row.branch}.")
     return (f"\n\n[GitHub repository: {row.repo}, branch {row.branch}, copied in `{REPO_DIR}/`.{access} "
             + " ".join(notes) + "]")
 
@@ -289,6 +342,25 @@ async def connect_repo(project_id: str, body: ConnectRepo, session: Session = De
     row.repo, row.url, row.branch, row.can_push = found["repo"], found["url"], branch, found["can_push"]
     row.encrypted_token = secrets_store.encrypt(token)
     row.pulled_at, row.last_commit, row.last_error = utcnow(), commit, None
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    _write_state(project_id, row)
+    return info(project_id)
+
+
+class SaveModeBody(BaseModel):
+    mode: str = PydanticField(pattern="^(pr|push|clone)$")
+
+
+@router.put("/api/projects/{project_id}/repo/save-mode")
+def set_save_mode(project_id: str, body: SaveModeBody, session: Session = Depends(get_session)):
+    """How approved changes go back: a pull request, a push to the branch, or never (clone only)."""
+    _project(session, project_id)
+    row = session.get(SourceRepo, project_id)
+    if not row:
+        raise HTTPException(409, "Connect a GitHub repository first.")
+    row.save_mode = body.mode
     session.add(row)
     session.commit()
     session.refresh(row)

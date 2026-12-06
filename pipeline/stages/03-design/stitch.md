@@ -26,7 +26,9 @@ Never mention tool names, Google's API or keys to the owner; say "Google Stitch"
    and the owner can compare Stitch's original with your version in UI Design.
 5. Write `docs/03-design/directions/<id>.html` yourself, following the HTML rules: take
    the look of Stitch's screen (layout feel, type sizes, colours, spacing, imagery),
-   rebuilt with the real content and the component strip, fixed wherever it breaks the
+   rebuilt with the real content and the component strip (for a software product: the main
+   screen and two more frames, as "Software products and enterprise apps" says, no strip),
+   fixed wherever it breaks the
    design rules (contrast, generic AI patterns, placeholder text, missing states).
    Never paste Stitch's HTML in as it is: it loads outside scripts and fonts the
    preview doesn't allow, and Stage 4 builds from your files, not Stitch's.

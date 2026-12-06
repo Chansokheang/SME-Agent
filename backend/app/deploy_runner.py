@@ -331,7 +331,7 @@ class Job:
             self.save(status="live", url=url, live_at=utcnow(), finished_at=utcnow(), offline_at=None,
                       online_hash=fingerprint)
             self.tell(f"Your website is online: {url}\n\nOpen it and look around. Ask me for changes any time; "
-                      "they go online the same way.")
+                      "they go online the same way.", cards=[{"type": "site", "url": url}])
             self.approve()
         except DeployError as exc:
             self.save(status="failed", error=str(exc), finished_at=utcnow())
@@ -356,12 +356,12 @@ class Job:
         except Exception:
             pass  # still online; the owner can approve it themselves
 
-    def tell(self, text: str) -> None:
+    def tell(self, text: str, cards: list[dict] | None = None) -> None:
         """The outcome in the lead's chat, where the owner talks to the team (the live address first)."""
         try:
             from . import lead
 
-            lead.say(self.project_id, text, kind="note", bot="05-deploy")
+            lead.say(self.project_id, text, kind="note", bot="05-deploy", cards=cards)
         except Exception:
             pass
 

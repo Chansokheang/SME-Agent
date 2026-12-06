@@ -172,10 +172,53 @@ export default function ModelPicker({
   );
 
   return (
-    <section className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="text-[14px] font-medium text-faint">Model</p>
-        <p className="truncate text-[15px] text-ink">{name}</p>
+    // Model: who it is beside the model button, then the account it runs on, across the full width.
+    <section>
+      <p className="text-[14px] font-medium text-faint">Model</p>
+      <div className="mt-1 flex items-center justify-between gap-3">
+        <p className="min-w-0 truncate text-[15px] text-ink">{name}</p>
+        <div ref={box} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label={`${name}: ${shown}. Change the model`}
+            className="inline-flex h-9 items-center gap-2 rounded-full bg-ink pl-3 pr-2.5 text-[14px] font-medium text-white shadow-sm transition hover:bg-ink/85 active:scale-[0.98]"
+          >
+            <Mark size={16} weight="bold" className={engine === "claude" ? "text-[#e8845c]" : "text-white"} />
+            <span className="max-w-[160px] truncate">{shown}</span>
+            <CaretDown size={12} weight="bold" className={`text-white/70 transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+          {open && (
+            <div
+              role="menu"
+              aria-label={`${name}'s model`}
+              className="absolute right-0 top-[calc(100%+6px)] z-30 max-h-[min(460px,70vh)] w-[280px] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)] [animation:rise-in_140ms_ease-out]"
+            >
+              {heading("Claude", engine === "claude" ? account.plan : describe("", accounts?.claude ?? null, null).plan)}
+              {CLAUDE.map((m) => item("claude", m, m.id === claudeNow))}
+              <div className="my-1 border-t border-line" />
+              {heading("OpenAI", openaiAccount ? describe(openaiAccount, null, o ?? null).plan : "")}
+              {openaiAccount ? (
+                <>
+                  {models === null && <p className="px-3 py-1.5 text-[13px] text-muted-foreground">Loading models…</p>}
+                  {openaiList.map((m) => item("openai", m, m.id === openaiNow))}
+                </>
+              ) : (
+                <p className="px-3 pb-2 text-[13px] leading-snug text-muted-foreground">
+                  No OpenAI account yet.{" "}
+                  <Link href="/settings" className="font-medium text-ink underline underline-offset-2">
+                    Add one in Settings
+                  </Link>{" "}
+                  to use these models.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="mt-1 min-w-0">
         {accounts && (
           <AccountSwitch
             claude={accounts.claude}
@@ -196,46 +239,6 @@ export default function ModelPicker({
           />
         )}
         {problem && <p className="mt-0.5 text-[13px] text-danger">{problem}</p>}
-      </div>
-      <div ref={box} className="relative shrink-0">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label={`${name}: ${shown}. Change the model`}
-          className="inline-flex h-9 items-center gap-2 rounded-full bg-ink pl-3 pr-2.5 text-[14px] font-medium text-white shadow-sm transition hover:bg-ink/85 active:scale-[0.98]"
-        >
-          <Mark size={16} weight="bold" className={engine === "claude" ? "text-[#e8845c]" : "text-white"} />
-          <span className="max-w-[160px] truncate">{shown}</span>
-          <CaretDown size={12} weight="bold" className={`text-white/70 transition-transform ${open ? "rotate-180" : ""}`} />
-        </button>
-        {open && (
-          <div
-            role="menu"
-            aria-label={`${name}'s model`}
-            className="absolute right-0 top-[calc(100%+6px)] z-30 max-h-[min(460px,70vh)] w-[280px] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)] [animation:rise-in_140ms_ease-out]"
-          >
-            {heading("Claude", engine === "claude" ? account.plan : describe("", accounts?.claude ?? null, null).plan)}
-            {CLAUDE.map((m) => item("claude", m, m.id === claudeNow))}
-            <div className="my-1 border-t border-line" />
-            {heading("OpenAI", openaiAccount ? describe(openaiAccount, null, o ?? null).plan : "")}
-            {openaiAccount ? (
-              <>
-                {models === null && <p className="px-3 py-1.5 text-[13px] text-muted-foreground">Loading models…</p>}
-                {openaiList.map((m) => item("openai", m, m.id === openaiNow))}
-              </>
-            ) : (
-              <p className="px-3 pb-2 text-[13px] leading-snug text-muted-foreground">
-                No OpenAI account yet.{" "}
-                <Link href="/settings" className="font-medium text-ink underline underline-offset-2">
-                  Add one in Settings
-                </Link>{" "}
-                to use these models.
-              </p>
-            )}
-          </div>
-        )}
       </div>
     </section>
   );
@@ -315,7 +318,7 @@ function AccountSwitch({
         className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${on ? "bg-surface-2" : "hover:bg-surface-2"}`}
       >
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium text-ink">{r.who}</span>
+          <span className="block break-all text-[14px] font-medium text-ink">{r.who}</span>
           <span className="block truncate text-[12.5px] text-muted-foreground">
             {r.off ?? r.plan}
             {r.id === fallback && " · default"}
@@ -335,11 +338,12 @@ function AccountSwitch({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${name} runs on ${current.who || current.plan}. Switch the account`}
-        className="-ml-1 inline-flex max-w-full items-center gap-1 rounded-md px-1 py-0.5 text-[13px] text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+        className="group inline-flex max-w-full items-center gap-1 text-left text-[13px] text-muted-foreground transition-colors hover:text-ink"
       >
-        <span className="truncate">
-          {current.plan}
-          {current.who && <span className="text-faint"> · {current.who}</span>}
+        {/* The plan and the whole account; a long address wraps after the dot, never mid-word. */}
+        <span className="min-w-0">
+          <span className="whitespace-nowrap">{current.plan}</span>
+          {current.who && <span className="text-faint group-hover:text-muted-foreground"> · <span className="break-words">{current.who}</span></span>}
         </span>
         <CaretDown size={11} weight="bold" className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>

@@ -337,6 +337,9 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* Slim, quiet scrollbars everywhere (chats, panels, lists). */
+    scrollbar-width: thin;
+    scrollbar-color: #d4d4d4 transparent;
   }
   body {
     @apply bg-background text-foreground;

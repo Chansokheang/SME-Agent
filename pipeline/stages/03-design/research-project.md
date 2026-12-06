@@ -21,10 +21,19 @@ Read `brief.md` and every guide in `guides/` first.
    come to do in the first ten seconds. Patterns specific to that.
 5. **Where the products agree with the guides and where they offer a better alternative**
    for THIS website. Be honest: most of the time the guide's pattern is right.
+6. **How the leading products LOOK** (the designer has no web access and draws from what you
+   find here). For 4-6 of the products that matter most: the interface typeface and its
+   sizes, row heights and density, sidebar width and tint, how many colours and where the
+   accent appears, borders or shadows, corner radius, the icon style, avatars, how tables,
+   badges and charts are drawn, light or dark. Their public design systems are the best
+   source (Atlassian Design System, GitHub Primer, Shopify Polaris, IBM Carbon, Microsoft
+   Fluent, Vercel Geist, Radix), then their product and feature pages and help-centre pages
+   that show the interface. For a small-business website (a cafe, a salon, a shop) do the
+   same for the best-designed sites of that kind.
 
 Use WebSearch and WebFetch on PUBLIC pages only: product pages, help centres, design
 systems, changelogs, reputable reviews and UX teardowns. Never sign in, fill a form, or
-get around a paywall or block; move on when a page can't be read. About 10-20 searches
+get around a paywall or block; move on when a page can't be read. About 15-25 searches
 and fetches in all.
 
 ## What to write
@@ -53,6 +62,24 @@ The products the strategist can choose from:
 `for` names the part of THIS website it is a model for (a page, a flow, or "Whole app").
 `vs_guide` is `agrees` (same as the guides), `alternative` (a different way worth
 considering) or `new` (something the guides don't cover). 6-14 entries.
+
+### `out/visual.md`
+How the leading products look, for the designer. Per product (4-6), the measurable traits
+from point 6, each with its source tag; then "What first-class looks like for this website":
+10-15 concrete rules the designer can check a screen against (e.g. "interface text 13-14px,
+rows 32-36px", "one accent colour, used only for the primary action and selection", "every
+navigation item has a 16px line icon"). Write numbers where the sources give them, and say
+which are conventions rather than official specs.
+
+### `out/visual.json`
+4-8 PUBLIC pages where the products' real interface is shown large, which Stackee opens and
+screenshots for the designer (it can't browse): a product or feature page with full-width
+interface images, a public template or demo page, a publicly shared document or board, a
+design-system page with complete screen examples. Only pages that open without signing in;
+prefer ones where the interface fills the screen near the top.
+```json
+[{ "product": "Linear", "url": "https://linear.app/...", "shows": "The issue list with the side panel open" }]
+```
 
 ## Rules
 - Patterns only: never copy a product's text, logo, icons, illustrations or exact look.

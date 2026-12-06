@@ -1,7 +1,7 @@
 """The skills on a bot, as the owner set them on the team canvas.
 
 Some stages come with built-in skills: prompt files Stackee adds by default (gpt-taste's motion, the
-compact enterprise scale, apple-design's feel). The owner can turn each off for a bot, and add their
+compact enterprise scale, enterprise product screens, apple-design's feel). The owner can turn each off for a bot, and add their
 own SKILL.md skills. Both travel in the project's team settings (team_config: each bot's
 `skills_off` and `skills`), and `apply` turns them into the stage a run uses.
 """
@@ -27,12 +27,14 @@ BUILT_IN: dict[str, dict[str, list[str]]] = {
         "gpt-taste": ["gpt-taste.md"],
         "enterprise-scale": ["scale.md"],
         "accessible-ui": ["skills/accessible-ui.md"],
+        "enterprise-product-ui": ["skills/enterprise-product-ui.md"],
     },
     "04-build": {
         "gpt-taste": ["../03-design/gpt-taste.md", "gpt-taste-build.md"],
         "enterprise-scale": ["../03-design/scale.md"],
         "apple-design": ["apple-design.md"],
         "accessible-ui": ["../03-design/skills/accessible-ui.md"],
+        "enterprise-product-ui": ["../03-design/skills/enterprise-product-ui.md"],
         "secure-by-default": ["skills/secure-by-default.md"],
     },
     "05-deploy": {

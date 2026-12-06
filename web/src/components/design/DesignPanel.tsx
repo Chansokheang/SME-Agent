@@ -12,6 +12,7 @@ import {
   PaintBrush,
   type Icon,
 } from "@phosphor-icons/react";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -115,6 +116,127 @@ export default function DesignPanel({
     { key: "input", label: "Your input" },
   ];
 
+  // The panel's content and its approval bar: the same in both layouts below.
+  const body = (pad: string) => (
+        <div className={`relative flex min-h-0 flex-1 flex-col overflow-y-auto pb-6 ${pad}`}>
+          {artifact && artifact.errors.length > 0 && (
+            <div className="mb-4 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">
+              {artifact.errors.map((e) => (
+                <p key={e}>{e}</p>
+              ))}
+            </div>
+          )}
+          {artifact === null ? (
+            <div className="h-full min-h-[420px] animate-pulse rounded-3xl bg-surface-2" aria-label="Loading design" />
+          ) : tab === "plan" ? (
+            <PlanView projectId={projectId} running={running} approved={approved} refreshKey={refreshKey} />
+          ) : tab === "directions" ? (
+            <>
+              <DirectionsView
+                projectId={projectId}
+                artifact={artifact}
+                running={running}
+                refreshKey={refreshKey}
+                approved={approved}
+                pickedId={artifact.status === "choosing" ? (picked?.id ?? null) : null}
+                onChoose={choose}
+              />
+            </>
+          ) : tab === "pages" ? (
+            <PagesView
+              compact={pad !== "px-6"}
+              projectId={projectId}
+              artifact={artifact}
+              running={running}
+              pickedName={artifact.status === "choosing" ? (picked?.name ?? null) : null}
+              refreshKey={refreshKey}
+              approved={approved}
+              comments={comments}
+              onCommentsChange={setComments}
+              onSendComments={async () => {
+                if (await onSendComments(comments)) setComments([]);
+              }}
+            />
+          ) : tab === "style" ? (
+            <StyleView
+              projectId={projectId}
+              artifact={artifact}
+              running={running}
+              approved={approved}
+              refreshKey={refreshKey}
+              onAsk={onAsk}
+            />
+          ) : tab === "input" ? (
+            <KitSummary projectId={projectId} kit={kit} />
+          ) : artifact.markdown ? (
+            <div className="prose-doc text-[15px]">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Stackee writes a short description of the look once every page is done.</p>
+          )}
+        </div>
+  );
+  const bar = (
+        <ApprovalBar
+          approved={approved}
+          approvedAt={approvedAt}
+          ready={artifact?.ready ?? false}
+          openCount={artifact?.open_questions.length ?? 0}
+          running={running}
+          busy={busy}
+          approveLabel="Approve design"
+          approvedLabel="Design approved"
+          readyHint="Approving unlocks building the real website."
+          draftHint={
+            status === "choosing"
+              ? picked
+                ? `Stackee is building your components and key pages in the ${picked.name} style.`
+                : "Ask for changes in the chat, or use this style to continue."
+              : status === "designing"
+                ? `Stackee is designing your pages (${pagesDone} of ${artifact?.pages.length ?? 0} done).`
+                : artifact && artifact.pages.every((p) => p.exists) && !artifact.components_file
+                  ? "One step left: create the component library on the Style tab."
+                  : "Stackee marks the design ready once every page is done."
+          }
+          onApprove={onApprove}
+          onReopen={onReopen}
+        />
+  );
+
+  // On /v2 (box=pill) the panel is narrow and its own header names the bot: no title, and the steps as
+  // a quiet underlined row that scrolls without a scrollbar when it doesn't fit.
+  const pill = useSearchParams().get("box") === "pill";
+  if (pill) {
+    return (
+      <section className="flex h-full min-h-0 w-full flex-col bg-surface">
+        <nav
+          className="flex shrink-0 gap-4 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="tablist"
+          aria-label="Design steps"
+        >
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={`-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[13px] font-medium transition ${
+                tab === t.key ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
+              }`}
+            >
+              {t.label}
+              {t.badge && <span className="text-[11px] tabular-nums text-faint">{t.badge}</span>}
+            </button>
+          ))}
+          {running && <CircleNotch size={13} className="my-auto ml-auto shrink-0 animate-spin text-faint" aria-label="Working" />}
+        </nav>
+        {body("px-4 pt-3")}
+        {bar}
+      </section>
+    );
+  }
+
   return (
     <section className="flex h-full min-h-0 w-full flex-col border-line bg-surface lg:border-l">
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
@@ -140,88 +262,9 @@ export default function DesignPanel({
         </div>
       </header>
 
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
-        {artifact && artifact.errors.length > 0 && (
-          <div className="mb-4 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">
-            {artifact.errors.map((e) => (
-              <p key={e}>{e}</p>
-            ))}
-          </div>
-        )}
-        {artifact === null ? (
-          <div className="h-full min-h-[420px] animate-pulse rounded-3xl bg-surface-2" aria-label="Loading design" />
-        ) : tab === "plan" ? (
-          <PlanView projectId={projectId} running={running} approved={approved} refreshKey={refreshKey} />
-        ) : tab === "directions" ? (
-          <>
-            <DirectionsView
-              projectId={projectId}
-              artifact={artifact}
-              running={running}
-              refreshKey={refreshKey}
-              approved={approved}
-              pickedId={artifact.status === "choosing" ? (picked?.id ?? null) : null}
-              onChoose={choose}
-            />
-          </>
-        ) : tab === "pages" ? (
-          <PagesView
-            projectId={projectId}
-            artifact={artifact}
-            running={running}
-            pickedName={artifact.status === "choosing" ? (picked?.name ?? null) : null}
-            refreshKey={refreshKey}
-            approved={approved}
-            comments={comments}
-            onCommentsChange={setComments}
-            onSendComments={async () => {
-              if (await onSendComments(comments)) setComments([]);
-            }}
-          />
-        ) : tab === "style" ? (
-          <StyleView
-            projectId={projectId}
-            artifact={artifact}
-            running={running}
-            approved={approved}
-            refreshKey={refreshKey}
-            onAsk={onAsk}
-          />
-        ) : tab === "input" ? (
-          <KitSummary projectId={projectId} kit={kit} />
-        ) : artifact.markdown ? (
-          <div className="prose-doc text-[15px]">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Stackee writes a short description of the look once every page is done.</p>
-        )}
-      </div>
+      {body("px-6")}
 
-      <ApprovalBar
-        approved={approved}
-        approvedAt={approvedAt}
-        ready={artifact?.ready ?? false}
-        openCount={artifact?.open_questions.length ?? 0}
-        running={running}
-        busy={busy}
-        approveLabel="Approve design"
-        approvedLabel="Design approved"
-        readyHint="Approving unlocks building the real website."
-        draftHint={
-          status === "choosing"
-            ? picked
-              ? `Stackee is building your components and key pages in the ${picked.name} style.`
-              : "Ask for changes in the chat, or use this style to continue."
-            : status === "designing"
-              ? `Stackee is designing your pages (${pagesDone} of ${artifact?.pages.length ?? 0} done).`
-              : artifact && artifact.pages.every((p) => p.exists) && !artifact.components_file
-                ? "One step left: create the component library on the Style tab."
-                : "Stackee marks the design ready once every page is done."
-        }
-        onApprove={onApprove}
-        onReopen={onReopen}
-      />
+      {bar}
     </section>
   );
 }
@@ -510,9 +553,12 @@ function PagesView({
   comments,
   onCommentsChange,
   onSendComments,
+  compact = false,
 }: {
   projectId: string;
   artifact: DesignArtifact;
+  /** The narrow /v2 panel: the later pages as a short count, on one row with the device buttons. */
+  compact?: boolean;
   running: boolean;
   /** The direction just chosen, while Stackee is starting on the pages. */
   pickedName: string | null;
@@ -578,8 +624,8 @@ function PagesView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1">
+      <div className={`flex items-center justify-between gap-2 ${compact ? "" : "flex-wrap"}`}>
+        <div className={`flex gap-1 ${compact ? "min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "flex-wrap"}`}>
           {artifact.pages.map((p) => {
             const count = comments.filter((c) => c.pageSlug === p.slug).length;
             return (
@@ -591,7 +637,7 @@ function PagesView({
                   setDraft(null);
                 }}
                 disabled={!p.exists}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                   p.slug === page.slug
                     ? "bg-accent text-accent-foreground"
                     : p.exists
@@ -613,14 +659,14 @@ function PagesView({
           })}
           {(artifact.later_pages?.length ?? 0) > 0 && (
             <span
-              className="self-center px-1.5 text-xs text-faint"
+              className="shrink-0 self-center whitespace-nowrap px-1.5 text-xs text-faint"
               title={`Built in the next step from your components: ${artifact.later_pages!.map((p) => p.name).join(", ")}`}
             >
-              +{artifact.later_pages!.length} more built in the next step
+              {compact ? `+${artifact.later_pages!.length} later` : `+${artifact.later_pages!.length} more built in the next step`}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {!approved && (
             <button
               onClick={() => {

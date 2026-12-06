@@ -130,7 +130,11 @@ export interface RepoInfo {
   pushed_at: string | null;
   last_commit: string | null;
   last_error: string | null;
+  /** How approved changes go back: a pull request from a new branch, a push to the branch, or never. */
+  save_mode: RepoSaveMode;
+  last_pr_url: string | null;
 }
+export type RepoSaveMode = "pr" | "push" | "clone";
 
 /** What a bot the owner made has produced: its report, its task board, and its GitHub state. */
 /** For the lead's chat: whether one press puts the website online, and whether it's going now. */
@@ -141,6 +145,8 @@ export interface DeployQuick {
   url: string | null;
   /** What still needs the owner in Ship Bot's panel, or null: "Go online" starts it right away. */
   blocker: string | null;
+  /** "accounts": the blocker is an account to connect (GitHub, Vercel, the database), done right in the chat. */
+  need?: "accounts" | null;
   /** Online already, with changes made since that aren't online yet. */
   changes?: boolean;
 }
@@ -1153,6 +1159,16 @@ export interface OpenAIModel {
 
 /** How the lead runs the team: follow the wiring, decide itself, or route messages and follow the wiring. */
 export type LeadMode = "sequence" | "lead" | "both";
+
+/** One note in a project's shared memory (backend memory.py). */
+export type MemoryKind = "decision" | "fact" | "preference";
+export interface MemoryNote {
+  id: number;
+  kind: MemoryKind;
+  text: string;
+  source: string;
+  updated_at: string;
+}
 
 /** One bot as the owner wired it, sent to the server so the lead can run the team. */
 export interface TeamBotConfig {
@@ -2330,6 +2346,8 @@ export const api = {
   connectRepo: (id: string, body: { repo: string; token: string; branch: string }) =>
     request<RepoInfo>(`/api/projects/${id}/repo`, { method: "PUT", body: JSON.stringify(body) }),
   pullRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo/pull`, { method: "POST" }),
+  setRepoSaveMode: (id: string, mode: RepoSaveMode) =>
+    request<RepoInfo>(`/api/projects/${id}/repo/save-mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
   disconnectRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo`, { method: "DELETE" }),
   getKeys: (id: string) => request<ProjectKeys>(`/api/projects/${id}/keys`),
   setKeys: (id: string, values: Record<string, string>) =>
@@ -2447,6 +2465,14 @@ export const api = {
     request<{ mode: LeadMode; bots: TeamBotConfig[]; view: Record<string, unknown> | null }>(`/api/projects/${id}/team`),
   setTeam: (id: string, team: { mode: LeadMode; bots: TeamBotConfig[]; view?: Record<string, unknown> }) =>
     request<LeadInfo>(`/api/projects/${id}/team`, { method: "PUT", body: JSON.stringify(team) }),
+  /** The project's shared memory: the notes the lead keeps for the whole team. */
+  getMemory: (id: string) => request<{ notes: MemoryNote[]; file: string; limit: number }>(`/api/projects/${id}/memory`),
+  addMemory: (id: string, note: { kind: MemoryKind; text: string }) =>
+    request<MemoryNote>(`/api/projects/${id}/memory`, { method: "POST", body: JSON.stringify(note) }),
+  editMemory: (id: string, noteId: number, note: { kind?: MemoryKind; text?: string }) =>
+    request<MemoryNote>(`/api/projects/${id}/memory/${noteId}`, { method: "PATCH", body: JSON.stringify(note) }),
+  removeMemory: (id: string, noteId: number) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/memory/${noteId}`, { method: "DELETE" }),
   getBotAccounts: (id: string) => request<BotAccounts>(`/api/projects/${id}/bot-accounts`),
   setBotAccount: (id: string, bot: string, accountId: string | null) =>
     request<BotAccounts>(`/api/projects/${id}/bot-accounts`, {

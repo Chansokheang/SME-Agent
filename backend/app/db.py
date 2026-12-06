@@ -182,11 +182,15 @@ class SourceRepo(SQLModel, table=True):
     # Fernet-encrypted token. Never returned by the API, written to the workspace or put on a command line.
     encrypted_token: str
     can_push: bool = False
+    # How approved changes go back (source_repo.SAVE_MODES): "pr" opens a pull request from a new branch
+    # (also when empty), "push" commits straight to `branch`, "clone" never saves (a read-only copy).
+    save_mode: str | None = None
     connected_at: datetime = Field(default_factory=utcnow)
     pulled_at: datetime | None = None
     pushed_at: datetime | None = None
     last_commit: str | None = None
     last_error: str | None = None
+    last_pr_url: str | None = None  # the latest pull request Stackee opened
 
 
 class VercelConnection(SQLModel, table=True):
@@ -388,5 +392,18 @@ class Automation(SQLModel, table=True):
     enabled: bool = True
     next_at: datetime | None = Field(default=None, index=True)  # UTC
     history: str = "[]"  # JSON list, latest first: {at, status: sent|skipped|missed|failed, note}
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class MemoryNote(SQLModel, table=True):
+    """One note in a project's shared memory (memory.py): a lasting decision, business fact or owner
+    preference the whole team should know. The lead keeps them; docs/memory.md is their copy for the bots."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: str = Field(index=True)
+    kind: str = "decision"  # decision | fact | preference
+    text: str
+    source: str = ""  # who settled it: "Owner", "Lead" or a bot's name
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)

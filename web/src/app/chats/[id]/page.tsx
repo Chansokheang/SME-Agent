@@ -1,15 +1,14 @@
 "use client";
 
-import { useParams } from "next/navigation";
-import AppShell from "@/components/shell/AppShell";
-import TeamBoard from "@/components/team/TeamBoard";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect } from "react";
 
-/** One project's lead chat on its own, like a messenger: the chats are in the sidebar. */
+/** One project's chat: the chat-first screen (/v2) is the only one now, with the map and the details panel. */
 export default function ChatPage() {
   const { id } = useParams<{ id: string }>();
-  return (
-    <AppShell>
-      <TeamBoard key={id} projectId={id} chatOnly />
-    </AppShell>
-  );
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(`/v2/${id}`);
+  }, [id, router]);
+  return <div className="h-[100dvh] bg-sidebar" aria-label="Opening the chat" />;
 }

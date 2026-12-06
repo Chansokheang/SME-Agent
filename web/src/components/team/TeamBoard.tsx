@@ -292,6 +292,21 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, sol
   const canvas: Canvas = prefs.canvas ?? emptyCanvas();
   const setCanvas = (change: (c: Canvas) => Canvas) =>
     update((p) => ({ ...p, canvas: change(p.canvas ?? emptyCanvas()) }));
+  // Services on the team map: drag one onto a bot or the lead to attach it (the same list as its Connectors switches).
+  const serviceMap = {
+    services: connectorList,
+    attached: prefs.connectors ?? {},
+    servicePos: prefs.servicePos ?? {},
+    projectName: detail?.project.name ?? "",
+    onAttach: (holder: string, id: string, on: boolean) =>
+      update((p) => {
+        const now = p.connectors?.[holder] ?? [];
+        const next = on ? (now.includes(id) ? now : [...now, id]) : now.filter((x) => x !== id);
+        return { ...p, connectors: { ...(p.connectors ?? {}), [holder]: next } };
+      }),
+    onMoveService: (positions: Record<string, { x: number; y: number }>) =>
+      update((p) => ({ ...p, servicePos: { ...(p.servicePos ?? {}), ...positions } })),
+  };
 
   const note = (text: string, tone?: "error") =>
     setNotes((list) => {
@@ -855,7 +870,7 @@ ${layout}`;
           lead={lead}
           approvable={approvable}
           onApprove={(key) => approve(key)}
-          teamChat={(openBot) => (
+          teamChat={(openBot, openWork) => (
             <LeadChat
               bare
               projectId={projectId}
@@ -873,6 +888,7 @@ ${layout}`;
               onApprove={(key) => approve(key)}
               onOpenChat={openBot}
               onOpenBot={openBot}
+              onOpenWork={openWork}
               pill
               onAddToTeam={(key) => place(key)}
               inputRef={composer}
@@ -945,6 +961,7 @@ ${layout}`;
               onAdd={add}
               onUsualTeam={() => update((p) => ({ ...p, canvas: usualTeam() }))}
               mcp={attachedServers(connectorList, prefs.connectors)}
+              {...serviceMap}
               skills={prefs.skills ?? {}}
               setKeys={setKeys}
               engines={engines}
@@ -1226,6 +1243,7 @@ ${layout}`;
             onAdd={() => setPicking(true)}
             onUsualTeam={() => update((p) => ({ ...p, canvas: usualTeam() }))}
             mcp={attachedServers(connectorList, prefs.connectors)}
+            {...serviceMap}
             skills={prefs.skills ?? {}}
             setKeys={setKeys}
             engines={engines}

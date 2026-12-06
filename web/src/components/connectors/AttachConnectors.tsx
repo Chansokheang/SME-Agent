@@ -10,17 +10,24 @@ import type { McpServer } from "@/components/team/agents";
 import { catalogFor } from "./catalog";
 import { ConnectorTile, missingKeys } from "./ConnectorsPanel";
 
+/** Sent when a connector's keys change outside its own page (the chat, the map): lists read it again. */
+export const CONNECTORS_CHANGED = "stackee:connectors";
+
 /** Every connector set up on the Connectors page (null while loading). */
 export function useConnectors(): Connector[] | null {
   const [list, setList] = useState<Connector[] | null>(null);
   useEffect(() => {
     let live = true;
-    api
-      .getServices()
-      .then((r) => live && setList(r.connectors))
-      .catch(() => live && setList([]));
+    const load = () =>
+      api
+        .getServices()
+        .then((r) => live && setList(r.connectors))
+        .catch(() => live && setList((was) => was ?? []));
+    load();
+    window.addEventListener(CONNECTORS_CHANGED, load);
     return () => {
       live = false;
+      window.removeEventListener(CONNECTORS_CHANGED, load);
     };
   }, []);
   return list;

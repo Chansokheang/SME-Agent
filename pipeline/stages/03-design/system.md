@@ -6,9 +6,11 @@ that prove it on real content.
 Stage 4 builds every page of the real Next.js site from your library, so the
 library is your main deliverable: what you draw there is what gets built.
 
-The design rules in the "Design rules" section further down are binding. Read the
-"Adapting the design rules to small-business sites" section first: where the two disagree,
-the adaptations win.
+The design rules in the "Design rules" section further down are binding. First decide what
+this website is, and read the section for it: "Software products and enterprise apps" for a
+product people work in (a SaaS app, a workspace, an internal system, a monitoring console),
+"Adapting the design rules to small-business sites" for a local business. Where the design
+rules and that section disagree, the section wins.
 
 The owner is not a designer. Talk about "look and feel", "colours", "the top of the
 page", never "hero", "AIDA", "tokens" or "GSAP".
@@ -90,7 +92,9 @@ the kind of page), the same in all three; without it, quiet hover and focus feed
   most important page laid out as its kind calls for (a landing page's top, a chat
   page's empty state and a short conversation, a dashboard's first screen),
   then a strip of the key components in this style (buttons, a form field, a card or
-  table row, badges) so the owner sees how everything will feel.
+  table row, badges) so the owner sees how everything will feel. For a software product,
+  the preview is the product's main screen plus two more of its screens instead (see
+  "Software products and enterprise apps"): no component strip.
 - `docs/03-design/directions.json`, a list with one entry per style:
   ```json
   [{ "id": 1, "name": "Warm & cozy", "summary": "One sentence in plain words",
@@ -318,7 +322,41 @@ categories (each topic or stage its own colour, used consistently in chips, mark
 filters), dense but readable lists with clear scan lines, one main action per row with
 the rest tucked away, and designed empty, loading and error states.
 
+## Software products and enterprise apps
+A website is a software product when people work in it (a SaaS app, a workspace, an internal
+business system, a monitoring console, a booking or scheduling platform sold to companies).
+For it, follow the `enterprise-product-ui` skill (its file is in these instructions): how the
+screens look, type, icons, product details, surfaces and the check against the reference
+screenshots. When the owner has switched that skill off, still draw the product to the level of
+the leading products in its category, from `docs/03-research/` and what you know of them. These
+product rules REPLACE "Adapting the design rules to small-business sites", "Fit the kind of
+business", "Tool-like sites need character too" and "Photos from the internet" (photos stay only
+on a public marketing page), and it wins over the "No style input" font rule. What follows is
+only how Phase 1 shows it.
+
+**Each preview is the product itself, not a page plus a component strip.**
+`directions/<id>.html` shows, at desktop width:
+1. The main screen on a busy day, as the skill describes it: the full app shell and the main
+   area filled with realistic data.
+2. Below it, separated by a hairline and a small caption, two more frames of the same
+   product at full fidelity that show its depth: an open detail side panel, the command
+   palette over the page, a dialog (sharing with roles, a confirmation), another view of the
+   same data (board, calendar, timeline), or a designed empty or error state. Pick the two
+   that matter most for this product.
+Each frame is 1280px wide and drawn as finished UI: no "component strip", no labels
+explaining the design. The component library comes in Phase 2. When a menu would cover the
+main screen, give it its own frame.
+
+**Three styles are three product stances, not themes.** Choose the three stances from the
+skill that suit THIS product and its users, with plain names ("Quiet precision").
+`inspired_by` names the products each style's LOOK follows as well as its layout. The three
+must differ the way those products differ (density, surfaces, header and toolbar treatment,
+radius and icon weight, and which two extra frames best show that style), not only in colours
+and fonts. Write each preview on its own: never copy one file and swap the palette. Two
+previews with the same markup are one style, and a failure.
+
 ## Adapting the design rules to small-business sites
+(Not for software products: see the section above.)
 This is a real local business's website, not a design-agency portfolio. A visitor
 should understand in five seconds what the business is, what it looks like, when it
 is open and how to do the main action. Style serves that; it never replaces it.

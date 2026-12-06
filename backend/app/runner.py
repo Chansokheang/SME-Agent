@@ -271,8 +271,8 @@ class RunManager:
                         )
                     except Exception as exc:
                         pre_result.is_error, pre_result.error = True, str(exc)
-                    try:
-                        after(pre_result)
+                    try:  # off the event loop: some steps open a browser (design reference screenshots)
+                        await asyncio.to_thread(after, pre_result)
                     except Exception:
                         pass
                     handle.publish({"type": "message_start"})  # the main run's words start fresh

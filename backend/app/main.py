@@ -22,10 +22,10 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import automations, bot_mcp, bot_skills, connectors, custom_bots, local_access, references, skill_library, source_repo
-from . import access, api_server, build_team, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
+from . import automations, bot_mcp, bot_skills, connectors, custom_bots, local_access, memory, references, skill_library, source_repo
+from . import access, api_server, build_team, bughunter, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
-from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
+from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
@@ -944,8 +944,8 @@ _REVIEWER = {"id": "agent-reviewer", "name": "Code reviewer", "color": "#e2533c"
              "does": "analyses the features and reports the bugs"}
 _FIXER = {"id": "agent-fixer", "name": "Bug fixer", "color": "#5b6cff", "icon": "code",
           "does": "fixes the bugs on the reviewer's task board"}
-GITHUB_NOTES = 'You look after the owner\'s GitHub repository. Stackee copies it into repo/ and does all git work; the note in your message says what it just did.\n\nOn a task to bring the code in or update it: read repo/ and write your report: what the project is, its languages and frameworks, how it\'s organised (the main folders and what they hold), how to run and test it (from its README and config files), and its state (branch, latest commit). Your task board lists the project\'s main parts, one item each (kind "area", status "done", with the folder in file).\n\nOn a task to save changes to GitHub: describe the changes listed in your message in your report, and write push.json with a clear one-line commit message and a short summary for the owner. The owner\'s approval of your work commits and pushes them. Never save changes your task didn\'t ask for, and never change the code yourself.'
-REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first.\n\n1. Feature analysis: what the project does, feature by feature: what each one is for, how it works, where its code lives, and how complete it is. Each feature is an item on your board, kind "feature" (status "done" when it works, "open" when it\'s unfinished or broken).\n2. Bug report: read the code carefully for bugs and risks: wrong logic, crashes and unhandled errors, security problems (secrets in the code, injection, missing permission checks), data loss, broken edge cases. Each one is an item, kind "bug" or "risk", with a priority (high: breaks something or is unsafe; medium; low), the file and line, what\'s wrong, how to see it happen, and the fix you suggest.\n\nReport only what you can point to in the code, and say how sure you are when you can\'t be certain. Never change the code. Your report starts with a short summary: the project in two lines, how many features, and the bugs by priority.'
+GITHUB_NOTES = 'You look after the owner\'s GitHub repository. Stackee copies it into repo/ and does all git work; the note in your message says what it just did.\n\nOn a task to bring the code in or update it: read repo/ and write your report: what the project is, its languages and frameworks, how it\'s organised (the main folders and what they hold), how to run and test it (from its README and config files), and its state (branch, latest commit). Your task board lists the project\'s main parts, one item each (kind "area", status "done", with the folder in file).\n\nOn a task to save changes to GitHub: describe the changes listed in your message in your report, and write push.json with a clear one-line commit message and a short summary for the owner. The owner\'s approval of your work saves them the way the owner set for the repository: a pull request from a new branch by default, a push straight to the branch, or not at all (clone only: then don\'t write push.json). Never save changes your task didn\'t ask for, and never change the code yourself.'
+REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first when it has written one (its report.md under docs/bots/).\n\n1. Feature analysis: what the project does, feature by feature: what each one is for, how it works, where its code lives, and how complete it is. Each feature is an item on your board, kind "feature" (status "done" when it works, "open" when it\'s unfinished or broken).\n2. Bug report: read the code carefully for bugs and risks: wrong logic, crashes and unhandled errors, security problems (secrets in the code, injection, missing permission checks), data loss, broken edge cases. Each one is an item, kind "bug" or "risk", with a priority (high: breaks something or is unsafe; medium; low), the file and line, what\'s wrong, how to see it happen, and the fix you suggest.\n\nReport only what you can point to in the code, and say how sure you are when you can\'t be certain. Never change the code. Your report starts with a short summary: the project in two lines, how many features, and the bugs by priority.'
 FIX_NOTES = 'Fix the open bugs and risks on the Code reviewer\'s task board (its output.json), most important first. For each one: read the code around it, make the smallest correct fix in repo/, and add an item to your board with the same title, source set to the reviewer\'s item id, status "done" and a note on what you changed, or "wont_do" with the reason when the fix needs the owner\'s decision or is too risky. Change nothing else. Never save to GitHub yourself: when the owner wants the fixes saved, the GitHub bot does it, with their OK.'
 
 
@@ -960,17 +960,34 @@ def _skill(name: str) -> dict:
             "body": body, "enabled": True}
 
 
-def _custom_template(template_id: str, name: str, description: str, chain: list[tuple]) -> Template:
+def _custom_template(template_id: str, name: str, description: str, chain: list[tuple],
+                     on_lead: tuple[str, ...] = ()) -> Template:
     """A pipeline of custom bots, one after another: (look, instructions, switches, approval) each, and
-    optionally the names of the skills it comes with (pipeline/agents/engineering)."""
+    optionally the names of the skills it comes with (pipeline/agents/engineering).
+
+    A GitHub bot at the start hangs off the lead on its own, beside the chain rather than in front of
+    it: the lead calls it whenever it's needed (copy the code in, bring it up to date, save the fixes as
+    a pull request), and the chain never waits for it. Stackee copies the code in before any bot with
+    the GitHub switch runs, so nothing depends on the GitHub bot going first. The bots in `on_lead` hang
+    off the lead the same way: helpers the lead calls when a request needs them, outside the chain."""
     keys = [look["id"] for look, *_ in chain]
-    skills = {link[0]["id"]: [_skill(n) for n in link[4]] for link in chain if len(link) > 4}
-    bots = [{"key": key, "name": look["name"], "does": look["does"], "wave": i + 1, "connected": True,
-             "needs": keys[max(0, i - 1):i], "approval": approval, "notes": notes, "skills_off": [],
+    alone = ({keys[0]} if len(keys) > 1 and keys[0] == _GITHUB["id"] else set()) | set(on_lead)
+    line = [k for k in keys if k not in alone]  # the chain, in order
+
+    def before(key: str) -> list[str]:
+        if key in alone:
+            return []
+        i = line.index(key)
+        return [line[i - 1]] if i else []
+
+    skills = {link[0]["id"]: [_skill(n) for n in link[4]] for link in chain if len(link) > 4 and link[4]}
+    bots = [{"key": key, "name": look["name"], "does": look["does"],
+             "wave": 1 if key in alone else line.index(key) + 1, "connected": True,
+             "needs": before(key), "approval": approval, "notes": notes, "skills_off": [],
              "skills": [{"name": k["name"], "body": k["body"]} for k in skills.get(key, [])]}
-            for i, (key, (look, notes, _tools, approval, *_)) in enumerate(zip(keys, chain))]
+            for key, (look, notes, _tools, approval, *_) in zip(keys, chain)]
     view = {
-        "custom": [{**look, "after": keys[i - 1] if i else ""} for i, (look, *_) in enumerate(chain)],
+        "custom": [{**look, "after": (before(look["id"]) or [""])[0]} for look, *_ in chain],
         "notes": {look["id"]: notes for look, notes, *_ in chain},
         "tools": {look["id"]: tools for look, _n, tools, *_ in chain},
         "approval": {look["id"]: approval for look, _n, _t, approval, *_ in chain},
@@ -980,7 +997,7 @@ def _custom_template(template_id: str, name: str, description: str, chain: list[
         "turns": {look["id"]: 30 if look["id"] == "agent-github" else 150 for look, *_ in chain},
         "canvas": {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": (i - (len(keys) - 1) / 2) * 290, "y": 260}
                                                           for i, key in enumerate(keys)}},
-                   "edges": [{"from": "lead" if i == 0 else keys[i - 1], "to": key} for i, key in enumerate(keys)]},
+                   "edges": [{"from": (before(key) or ["lead"])[0], "to": key} for key in keys]},
     }
     return Template(id=template_id, name=name, description=description, created_at=utcnow(), source_name=None,
                     start="{}", team_config=json.dumps({"mode": "both", "bots": bots, "view": view}))
@@ -1018,7 +1035,7 @@ _CHECKS_NOTE = ('Your "Run checks" switch only runs the commands the owner lists
                 'say in your report which ones the owner should add (from the "How to run and check it" part of '
                 'docs/system-map.md) and do the rest of your work by reading.')
 MAPPER_NOTES = ('Build the shared system map of the code in repo/, following your system-map skill, in '
-                'docs/system-map.md. Read the GitHub bot\'s overview first. The other bots read your map before '
+                'docs/system-map.md. Read the GitHub bot\'s overview first when it has written one (its report.md under docs/bots/). The other bots read your map before '
                 'they change anything, so be exact and mark what you are unsure of. In your report, list the '
                 'commands the owner should put under "Run checks" for the other bots (test, type check, lint, '
                 'build), each with the folder it runs from. Never change the code.')
@@ -1041,6 +1058,15 @@ VERIFIER_NOTES = ('Check the changes the bots before you made, following your ve
                   'Not verified and the evidence. ' + _CHECKS_NOTE)
 
 
+_DOCKER = {"id": "agent-docker", "name": "Docker builder", "color": "#2563eb", "icon": "package",
+           "does": "reads the project and prepares its Dockerfiles, compose file and .gitignore"}
+DOCKER_NOTES = ('Prepare the project in repo/ to run in Docker, following your containerize skill: read it as it is '
+                '(the system map first when there is one), then write or improve a Dockerfile for each service, '
+                'docker-compose.yml with the services it depends on, .dockerignore, .env.example (names only) and the '
+                '.gitignore. Base every choice on the project\'s own files and name them in your report. Never change '
+                'the application code, never open or copy a .env file\'s values, and never save to GitHub yourself: '
+                'the GitHub bot does it with the owner\'s OK. ' + _CHECKS_NOTE)
+
 _CHECKS = {"github": True, "checks": True}
 # Each engineering bot as a link in a chain (look, instructions, switches, approval, skills).
 _LINKS = {
@@ -1053,11 +1079,15 @@ _LINKS = {
     "verifier": (_VERIFIER, VERIFIER_NOTES, {**_CHECKS, "code": False, "browser": True}, "ask",
                  ["verify-with-evidence"]),
     "reviewer": (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask"),
+    "docker": (_DOCKER, DOCKER_NOTES, {**_CHECKS, "code": True}, "ask", ["containerize", "system-map"]),
 }
 
 
 def _harness(template_id: str, name: str, description: str, *links: str):
-    return lambda: _custom_template(template_id, name, description, [_LINKS[link] for link in links])
+    """A team from _LINKS, in order. A link written "+name" hangs off the lead on its own (a helper the
+    lead calls when a request needs it), outside the chain."""
+    return lambda: _custom_template(template_id, name, description, [_LINKS[link.lstrip("+")] for link in links],
+                                    on_lead=tuple(_LINKS[link[1:]][0]["id"] for link in links if link.startswith("+")))
 
 
 # Ready-made teams for developer work (shown first on /v2's New project and "Add a team").
@@ -1066,8 +1096,9 @@ HARNESSES = {
         "engineering-team", "Engineering team",
         "For a codebase you're building or fixing. The System mapper maps the code and the contracts between "
         "its layers; the Bug reproducer makes the bug fail on demand; the Change engineer fixes the root cause "
-        "or makes the change across database, API and screens; the Change verifier proves it works.",
-        "github", "mapper", "reproducer", "engineer", "verifier"),
+        "or makes the change across database, API and screens; the Change verifier proves it works. The Docker "
+        "builder stands by to prepare the Dockerfiles and compose file when you ask.",
+        "github", "mapper", "reproducer", "engineer", "verifier", "+docker"),
     "bug-fixing": _harness(
         "bug-fixing", "Daily bug fixing",
         "Hand it a bug, or let it work through the open ones: reproduce it with a failing test, fix the root "
@@ -1076,8 +1107,9 @@ HARNESSES = {
     "fullstack-feature": _harness(
         "fullstack-feature", "Full-stack feature",
         "Describe a feature that touches the database, the API and the screens: the map shows what it affects, "
-        "the Change engineer builds it in safe steps with a rollback plan, and the verifier checks every layer.",
-        "github", "mapper", "engineer", "verifier"),
+        "the Change engineer builds it in safe steps with a rollback plan, and the verifier checks every layer. "
+        "The Docker builder updates the Dockerfiles and compose file when a feature adds a service.",
+        "github", "mapper", "engineer", "verifier", "+docker"),
     "review-test": _harness(
         "review-test", "Review and test",
         "A code review with proof: the Code reviewer reports features and bugs, then the Change verifier runs "
@@ -1088,11 +1120,91 @@ HARNESSES = {
         "Connect a repository and get a system map: how to run and test it, its data, APIs, screens, the "
         "contracts between them and the risky areas. A good first step before any other team.",
         "github", "mapper"),
+    "docker-setup": _harness(
+        "docker-setup", "Docker setup",
+        "Get a project ready to run in Docker: the System mapper reads it, the Docker builder writes a Dockerfile "
+        "for each service, the compose file with the database and other services it needs, .dockerignore, "
+        ".env.example and a tidy .gitignore, and the Change verifier checks they build.",
+        "github", "mapper", "docker", "verifier"),
 }
 engineering_template = HARNESSES["engineering-team"]
 
+
+# ---------- the bug-hunter team: authorized web-application security testing ----------
+# Each bot carries bug-hunter skill packs (bughunter.PACKS) as files in the workspace, not injected,
+# and reads the ones its task needs. The whole team works under one frame (bughunter.FRAME): testing
+# is authorized and scope-bounded, and the deliverable is a reproducible finding for the owner to fix.
+
+_BH_SCOPE = {"id": "bh-scope", "name": "Scope analyst", "color": "#0f766e", "icon": "shield",
+             "does": "confirms authorization and scope, and sets the engagement up"}
+_BH_RECON = {"id": "bh-recon", "name": "Recon scout", "color": "#0c8a8a", "icon": "search",
+             "does": "maps the in-scope attack surface: assets, endpoints, tech and exposures"}
+_BH_HUNTER = {"id": "bh-hunter", "name": "Web hunter", "color": "#e2533c", "icon": "bug",
+              "does": "tests the surface for vulnerabilities, class by class, and proves impact"}
+_BH_VALIDATE = {"id": "bh-validate", "name": "Finding validator", "color": "#7c5cf0", "icon": "verified",
+                "does": "puts each finding through the gate and captures clean evidence"}
+_BH_REPORT = {"id": "bh-report", "name": "Report writer", "color": "#5b6cff", "icon": "pencil",
+              "does": "writes the submission-ready report for each confirmed finding"}
+
+_BH_FRAME = (
+    "\n\nThis is authorized, scope-bounded security testing for the owner. Work only inside the scope the owner "
+    "confirmed; if something is out of scope or unclear, stop and ask rather than widen it. Your deliverable is a "
+    "reproducible finding written so the owner can fix it, demonstrating impact and no more, never a weaponized "
+    "exploit or an attack on anyone else.")
+
+SCOPE_NOTES = ('Set the engagement up. First, confirm with the owner that this testing is authorized and get the exact '
+               'scope in writing: which domains, apps and assets are in, which are out, the engagement type (bug '
+               'bounty, pentest or red team) and any rules. Read your bb-methodology and bug-bounty skills for how to '
+               'frame it. Write docs/bughunt/scope.md (in scope, out of scope, type, rules, goals) and put the main '
+               'in-scope targets on your task board, one each. Never start recon or testing yourself: the Recon scout '
+               'takes it from here once the owner approves the scope.' + _BH_FRAME)
+RECON_NOTES = ('Map the in-scope attack surface, following your recon skills (osint-methodology, offensive-osint, '
+               'web2-recon, recon-scope-triage). Read docs/bughunt/scope.md first and stay inside it. Enumerate assets, '
+               'subdomains, endpoints, technologies, parameters and exposures; note what looks worth testing and why. '
+               'Use the browser and web search to observe; do not attack. Write docs/bughunt/recon.md and put each '
+               'notable surface or lead on your task board (kind "surface"). Hand the hunter a clear list of leads.'
+               + _BH_FRAME)
+HUNT_NOTES = ('Test the in-scope surface for vulnerabilities, following your hunt-* skills. Read docs/bughunt/scope.md '
+              'and the Recon scout\'s recon.md and board first. For each lead, open the matching hunt skill (e.g. an '
+              '`?url=` parameter -> hunt-ssrf; an object id in a path -> hunt-idor) and work its detection patterns. '
+              'When you see a real issue, reproduce it with the browser to prove impact, then add it to your board '
+              '(kind "finding", a priority, the URL/request, what is wrong, the steps to see it). Stay in scope and '
+              'stop at proof of impact. Business facts you cannot know (test accounts, allowed impact) come from the '
+              'owner: ask.' + _BH_FRAME)
+VALIDATE_NOTES = ('Put each of the Web hunter\'s findings through your triage-validation gate (the 7 questions) and '
+                  'your exploit-completion skill. Read docs/bughunt/scope.md and the hunter\'s board first. For each '
+                  'finding, decide PASS, KILL, CHAIN-REQUIRED or DOWNGRADE and say why; for a PASS, capture clean '
+                  'evidence with your evidence-hygiene skill (redact cookies and other people\'s data). Add your '
+                  'verdict to your board against each finding. Never change the target. Only PASS findings go to the '
+                  'report.' + _BH_FRAME)
+REPORT_NOTES = ('Write a submission-ready report for each validated (PASS) finding, following your report-writing and '
+                'bugcrowd-reporting skills. Read the validator\'s board and the finding evidence first. For each one '
+                'write docs/bughunt/report-<n>.md: title, severity (CVSS), affected asset, summary, reproduction '
+                'steps, impact and remediation, with the redacted evidence. List the reports on your board. Do not '
+                'submit anything yourself: the owner reviews and submits.' + _BH_FRAME)
+
+_BH_WEB = {"files": True, "links": True, "web": True, "browser": True}
+_BH_DESK = {"files": True, "links": True, "web": True}
+
+
+def bughunter_web_template() -> Template:
+    return _custom_template(
+        "bughunter-web", "Web bug hunter",
+        "Authorized web-application bug hunting, end to end: the Scope analyst confirms authorization and scope, the "
+        "Recon scout maps the surface, the Web hunter tests it class by class (58 vuln-class skills from disclosed "
+        "reports), the validator runs each finding through the 7-question gate with clean evidence, and the report "
+        "writer drafts the submission. You review and approve each step.",
+        [(_BH_SCOPE, SCOPE_NOTES, _BH_DESK, "ask"),
+         (_BH_RECON, RECON_NOTES, _BH_WEB, "ask"),
+         (_BH_HUNTER, HUNT_NOTES, _BH_WEB, "ask"),
+         (_BH_VALIDATE, VALIDATE_NOTES, _BH_WEB, "ask"),
+         (_BH_REPORT, REPORT_NOTES, _BH_DESK, "ask")])
+
+
+BUGHUNTERS = {"bughunter-web": bughunter_web_template}
+
 BUILT_IN_TEMPLATES = {BUILT_IN_TEMPLATE: built_in_template, "github-review": github_review_template,
-                      "github-fix": github_fix_template, **HARNESSES}
+                      "github-fix": github_fix_template, **HARNESSES, **BUGHUNTERS}
 
 
 def template_out(t: Template) -> dict:
@@ -1110,7 +1222,7 @@ def template_out(t: Template) -> dict:
     bots.sort(key=lambda b: (not b.get("connected"), b.get("wave") or 99))
     return {
         "id": t.id, "name": t.name, "description": t.description, "created_at": t.created_at,
-        "builtin": t.id in BUILT_IN_TEMPLATES, "harness": t.id in HARNESSES,
+        "builtin": t.id in BUILT_IN_TEMPLATES, "harness": t.id in HARNESSES or t.id in BUGHUNTERS,
         "source_name": t.source_name, "kind": start.get("kind", "website"),
         "bots": [{"key": b["key"], "name": b.get("name") or b["key"], "does": b.get("does") or "",
                   "connected": bool(b.get("connected")), "approval": b.get("approval", "ask")} for b in bots],
@@ -1206,6 +1318,9 @@ def waiting_on_owner(session: Session, project: Project) -> str | None:
               for s in session.exec(select(StageState).where(StageState.project_id == project.id)).all()}
     for bot in sorted((b for b in lead.config(project)["bots"] if b.get("connected")), key=lambda b: b.get("wave") or 99):
         if states.get(bot["key"]) == "active" and lead._ready(project.id, bot["key"]):
+            return bot["key"]
+        # Options drawn for the owner to pick from (the UI designer's styles).
+        if states.get(bot["key"]) == "active" and lead._owner_pick(project.id, bot["key"]):
             return bot["key"]
         # Ship Bot, open or done: the website is ready to go online, or has changes for the live site.
         if bot["key"] == DEPLOY_STAGE and states.get(DEPLOY_STAGE) in ("active", "approved") \
@@ -1313,6 +1428,48 @@ def get_openai_accounts(session: Session = Depends(get_session)):
 def get_openai_models():
     """The OpenAI models a bot on an OpenAI account can run on, as Codex lists them."""
     return {"models": openai_accounts.models()}
+
+
+class MemoryBody(BaseModel):
+    kind: Literal["decision", "fact", "preference"] | None = None
+    text: str | None = PydanticField(default=None, max_length=2000)
+
+
+@app.get("/api/projects/{project_id}/memory")
+def get_memory(project_id: str, session: Session = Depends(get_session)):
+    """The project's shared memory: the notes the lead keeps for the whole team (memory.py)."""
+    get_project(session, project_id)
+    return {"notes": [memory.as_dict(n) for n in memory.notes(project_id)], "file": memory.FILE,
+            "limit": memory.MAX_NOTES}
+
+
+@app.post("/api/projects/{project_id}/memory")
+def add_memory(project_id: str, body: MemoryBody, session: Session = Depends(get_session)):
+    get_project(session, project_id)
+    try:
+        return memory.as_dict(memory.owner_add(project_id, body.kind or "fact", body.text or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.patch("/api/projects/{project_id}/memory/{note_id}")
+def edit_memory(project_id: str, note_id: int, body: MemoryBody, session: Session = Depends(get_session)):
+    get_project(session, project_id)
+    try:
+        note = memory.owner_edit(project_id, note_id, body.kind, body.text)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if not note:
+        raise HTTPException(404, "That note is gone")
+    return memory.as_dict(note)
+
+
+@app.delete("/api/projects/{project_id}/memory/{note_id}")
+def remove_memory(project_id: str, note_id: int, session: Session = Depends(get_session)):
+    get_project(session, project_id)
+    if not memory.owner_remove(project_id, note_id):
+        raise HTTPException(404, "That note is gone")
+    return {"ok": True}
 
 
 class AccessBody(BaseModel):
@@ -1638,7 +1795,7 @@ def rename_project(project_id: str, body: RenameProject, session: Session = Depe
 
 
 # Rows that belong to a project, removed with it (children before the project itself).
-PROJECT_TABLES = (LeadTask, Message, Run, StageState, SourceDatabase, SourceRepo, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
+PROJECT_TABLES = (LeadTask, MemoryNote, Message, Run, StageState, SourceDatabase, SourceRepo, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
 
 
 @app.delete("/api/projects/{project_id}")
@@ -2026,6 +2183,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         stage = landing_stage(stage)
     # The bot's skills as the owner set them: built-in ones turned off, their own added.
     stage = bot_skills.apply(stage, session.get(Project, project_id))
+    stage = bughunter.apply(stage, session.get(Project, project_id))  # a hunter bot's skill-pack index
     stage = lead.with_models(session.get(Project, project_id), stage_key, stage)
     # The bot's permissions from its settings: read only, and a folder outside the project it may read.
     stage, access_note = local_access.apply(stage, project_id, stage_key)
@@ -2095,6 +2253,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
                         attachments=files_json))
     session.commit()
     workspace.refresh_platform_files(project_id)
+    bughunter.sync(project_id)  # a bug-hunter team's skill packs, as files the bots read on demand
     project_keys.write_manifest(project_id)  # names only: the AI never sees a value
     pre = []
     if stage_key in (DESIGN_STAGE, BUILD_STAGE):
@@ -4496,11 +4655,19 @@ def deploy_quick(project_id: str, session: Session = Depends(get_session)):
     blocker = deploy_blocker(session, project_id, artifact)
     if not blocker and artifact["first_account"] and not deployment["first_account_email"]:
         blocker = "Check the email for your website's first login"
+    # An account still to connect: the chat's card connects it right there, without opening Ship Bot.
+    need = None
+    if blocker and artifact["status"] == "ready":
+        if not session.get(GitHubConnection, project_id) or not session.get(VercelConnection, project_id):
+            need = "accounts"
+        elif artifact["has_database"] and not session.get(DatabaseConnection, project_id):
+            need = "accounts"
     return {
         "ready": artifact["status"] == "ready",
         "status": deployment["status"],
         "url": deployment["url"],
         "blocker": blocker,
+        "need": need,
         # Online already, with changes made since that aren't online yet.
         "changes": deployment["status"] == "live" and deployment["changes_waiting"],
     }

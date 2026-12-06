@@ -40,7 +40,7 @@ from pathlib import Path
 
 from sqlmodel import Session, select
 
-from . import claude_accounts, errors, openai_accounts, references, workspace
+from . import claude_accounts, errors, memory, openai_accounts, references, workspace
 from .config import settings
 from .db import LeadTask, Message, Project, Run, StageState, engine, utcnow
 
@@ -235,18 +235,22 @@ def gist(text: str, limit: int = 220) -> str:
 
 
 def say(project_id: str, text: str, kind: str = "note", bot: str | None = None, role: str = "assistant",
-        attachments: str | None = None, brief: str | None = None, options: list[str] | None = None) -> None:
+        attachments: str | None = None, brief: str | None = None, options: list[str] | None = None,
+        cards: list[dict] | None = None) -> None:
     """A line in the lead's chat. kind: note (to the owner), ask (the lead needs the owner),
     to_bot (the lead to a bot), from_bot (a bot to the lead), approve (an approval needed),
     plan (the tasks the lead made of the owner's request), permit (the owner's OK needed before
     something that matters: shown with Allow / Don't allow). brief: what the chat shows of a long
     message (a task given to a bot, a bot's report); the full text stays in the message.
-    options: short replies the owner can tap (for ask and permit; a permit's first option is yes)."""
+    options: short replies the owner can tap (for ask and permit; a permit's first option is yes).
+    cards: what the chat shows under the words, to act on right there (see CARD_TYPES)."""
     step = {"t": "lead", "kind": kind, "bot": bot}
     if brief:
         step["brief"] = brief
     if options:
         step["options"] = options[:3]
+    if cards:
+        step["cards"] = cards[:3]
     with Session(engine) as session:
         session.add(Message(project_id=project_id, stage_key=LEAD, role=role, content=text, attachments=attachments,
                             steps=json.dumps([step])))
@@ -374,7 +378,7 @@ def _add_tasks(project_id: str, request: str, items: list[dict], team: list[dict
         lines = "\n".join(f"{i}. {t['title']} ({names.get(t['bot'], t['bot'])})" for i, t in enumerate(items, 1))
         lead_in = f"{note}\n\n" if note else ""
         say(project_id, f"{lead_in}Here's the plan, {len(items)} task{'s' if len(items) != 1 else ''}:\n{lines}",
-            kind="plan")
+            kind="plan", cards=[{"type": "plan", "tasks": ids}])
     return ids
 
 
@@ -523,6 +527,9 @@ What the plan already says (may be empty):
 The recent conversation in your chat:
 {recent}
 
+The project memory (the team's shared notes; the number in brackets is a note's id):
+{memory}
+
 What just happened:
 {event}
 
@@ -531,6 +538,7 @@ Decide your one next action. Answer with JSON only, one object:
 {{"action": "ask_owner", "message": "<one short question for the owner, saying which bot needs it and why>", "bot": "<key, when a bot needs it>", "permission": <true when it asks the owner's OK for something that matters (below), else false>}}
 {{"action": "tell_owner", "message": "<a short update or answer for the owner>"}}
 {{"action": "approve", "bot": "<key>", "message": "<one line on what was finished>"}}
+Any of them may also carry {remember}, and tell_owner or ask_owner may carry {cards}.
 
 Rules:
 - You run the team. Decide the small things yourself: a bot asking which option, which default, what
@@ -554,7 +562,12 @@ Rules:
   (send_to_bot). tell_owner is only for news that needs nothing from the owner.
 - "approve" only for a bot whose work is ready AND whose approval is "auto". Ready work whose
   approval is "ask": tell_owner that it's ready for their review.
-- Don't repeat what the owner already knows. One question at a time."""
+- Don't repeat what the owner already knows. One question at a time.
+- Your words to the owner (tell_owner, ask_owner) may use Markdown when it helps. {layout}
+
+{cards_rules}
+
+{remember_rules}"""
 
 MODE_TEXT = {
     "sequence": "follow the wiring. You break the owner's messages into tasks for the bots; finished work "
@@ -574,8 +587,13 @@ def _recent(project_id: str, limit: int = 14) -> str:
     for m in reversed(rows):
         kind = (json.loads(m.steps)[0].get("kind") if m.steps else None) or ""
         who = "Owner" if m.role == "user" else {"to_bot": "You to a bot", "from_bot": "A bot to you"}.get(kind, "You")
-        lines.append(f"{who}: {m.content[:600]}")
+        lines.append(f"{who}: {_ends(m.content)}")
     return "\n".join(lines) or "(nothing yet)"
+
+
+def _ends(text: str, head: int = 360, tail: int = 360) -> str:
+    """A long message, shortened from the middle: a question or offer usually comes at its end."""
+    return text if len(text) <= head + tail + 20 else f"{text[:head].rstrip()} [...] {text[-tail:].lstrip()}"
 
 
 def _owner_words(project_id: str) -> str:
@@ -853,12 +871,130 @@ def _team_text(project_id: str, team: list[dict]) -> str:
         for b in team) or "(no bots wired yet)"
 
 
+# ---------- cards: what the owner can act on right in the chat ----------
+
+# What the lead may put under its words (the chat draws each as a card with its own buttons).
+CARDS_FIELD = ('"cards": [<0 to 2 cards under your words, only when the owner would act on one now. One of: '
+               '{"type": "connect", "what": "github | vercel | database | repo | <a service\'s name>", "bot": "<key>"} '
+               '| {"type": "work", "bot": "<key>"} | {"type": "site"} | {"type": "board"} '
+               '| {"type": "automation", "bot": "<key>", "name": "<short name>", "instruction": "<what the bot does each '
+               'time>", "repeat": "daily | weekdays | weekly | monthly | hours | once", "at_time": "HH:MM", '
+               '"days": [<0=Monday .. 6=Sunday, for weekly>], "every_hours": <1, 2, 3, 4, 6, 8 or 12, for hours>, '
+               '"on_date": "<YYYY-MM-DD, for once>"}>]')
+CARDS_RULES = """Cards (under your words in the chat, so the owner acts right there instead of opening panels):
+- "connect": something must be connected before work can go on, or the owner asks how to connect it. "what":
+  github, vercel or database (the website's accounts Ship Bot goes online with), repo (a made bot's GitHub
+  repository), or the name of a service (from your CLAUDE.md or the owner's words, e.g. GitHub as a service
+  a bot uses, Notion, Slack). The card has the form to connect it right in the chat: point to the card, not
+  to settings pages, and never ask the owner to paste a key, token or password in the chat.
+- "work": the owner should look at a bot's work (a plan, a design, a report) before deciding.
+- "site": the owner asks about their website or its address, or should look at it.
+- "board": the owner asks how the work is going or what's left: the live task board.
+- "automation": you suggest (or they ask for) work a bot should do on a schedule. Never invent the time when
+  it matters to them: ask instead. The card's own button puts it on the schedule (you can't), so don't
+  offer "options" for it, and don't say you'll set it up: say they can put it on the schedule with the card.
+- A card's form or button does the job itself: don't also offer "options" that do the same.
+No card when your words already say all they need, and never the same card twice in a row."""
+
+
+def _cards(project_id: str, team: list[dict], raw) -> list[dict]:
+    """The lead's cards, checked against the team and what exists; anything unclear is dropped."""
+    from . import automations
+    from .db import Connector
+
+    keys = {b["key"] for b in team}
+    out: list[dict] = []
+    for card in raw if isinstance(raw, list) else []:
+        try:
+            made = _card(card, keys, automations, Connector)
+        except Exception:  # the model's JSON, badly shaped: that card is left out
+            made = None
+        if made:
+            out.append(made)
+    seen, unique = set(), []
+    for card in out:  # one of each
+        mark = json.dumps(card, sort_keys=True)
+        if mark not in seen:
+            seen.add(mark)
+            unique.append(card)
+    return unique[:2]
+
+
+def _card(card, keys: set[str], automations, Connector) -> dict | None:
+    """One card from the lead, checked: None when it's unclear or names something that isn't there."""
+    if not isinstance(card, dict):
+        return None
+    kind = card.get("type")
+    bot = card.get("bot") if isinstance(card.get("bot"), str) else None
+    if kind in ("site", "board"):
+        return {"type": kind}
+    elif kind == "work" and bot in keys:
+        return {"type": "work", "bot": bot}
+    elif kind == "connect":
+        what = str(card.get("what") or "").strip().lower()
+        with Session(engine) as session:
+            found = next((c for c in session.exec(select(Connector)).all()
+                          if c.name.strip().lower() == what or c.id == what), None) if what else None
+        # The website's accounts belong to Ship Bot: without it on the team, GitHub (say) is the service.
+        if what in ("github", "vercel", "database") and "05-deploy" in keys and (bot in (None, "05-deploy") or not found):
+            return {"type": "connect", "what": "accounts", "focus": what}
+        elif what == "repo":
+            return {"type": "connect", "what": "repo", "bot": bot if bot in keys else None}
+        elif found:
+            return {"type": "connect", "what": "service", "service": found.id,
+                    "bot": bot if bot in keys else None}
+    elif kind == "automation" and bot in keys:
+        name, instruction = str(card.get("name") or "").strip(), str(card.get("instruction") or "").strip()
+        at = str(card.get("at_time") or "09:00").strip()
+        at = f"0{at}" if re.match(r"^\d:\d\d$", at) else at
+        repeat = card.get("repeat")
+        if not (name and instruction and repeat in automations.REPEATS and re.match(r"^\d\d:\d\d$", at)):
+            return None
+        raw_days = card.get("days")
+        days = [d for d in raw_days if isinstance(d, int) and 0 <= d <= 6] if isinstance(raw_days, list) else []
+        hours = card.get("every_hours")
+        on_date = str(card.get("on_date") or "").strip()
+        if repeat == "once" and not re.match(r"^\d{4}-\d\d-\d\d$", on_date):
+            return None  # "once" needs its day: the lead asks instead
+        return {"type": "automation", "bot": bot, "name": name[:80], "instruction": instruction[:1500],
+                "repeat": repeat, "at_time": at, "days": days or [0],
+                "every_hours": hours if hours in automations.EVERY_HOURS else 1,
+                **({"on_date": on_date} if repeat == "once" else {})}
+    return None
+
+
+# How the lead lays out longer words to the owner (the chat renders Markdown).
+LAYOUT = ("A short answer stays a sentence or two of plain text. Several points, options, features or "
+          "pages: a bulleted list. Steps in order: a numbered list. Comparing options, or where each bot "
+          "stands: a small table (e.g. | Bot | Doing now | Next |), at most 4 columns. Short **bold** labels "
+          "to split a longer answer into parts. No big headings, no code blocks unless they asked for code, "
+          "no emojis.")
+
+BOARD_WORDS = {"todo": "To do", "doing": "In progress", "waiting": "Waiting on the owner", "done": "Done",
+               "failed": "Stopped"}
+
+
+def _board_text(project_id: str, team: list[dict], limit: int = 24) -> str:
+    """The latest tasks on the board, for the lead to answer "how's it going?" from."""
+    names = _names(team)
+    with Session(engine) as session:
+        rows = session.exec(select(LeadTask).where(LeadTask.project_id == project_id, LeadTask.status != "cancelled")
+                            .order_by(LeadTask.id.desc()).limit(limit)).all()
+    return "\n".join(
+        f"- {BOARD_WORDS.get(r.status, r.status)}: \"{_short(r.title)}\" ({names.get(r.bot, r.bot)})"
+        + (f". {_short(r.note)}" if r.note else "")
+        for r in reversed(rows)) or "(nothing on the board yet)"
+
+
 PLAN_PROMPT = """You are the Stackee lead for the website project "{project}". The owner (a small-business
-owner, not technical) just wrote to you. You run the team: before handing out work, think it through.
-What does the owner really want? What is the team doing right now, and what does the plan already say?
-What would this change cost (work thrown away, a bot stopped half-way)? Then either ask the owner what you
-need to know, or break the request into small tasks for your team of AI bots, so the owner can follow
-them on a board (To do, In progress, Done).
+owner, not technical) just wrote to you. You run the team, and you're also the owner's go-to person: they
+can ask you anything, ask what you think, or suggest ideas, and you talk it through with them like a
+capable, honest colleague. First decide what the message is. A question, a request for your opinion or
+advice, a suggestion to discuss, or small talk: answer it yourself ("reply"). A request for work: think it
+through before handing it out. What does the owner really want? What is the team doing right now, and
+what does the plan already say? What would this change cost (work thrown away, a bot stopped half-way)?
+Then either ask the owner what you need to know, or break the request into small tasks for your team of
+AI bots, so the owner can follow them on a board (To do, In progress, Done).
 
 The team, in the order the owner wired it (each bot does only its own part), and where each bot is
 now. What each bot can do, what it's connected to and who can work at the same time is in your
@@ -869,18 +1005,27 @@ as "Starts after"; bots with no line between them work at the same time.
 What the plan already says (may be empty):
 {plan}
 
+The task board, latest last (what each bot was given, and where it stands):
+{board}
+
 The recent conversation in your chat:
 {recent}
+
+The project memory (the team's shared notes; the number in brackets is a note's id):
+{memory}
 
 {waiting}The owner's message:
 {request}
 
 Answer with JSON only:
-{{"note": "<to the owner, 1 or 2 plain sentences: what you understood and how you'll handle it (mention a bot that is busy and what happens to its current work). Empty when there's nothing to add.>",
+{{"reply": "<when the message is a question, asks what you think, makes a suggestion to discuss, or is small talk: your answer to the owner, in full. Empty when it's a request for work.>",
+  "note":"<to the owner, 1 or 2 plain sentences: what you understood and how you'll handle it (mention a bot that is busy and what happens to its current work). Empty when there's nothing to add.>",
   "ask": "<only when you can't plan well without the owner: your question, short (2 or 3 numbered ones at most). Otherwise empty.>",
-  "options": ["<with ask: up to 3 short replies the owner can tap, in their words, e.g. Keep the current design>"],
+  "options": ["<with ask, or with a reply that ends by offering work: up to 3 short replies the owner can tap, in their words, the yes first, e.g. Yes, add it>"],
   "answer": "<only when a bot is waiting on the owner (see above) and this message answers its questions: the answer to pass on, complete and faithful. Empty otherwise.>",
   "answer_needs_web": <true when that bot must open websites itself to act on the answer well>,
+  {remember},
+  {cards},
   "tasks": [{{"bot": "<key>", "title": "<the result, in at most 8 plain words>", "detail": "<the complete brief for that bot: what to do, with the owner's wishes passed on faithfully>", "if_busy": "<queue | ask_to_stop | stop>", "needs_web": <true or false>}}]}}
 
 Rules:
@@ -895,7 +1040,24 @@ Rules:
 - 1 to {max_tasks} tasks, each with one clear result. Split a request that touches several bots; don't
   chop one bot's single job into tiny steps.
 - Titles are for the owner: plain words ("Add a booking page", "Pick warmer colours"), no jargon.
-- A question, a greeting, a thank-you, or anything you can answer yourself: {{"tasks": []}}.
+- Talking with the owner ("reply", and {{"tasks": []}}): questions about the project, the team, the
+  website or their business; general questions (how something works, what a word means, what's usual
+  for a site like theirs); "what do you think?"; ideas they float; greetings and thanks. Answer like a
+  helpful expert: direct, honest, with your reasons, and your view when they ask for it (say plainly when
+  you'd do something else, and why). Plain words, no jargon. Usually 2 to 6 sentences: longer only when
+  the question needs it.
+- Lay the reply out for easy reading: the chat shows Markdown. {layout}
+- "Should I add X?", "would X be better?", "what about X?": they want your advice, not work done yet.
+  Give your view and the reason. When you'd recommend it (or they may well want it), end by offering it
+  in one short line naming the bot that would do it ("Want me to have Build team add it?"), with
+  "options" like ["Yes, add it", "Not now"]. Make tasks only when the owner tells you to do something, or
+  says yes to an offer of yours in the conversation above.
+- How it's going, what's left, who's doing what: answer from the team, the task board and the plan
+  above: what's done, what's in progress, what waits on whom (and on the owner), what's next. Use the
+  bots' names, never their keys. Don't make up progress the board doesn't show.
+- A suggestion for how the team works or what to build next: say what you think of it; if they clearly
+  want it done, plan it as tasks (with a short "note") instead of a reply.
+- Don't pretend: if you don't know, or it's a business fact only the owner knows, say so.
 - Never invent business facts (names, prices, addresses, opening hours, contact details, colours).
 - A bot that starts after other bots gets their finished documents attached (the plan, the database,
   the design...), and nothing else of the request. Its detail is short: what to do with that work and
@@ -922,22 +1084,33 @@ Rules:
   "queue": the new task can follow its current one (extra work: a new page, a fix, another detail).
   "ask_to_stop": the new request changes or overrides what it's doing now (a different design, another
   direction): you'll ask the owner whether to stop that work now or let it finish first.
-  "stop": only when the owner said themself to stop or drop the current work."""
+  "stop": only when the owner said themself to stop or drop the current work.
+
+{cards_rules}
+
+{remember_rules}"""
 
 
 def _plan_tasks(project_id: str, project: Project, team: list[dict], request: str,
-                waiting: tuple[str, str] | None = None) -> dict:
+                waiting: tuple[str, str] | None = None, asked: str | None = None) -> dict:
     """The lead thinks the owner's message over (looking things up if it needs to): a question for
     the owner when it can't plan well without them, else small tasks, each for one wired bot ([] when
     there's nothing to hand out), with what to do about a bot that's busy, and a word for the owner."""
     prompt = PLAN_PROMPT.format(project=project.name, team=_team_text(project_id, team),
                                 plan=_plan(project_id) or "(no plan yet)", recent=_recent(project_id),
-                                request=request, max_tasks=MAX_TASKS,
+                                board=_board_text(project_id, team), layout=LAYOUT,
+                                cards=CARDS_FIELD, cards_rules=CARDS_RULES,
+                                request=request, max_tasks=MAX_TASKS, memory=memory.for_prompt(project_id),
+                                remember=memory.REMEMBER, remember_rules=memory.REMEMBER_RULES,
                                 waiting=(f"Waiting on the owner: {_names(team).get(waiting[0], waiting[0])} "
                                          f"({waiting[0]}) asked them, and holds its work until they answer:\n"
-                                         f"{waiting[1]}\n\n") if waiting else "")
+                                         f"{waiting[1]}\n\n") if waiting
+                                else (f"Your own question or offer to the owner, still open (a short answer such as "
+                                      f"\"Not now\" or \"Yes\" answers this one, not an older one):\n"
+                                      f"{_ends(asked, 200, 600)}\n\n") if asked else "")
     keys = {b["key"] for b in team}
     answer = _json(_brain(project, prompt, research=True, memo=save_roster(project_id, team)))
+    memory.apply(project_id, answer.get("remember"), by="Owner")
     found = answer.get("tasks") or []
     planned = []
     for item in found if isinstance(found, list) else []:
@@ -951,6 +1124,8 @@ def _plan_tasks(project_id: str, project: Project, team: list[dict], request: st
                             "needs_web": item.get("needs_web") is True})
     options = answer.get("options") if isinstance(answer.get("options"), list) else []
     return {"tasks": planned[:MAX_TASKS], "note": str(answer.get("note") or "").strip()[:600],
+            "reply": str(answer.get("reply") or "").strip()[:6000],
+            "cards": _cards(project_id, team, answer.get("cards")),
             "ask": str(answer.get("ask") or "").strip()[:1200],
             "answer": str(answer.get("answer") or "").strip()[:4000] if waiting else "",
             "answer_needs_web": answer.get("answer_needs_web") is True,
@@ -977,15 +1152,21 @@ What the plan already says (may be empty):
 The recent conversation in your chat:
 {recent}
 
+The project memory (the team's shared notes; the number in brackets is a note's id):
+{memory}
+
 {lean}
 
 Answer with JSON only:
 {{"note": "<to the owner: 1 to 3 short, plain sentences on what {name} made and anything worth a look before approving. No markdown, no lists. Don't repeat button names from the report (like \"Approve design\"): the owner approves right here in the chat.>",
   "open": "<every question the report says the bot still needs answered before its work is really finished, short and numbered, one per line. Empty when there are none.>",
   "answer": "<your answers to the open questions you can settle yourself, numbered like them, complete enough for the bot to finish with: options, defaults, wording, layout, structure and small trade-offs (pick the sensible choice), anything the owner's words, the plan or the conversation above already answer, and anything Stackee already gave the bot (a web page Stackee opened for it, with its screenshots, is something it can look at itself). Empty when you can settle none.>",
-  "questions": "<only the open questions only the owner can answer, short and numbered like the open ones, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Empty otherwise.>"}}
+  "questions": "<only the open questions only the owner can answer, short and numbered like the open ones, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Empty otherwise.>",
+  {remember}}}
 
-Each open question goes in "answer" or in "questions", never both: if you ask the owner, don't also answer it."""
+Each open question goes in "answer" or in "questions", never both: if you ask the owner, don't also answer it.
+
+{remember_rules}"""
 
 # The chat shows the plan's features as a card under the lead's note about the Scope analyst's work.
 SCOPE_CARD = ("Right under your note, the chat shows the plan's feature list as a card. Don't list or describe the "
@@ -1012,8 +1193,10 @@ def _review(project: Project, name: str, title: str, reply: str, auto: bool = Fa
     found = _json(_brain(project, REVIEW_PROMPT.format(
         project=project.name, name=name, title=title or "(none)", reply=reply[:6000],
         owner=_owner_words(project.id), plan=_plan(project.id) or "(no plan yet)", recent=_recent(project.id),
-        lean=" ".join(x for x in (AUTO_LEAN.format(name=name) if auto else "", SCOPE_CARD if card else "") if x)),
+        lean=" ".join(x for x in (AUTO_LEAN.format(name=name) if auto else "", SCOPE_CARD if card else "") if x),
+        memory=memory.for_prompt(project.id), remember=memory.REMEMBER, remember_rules=memory.REMEMBER_RULES),
         memo=save_roster(project.id, _team(project.id, project))))
+    memory.apply(project.id, found.get("remember"), by=name)
     note = str(found.get("note") or "").strip()
     if not note:
         raise RuntimeError("The lead wrote no review")
@@ -1029,10 +1212,15 @@ def _think(project_id: str, project: Project, team: list[dict], allowed: list[st
     mode = config(project)["mode"]
     prompt = PROMPT.format(project=project.name, mode_text=MODE_TEXT[mode], team=_team_text(project_id, team),
                            allowed=", ".join(allowed) or "none", owner=_owner_words(project_id),
-                           plan=_plan(project_id) or "(no plan yet)", recent=_recent(project_id), event=event)
+                           plan=_plan(project_id) or "(no plan yet)", recent=_recent(project_id), event=event,
+                           layout=LAYOUT, cards=CARDS_FIELD, cards_rules=CARDS_RULES,
+                           memory=memory.for_prompt(project_id), remember=memory.REMEMBER,
+                           remember_rules=memory.REMEMBER_RULES)
     action = _json(_brain(project, prompt, memo=save_roster(project_id, team)))
+    memory.apply(project_id, action.get("remember"))
     if action.get("action") not in ("send_to_bot", "ask_owner", "tell_owner", "approve"):
         raise RuntimeError("The lead gave an unknown action")
+    action["cards"] = _cards(project_id, team, action.get("cards"))
     return action
 
 
@@ -1140,6 +1328,10 @@ def _sync_state(project_id: str, final: bool = False) -> None:
         if question == "permit":
             question = f"{names.get(last.bot, last.bot)} is ready to {NEEDS_OK.get(last.bot, 'go ahead')}. Shall it go ahead?"
         save_state(project_id, status="waiting_owner", bot=last.bot, question=question, detail=None)
+    elif now["status"] == "waiting_owner" and not now.get("bot") and now.get("question"):
+        # The lead's own question (or offer) to the owner, with its quick replies: it stays up until the
+        # owner answers or writes something else, even while bots work.
+        return
     elif doing:
         who = sorted({names.get(r.bot, r.bot) for r in doing})
         save_state(project_id, status="working", bot=doing[0].bot if len(who) == 1 else None, question=None,
@@ -1275,6 +1467,9 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
         _answer(project_id, waiting, owner_text, f"The owner answers: {owner_text}", files)
         save_state(project_id, status="idle", bot=None, question=None)
         return
+    # The lead's own question or offer is up: the owner's message most likely answers it.
+    asked = (str(now["question"]) if now["status"] == "waiting_owner" and not now.get("bot")
+             and now.get("question") and now.get("question") != "start_queued" else None)
     held = ""
     if waiting and now.get("question") not in ("approve", None):
         with Session(engine) as session:
@@ -1285,7 +1480,7 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
     save_state(project_id, status="thinking", detail="Planning the tasks")
     try:
         thought = await asyncio.to_thread(_plan_tasks, project_id, project, team, owner_text,
-                                          (waiting_bot, held) if held else None)
+                                          (waiting_bot, held) if held else None, asked)
     except RuntimeError as exc:
         target = next((b for b in team if b["status"] != "approved"), None)
         if not target:
@@ -1314,12 +1509,30 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
             save_state(project_id, status="idle", bot=None, question=None)
         planned = [t for t in planned if t["bot"] != waiting_bot]
         if not planned:
+            if thought["reply"]:
+                say(project_id, thought["reply"], kind="note", cards=thought["cards"])
             return
+    reply = thought["reply"]
+    if any(c["type"] in ("automation", "connect") for c in thought["cards"]):
+        thought["options"] = []  # the card's own button or form is the answer
+    if reply and not planned and not thought["ask"]:
+        # A question, "what do you think?", an idea to talk over: the lead answers it itself. When it
+        # ends by offering work, the owner taps yes (or writes back) and the lead plans from there. With
+        # a bot waiting on the owner, the bot's question stays the one up, so the offer is plain text.
+        if thought["options"] and not waiting_bot:
+            say(project_id, reply, kind="ask", options=thought["options"], cards=thought["cards"])
+            save_state(project_id, status="waiting_owner", bot=None, question=reply, detail=None)
+        else:
+            say(project_id, reply, kind="note", cards=thought["cards"])
+        return
+    if reply:  # a word first, then the work
+        say(project_id, reply, kind="note", cards=thought["cards"])
     if thought["ask"] and not planned:
         # Not sure yet: the owner decides. Their answer comes back here, with this question in the
         # recent conversation, and the lead plans from both.
         lead_in = f"{note}\n\n" if note else ""
-        say(project_id, lead_in + thought["ask"], kind="ask", options=thought["options"])
+        say(project_id, lead_in + thought["ask"], kind="ask", options=thought["options"],
+            cards=None if reply else thought["cards"])
         save_state(project_id, status="waiting_owner", bot=None, question=thought["ask"], detail=None)
         return
     if planned:
@@ -1702,10 +1915,10 @@ async def _decide(project_id: str, project: Project, team: list[dict], event: st
         return None
     if kind == "ask_owner" and message:
         say(project_id, message, kind="permit" if action.get("permission") is True else "ask",
-            bot=bot["key"] if bot else None)
+            bot=bot["key"] if bot else None, cards=action.get("cards"))
         save_state(project_id, status="waiting_owner", bot=bot["key"] if bot else None, question=message)
         return None
-    say(project_id, message or "Noted.", kind="note")
+    say(project_id, message or "Noted.", kind="note", cards=action.get("cards"))
     return None
 
 
@@ -1926,11 +2139,14 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                         for n, c in enumerate(commits, 1))
                     if asked.get("grouped") and len(commits) > 1
                     else f"\u201c{asked.get('message') or (commits[0]['message'] if commits else '')}\u201d.")
+            repo_row = custom_bots.source_repo.row_for(project_id) if pushing else None
+            as_pr = custom_bots.source_repo.save_mode(repo_row) == "pr"
             if me.get("approval") == "auto":
                 # The owner left the decisions to the lead: approving saves any waiting changes to GitHub
                 # (bringing in GitHub's newer commits first when there are any).
                 _set_task(task, "done")
-                if await _approve(project_id, me, f"Saved to GitHub: {what}" if pushing else ""):
+                if await _approve(project_id, me, (f"Sent to GitHub as a pull request: {what}" if as_pr
+                                                  else f"Saved to GitHub: {what}") if pushing else ""):
                     return
                 if pushing:  # the save failed: the owner sees why and can try again from here
                     _set_task(task, "waiting", "Couldn't save to GitHub")
@@ -1941,7 +2157,9 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                 _set_task(task, "waiting", "Ready to save to GitHub")
                 say(project_id, f"{name} has changes ready to save to GitHub: {what}"
                                 + (f"\n\n{asked['summary']}" if asked.get("summary") else "")
-                                + "\n\nApprove its work to commit and push them. Nothing is saved until you do.",
+                                + ("\n\nApprove its work to open a pull request with them, on a new branch. Nothing "
+                                   f"changes on {repo_row.branch if repo_row else 'your branch'} until you merge it on GitHub."
+                                   if as_pr else "\n\nApprove its work to commit and push them. Nothing is saved until you do."),
                     kind="approve", bot=target["key"])
                 save_state(project_id, status="waiting_owner", bot=target["key"], question="approve",
                            detail=None, push=True)

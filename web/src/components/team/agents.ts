@@ -4,6 +4,7 @@ import {
   Envelope,
   Flask,
   Megaphone,
+  Package,
   ShoppingCart,
   Sparkle,
   Binoculars,
@@ -198,6 +199,7 @@ export const AGENT_ICONS: Record<string, Icon> = {
   map: TreeStructure,
   wrench: Wrench,
   verified: SealCheck,
+  package: Package,
 };
 
 export const AGENT_COLORS = ["#7c5cf0", "#e0a21b", "#0c8a8a", "#e2533c", "#5b6cff", "#c2410c", "#0f766e", "#9333ea"];
@@ -292,6 +294,12 @@ const ACCESSIBLE: BuiltInSkill = {
   description: "Everyone can use it: contrast, visible focus, real labels, 44px tap targets, readable forms.",
   source: "Stackee",
 };
+const PRODUCT_UI: BuiltInSkill = {
+  id: "enterprise-product-ui",
+  name: "enterprise-product-ui",
+  description: "Software products look shipped: a full app shell, busy realistic data, one icon set, Linear-level detail.",
+  source: "Stackee",
+};
 export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
   "01-scope": [
     {
@@ -321,7 +329,7 @@ export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
       source: "Stackee",
     },
   ],
-  "03-design": [GPT_TASTE, SCALE, ACCESSIBLE],
+  "03-design": [GPT_TASTE, SCALE, ACCESSIBLE, PRODUCT_UI],
   "04-build": [
     GPT_TASTE,
     SCALE,
@@ -332,6 +340,7 @@ export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
       source: "Emil Kowalski, MIT",
     },
     ACCESSIBLE,
+    PRODUCT_UI,
     {
       id: "secure-by-default",
       name: "secure-by-default",
@@ -384,6 +393,8 @@ export interface Prefs {
   mcp: Record<string, McpServer[]>;
   /** The connectors (ids, set up on the Connectors page) attached to each bot. */
   connectors?: Record<string, string[]>;
+  /** Where each connector (by id) sits on the team map, once the owner moved it. Unset: placed beside the team. */
+  servicePos?: Record<string, { x: number; y: number }>;
   /** The skills installed on each bot. */
   skills: Record<string, Skill[]>;
   /** Built-in skills the owner turned off, per bot (BUILT_IN_SKILLS ids). */

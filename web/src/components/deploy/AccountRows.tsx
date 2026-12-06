@@ -32,6 +32,9 @@ const DB_SERVICES: { key: DbProvider; name: string; mark: React.ReactNode; link?
   },
 ];
 
+/** Sent when GitHub, Vercel or the live database is connected or changed anywhere: the map and the chat read them again. */
+export const ACCOUNTS_CHANGED = "stackee:accounts";
+
 /** The three accounts the website goes online with, one simple row each. */
 export default function AccountRows({
   projectId,
@@ -58,6 +61,13 @@ export default function AccountRows({
   onVercelChange: (vercel: VercelInfo | null) => void;
 }) {
   const [open, setOpen] = useState<"github" | "database" | "vercel" | null>(null);
+  // Every change is also told to the rest of the screen (the map's account nodes, the chat's cards).
+  const tell = () => window.dispatchEvent(new Event(ACCOUNTS_CHANGED));
+  const told = {
+    onGitHubChange: (v: GitHubInfo | null) => (onGitHubChange(v), tell()),
+    onDatabaseChange: (v: DbConnection | null) => (onDatabaseChange(v), tell()),
+    onVercelChange: (v: VercelInfo | null) => (onVercelChange(v), tell()),
+  };
   // Accounts connected to other projects, to connect here in one click.
   const [others, setOthers] = useState<ConnectedAccounts>({ github: [], vercel: [] });
   useEffect(() => {
@@ -85,7 +95,7 @@ export default function AccountRows({
         onToggle={() => toggle("github")}
         onDisconnect={async () => {
           await api.disconnectGitHub(projectId);
-          onGitHubChange(null);
+          told.onGitHubChange(null);
         }}
       >
         <GitHubForm
@@ -93,7 +103,7 @@ export default function AccountRows({
           suggestedName={suggestedName}
           accounts={others.github}
           onDone={(g) => {
-            onGitHubChange(g);
+            told.onGitHubChange(g);
             setOpen(null);
           }}
         />
@@ -121,13 +131,13 @@ export default function AccountRows({
           onToggle={() => toggle("database")}
           onDisconnect={async () => {
             await api.deleteConnection(projectId);
-            onDatabaseChange(null);
+            told.onDatabaseChange(null);
           }}
         >
           <DatabaseForm
             projectId={projectId}
             onDone={(d) => {
-              onDatabaseChange(d);
+              told.onDatabaseChange(d);
               setOpen(null);
             }}
           />
@@ -144,14 +154,14 @@ export default function AccountRows({
         onToggle={() => toggle("vercel")}
         onDisconnect={async () => {
           await api.disconnectVercel(projectId);
-          onVercelChange(null);
+          told.onVercelChange(null);
         }}
       >
         <VercelForm
           projectId={projectId}
           accounts={others.vercel}
           onDone={(v) => {
-            onVercelChange(v);
+            told.onVercelChange(v);
             setOpen(null);
           }}
         />

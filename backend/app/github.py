@@ -241,6 +241,30 @@ def commit_push(dest: Path, branch: str, message: str, token: str) -> str:
     return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
 
 
+def open_pull_request(repo: str, base: str, head: str, title: str, body: str, token: str) -> str | None:
+    """Opens a pull request from `head` into `base`. Returns its address, or None when the token may push
+    but not open pull requests (the branch is on GitHub anyway, and the owner can open it there)."""
+    try:
+        made = _api("POST", f"/repos/{repo}/pulls", token,
+                    {"title": title[:240], "head": head, "base": base, "body": body[:60000]})
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 404, 422):
+            return None
+        raise GitHubError(f"GitHub answered with an error ({exc.code}) opening the pull request.") from None
+    except urllib.error.URLError:
+        raise GitHubError("GitHub couldn't be reached to open the pull request.") from None
+    return made.get("html_url")
+
+
+def back_to(dest: Path, branch: str, token: str) -> str:
+    """Puts the copy back on GitHub's `branch` exactly (after its changes went to a pull request branch).
+    Returns the commit."""
+    _fail(_git(dest, "fetch", "origin", branch, token=token), "bring in the latest changes")
+    _git(dest, "reset", "-q", "--hard", "FETCH_HEAD")
+    _git(dest, "clean", "-fdq")
+    return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
 def commit_each(dest: Path, branch: str, commits: list[dict], token: str) -> list[str]:
     """One commit per {message, files}, in order, then a single push. Returns the new commits, oldest
     first. If anything fails, the copy is put back with every change still waiting, uncommitted."""
