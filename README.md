@@ -4,7 +4,7 @@
 
 <h1 align="center">Stackee</h1>
 
-<p align="center"><b>An AI development team for every small business.</b><br>Prototype.</p>
+<p align="center"><b>An AI development team for every small business.</b><br>Prototype. Open source under the MIT License.</p>
 
 Stackee builds and looks after software for small businesses with a team of AI bots. The owner
 talks in plain language; a lead bot plans the work, hands it to the right bots, reviews what comes
@@ -37,6 +37,9 @@ Two ways to use it:
   files stay off-limits).
 - **GitHub**: Stackee copies the repository, bots change the copy, and saving makes one commit per
   fix and pushes it with the owner's token. Bots never see the token.
+- **Bug-hunter team**: bots for security testing of web applications, using skill packs from
+  [Claude-BugHunter](https://github.com/elementalsouls/Claude-BugHunter). Use them only on systems
+  you own or are authorized to test.
 
 ## The five stages
 
@@ -173,3 +176,11 @@ stored encrypted. They are never put in `.env`.
 This prototype runs on a Claude subscription through `claude -p`, so it's for demos that you
 operate yourself. Before real customers use it, switch to an Anthropic API key: add it as an
 account in Settings (or set `ANTHROPIC_API_KEY` in `.env`).
+
+## Contributing and security
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report
+security problems privately, as [SECURITY.md](SECURITY.md) describes.
+
+## License
+Stackee is released under the [MIT License](LICENSE). Some parts come from others and keep their
+own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
