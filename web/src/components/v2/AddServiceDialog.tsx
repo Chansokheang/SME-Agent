@@ -1,24 +1,32 @@
 "use client";
 
-import { ArrowRight, Check, CircleNotch, Plus, Warning } from "@phosphor-icons/react";
+import { ArrowRight, Check, CircleNotch, Warning } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CATALOG, catalogFor } from "@/components/connectors/catalog";
+import { CATALOG, CATEGORIES, type Category, catalogFor } from "@/components/connectors/catalog";
 import { CONNECTORS_CHANGED } from "@/components/connectors/AttachConnectors";
 import { ConnectorTile, missingKeys, SignInButton, stillNeeds } from "@/components/connectors/ConnectorsPanel";
 import { needsSignIn, openSignInWindow, signInToService } from "@/components/connectors/signin";
+import { BrandTile } from "@/components/ui/brands";
+import { SearchBox } from "@/components/ui/kit";
 import { api, type Connector } from "@/lib/api";
 import { Popup } from "./Harnesses";
 
+const pill = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-surface-2 px-3.5 text-[11.5px] font-medium text-ink transition hover:bg-[#e8e8e8] active:scale-[0.97] disabled:opacity-60";
+const pillDark = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-ink px-3.5 text-[11.5px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60";
+
 /**
- * The project's services, on the lead itself (not on a bot): GitHub, Vercel, Slack and the rest. The
- * lead uses them when you ask it to (check an issue, post an update). A service is set up once, with
- * its token, on the Connectors page; a well-known one can be connected from here in one click.
+ * The project's services, on the lead itself (not on a bot): GitHub, Vercel, Slack and the rest, laid out
+ * like the Connectors page. The ones you've connected come first (add one to the lead, or take it off);
+ * under them the catalog by kind, where a well-known service connects in one click (with its sign-in, if
+ * it has one). Tokens are set on the Connectors page.
  */
 export default function AddServiceDialog({ value, onChange, onClose }: { value: string[]; onChange: (ids: string[]) => void; onClose: () => void }) {
   const [list, setList] = useState<Connector[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<Category | "All">("All");
 
   useEffect(() => {
     let live = true;
@@ -35,10 +43,14 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
     };
   }, []);
 
-  const on = (list ?? []).filter((c) => value.includes(c.id));
-  const off = (list ?? []).filter((c) => !value.includes(c.id));
-  // One click each; a service that needs a folder (Obsidian's vault) is set up on the Connectors page.
-  const more = CATALOG.filter((item) => !item.folder && !(list ?? []).some((c) => (c.brand ?? catalogFor(c)?.brand) === item.brand));
+  const q = query.trim().toLowerCase();
+  const matches = (text: string) => !q || text.toLowerCase().includes(q);
+  const inCategory = (c: Category | undefined) => category === "All" || category === c;
+  const connected = (list ?? []).filter((c) => matches(`${c.name} ${c.url} ${c.command}`) && inCategory(catalogFor(c)?.category));
+  const have = (brand: string) => (list ?? []).find((c) => (c.brand ?? catalogFor(c)?.brand) === brand);
+  const groups = CATEGORIES.filter((cat) => inCategory(cat))
+    .map((cat) => ({ cat, items: CATALOG.filter((i) => i.category === cat && matches(`${i.name} ${i.does} ${i.category}`)) }))
+    .filter((g) => g.items.length);
 
   const connect = async (brand: string) => {
     const item = CATALOG.find((i) => i.brand === brand);
@@ -77,53 +89,109 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
         </>
       }
     >
+      <div className="space-y-3">
+        <div className="max-w-[300px]">
+          <SearchBox value={query} onChange={setQuery} placeholder="Search services" />
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categories">
+          {(["All", ...CATEGORIES] as const).map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={category === c}
+              onClick={() => setCategory(c)}
+              className={`h-8 rounded-full px-3.5 text-[11.5px] font-medium transition ${category === c ? "bg-ink text-white" : "bg-surface-2 text-[#404040] hover:bg-[#e8e8e8]"}`}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {list === null ? (
-        <div className="space-y-2" aria-label="Loading">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-14 animate-pulse rounded-xl bg-surface-2" />
+        <div className="mt-6 grid gap-3 sm:grid-cols-2" aria-label="Loading">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-[52px] animate-pulse rounded-xl bg-surface-2" />
           ))}
         </div>
       ) : (
-        <div className="space-y-6">
-          {on.length > 0 && (
-            <Section title="On the lead">
-              {on.map((c) => (
-                <Row key={c.id} c={c} action={<Pill onClick={() => onChange(value.filter((x) => x !== c.id))}>Remove</Pill>} />
-              ))}
-            </Section>
+        <div className="mt-6 space-y-7">
+          {connected.length > 0 && (
+            <Group title="Connected">
+              {connected.map((c) => {
+                const on = value.includes(c.id);
+                const lacking = stillNeeds(c);
+                const keys = missingKeys(c);
+                return (
+                  <Row
+                    key={c.id}
+                    tile={<ConnectorTile brand={c.brand ?? catalogFor(c)?.brand} transport={c.transport} size={36} />}
+                    name={c.name}
+                    line={
+                      lacking.length ? (
+                        <span className="inline-flex items-center gap-1 text-[#94570f]">
+                          <Warning size={11} weight="bold" /> Needs {lacking.join(", ")}
+                          {keys.length > 0 && " on the Connectors page"}
+                        </span>
+                      ) : on ? (
+                        <span className="inline-flex items-center gap-1 text-[#16714a]">
+                          <Check size={11} weight="bold" /> On the lead
+                        </span>
+                      ) : (
+                        "Ready, not on the lead yet"
+                      )
+                    }
+                    action={
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {needsSignIn(c) && <SignInButton id={c.id} className={pillDark} />}
+                        {on ? (
+                          <button type="button" onClick={() => onChange(value.filter((x) => x !== c.id))} className={pill}>
+                            Remove
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => onChange([...value, c.id])} className={pill}>
+                            Add
+                          </button>
+                        )}
+                      </span>
+                    }
+                  />
+                );
+              })}
+            </Group>
           )}
-          {off.length > 0 && (
-            <Section title="Your services">
-              {off.map((c) => (
+
+          {groups.map((g) => (
+            <Group key={g.cat} title={g.cat}>
+              {g.items.map((item) => (
                 <Row
-                  key={c.id}
-                  c={c}
+                  key={item.brand}
+                  tile={<BrandTile brand={item.brand} size={36} />}
+                  name={item.name}
+                  line={item.does}
                   action={
-                    <Pill primary onClick={() => onChange([...value, c.id])}>
-                      <Plus size={13} weight="bold" /> Add
-                    </Pill>
+                    have(item.brand) ? (
+                      <span className="inline-flex h-8 shrink-0 items-center gap-1 px-3 text-[11.5px] font-medium text-[#16714a]">
+                        <Check size={13} weight="bold" /> Connected
+                      </span>
+                    ) : item.folder ? (
+                      // A service that needs a folder (Obsidian's vault) is set up on the Connectors page.
+                      <Link href="/settings/connectors" className={pill}>
+                        Set up
+                      </Link>
+                    ) : (
+                      <button type="button" onClick={() => connect(item.brand)} disabled={busy !== null} className={pill}>
+                        {busy === item.brand && <CircleNotch size={12} className="animate-spin" />}
+                        {busy === item.brand && item.signin ? "Signing in" : "Connect"}
+                      </button>
+                    )
                   }
                 />
               ))}
-            </Section>
-          )}
-          {more.length > 0 && (
-            <Section title="Connect a new one">
-              {more.map((item) => (
-                <li key={item.brand} className="flex items-center gap-3 px-3.5 py-3">
-                  <ConnectorTile brand={item.brand} transport={item.transport} size={36} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-ink">{item.name}</span>
-                    <span className="block truncate text-[11.5px] text-muted-foreground">{item.does}</span>
-                  </span>
-                  <Pill primary onClick={() => connect(item.brand)} disabled={busy !== null}>
-                    {busy === item.brand ? <CircleNotch size={13} className="animate-spin" /> : <Plus size={13} weight="bold" />}{" "}
-                    {busy === item.brand && item.signin ? "Signing in" : item.signin ? "Connect and sign in" : "Connect"}
-                  </Pill>
-                </li>
-              ))}
-            </Section>
-          )}
+            </Group>
+          ))}
+
+          {q && !connected.length && !groups.length && <p className="text-[11.5px] text-muted-foreground">No services match &ldquo;{query}&rdquo;.</p>}
           <p className="text-[11.5px] text-muted-foreground">
             Services here are the lead&apos;s. To let a bot use one too, switch it on in that bot&apos;s settings. The lead uses them when it runs on a
             Claude account.
@@ -134,56 +202,24 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <p className="mb-2 text-[12px] font-medium text-ink">{title}</p>
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">{children}</ul>
+      <h3 className="mb-1.5 text-[12px] font-semibold text-ink">{title}</h3>
+      <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2">{children}</ul>
     </section>
   );
 }
 
-function Row({ c, action }: { c: Connector; action: React.ReactNode }) {
-  const keys = missingKeys(c);
-  const lacking = stillNeeds(c);
+function Row({ tile, name, line, action }: { tile: React.ReactNode; name: string; line: React.ReactNode; action: React.ReactNode }) {
   return (
-    <li className="flex items-center gap-3 px-3.5 py-3">
-      <ConnectorTile brand={c.brand ?? catalogFor(c)?.brand} transport={c.transport} size={36} />
+    <li className="flex min-w-0 items-center gap-3 py-2">
+      {tile}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
-        {lacking.length > 0 ? (
-          <span className="flex items-center gap-1 text-[11.5px] text-[#94570f]">
-            <Warning size={12} weight="bold" /> Needs {lacking.join(", ")}
-            {keys.length > 0 && " on the Connectors page"}
-          </span>
-        ) : (
-          <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground">
-            <Check size={12} weight="bold" /> {catalogFor(c)?.does ?? (c.url || c.command)}
-          </span>
-        )}
+        <span className="block truncate text-[12.5px] font-medium text-ink">{name}</span>
+        <span className="block truncate text-[11.5px] text-muted-foreground">{line}</span>
       </span>
-      {needsSignIn(c) && (
-        <SignInButton
-          id={c.id}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line px-3.5 text-[11.5px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50"
-        />
-      )}
       {action}
     </li>
-  );
-}
-
-function Pill({ children, onClick, primary, disabled }: { children: React.ReactNode; onClick: () => void; primary?: boolean; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[11.5px] font-medium transition disabled:opacity-50 ${
-        primary ? "bg-ink text-white hover:bg-ink/85" : "border border-line text-muted-foreground hover:bg-surface-2 hover:text-ink"
-      }`}
-    >
-      {children}
-    </button>
   );
 }

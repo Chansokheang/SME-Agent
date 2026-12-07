@@ -602,18 +602,6 @@ export default function ProjectV2(props: V2Props) {
             </button>
           )}
           {pane.kind === "map" && !solo && closeMap}
-          {pane.kind === "team" && !solo && (
-            // Add a bot to this chat: the team's bot picker, and the lead can hand it work right away.
-            <button
-              type="button"
-              onClick={() => setPicking("chat")}
-              aria-label="Add a bot to this chat"
-              title="Add a bot"
-              className="order-last grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-xs transition hover:bg-ink/85 active:scale-95"
-            >
-              <Plus size={18} weight="bold" />
-            </button>
-          )}
           {pane.kind === "map" && (
             <button
               type="button"
