@@ -51,10 +51,8 @@ _watch: asyncio.Task | None = None
 MAX_ROUNDS = 12
 
 WELCOME = (
-    "Hi, I'm the Chief. I look after all your teams in Stackee.\n\n"
-    "Each team has its own lead and bots that do the work. I keep track of all of them: "
-    "I can start a new team with the right bots, tell you what's waiting for you, pass a request to a "
-    "team's lead, and rename or tidy up teams. Anything that changes something waits for your OK.\n\n"
+    "Hi, I'm the Chief. Tell me what you need in one message, and I'll set up a team of bots for it.\n\n"
+    "They work on it around the clock until it's done, and ask for your OK before anything that matters.\n\n"
     "What would you like to make first?"
 )
 WELCOME_OPTIONS = ["A website for my business", "A team that fixes bugs in my GitHub code", "How does Stackee work?"]
@@ -67,7 +65,21 @@ WELCOME_BACK = (
 WELCOME_BACK_OPTIONS = ["What's waiting for me?", "Start a new team", "How does Stackee work?"]
 
 # What the Chief knows about Stackee, to answer the owner's general questions.
-STACKEE = """How Stackee works (answer questions from this; don't invent features):
+STACKEE = """What Stackee is. When the owner asks what Stackee is or how it works, answer with just this, short
+and in your own words, then ask what they'd like to make. Leave out the details further down (GitHub,
+accounts, keys, going online) and the state of their teams unless they ask about them.
+
+  Stackee is an always-on AI team for small businesses that need a website or app. Instead of a chat
+  that answers one prompt at a time, you get digital teammates: each bot has its own job and its own
+  computer to browse the web, use apps and run code. They remember your project and ask for your OK
+  before anything that matters.
+
+  How it works:
+  1. Tell the Chief what you need, in one simple message.
+  2. The Chief sets up a team for it: a lead and the right bots.
+  3. The team works on it around the clock, step by step, until it's done.
+
+The details, for when the owner asks about one of them (don't invent features):
 - A project is one thing the owner is making or looking after: a website, an app, or an existing
   GitHub repository. Each project has its own chat with its lead, its own folder and its own memory.
 - The lead plans the owner's requests as tasks, gives them to the bots on the project's team, reviews
