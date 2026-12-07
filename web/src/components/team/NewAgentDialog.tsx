@@ -3,10 +3,15 @@
 import { BookmarkSimple, Plus } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { AGENT_COLORS, AGENT_ICONS, AGENT_TEMPLATES, type AgentView, type CustomAgent } from "./agents";
+import { AGENT_COLORS, type AgentView, type CustomAgent } from "./agents";
 import { loadLibrary, type SavedAgent } from "./library";
+import { AnyColour } from "./LookPicker";
+import { CHARACTERS, OrbFace } from "./Orb";
 
-/** Adds an agent to the team: start from a template or describe your own. */
+/**
+ * Adds a bot: pick its character and colour (a large preview shows it as it will look), then
+ * name it, say what it does and how it should work.
+ */
 export default function NewAgentDialog({
   agents,
   onClose,
@@ -19,7 +24,8 @@ export default function NewAgentDialog({
   mode?: "team" | "library" | "project";
   agents: AgentView[];
   onClose: () => void;
-  onCreate: (agent: Omit<CustomAgent, "id">) => void;
+  /** The new bot, and its instructions ("" when none were written). */
+  onCreate: (agent: Omit<CustomAgent, "id">, notes: string) => void;
   /** Adds a saved agent from the library, with its settings, after the chosen agent. */
   onPick?: (saved: SavedAgent, after: string) => void;
 }) {
@@ -30,182 +36,179 @@ export default function NewAgentDialog({
     does: "",
     color: AGENT_COLORS[0],
     icon: "sparkle",
+    character: "fuzz",
     after: agents[agents.length - 1]?.stage.key ?? "",
   });
+  const [notes, setNotes] = useState("");
   const set = (change: Partial<Omit<CustomAgent, "id">>) => setDraft((d) => ({ ...d, ...change }));
-  const Mark = AGENT_ICONS[draft.icon];
   const ready = draft.name.trim().length > 0;
+  const picks = mode === "team" && onPick && library.length > 0;
+
+  const label = "mb-2 block text-[11.5px] font-medium text-muted-foreground";
+  const field =
+    "h-10 w-full rounded-lg border border-line bg-surface px-3 text-[13px] outline-none transition focus:border-transparent focus:ring-2 focus:ring-primary";
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="block max-h-[92dvh] overflow-y-auto p-5 sm:max-w-[560px] md:p-6">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready) onCreate({ ...draft, name: draft.name.trim(), does: draft.does.trim() });
-        }}
-      >
-        <div className="flex items-start gap-3">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl text-white transition-colors" style={{ background: draft.color }}>
-            <Mark size={22} weight="fill" />
-          </span>
-          <div className="min-w-0 flex-1">
+      <DialogContent className="block max-h-[92dvh] overflow-y-auto p-0 sm:max-w-[600px]">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready) onCreate({ ...draft, name: draft.name.trim(), does: draft.does.trim() }, notes.trim());
+          }}
+        >
+          <div className="px-5 pt-5 md:px-6 md:pt-6">
             <DialogTitle className="text-lg font-semibold tracking-tight">{mode === "team" ? "Add a bot" : "New bot"}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="mt-1">
               {mode === "library"
-                ? "Define it once, then add it to any project's team."
+                ? "Define it once, then add it to any team."
                 : mode === "project"
-                  ? "It goes on this project's canvas. Save it to Bots later to reuse it."
+                  ? "It goes on this team's canvas. Save it to Bots later to reuse it."
                   : "It joins the team at the place you choose."}
             </DialogDescription>
           </div>
-        </div>
 
-        {mode === "team" && onPick && library.length > 0 && (
-          <>
-            <p className="mb-2 mt-5 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-              <BookmarkSimple size={12} weight="bold" /> From your bots
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {library.map((saved) => {
-                const Icon = AGENT_ICONS[saved.icon] ?? AGENT_ICONS.sparkle;
+          {/* The bot as it will look: its character in its colour, with its name and job. */}
+          <div
+            className="mx-5 mt-5 flex flex-col items-center rounded-2xl px-4 pb-5 pt-6 text-center transition-colors md:mx-6"
+            style={{ background: `linear-gradient(180deg, ${draft.color}22, ${draft.color}08)` }}
+          >
+            <span key={draft.character} className="anim-in">
+              <OrbFace color={draft.color} character={draft.character} state="idle" size={112} />
+            </span>
+            <p className="mt-3 max-w-full truncate text-[15px] font-semibold tracking-tight">{draft.name.trim() || "Your new bot"}</p>
+            <p className="max-w-full truncate text-[12px] text-muted-foreground">{draft.does.trim() || "Say what it does below"}</p>
+          </div>
+
+          <div className="px-5 pb-5 md:px-6 md:pb-6">
+            <p className={`${label} mt-5`}>Character</p>
+            <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label="Character">
+              {CHARACTERS.map((c) => {
+                const on = (draft.character ?? "fuzz") === c.id;
                 return (
                   <button
-                    key={saved.id}
+                    key={c.id}
                     type="button"
-                    onClick={() => onPick(saved, draft.after)}
-                    className="flex items-center gap-3 rounded-2xl border border-line px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-18px_rgba(14,27,44,0.5)]"
-                    style={{ ["--c" as string]: saved.color }}
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => set({ character: c.id })}
+                    className="flex flex-col items-center gap-1.5 rounded-xl border px-1 pb-2 pt-3 transition hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    style={
+                      on
+                        ? { borderColor: draft.color, background: `${draft.color}12`, boxShadow: `0 0 0 1px ${draft.color}` }
+                        : { borderColor: "var(--color-line)" }
+                    }
                   >
-                    <span
-                      className="grid size-10 shrink-0 place-items-center rounded-full bg-surface"
-                      style={{ boxShadow: `0 0 0 3px ${saved.color}, 0 6px 16px -6px ${saved.color}`, color: saved.color }}
-                    >
-                      <Icon size={17} weight="duotone" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold">{saved.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {saved.does}
-                        {saved.from ? ` · from ${saved.from}` : ""}
-                      </span>
+                    <OrbFace color={draft.color} character={c.id} state="idle" size={40} />
+                    <span className="text-[11.5px] font-medium" style={on ? { color: draft.color } : undefined}>
+                      {c.name}
                     </span>
                   </button>
                 );
               })}
             </div>
-            <p className="mt-1.5 text-xs text-faint">Joins after the bot chosen in &ldquo;Runs after&rdquo; below, with its saved settings.</p>
-          </>
-        )}
 
-        <p className="mb-2 mt-5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          {mode === "team" && onPick && library.length > 0 ? "Or start from" : "Start from"}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {AGENT_TEMPLATES.map((t) => {
-            const Icon = AGENT_ICONS[t.icon];
-            const picked = draft.name === t.name;
-            return (
-              <button
-                key={t.name}
-                type="button"
-                onClick={() => set(t)}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition"
-                style={picked ? { borderColor: t.color, background: `${t.color}14`, color: t.color } : { borderColor: "var(--color-line)" }}
-              >
-                <Icon size={13} weight="bold" style={{ color: t.color }} /> {t.name}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Name</span>
-            <input
-              value={draft.name}
-              onChange={(e) => set({ name: e.target.value })}
-              placeholder="e.g. Content writer"
-              autoFocus
-              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-primary"
-            />
-          </label>
-          <label className={mode === "team" ? "block" : "hidden"}>
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Runs after</span>
-            <select
-              value={draft.after}
-              onChange={(e) => set({ after: e.target.value })}
-              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
-            >
-              <option value="">Your idea (first)</option>
-              {agents.map((a) => (
-                <option key={a.stage.key} value={a.stage.key}>
-                  {a.look.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <label className="mt-3 block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">What it does</span>
-          <input
-            value={draft.does}
-            onChange={(e) => set({ does: e.target.value })}
-            placeholder="e.g. writes every page's text"
-            className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-transparent focus:ring-2 focus:ring-primary"
-          />
-        </label>
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-[auto_1fr]">
-          <div>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Colour</p>
-            <div className="grid grid-cols-4 gap-1.5">
+            <p className={`${label} mt-5`}>Colour</p>
+            <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Colour">
               {AGENT_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
+                  role="radio"
                   onClick={() => set({ color: c })}
                   aria-label={`Colour ${c}`}
-                  aria-pressed={draft.color === c}
+                  aria-checked={draft.color === c}
                   className="size-7 rounded-full transition-transform hover:scale-110"
                   style={{ background: c, boxShadow: draft.color === c ? `0 0 0 2px var(--color-surface), 0 0 0 4px ${c}` : undefined }}
                 />
               ))}
+              <AnyColour color={draft.color} size={28} ring={4} onColor={(color) => set({ color })} />
             </div>
-          </div>
-          <div>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Icon</p>
-            <div className="flex flex-wrap gap-1.5">
-              {Object.entries(AGENT_ICONS).map(([id, Icon]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => set({ icon: id })}
-                  aria-label={id}
-                  aria-pressed={draft.icon === id}
-                  className="grid size-8 place-items-center rounded-lg border transition"
-                  style={draft.icon === id ? { borderColor: draft.color, background: `${draft.color}14`, color: draft.color } : { borderColor: "var(--color-line)", color: "var(--color-muted-foreground)" }}
-                >
-                  <Icon size={15} weight="bold" />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
 
-        <div className="mt-6 flex items-center justify-between gap-3">
-          <p className="text-xs text-faint">A preview: the new bot shows on the team but doesn&apos;t run yet.</p>
-          <button
-            type="submit"
-            disabled={!ready}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-40"
-            style={{ background: draft.color }}
-          >
-            <Plus size={14} weight="bold" /> {mode === "library" ? "Create bot" : "Add to team"}
-          </button>
-        </div>
-      </form>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className={label}>Name</span>
+                <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Content writer" autoFocus className={field} />
+              </label>
+              <label className="block">
+                <span className={label}>What it does</span>
+                <input value={draft.does} onChange={(e) => set({ does: e.target.value })} placeholder="e.g. writes every page's text" className={field} />
+              </label>
+              {mode === "team" && (
+                <label className="block sm:col-span-2">
+                  <span className={label}>Runs after</span>
+                  <select value={draft.after} onChange={(e) => set({ after: e.target.value })} className={field}>
+                    <option value="">Your idea (first)</option>
+                    {agents.map((a) => (
+                      <option key={a.stage.key} value={a.stage.key}>
+                        {a.look.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <label className="mt-5 block">
+              <span className={label}>Instructions</span>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={4}
+                maxLength={8000}
+                placeholder="How it should work, e.g. friendly tone, prices in won, always check the menu page first"
+                className="block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2.5 text-[13px] leading-relaxed outline-none transition focus:border-transparent focus:ring-2 focus:ring-primary"
+              />
+              <span className="mt-1.5 block text-[11.5px] text-faint">Added to every run. You can change them later in its settings.</span>
+            </label>
+
+            {picks && (
+              <>
+                <p className={`${label} mt-5 inline-flex items-center gap-1.5`}>
+                  <BookmarkSimple size={14} /> Or add one of your bots
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {library.map((saved) => (
+                    <button
+                      key={saved.id}
+                      type="button"
+                      onClick={() => onPick(saved, draft.after)}
+                      className="flex items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-left transition hover:bg-surface-2"
+                    >
+                      <OrbFace color={saved.color} character={saved.character} state="idle" size={36} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-medium">{saved.name}</span>
+                        <span className="block truncate text-[11.5px] text-muted-foreground">
+                          {saved.does}
+                          {saved.from ? ` · from ${saved.from}` : ""}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11.5px] text-faint">Joins after the bot chosen in &ldquo;Runs after&rdquo;, with its saved settings.</p>
+              </>
+            )}
+
+            <div className="mt-6 flex items-center justify-end gap-2 border-t border-line pt-4">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-10 rounded-lg px-4 text-[13px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!ready}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold text-white transition disabled:opacity-40"
+                style={{ background: draft.color }}
+              >
+                <Plus size={15} weight="bold" /> {mode === "team" ? "Add to team" : "Create bot"}
+              </button>
+            </div>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

@@ -116,7 +116,7 @@ export default function ApiServerCard({
           <HardDrives size={18} weight="bold" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-display text-[15px] font-bold tracking-tight">
+          <span className="block font-display text-[13px] font-bold tracking-tight">
             Your API on your own server
           </span>
           <span className="block text-sm text-muted-foreground">
@@ -354,7 +354,7 @@ export default function ApiServerCard({
                   <summary className="cursor-pointer text-xs font-semibold">
                     What it said
                   </summary>
-                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-surface p-2 text-[11px] text-ink">
+                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-surface p-2 text-[10px] text-ink">
                     {info.log}
                   </pre>
                 </details>
@@ -605,7 +605,7 @@ function ServerDetails({
           </p>
           {!server.connected && (
             <div className="mt-1.5 flex items-start gap-2">
-              <code className="block max-h-20 min-w-0 flex-1 overflow-auto break-all rounded-lg bg-surface px-2 py-1.5 text-[11px] leading-snug">
+              <code className="block max-h-20 min-w-0 flex-1 overflow-auto break-all rounded-lg bg-surface px-2 py-1.5 text-[10px] leading-snug">
                 {command}
               </code>
               <button

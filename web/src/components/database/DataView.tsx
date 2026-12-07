@@ -46,7 +46,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
   return (
     <div className="space-y-7">
       <section>
-        <h3 className="text-[13px] font-semibold">Where your spreadsheet goes</h3>
+        <h3 className="text-[11.5px] font-semibold">Where your spreadsheet goes</h3>
         <p className="mt-0.5 text-sm text-muted-foreground">Rows are copied into your database when the site launches.</p>
         <div className="mt-3 space-y-4">
           {profile.map((file) => (
@@ -75,7 +75,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
 
       {warnings.length > 0 && (
         <section>
-          <h3 className="text-[13px] font-semibold">
+          <h3 className="text-[11.5px] font-semibold">
             Fix before import <span className="font-normal text-muted-foreground">({warnings.length})</span>
           </h3>
           <ul className="mt-2.5 space-y-2">
@@ -91,7 +91,7 @@ export default function DataView({ profile, schema }: { profile: FileProfile[]; 
 
       {notes.length > 0 && (
         <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-muted-foreground hover:text-ink">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[11.5px] font-semibold text-muted-foreground hover:text-ink">
             <Info size={15} className="text-primary" />
             {notes.length} note{notes.length === 1 ? "" : "s"}
             <CaretDown size={12} className="transition group-open:rotate-180" />

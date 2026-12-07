@@ -61,32 +61,53 @@ export default function ModelPicker({
   fallback: string;
   onModel: (engine: Engine, id: string) => void;
 }) {
-  const [accounts, setAccounts] = useState<{ claude: ClaudeAccounts | null; openai: OpenAIAccounts | null; mine: string } | null>(null);
+  const [accounts, setAccounts] = useState<{
+    claude: ClaudeAccounts | null;
+    openai: OpenAIAccounts | null;
+    /** The bot's own account ("" none: it follows the lead; for the lead, the default in Settings). */
+    own: string;
+    /** The lead's own account ("" the default). */
+    lead: string;
+    /** Every bot's own account, to find the ones left behind when the lead switches. */
+    all: Record<string, string>;
+    limited: Record<string, string>;
+  } | null>(null);
   const [models, setModels] = useState<OpenAIModel[] | null>(null);
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // After the lead switched: the bots still set to the account it left, to move them too.
+  const [left, setLeft] = useState<{ keys: string[]; who: string } | null>(null);
+  const [moving, setMoving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     const [c, o, b] = await Promise.all([
       api.getClaudeAccounts().catch(() => null),
       api.getOpenAIAccounts().catch(() => null),
-      api.getBotAccounts(projectId).catch(() => ({ accounts: {} as Record<string, string> })),
+      api.getBotAccounts(projectId).catch(() => ({ accounts: {} as Record<string, string>, limited: {} })),
     ]);
-    const mine = b.accounts[bot] ?? "";
-    // An account removed since: the bot is back on the default.
-    const known =
-      !mine ||
-      mine === "computer" ||
-      mine === OPENAI_COMPUTER ||
-      Boolean(c?.accounts.some((a) => a.id === mine)) ||
-      Boolean(o?.accounts.some((a) => `openai:${a.id}` === mine));
-    setAccounts({ claude: c, openai: o, mine: known ? mine : "" });
+    // An account removed since: back on the default.
+    const known = (id: string) =>
+      !id ||
+      id === "computer" ||
+      id === OPENAI_COMPUTER ||
+      Boolean(c?.accounts.some((a) => a.id === id)) ||
+      Boolean(o?.accounts.some((a) => `openai:${a.id}` === id));
+    const own = b.accounts[bot] ?? "";
+    const lead = b.accounts.lead ?? "";
+    setAccounts({
+      claude: c,
+      openai: o,
+      own: known(own) ? own : "",
+      lead: known(lead) ? lead : "",
+      all: b.accounts,
+      limited: b.limited ?? {},
+    });
   }, [projectId, bot]);
 
   useEffect(() => {
     let live = true;
-    load().catch(() => live && setAccounts({ claude: null, openai: null, mine: "" }));
+    load().catch(() => live && setAccounts({ claude: null, openai: null, own: "", lead: "", all: {}, limited: {} }));
     api
       .getOpenAIModels()
       .then((r) => live && setModels(r.models))
@@ -112,8 +133,13 @@ export default function ModelPicker({
     };
   }, [open]);
 
-  const mine = accounts?.mine ?? "";
+  const isLead = bot === "lead";
+  // The account it runs on: its own, else the lead's (bots follow the lead), "" the default in Settings.
+  const mine = accounts ? accounts.own || (isLead ? "" : accounts.lead) : "";
+  const defaultId = accounts?.claude?.active_id ?? "computer";
   const engine: Engine = mine.startsWith("openai:") ? "openai" : "claude";
+  const leadEngine: Engine = (accounts?.lead ?? "").startsWith("openai:") ? "openai" : "claude";
+  const atLimit = accounts?.limited[mine || defaultId];
   // Where an OpenAI model runs: the bot's OpenAI account, else the first one that's signed in.
   const o = accounts?.openai;
   const openaiAccount =
@@ -136,8 +162,11 @@ export default function ModelPicker({
     setOpen(false);
     setProblem(null);
     if (to !== engine) {
+      // The lead: OpenAI's account, or back on the default. A bot: back to following the lead when
+      // the lead is on that provider, else that provider's account of its own.
+      const target = isLead ? (to === "openai" ? openaiAccount : null) : to === leadEngine ? null : to === "openai" ? openaiAccount : defaultId;
       try {
-        await api.setBotAccount(projectId, bot, to === "openai" ? openaiAccount : null);
+        await api.setBotAccount(projectId, bot, target);
         window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
         await load();
       } catch (e) {
@@ -158,25 +187,25 @@ export default function ModelPicker({
       className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${on ? "bg-surface-2" : "hover:bg-surface-2"}`}
     >
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] font-medium text-ink">{m.name}</span>
-        {m.note && <span className="block truncate text-[12.5px] text-muted-foreground">{m.note}</span>}
+        <span className="block text-[12px] font-medium text-ink">{m.name}</span>
+        {m.note && <span className="block truncate text-[11px] text-muted-foreground">{m.note}</span>}
       </span>
       {on && <Check size={14} weight="bold" className="mt-1 shrink-0 text-ink" />}
     </button>
   );
   const heading = (text: string, sub: string) => (
-    <p className="flex items-baseline justify-between gap-2 px-3 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-wide text-faint">
+    <p className="flex items-baseline justify-between gap-2 px-3 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-wide text-faint">
       {text}
-      <span className="truncate text-[11.5px] font-normal normal-case tracking-normal">{sub}</span>
+      <span className="truncate text-[10px] font-normal normal-case tracking-normal">{sub}</span>
     </p>
   );
 
   return (
     // Model: who it is beside the model button, then the account it runs on, across the full width.
     <section>
-      <p className="text-[14px] font-medium text-faint">Model</p>
+      <p className="text-[12px] font-medium text-faint">Model</p>
       <div className="mt-1 flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-[15px] text-ink">{name}</p>
+        <p className="min-w-0 truncate text-[13px] text-ink">{name}</p>
         <div ref={box} className="relative shrink-0">
           <button
             type="button"
@@ -184,7 +213,7 @@ export default function ModelPicker({
             aria-haspopup="menu"
             aria-expanded={open}
             aria-label={`${name}: ${shown}. Change the model`}
-            className="inline-flex h-9 items-center gap-2 rounded-full bg-ink pl-3 pr-2.5 text-[14px] font-medium text-white shadow-sm transition hover:bg-ink/85 active:scale-[0.98]"
+            className="inline-flex h-9 items-center gap-2 rounded-full bg-ink pl-3 pr-2.5 text-[12px] font-medium text-white shadow-sm transition hover:bg-ink/85 active:scale-[0.98]"
           >
             <Mark size={16} weight="bold" className={engine === "claude" ? "text-[#e8845c]" : "text-white"} />
             <span className="max-w-[160px] truncate">{shown}</span>
@@ -202,11 +231,11 @@ export default function ModelPicker({
               {heading("OpenAI", openaiAccount ? describe(openaiAccount, null, o ?? null).plan : "")}
               {openaiAccount ? (
                 <>
-                  {models === null && <p className="px-3 py-1.5 text-[13px] text-muted-foreground">Loading models…</p>}
+                  {models === null && <p className="px-3 py-1.5 text-[11.5px] text-muted-foreground">Loading models…</p>}
                   {openaiList.map((m) => item("openai", m, m.id === openaiNow))}
                 </>
               ) : (
-                <p className="px-3 pb-2 text-[13px] leading-snug text-muted-foreground">
+                <p className="px-3 pb-2 text-[11.5px] leading-snug text-muted-foreground">
                   No OpenAI account yet.{" "}
                   <Link href="/settings" className="font-medium text-ink underline underline-offset-2">
                     Add one in Settings
@@ -223,22 +252,65 @@ export default function ModelPicker({
           <AccountSwitch
             claude={accounts.claude}
             openai={accounts.openai}
-            mine={mine}
+            own={accounts.own}
+            lead={isLead ? null : describe(accounts.lead, accounts.claude, o ?? null)}
+            limited={accounts.limited}
             name={name}
             current={account}
             onPick={async (id) => {
               setProblem(null);
+              setLeft(null);
+              const before = mine || defaultId;
               try {
                 await api.setBotAccount(projectId, bot, id);
                 window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
                 await load();
               } catch (e) {
                 setProblem(e instanceof Error ? e.message : "Couldn't switch the account");
+                return;
+              }
+              // The lead moved: bots that follow it moved too, but bots set to the old account stay on it.
+              if (isLead && (id || defaultId) !== before) {
+                const keys = Object.entries(accounts.all)
+                  .filter(([k, v]) => k !== "lead" && v === before)
+                  .map(([k]) => k);
+                if (keys.length) setLeft({ keys, who: describe(before, accounts.claude, o ?? null).who || "the old account" });
               }
             }}
           />
         )}
-        {problem && <p className="mt-0.5 text-[13px] text-danger">{problem}</p>}
+        {atLimit !== undefined && (
+          <p className="mt-0.5 text-[11.5px] text-[#94570f]">Reached its usage limit{atLimit ? `, resets ${atLimit}` : ""}.</p>
+        )}
+        {left && (
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
+            <span>
+              {left.keys.length === 1 ? "1 bot still runs" : `${left.keys.length} bots still run`} on {left.who}.
+            </span>
+            <button
+              type="button"
+              disabled={moving}
+              onClick={async () => {
+                setMoving(true);
+                try {
+                  // Back to following the lead, which is on the new account now.
+                  for (const key of left.keys) await api.setBotAccount(projectId, key, null);
+                  window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
+                  setLeft(null);
+                  await load();
+                } catch (e) {
+                  setProblem(e instanceof Error ? e.message : "Couldn't move them");
+                } finally {
+                  setMoving(false);
+                }
+              }}
+              className="font-medium text-ink underline underline-offset-2 hover:no-underline disabled:opacity-60"
+            >
+              {moving ? "Moving…" : "Move them too"}
+            </button>
+          </p>
+        )}
+        {problem && <p className="mt-0.5 text-[11.5px] text-danger">{problem}</p>}
       </div>
     </section>
   );
@@ -252,14 +324,21 @@ export default function ModelPicker({
 function AccountSwitch({
   claude,
   openai,
-  mine,
+  own,
+  lead,
+  limited,
   name,
   current,
   onPick,
 }: {
   claude: ClaudeAccounts | null;
   openai: OpenAIAccounts | null;
-  mine: string;
+  /** Its own account ("" none). */
+  own: string;
+  /** For a bot: the lead's account, which it follows when it has none of its own. Null for the lead. */
+  lead: { plan: string; who: string } | null;
+  /** Accounts at their usage limit: id -> when it resets. */
+  limited: Record<string, string>;
   name: string;
   current: { plan: string; who: string };
   onPick: (id: string | null) => void;
@@ -283,9 +362,10 @@ function AccountSwitch({
     };
   }, [open]);
 
-  // The default ("" for the bot): the active Claude account, else this computer's login.
+  // The default ("" for the lead): the active Claude account, else this computer's login. A bot with
+  // no account of its own follows the lead instead.
   const fallback = claude?.active_id ?? "computer";
-  const now = mine || fallback;
+  const now = lead ? own : own || fallback;
   type Row = { id: string; plan: string; who: string; off?: string };
   const claudeRows: Row[] = [
     ...(claude?.computer.logged_in ? [{ id: "computer", plan: planName(claude.computer.plan), who: claude.computer.email ?? "This computer's login" }] : []),
@@ -312,23 +392,23 @@ function AccountSwitch({
         disabled={Boolean(r.off)}
         onClick={() => {
           setOpen(false);
-          // Back on the default account: the bot follows Settings again.
-          onPick(r.id === fallback ? null : r.id);
+          // The lead back on the default account follows Settings again; a bot keeps the one it's given.
+          onPick(!lead && r.id === fallback ? null : r.id);
         }}
         className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${on ? "bg-surface-2" : "hover:bg-surface-2"}`}
       >
         <span className="min-w-0 flex-1">
-          <span className="block break-all text-[14px] font-medium text-ink">{r.who}</span>
-          <span className="block truncate text-[12.5px] text-muted-foreground">
-            {r.off ?? r.plan}
-            {r.id === fallback && " · default"}
+          <span className="block break-all text-[12px] font-medium text-ink">{r.who}</span>
+          <span className={`block truncate text-[11px] ${r.id in limited ? "text-[#94570f]" : "text-muted-foreground"}`}>
+            {r.off ?? (r.id in limited ? `At its limit${limited[r.id] ? ` · resets ${limited[r.id]}` : ""}` : r.plan)}
+            {!r.off && !(r.id in limited) && r.id === fallback && " · default"}
           </span>
         </span>
         {on && <Check size={14} weight="bold" className="mt-1 shrink-0 text-ink" />}
       </button>
     );
   };
-  const heading = (text: string) => <p className="px-3 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-wide text-faint">{text}</p>;
+  const heading = (text: string) => <p className="px-3 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{text}</p>;
 
   return (
     <div ref={box} className="relative mt-0.5">
@@ -338,7 +418,7 @@ function AccountSwitch({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${name} runs on ${current.who || current.plan}. Switch the account`}
-        className="group inline-flex max-w-full items-center gap-1 text-left text-[13px] text-muted-foreground transition-colors hover:text-ink"
+        className="group inline-flex max-w-full items-center gap-1 text-left text-[11.5px] text-muted-foreground transition-colors hover:text-ink"
       >
         {/* The plan and the whole account; a long address wraps after the dot, never mid-word. */}
         <span className="min-w-0">
@@ -353,8 +433,31 @@ function AccountSwitch({
           aria-label={`${name}'s account`}
           className="absolute left-0 top-[calc(100%+4px)] z-30 max-h-[min(420px,65vh)] w-[300px] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)] [animation:rise-in_140ms_ease-out]"
         >
+          {lead && (
+            <>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={!own}
+                onClick={() => {
+                  setOpen(false);
+                  onPick(null);
+                }}
+                className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${!own ? "bg-surface-2" : "hover:bg-surface-2"}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[12px] font-medium text-ink">Same as the lead</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {lead.who || lead.plan} · moves when the lead switches
+                  </span>
+                </span>
+                {!own && <Check size={14} weight="bold" className="mt-1 shrink-0 text-ink" />}
+              </button>
+              <div className="my-1 border-t border-line" />
+            </>
+          )}
           {heading("Claude")}
-          {claudeRows.length ? claudeRows.map(row) : <p className="px-3 pb-1.5 text-[13px] text-muted-foreground">None signed in.</p>}
+          {claudeRows.length ? claudeRows.map(row) : <p className="px-3 pb-1.5 text-[11.5px] text-muted-foreground">None signed in.</p>}
           {openaiRows.length > 0 && (
             <>
               <div className="my-1 border-t border-line" />
@@ -363,7 +466,7 @@ function AccountSwitch({
             </>
           )}
           <div className="my-1 border-t border-line" />
-          <Link href="/settings" className="block rounded-lg px-3 py-2 text-[13.5px] font-medium text-ink transition hover:bg-surface-2">
+          <Link href="/settings" className="block rounded-lg px-3 py-2 text-[11.5px] font-medium text-ink transition hover:bg-surface-2">
             Add another account in Settings
           </Link>
         </div>

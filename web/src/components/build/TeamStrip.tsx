@@ -71,7 +71,7 @@ export default function TeamStrip({
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             Agent team
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATE[team.state].className}`}>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATE[team.state].className}`}>
               {STATE[team.state].label}
             </span>
             <span className="text-xs font-normal text-muted-foreground">

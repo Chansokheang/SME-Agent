@@ -174,8 +174,116 @@ def bot_accounts(project) -> dict[str, str]:
     return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
 
+LEAD = "lead"
+
+
+def effective(project, key: str) -> str | None:
+    """The account a bot runs on: its own, else the lead's (the team follows the lead, so switching the
+    lead's account moves every bot that has none of its own), else None: the active account in Settings."""
+    accounts = bot_accounts(project)
+    return accounts.get(key) or (accounts.get(LEAD) if key != LEAD else None)
+
+
 def account_for(project_id: str, run_stage_key: str) -> str | None:
     from .db import Project
 
     with Session(engine) as session:
-        return bot_accounts(session.get(Project, project_id)).get(BOT_OF_RUN.get(run_stage_key, run_stage_key))
+        return effective(session.get(Project, project_id), BOT_OF_RUN.get(run_stage_key, run_stage_key))
+
+
+def default_id() -> str:
+    """The account a bot with none of its own, under a lead with none either, runs on: the active Claude
+    account, else this computer's login."""
+    with Session(engine) as session:
+        active = session.exec(select(ClaudeAccount).where(ClaudeAccount.active == True)).first()  # noqa: E712
+        return active.id if active else "computer"
+
+
+# ---------- usage limits: which accounts stopped a run on theirs, and until when ----------
+
+# "You've hit your weekly limit · resets Dec 8, 10pm (Asia/Seoul)", "Claude AI usage limit reached",
+# Codex's "You've hit your usage limit".
+_LIMIT = re.compile(r"hit your (?:[a-z-]+ )?limit|usage limit|limit reached|out of extra usage", re.I)
+_RESET = re.compile(r"resets?\s+(?:at\s+)?(?:(?P<mon>[A-Z][a-z]{2})[a-z]*\.?\s+(?P<day>\d{1,2}),?\s+(?:at\s+)?)?"
+                    r"(?P<hour>\d{1,2})(?::(?P<min>\d{2}))?\s*(?P<ap>[ap]m)(?:\s*\((?P<tz>[^)]+)\))?", re.I)
+_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def limit_hit(text: str | None) -> bool:
+    """Whether a run's error says its account reached its usage limit."""
+    return bool(text and _LIMIT.search(text))
+
+
+def reset_phrase(text: str | None) -> str:
+    """When the limit lifts, as the error says it ("Dec 8, 10pm (Asia/Seoul)"), else ""."""
+    found = _RESET.search(text or "")
+    return re.sub(r"^resets?\s+(?:at\s+)?", "", found.group(0), flags=re.I) if found else ""
+
+
+def reset_at(text: str | None, seen):
+    """When the limit lifts, in UTC without a zone (as runs store their times), read from the error;
+    `seen` is when the run stopped. None when the error doesn't say."""
+    from datetime import timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    found = _RESET.search(text or "")
+    if not found:
+        return None
+    try:
+        zone = ZoneInfo(found["tz"]) if found["tz"] else timezone.utc
+    except Exception:
+        zone = timezone.utc
+    local = (seen if seen.tzinfo else seen.replace(tzinfo=timezone.utc)).astimezone(zone)
+    hour = int(found["hour"]) % 12 + (12 if found["ap"].lower() == "pm" else 0)
+    try:
+        if found["mon"] and found["mon"][:3].title() in _MONTHS:
+            when = local.replace(month=_MONTHS.index(found["mon"][:3].title()) + 1, day=int(found["day"]),
+                                 hour=hour, minute=int(found["min"] or 0), second=0, microsecond=0)
+            if when < local - timedelta(days=1):  # "Jan 2" seen on Dec 30: next year's
+                when = when.replace(year=when.year + 1)
+        else:
+            when = local.replace(hour=hour, minute=int(found["min"] or 0), second=0, microsecond=0)
+            if when < local:
+                when += timedelta(days=1)
+    except ValueError:
+        return None
+    return when.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def limited() -> dict[str, str]:
+    """Accounts that stopped a run on their usage limit and haven't reset since, by the name runs note
+    (Run.account) -> when the limit lifts ("" when the error didn't say). A later run that succeeded on
+    the account clears it; with no reset time given, it counts for five hours."""
+    from datetime import timedelta
+
+    from .db import Run
+
+    now = utcnow().replace(tzinfo=None)
+    with Session(engine) as session:
+        runs = session.exec(select(Run).where(Run.started_at >= utcnow() - timedelta(days=8), Run.account != None)  # noqa: E711
+                            .order_by(Run.started_at)).all()
+    out: dict[str, str] = {}
+    for run in runs:  # oldest first: what happened last on an account decides
+        if run.status == "failed" and limit_hit(run.error):
+            seen = (run.finished_at or run.started_at).replace(tzinfo=None)
+            until = reset_at(run.error, seen) or seen + timedelta(hours=5)
+            if until > now:
+                out[run.account] = reset_phrase(run.error)
+            else:
+                out.pop(run.account, None)
+        elif run.status == "succeeded":
+            out.pop(run.account, None)
+    return out
+
+
+def label_of(account_id: str | None) -> str:
+    """The name a run on this account notes (Run.account): an account's name, or this computer's login."""
+    from . import openai_accounts
+
+    if openai_accounts.is_openai(account_id):
+        return openai_accounts.for_run(account_id)[1]
+    if not account_id or account_id == "computer":
+        return COMPUTER
+    with Session(engine) as session:  # read only: for_run would mark the account as used
+        account = session.get(ClaudeAccount, account_id)
+        return account.name if account else COMPUTER

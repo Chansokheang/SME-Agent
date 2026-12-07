@@ -1,0 +1,70 @@
+# Open Stackee that runs on this computer (outside Docker: npm run dev and the backend) from your
+# phone or any other computer, behind Stackee's password. Docker Desktop runs two small things next
+# to it: Caddy, which lets a request through only after the sign-in (deploy/Caddyfile and
+# backend/app/access.py), and three Cloudflare quick tunnels, which give it free https links. No
+# Cloudflare account is needed and nothing is opened in the firewall.
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\remote.ps1          start, and print the link
+#   powershell -ExecutionPolicy Bypass -File scripts\remote.ps1 -Stop    stop: the links stop working
+#
+# Before the first start, add to .env (in this folder) and restart the backend:
+#   GAGESITE_PASSWORD=<a long password>       the password you sign in with
+#   TUNNEL_APP_METRICS=29021                   where the backend reads the tunnels' links
+#   TUNNEL_PREVIEW_METRICS=29022
+#   TUNNEL_API_METRICS=29023
+#
+# The links are random (https://<words>.trycloudflare.com) and change each time the tunnels start.
+# Anyone with the link and the password can use Stackee as you: choose a long password, keep the
+# link to yourself, and stop it when you don't need it.
+name: stackee-remote
+
+services:
+  gateway:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    environment:
+      # Stackee runs on this computer itself, outside Docker.
+      UPSTREAM: host.docker.internal
+      # The tunnels reach Caddy over Docker's own network: trust the visitor address they pass on.
+      TRUSTED_PROXIES: private_ranges
+      PUBLIC_PORT: "9021"
+      PREVIEW_PORT: "9022"
+      API_PORT: "9023"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      # This computer only: the way in from elsewhere is the tunnel links.
+      - "127.0.0.1:9021:9021"
+      - "127.0.0.1:9022:9022"
+      - "127.0.0.1:9023:9023"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+
+  # One link each for Stackee, the website previews and the previews' own APIs. Each reports its link
+  # on a status port the backend reads (published to this computer only).
+  tunnel-app:
+    image: cloudflare/cloudflared:2025.4.0
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --protocol http2 --metrics 0.0.0.0:29021 --url http://gateway:9021
+    ports:
+      - "127.0.0.1:29021:29021"
+    depends_on:
+      - gateway
+
+  tunnel-preview:
+    image: cloudflare/cloudflared:2025.4.0
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --protocol http2 --metrics 0.0.0.0:29022 --url http://gateway:9022
+    ports:
+      - "127.0.0.1:29022:29022"
+    depends_on:
+      - gateway
+
+  tunnel-api:
+    image: cloudflare/cloudflared:2025.4.0
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --protocol http2 --metrics 0.0.0.0:29023 --url http://gateway:9023
+    ports:
+      - "127.0.0.1:29023:29023"
+    depends_on:
+      - gateway

@@ -82,7 +82,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
 
   const items: { href?: string; label: string; icon: Icon; active: boolean; badge?: number }[] = [
     { href: "/chats", label: "Chats", icon: ChatsCircle, active: pathname === "/chats", badge: waiting },
-    { href: "/projects", label: "Projects", icon: Folders, active: pathname === "/projects" },
+    { href: "/projects", label: "Teams", icon: Folders, active: pathname === "/projects" },
     { href: "/bots", label: "Bots", icon: Sparkle, active: pathname === "/bots" },
     { label: "More", icon: DotsThreeOutline, active: inMore || more },
   ];
@@ -110,7 +110,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
                   <Link
                     href={m.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] ${
+                    className={`flex h-11 items-center gap-3 rounded-xl px-3 text-[13px] font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] ${
                       active ? "bg-surface-2 text-ink" : "text-[#404040] hover:bg-surface-2"
                     }`}
                   >
@@ -149,7 +149,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
                     initial={{ opacity: 0, width: 0 }}
                     animate={{ opacity: 1, width: "auto" }}
                     transition={QUICK}
-                    className="relative overflow-hidden whitespace-nowrap text-[13px] font-semibold"
+                    className="relative overflow-hidden whitespace-nowrap text-[11.5px] font-semibold"
                   >
                     {t.label}
                   </motion.span>
@@ -192,13 +192,13 @@ function SidebarBody() {
       </div>
 
       <nav className="space-y-0.5 px-2" aria-label="Console">
-        <NavLink href="/projects" icon={Folders} label="Projects" active={pathname === "/projects" || inProject} />
+        <NavLink href="/projects" icon={Folders} label="Teams" active={pathname === "/projects" || inProject} />
         <NavLink href="/bots" icon={Sparkle} label="Bots" active={pathname === "/bots"} />
         <NavLink href="/templates" icon={Stack} label="Templates" active={pathname === "/templates"} />
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2">
-        <p className="flex items-center justify-between px-2.5 pb-1.5 text-[12px] font-medium text-faint">
+        <p className="flex items-center justify-between px-2.5 pb-1.5 text-[10.5px] font-medium text-faint">
           Lead chats
           {waiting > 0 && (
             <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">
@@ -213,7 +213,7 @@ function SidebarBody() {
             ))}
           </div>
         ) : chats.length === 0 ? (
-          <p className="px-2.5 text-xs text-faint">No projects yet</p>
+          <p className="px-2.5 text-xs text-faint">No teams yet</p>
         ) : (
           <ChatRows chats={chats} activeId={pathname.startsWith("/chats/") ? pathname.slice(7) : undefined} variant="sidebar" />
         )}
@@ -237,7 +237,7 @@ function NavLink({ href, icon: IconMark, label, active }: { href: string; icon: 
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[14.5px] font-medium transition ${
+      className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[12.5px] font-medium transition ${
         active ? "bg-[#f0f0f0] text-ink" : "text-[#525252] hover:bg-[#f0f0f0] hover:text-ink"
       }`}
     >

@@ -169,7 +169,7 @@ export default function DesignPanel({
           ) : tab === "input" ? (
             <KitSummary projectId={projectId} kit={kit} />
           ) : artifact.markdown ? (
-            <div className="prose-doc text-[15px]">
+            <div className="prose-doc text-[13px]">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
             </div>
           ) : (
@@ -221,12 +221,12 @@ export default function DesignPanel({
               role="tab"
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[13px] font-medium transition ${
+              className={`-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[11.5px] font-medium transition ${
                 tab === t.key ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
               }`}
             >
               {t.label}
-              {t.badge && <span className="text-[11px] tabular-nums text-faint">{t.badge}</span>}
+              {t.badge && <span className="text-[10px] tabular-nums text-faint">{t.badge}</span>}
             </button>
           ))}
           {running && <CircleNotch size={13} className="my-auto ml-auto shrink-0 animate-spin text-faint" aria-label="Working" />}
@@ -499,7 +499,7 @@ function StyleTab({
       }`}
     >
       <span
-        className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${
+        className={`grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-semibold ${
           active ? "bg-primary text-white" : "bg-surface text-muted-foreground ring-1 ring-line"
         }`}
       >

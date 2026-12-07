@@ -2,11 +2,13 @@
 
 import {
   Bell,
-  GearSix,
+  CaretDown,
+  CaretLeft,
+  ChatCircleDots,
   Graph,
-  Info,
   Kanban,
   ListChecks,
+  MagnifyingGlass,
   Plugs,
   Plus,
   Robot,
@@ -17,21 +19,27 @@ import {
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import RemoveProjectDialog from "@/components/home/RemoveProjectDialog";
 import { Toggle } from "@/components/ui/motion";
 import { api, type Project } from "@/lib/api";
-import BrandMark from "@/components/BrandMark";
-import { preview, useLeadChats, WorkingRing } from "@/components/shell/ChatList";
-import type { LeadChatSummary, LeadInfo } from "@/lib/api";
+import LogoLoader from "@/components/LogoLoader";
+import { preview, useLeadChats, useSoloChats, WorkingRing } from "@/components/shell/ChatList";
+import type { LeadChatSummary, LeadInfo, SoloChatSummary } from "@/lib/api";
 import { type AgentView, customLook, firstLine } from "@/components/team/agents";
 import type { SavedAgent } from "@/components/team/library";
-import { LeadOrb, OrbFace, StateChip } from "@/components/team/Orb";
-import { useSoloBots } from "./bots";
+import { leadColor, LeadOrb, OrbFace, StateChip } from "@/components/team/Orb";
 import AddServiceDialog from "./AddServiceDialog";
 import { AddTeamDialog, NewProjectDialog } from "./Harnesses";
 import ModelPicker from "./ModelPill";
+import BotsHub, { BotDetail } from "./BotsHub";
+import ChiefChat, { ChiefTile } from "./ChiefChat";
+import { ChiefPanel } from "./ChiefDetails";
+import PanelCard from "./PanelCard";
 import ProjectMemory from "./ProjectMemory";
+import Rail, { MobileTabs, type Section } from "./Rail";
+import WorkflowsHub from "./WorkflowsHub";
+import { ProjectHeader, ProjectHistory, ProjectMembers, type ProjectSettings } from "./ProjectPanel";
 import SettingsDialog from "./SettingsDialog";
 
 /** The chats in the middle (team chat and a bot's own chat) are drawn larger here than on the other
@@ -40,13 +48,14 @@ const CHAT_ZOOM = 1.15;
 /** Where the right panel's shown or hidden choice is kept (this browser). */
 const DETAILS_KEY = "stackee.v2.details";
 
-/** The sidebar's "Bots" section (saved bots run on their own, without a project). Hidden for now. */
-const SHOW_SOLO_BOTS = false;
+/** Where the open section (Chat, Bots or Workflows) is kept: the address, ?view=bots. */
+const SECTIONS: Section[] = ["chat", "bots", "workflows"];
 
 /** What's open in the middle: the team chat, one bot's chat, the task board or the team map. */
-type Pane = { kind: "team" } | { kind: "tasks" } | { kind: "map" } | { kind: "bot"; key: string };
-/** The right column, with a bot open: the project's details, or the bot's work or settings. */
-type Side = "details" | "work" | "settings";
+/** "none": no chat open (the open project clicked again), an empty page in the middle. */
+type Pane = { kind: "none" } | { kind: "team" } | { kind: "tasks" } | { kind: "map" } | { kind: "bot"; key: string } | { kind: "chief" };
+/** The right column, with a bot open: the project's details or the bot's settings (its chat and work open in the middle). */
+type Side = "details" | "settings";
 
 export interface V2Props {
   projectId: string;
@@ -70,7 +79,16 @@ export interface V2Props {
   /** The team map (the canvas), opening a bot's chat or settings, the lead, or the Add bot panel. */
   map: (openBot: (key: string, tab: "chat" | "settings") => void, openTeam: () => void, add: () => void) => React.ReactNode;
   /** The Add bot panel, over the middle column. */
-  picker: (close: () => void) => React.ReactNode;
+  /** The bot picker. `chat`: opened from the chat, so a bot picked joins it (wired from the lead). */
+  picker: (close: () => void, chat?: boolean) => React.ReactNode;
+  /** Opens the New bot dialog: a bot made for this project. */
+  createBot?: () => void;
+  /** A bot's instructions and skills on this team, for its details over the map. */
+  botInfo?: (key: string) => { notes: string; skills: { name: string; description: string; body?: string }[] };
+  /** Adds one of the owner's saved bots to this team (Bots). */
+  addSaved?: (saved: SavedAgent) => void;
+  /** The project's own settings in the details panel: name, instructions, and its chat's history. */
+  project?: ProjectSettings;
   /** Adds a template's team (a harness) to this project; says what it added. */
   addTeam: (templateId: string) => Promise<string>;
   /** The models picked for a bot ("lead" for the lead), "" when none, and the Claude model it runs on by default. */
@@ -79,10 +97,27 @@ export interface V2Props {
   /** The project's services, on the lead itself: their connector ids and names, and how to change them. */
   services: { ids: string[]; names: string[]; onChange: (ids: string[]) => void };
   /** "Let the lead decide": how many of the team's bots approve automatically, and a switch for all of them. */
-  autopilot: { auto: number; of: number; set: (on: boolean) => void };
+  autopilot: {
+    auto: number;
+    of: number;
+    set: (on: boolean) => void;
+    /** Each bot on the team and whether it approves on its own, to change them one by one in the same place. */
+    bots: { key: string; auto: boolean }[];
+    setOne: (key: string, on: boolean) => void;
+  };
 }
 
 /** A bot's one-line status in the list, as a messenger shows a conversation's last line. */
+/** A heading in the chat list: Projects, or Bots on their own. */
+function SectionHead({ title, count, hint }: { title: string; count: number; hint?: string }) {
+  return (
+    <div className="flex items-baseline gap-2 px-2.5 pb-1 pt-3" title={hint}>
+      <p className="text-[11.5px] font-semibold text-faint">{title}</p>
+      <span className="text-[11px] tabular-nums text-faint">{count}</span>
+    </div>
+  );
+}
+
 function statusLine(a: AgentView, approvable: Record<string, boolean>, first: boolean): { text: string; tone: string } {
   switch (a.state) {
     case "working":
@@ -110,9 +145,19 @@ function statusLine(a: AgentView, approvable: Record<string, boolean>, first: bo
  * on the right.
  */
 export default function ProjectV2(props: V2Props) {
-  const { projectId, name, agents, lead, approvable, solo, library } = props;
+  const { projectId, name, agents, lead, approvable, solo } = props;
   // A bot run on its own opens on its chat; a project on its team chat.
   const [pane, setPane] = useState<Pane>(solo ? { kind: "bot", key: agents[0]?.stage.key ?? "agent-solo" } : { kind: "team" });
+  // The start page (localhost:3000/, signing in lands there) and "?chief" in the address open the Chief first.
+  useEffect(() => {
+    if (!solo && (window.location.pathname === "/" || new URLSearchParams(window.location.search).has("chief"))) setPane({ kind: "chief" });
+  }, [solo]);
+  // Leaving the Chief on the start page for this project's chats: the address becomes the project's.
+  const wasChief = useRef(false);
+  useEffect(() => {
+    if (pane.kind === "chief") wasChief.current = true;
+    else if (wasChief.current && window.location.pathname === "/") window.history.replaceState(null, "", `/${projectId}`);
+  }, [pane.kind, projectId]);
   const [side, setSide] = useState<Side>("details");
   // Shown or hidden, the right panel stays that way: across bots, the team chat, other projects and visits.
   const [details, setDetailsNow] = useState(() => typeof window === "undefined" || localStorage.getItem(DETAILS_KEY) !== "0");
@@ -124,41 +169,85 @@ export default function ProjectV2(props: V2Props) {
       } catch {}
       return next;
     });
-  const [picking, setPicking] = useState(false);
+  // The bot picker: from the chat (a bot picked joins the chat) or from the map (placed, wired by hand).
+  const [picking, setPicking] = useState<false | "chat" | "map">(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [addingTeam, setAddingTeam] = useState(false);
   const [addingService, setAddingService] = useState(false);
+  const [perBot, setPerBot] = useState(false);
   const [removing, setRemoving] = useState<Project | null>(null);
+  // The sidebar's search (projects by name); its + starts a new project.
+  const [query, setQuery] = useState("");
+  const [startWith, setStartWith] = useState<string | undefined>(undefined);
+  // The open section, kept in the address so a reload stays there.
+  const [section, setSectionNow] = useState<Section>(() => {
+    if (typeof window === "undefined") return "chat";
+    const v = new URLSearchParams(window.location.search).get("view") as Section | null;
+    return v && SECTIONS.includes(v) ? v : "chat";
+  });
+  const setSection = (s: Section) => {
+    setSectionNow(s);
+    const url = new URL(window.location.href);
+    if (s === "chat") url.searchParams.delete("view");
+    else url.searchParams.set("view", s);
+    window.history.replaceState(window.history.state, "", url);
+  };
+  // The Chat list beside the rail: clicking Chat again while it's open hides it (and shows it again),
+  // remembered on this browser.
+  const [listHidden, setListHiddenNow] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("stackee:list-hidden") === "1");
+  const setListHidden = (hidden: boolean) => {
+    setListHiddenNow(hidden);
+    window.localStorage.setItem("stackee:list-hidden", hidden ? "1" : "0");
+  };
+  // The project list's tab: every project, or only the ones waiting for the owner (remembered here).
+  const [listTab, setListTabNow] = useState<"all" | "waiting">(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("stackee:list-tab") === "waiting" ? "waiting" : "all",
+  );
+  const setListTab = (tab: "all" | "waiting") => {
+    setListTabNow(tab);
+    window.localStorage.setItem("stackee:list-tab", tab);
+  };
+  const onRail = (s: Section) => {
+    if (s === section && s === "chat") return setListHidden(!listHidden);
+    if (s === "chat") setListHidden(false);
+    setSection(s);
+  };
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        search.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const router = useRouter();
   // Every project's lead chat, like the bots: this one first is open, the others a click away.
   const projects = useLeadChats();
-  // Bots that run on their own: saved ones and every bot made in a project, each an independent copy.
-  const soloBots = useSoloBots(library);
+  // Bots run on their own, each with its own chat outside any project: the list's Bots section.
+  const soloChats = useSoloChats();
 
   const website = agents.filter((a) => !a.custom).sort((a, b) => a.stage.key.localeCompare(b.stage.key));
   const byKey = Object.fromEntries(agents.map((a) => [a.stage.key, a]));
-  // A bot's chat opens in the middle; its work or settings stay open on the right as you switch bots.
-  // A bot's work opened from the team chat (a checklist to finish, an output to review): on the right,
-  // with the team chat staying in the middle. Where the right panel doesn't fit, the bot opens instead.
-  const [peek, setPeek] = useState<string | null>(null);
-  const openWork = (key: string) => {
-    if (!window.matchMedia("(min-width: 1280px)").matches) {
-      setPane({ kind: "bot", key });
-      setSide("work");
-      return;
-    }
-    setPeek(key);
-    setDetails(true);
-  };
-  const openBot = (key: string, tab?: "chat" | "settings") => {
-    setPeek(null);
+  // A bot opens in the middle, where there's room: its chat, or its work (Work). The right panel
+  // keeps the project's details, or the bot's settings.
+  const [botView, setBotView] = useState<"chat" | "work">("chat");
+  // The bot whose settings are open over the team map (its Settings button on the map).
+  const [mapBot, setMapBot] = useState<string | null>(null);
+  const openBot = (key: string, tab?: "chat" | "settings" | "work") => {
+    setSection("chat");
     setPane({ kind: "bot", key });
+    setBotView(tab === "work" ? "work" : "chat");
     if (tab === "settings") {
       setSide("settings");
       setDetails(true);
     }
   };
+  // A bot's work opened from the team chat (a checklist to finish, an output to review).
+  const openWork = (key: string) => openBot(key, "work");
   const openTeam = () => setPane({ kind: "team" });
   // Tasks and the team map open in the middle; clicking them again goes back to the chat you were in.
   const [lastChat, setLastChat] = useState<Pane>({ kind: "team" });
@@ -176,14 +265,6 @@ export default function ProjectV2(props: V2Props) {
   // This project's face in the list: wide-eyed whenever it waits on the owner, as the other rows are
   // (the lead's question, a bot's work to approve, a website ready to go online, a pick to make).
   const needsYou = waitCount > 0 || lead?.state.status === "waiting_owner" || !!projects?.find((c) => c.id === projectId)?.needs_you;
-  // The banner counts every project that waits on the owner (the dots in the list), this one included.
-  const otherWaiting = (projects ?? []).filter((c) => c.id !== projectId && c.needs_you);
-  const projectsWaiting = otherWaiting.length + (needsYou ? 1 : 0);
-  const openWaiting = () => {
-    if (waiting[0]) return openBot(waiting[0].stage.key);
-    if (needsYou) return openTeam();
-    if (otherWaiting[0]) router.push(`/v2/${otherWaiting[0].id}`);
-  };
   const busyNow = !needsYou && !!(working.length || lead?.busy);
   const lastLead = [...(lead?.messages ?? [])].reverse().find((m) => m.content?.trim());
   const teamLine = leadAsks
@@ -195,22 +276,56 @@ export default function ProjectV2(props: V2Props) {
         : "Tell the team what you need";
 
   const bot = pane.kind === "bot" ? byKey[pane.key] : null;
+  const mapAgent = pane.kind === "map" && mapBot ? (byKey[mapBot] ?? null) : null;
   // A bot you made has its chat once the team with it is saved on the server; until then, its settings.
   const unsaved = Boolean(bot?.custom && !bot.stage.implemented);
-  const sideNow: Side = !bot ? "details" : unsaved ? "settings" : side;
-  // The team map, one click from the team chat's header (and back again from the map).
-  const mapButton = (
+  const sideNow: Side = bot ? (unsaved ? "settings" : side) : solo ? "details" : side;
+  // The team map opens from Details (beside Tasks); this closes it, back to the team chat.
+  const closeMap = (
     <button
       type="button"
       onClick={() => toggleView("map")}
-      aria-pressed={pane.kind === "map"}
-      aria-label="Team map"
-      title="Team map"
-      className={`order-last grid size-10 shrink-0 place-items-center rounded-lg transition ${
-        pane.kind === "map" ? "bg-ink text-white hover:bg-ink/85" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
-      }`}
+      aria-label="Close the map"
+      title="Back to the team chat"
+      className="order-last grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-ink max-md:hidden"
     >
-      <Graph size={21} />
+      <X size={18} weight="bold" />
+    </button>
+  );
+  // The model a bot (or the lead) thinks with, and the project's delete: in the panel's tabs.
+  const modelPicker = (who: string, label: string) => {
+    const m = props.model(who);
+    return (
+      <ModelPicker
+        key={who}
+        projectId={projectId}
+        bot={who}
+        name={label}
+        claude={m.claude}
+        openai={m.openai}
+        fallback={m.fallback}
+        onModel={(engine, id) => props.onModel(who, engine, id)}
+      />
+    );
+  };
+  const deleteProject = (
+    <button
+      type="button"
+      onClick={() =>
+        api
+          .getProject(projectId)
+          .then((d) => setRemoving(d.project))
+          .catch(() => undefined)
+      }
+      className="flex w-full items-center gap-3 rounded-lg border border-line px-3 py-2.5 text-left transition hover:border-danger/30 hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
+    >
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-danger-soft text-danger">
+        <Trash size={19} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] font-medium text-danger">Delete team</span>
+        <span className="block truncate text-[12px] text-muted-foreground">Removes it and everything made for it</span>
+      </span>
     </button>
   );
   // Closes the right panel; the chat's header brings it back.
@@ -225,8 +340,6 @@ export default function ProjectV2(props: V2Props) {
       <X size={18} weight="bold" />
     </button>
   );
-  // The bot whose work is open beside the team chat (see openWork).
-  const peekBot = !bot && pane.kind === "team" && peek ? (byKey[peek] ?? null) : null;
   // The next website step: the first that isn't done.
   const stepAt = website.findIndex((a) => a.state !== "done" && a.state !== "skipped");
   const online = website.find((a) => a.stage.key === "05-deploy")?.state === "done";
@@ -238,120 +351,234 @@ export default function ProjectV2(props: V2Props) {
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-sidebar">
+      {!solo && <Rail section={section} onSection={onRail} onSettings={() => setSettingsOpen(true)} settingsOpen={settingsOpen} />}
+      {/* On a phone: the sections along the bottom, wherever no chat is open. */}
+      {!solo && (section !== "chat" || pane.kind === "none") && (
+        <MobileTabs
+          section={section}
+          onSection={(s) => {
+            setSection(s);
+            // Chat on a phone is the list of projects.
+            if (s === "chat") setPane({ kind: "none" });
+          }}
+          onSettings={() => setSettingsOpen(true)}
+          settingsOpen={settingsOpen}
+        />
+      )}
+      {section !== "chat" && !solo ? (
+        <main className="relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-xs max-md:m-0 max-md:rounded-none max-md:border-0 max-md:pb-16">
+          {section === "bots" ? (
+            <BotsHub />
+          ) : (
+            <WorkflowsHub
+              onStartProject={(id) => {
+                setStartWith(id);
+                setCreating(true);
+              }}
+            />
+          )}
+        </main>
+      ) : (
+      <>
       {/* Left: the team chat and the bots, like a messenger's conversations. */}
-      <aside className="flex w-[332px] shrink-0 flex-col max-md:hidden">
+      {/* On a phone the list is its own screen: shown when no chat is open. */}
+      <aside className={`flex w-[332px] shrink-0 flex-col ${pane.kind === "none" ? "max-md:w-full max-md:pb-16" : "max-md:hidden"} ${listHidden && !solo ? "md:hidden" : ""}`}>
         <div className="flex h-14 shrink-0 items-center px-4">
-          <BrandMark />
+          <h1 className="text-[17.5px] font-semibold tracking-tight text-ink">Chat</h1>
+        </div>
+
+        {/* The Chief, the bot over every project: centred above the search. */}
+        <ChiefTile selected={pane.kind === "chief"} onOpen={() => setPane(pane.kind === "chief" ? { kind: "none" } : { kind: "chief" })} />
+
+        {/* Search and New project, as a messenger has them. */}
+        <div className="relative flex shrink-0 items-center gap-2 px-3 pb-2">
+          <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-[#ececec] px-3.5 text-muted-foreground transition focus-within:bg-surface focus-within:ring-1 focus-within:ring-line-strong">
+            <MagnifyingGlass size={17} className="shrink-0" />
+            <input
+              ref={search}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search"
+              aria-label="Search teams"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-muted-foreground"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-faint hover:text-ink">
+                <X size={14} weight="bold" />
+              </button>
+            )}
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setStartWith(undefined);
+              setCreating(true);
+            }}
+            aria-label="New team"
+            title="New team"
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-ink shadow-xs ring-1 ring-line transition hover:bg-[#f5f5f5]"
+          >
+            <Plus size={19} weight="bold" />
+          </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {projectsWaiting > 0 && (
-            <button
-              type="button"
-              onClick={openWaiting}
-              title={projectsWaiting === 1 ? "1 project waits for you" : `${projectsWaiting} projects wait for you`}
-              className="mb-2 flex w-full items-center gap-2.5 rounded-lg bg-amber-50 px-3 py-2.5 text-left text-[15px] font-medium text-amber-800 transition-colors hover:bg-amber-100"
-            >
-              <Bell size={18} weight="fill" />
-              <span className="flex-1">Waiting for you</span>
-              <span className="tabular-nums">{projectsWaiting}</span>
-            </button>
-          )}
-
-          {/* Projects: each one's lead, the team chat. This project's opens here; another opens its own screen. */}
-          <div className="flex items-center justify-between pb-1 pl-2 pr-1 pt-1">
-            <p className="text-[13.5px] font-medium text-faint">Projects</p>
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13.5px] font-medium text-muted-foreground transition hover:bg-[#f0f0f0] hover:text-ink"
-            >
-              <Plus size={13} weight="bold" /> New project
-            </button>
-          </div>
-          <div className="space-y-0.5">
-            {/* In the list's own order (latest first); before it loads, this project alone. */}
-            {(solo || projects?.some((c) => c.id === projectId) ? (projects ?? []) : [{ id: projectId } as LeadChatSummary]).map((c) =>
-              c.id === projectId ? (
-                <button key={c.id} type="button" onClick={openTeam} className={row(pane.kind === "team")} aria-current={pane.kind === "team" || undefined}>
-                  <WorkingRing busy={busyNow} className="size-10">
-                    <LeadOrb
-                      projectId={projectId}
-                      state={needsYou ? "your_turn" : busyNow ? "working" : "idle"}
-                      size={busyNow ? 32 : 40}
-                      asleep
-                    />
-                  </WorkingRing>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[16.5px] font-semibold text-ink">{name}</span>
-                    <span className="block truncate text-[14px] text-muted-foreground">{teamLine}</span>
-                  </span>
-                  {needsYou && <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-label="needs you" />}
-                </button>
-              ) : (
-                <Link key={c.id} href={`/v2/${c.id}`} className={row(false)}>
-                  <WorkingRing busy={c.busy && !c.needs_you} className="size-10">
-                    <LeadOrb projectId={c.id} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={c.busy && !c.needs_you ? 32 : 40} asleep />
-                  </WorkingRing>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[16.5px] font-medium text-ink">{c.name}</span>
-                    <span className="block truncate text-[14px] text-muted-foreground">{preview(c)}</span>
-                  </span>
-                  {c.needs_you && <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-label="needs you" />}
-                </Link>
-              ),
-            )}
-          </div>
-
-          {/* Bots on their own: run one without a project. Each has its own chat and files, apart
-              from its copies in projects. Off for now: Stackee centres on projects (the harness a
-              software team needs); /v2/bot/<id> still opens one. */}
-          {SHOW_SOLO_BOTS && (
-          <>
-          <div className="flex items-center justify-between pb-1 pl-2 pr-1 pt-5">
-            <p className="text-[13.5px] font-medium text-faint">Bots</p>
-            <Link
-              href="/bots"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13.5px] font-medium text-muted-foreground transition hover:bg-[#f0f0f0] hover:text-ink"
-            >
-              <Plus size={13} weight="bold" /> New bot
-            </Link>
-          </div>
-          <div className="space-y-0.5">
-            {soloBots.map((b) => {
-              const look = customLook({ id: b.id, name: b.name, does: b.does, color: b.color, icon: b.icon, after: "" });
-              const selected = solo === b.id;
+          {(() => {
+            // Every project in the list's own order (latest first); before it loads, this project alone.
+            const q = query.trim().toLowerCase();
+            const all = (solo || projects?.some((c) => c.id === projectId) ? (projects ?? []) : [{ id: projectId, name } as LeadChatSummary]).filter(
+              (c) => !q || (c.id === projectId ? name : c.name).toLowerCase().includes(q),
+            );
+            const waits = (c: LeadChatSummary) => (c.id === projectId ? needsYou : c.needs_you);
+            const waitingList = all.filter(waits);
+            // Bots run on their own: one chat each, outside any project (their own section, below).
+            // The owner reaches their bots through the Chief (it asks them and shows their answers), so the
+            // list shows one only while its own workspace is open ("Open its work" from the Chief's chat).
+            const bots = (soloChats ?? []).filter((b) => b.bot_id === solo && (!q || b.name.toLowerCase().includes(q)));
+            const botWaits = (b: SoloChatSummary) => (b.bot_id === solo ? agents[0]?.state === "your_turn" : b.needs_you);
+            const waitingBots = bots.filter(botWaits);
+            const botRow = (b: SoloChatSummary) => {
+              const look = customLook({ id: b.bot_id, name: b.name, does: b.does, color: b.color, icon: b.icon, character: b.character ?? undefined, after: "" });
+              const selected = solo === b.bot_id;
               const me = selected ? agents[0] : undefined;
+              const busy = me ? me.state === "working" : b.busy && !b.needs_you;
+              const waiting = botWaits(b);
+              const line = me
+                ? statusLine(me, approvable, true).text
+                : b.last
+                  ? `${b.last.role === "user" ? "You: " : ""}${firstLine(b.last.text, 60)}`
+                  : b.does || "Ready to start";
               return (
-                <Link key={b.id} href={`/v2/bot/${b.id}`} title={b.does || undefined} className={row(selected)} aria-current={selected || undefined}>
-                  <OrbFace color={look.color} icon={look.icon} state={me?.state ?? "idle"} size={40} />
+                <Link key={b.bot_id} href={`/v2/bot/${b.bot_id}`} title={b.does || undefined} className={row(selected)} aria-current={selected || undefined}>
+                  <WorkingRing busy={busy} className="size-10">
+                    <OrbFace color={look.color} character={look.character} icon={look.icon} state={waiting ? "your_turn" : busy ? "working" : "idle"} size={busy ? 32 : 40} />
+                  </WorkingRing>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[16.5px] font-medium text-ink">{b.name}</span>
-                    <span className="block truncate text-[14px] text-muted-foreground">
-                      {me ? statusLine(me, approvable, true).text : "Ready to start"}
-                    </span>
+                    <span className="block truncate text-[14.5px] font-medium text-ink">{b.name}</span>
+                    <span className={`block truncate text-[12px] ${waiting ? "text-amber-700" : "text-muted-foreground"}`}>{line}</span>
                   </span>
                 </Link>
               );
-            })}
-          </div>
-          {soloBots.length === 0 && <p className="px-2.5 py-1 text-[14px] text-faint">No bots yet. Make one with New bot.</p>}
-          </>
-          )}
+            };
+            const shownBots = listTab === "waiting" ? waitingBots : bots;
+            // A project's row: its lead, the team chat. This project's opens here; another opens its own screen.
+            const projectRow = (c: LeadChatSummary) =>
+              c.id === projectId ? (
+                <button
+                  key={c.id}
+                  type="button"
+                  // The open chat, clicked again, closes: an empty page in the middle.
+                  onClick={() => (pane.kind === "team" ? setPane({ kind: "none" }) : openTeam())}
+                  className={row(pane.kind === "team")}
+                  aria-current={pane.kind === "team" || undefined}
+                  title={pane.kind === "team" ? "Close this chat" : undefined}
+                >
+                  <WorkingRing busy={busyNow} className="size-10">
+                    <LeadOrb projectId={projectId} state={needsYou ? "your_turn" : busyNow ? "working" : "idle"} size={busyNow ? 32 : 40} mark={false} asleep />
+                  </WorkingRing>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14.5px] font-semibold text-ink">{name}</span>
+                    <span className={`block truncate text-[12px] ${needsYou ? "text-amber-700" : "text-muted-foreground"}`}>{teamLine}</span>
+                  </span>
+                </button>
+              ) : (
+                <Link key={c.id} href={`/${c.id}`} className={row(false)}>
+                  <WorkingRing busy={c.busy && !c.needs_you} className="size-10">
+                    <LeadOrb projectId={c.id} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={c.busy && !c.needs_you ? 32 : 40} mark={false} asleep />
+                  </WorkingRing>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14.5px] font-medium text-ink">{c.name}</span>
+                    <span className={`block truncate text-[12px] ${c.needs_you ? "text-amber-700" : "text-muted-foreground"}`}>{preview(c)}</span>
+                  </span>
+                </Link>
+              );
+            const shown = listTab === "waiting" ? waitingList : all;
+            return (
+              <>
+                {/* Two tabs: every project (latest first), or only those waiting on an answer or an approval. */}
+                <div role="tablist" aria-label="Which chats" className="mx-1 mb-2 grid grid-cols-2 rounded-lg bg-[#ececec] p-0.5">
+                  {(
+                    [
+                      ["all", "All"],
+                      ["waiting", "Waiting for you"],
+                    ] as const
+                  ).map(([key, label]) => {
+                    const on = listTab === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={on}
+                        onClick={() => setListTab(key)}
+                        className={`flex h-8 items-center justify-center gap-1.5 rounded-md text-[12px] font-medium transition ${
+                          on ? "bg-surface text-ink shadow-xs" : "text-muted-foreground hover:text-ink"
+                        }`}
+                      >
+                        {label}
+                        {key === "waiting" && waitingList.length + waitingBots.length > 0 && (
+                          <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold tabular-nums text-white">
+                            {waitingList.length + waitingBots.length}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {/* Two sections: projects (a lead and its team) and bots on their own (one bot, one chat). */}
+                <SectionHead title="Teams" count={shown.length} />
+                <div className="space-y-0.5">{shown.map(projectRow)}</div>
+                {q && shown.length === 0 && <p className="px-2.5 py-2 text-[12px] text-faint">No teams match.</p>}
+                {shownBots.length > 0 && (
+                  <>
+                    <SectionHead title="Bots" count={shownBots.length} hint="One bot, its own chat, outside any team" />
+                    <div className="space-y-0.5">{shownBots.map(botRow)}</div>
+                  </>
+                )}
+                {!q && listTab === "waiting" && shown.length === 0 && shownBots.length === 0 && (
+                  <p className="flex flex-col items-center gap-1.5 px-4 py-8 text-center text-[12px] text-faint">
+                    <Bell size={20} />
+                    Nothing is waiting for you.
+                  </p>
+                )}
+              </>
+            );
+          })()}
+
         </div>
 
-        {/* Settings (AI accounts, connectors, skills, keys) open as a popup over this screen. */}
-        <div className="shrink-0 border-t border-line p-2">
-          <button type="button" onClick={() => setSettingsOpen(true)} className={`${row(settingsOpen)} text-[15px] font-medium text-[#525252]`}>
-            <GearSix size={20} weight={settingsOpen ? "fill" : "regular"} />
-            Settings
-          </button>
-        </div>
       </aside>
 
       {/* Middle: the open chat. */}
-      <main className="relative my-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-xs md:mr-2 max-md:m-0 max-md:rounded-none max-md:border-0">
-        <header className="flex h-[72px] shrink-0 items-center gap-3 border-b border-line bg-surface px-5">
+      <main
+        className={`relative my-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-xs transition-colors md:mr-2 max-md:m-0 max-md:rounded-none max-md:border-0 ${pane.kind === "none" ? "max-md:hidden" : ""}`}
+        style={bot ? { borderColor: `${bot.look.color}66` } : undefined}
+      >
+        {pane.kind === "none" && <EmptyChat onNew={() => setCreating(true)} />}
+        {/* A bot's screen wears its colour (a band on top, a tinted header); the team chat stays plain. */}
+        {pane.kind !== "none" && pane.kind !== "chief" && <header
+          className="flex h-[72px] shrink-0 items-center gap-3 border-b border-line bg-surface px-5"
+          style={
+            bot
+              ? {
+                  background: `linear-gradient(90deg, ${bot.look.color}1f, ${bot.look.color}08 60%, var(--color-surface))`,
+                  boxShadow: `inset 0 3px 0 ${bot.look.color}`,
+                  borderBottomColor: `${bot.look.color}33`,
+                }
+              : undefined
+          }
+        >
+          {/* On a phone: back to the list (from the team chat) or to the team chat (from the map or tasks). */}
+          {(pane.kind === "team" || pane.kind === "map" || pane.kind === "tasks") && !solo && (
+            <button
+              type="button"
+              onClick={() => (pane.kind === "team" ? setPane({ kind: "none" }) : openTeam())}
+              aria-label={pane.kind === "team" ? "Back to your teams" : "Back to the team chat"}
+              className="-ml-2 grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-ink md:hidden"
+            >
+              <CaretLeft size={20} weight="bold" />
+            </button>
+          )}
           {pane.kind === "team" && (
             <button
               type="button"
@@ -362,14 +589,31 @@ export default function ProjectV2(props: V2Props) {
             >
               <LeadOrb projectId={projectId} state={working.length || lead?.busy ? "working" : "idle"} size={44} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[16.5px] font-semibold">{name}</span>
-                <span className="block truncate text-[14px] text-muted-foreground">
-                  Team chat · you, the lead and {agents.length} bot{agents.length === 1 ? "" : "s"}
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-[14.5px] font-semibold">{name}</span>
+                  <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-ink px-2 text-[10px] font-semibold text-white">
+                    <UsersThree size={12} weight="bold" /> Team
+                  </span>
+                </span>
+                <span className="block truncate text-[12px] text-muted-foreground">
+                  Team chat · {agents.length ? `you, Stackee and ${agents.length} bot${agents.length === 1 ? "" : "s"}` : "you and Stackee"}
                 </span>
               </span>
             </button>
           )}
-          {(pane.kind === "team" || pane.kind === "map") && !solo && mapButton}
+          {pane.kind === "map" && !solo && closeMap}
+          {pane.kind === "team" && !solo && (
+            // Add a bot to this chat: the team's bot picker, and the lead can hand it work right away.
+            <button
+              type="button"
+              onClick={() => setPicking("chat")}
+              aria-label="Add a bot to this chat"
+              title="Add a bot"
+              className="order-last grid size-9 shrink-0 place-items-center rounded-full bg-ink text-white shadow-xs transition hover:bg-ink/85 active:scale-95"
+            >
+              <Plus size={18} weight="bold" />
+            </button>
+          )}
           {pane.kind === "map" && (
             <button
               type="button"
@@ -378,8 +622,8 @@ export default function ProjectV2(props: V2Props) {
               title={details ? "Hide details" : "Show details"}
               className="-mx-2 min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
             >
-              <span className="block text-[16.5px] font-semibold">Team map</span>
-              <span className="block truncate text-[14px] text-muted-foreground">Who works with whom. Drag from a bot&apos;s dot to another to wire them.</span>
+              <span className="block text-[14.5px] font-semibold">Team map</span>
+              <span className="block truncate text-[12px] text-muted-foreground">Who works with whom. Drag from a bot&apos;s dot to another to wire them.</span>
             </button>
           )}
           {pane.kind === "tasks" && (
@@ -390,191 +634,227 @@ export default function ProjectV2(props: V2Props) {
               title={details ? "Hide details" : "Show details"}
               className="-mx-2 min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
             >
-              <span className="block text-[16.5px] font-semibold">Tasks</span>
-              <span className="block truncate text-[14px] text-muted-foreground">What the lead planned, bot by bot</span>
+              <span className="block text-[14.5px] font-semibold">Tasks</span>
+              <span className="block truncate text-[12px] text-muted-foreground">What the lead planned, bot by bot</span>
             </button>
           )}
           {bot && pane.kind === "bot" && (
             <>
+              {!solo && (
+                <button
+                  type="button"
+                  onClick={openTeam}
+                  aria-label="Back to the team chat"
+                  title="Back to the team chat"
+                  className="-ml-2 grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface/80 hover:text-ink"
+                >
+                  <CaretLeft size={20} weight="bold" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setDetails((v) => !v)}
                 aria-expanded={details}
                 title={details ? "Hide details" : "Show details"}
-                className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+                className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface/70"
               >
-                <OrbFace color={bot.look.color} icon={bot.look.icon} state={bot.state} size={44} />
+                <OrbFace color={bot.look.color} character={bot.look.character} icon={bot.look.icon} state={bot.state} size={44} />
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-[16.5px] font-semibold">{bot.look.name}</span>
+                    <span className="truncate text-[14.5px] font-semibold">{bot.look.name}</span>
                     <StateChip state={bot.state} color={bot.look.color} />
                   </span>
-                  <span className="block truncate text-[14px] text-muted-foreground">{bot.look.does}</span>
+                  <span className="block truncate text-[12px] text-muted-foreground">
+                    <span className="font-medium" style={{ color: bot.look.color }}>
+                      Bot
+                    </span>{" "}
+                    · {bot.look.does}
+                  </span>
                 </span>
               </button>
+              {!unsaved && (
+                <div role="tablist" aria-label={`${bot.look.name}: chat or work`} className="flex shrink-0 rounded-lg bg-surface/80 p-0.5 ring-1 ring-line">
+                  {(
+                    [
+                      ["chat", ChatCircleDots, "Chat"],
+                      ["work", Kanban, "Work"],
+                    ] as const
+                  ).map(([view, Mark, label]) => {
+                    const on = botView === view;
+                    return (
+                      <button
+                        key={view}
+                        type="button"
+                        role="tab"
+                        aria-selected={on}
+                        onClick={() => setBotView(view)}
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium transition ${
+                          on ? "text-white shadow-xs" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
+                        }`}
+                        // The open one is filled with the bot's colour, so it reads at a glance on the tinted header.
+                        style={on ? { background: bot.look.color } : undefined}
+                      >
+                        <Mark size={16} weight={on ? "bold" : "regular"} /> {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {!solo && props.actions(bot, openTeam)}
             </>
           )}
-        </header>
+        </header>}
 
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className={`min-h-0 flex-1 flex-col ${pane.kind === "none" ? "hidden" : "flex"}`}>
+          {pane.kind === "chief" && <ChiefChat onBack={() => setPane({ kind: "none" })} onDetails={() => setDetails((v) => !v)} detailsOpen={details} />}
           {pane.kind === "team" && (
             <div className="flex min-h-0 flex-1 flex-col" style={{ zoom: CHAT_ZOOM }}>
               {props.teamChat(openBot, openWork)}
             </div>
           )}
           {pane.kind === "tasks" && <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{props.tasks(openBot, openTeam)}</div>}
-          {pane.kind === "map" && <div className="relative min-h-0 flex-1">{props.map(openBot, openTeam, () => setPicking(true))}</div>}
+          {pane.kind === "map" && (
+            <div className="relative min-h-0 flex-1">
+              {props.map(
+                // On the map, a bot's settings slide in over it; its chat opens as usual.
+                (key, tab) => (tab === "settings" ? setMapBot(key) : openBot(key, tab)),
+                openTeam,
+                () => setPicking("map"),
+              )}
+              {mapAgent && (
+                <BotDetail
+                  key={mapAgent.stage.key}
+                  bot={{
+                    id: mapAgent.stage.key,
+                    kind: "On this team",
+                    name: mapAgent.look.name,
+                    does: mapAgent.look.does,
+                    color: mapAgent.look.color,
+                    character: mapAgent.look.character,
+                    tools: [],
+                    meta: "",
+                    ...props.botInfo?.(mapAgent.stage.key),
+                  }}
+                  onClose={() => setMapBot(null)}
+                  onEdit={() => {
+                    setMapBot(null);
+                    openBot(mapAgent.stage.key, "settings");
+                  }}
+                  editLabel="All settings"
+                  note="Its tools, model, files and wiring are in All settings."
+                />
+              )}
+            </div>
+          )}
           {bot &&
             (unsaved ? (
-              <p className="m-auto max-w-[360px] px-6 text-center text-[15px] text-muted-foreground">
-                Finish setting up {bot.look.name} in Settings on the right. Its chat opens here once it&apos;s on the team.
+              <p className="m-auto max-w-[360px] px-6 text-center text-[13px] text-muted-foreground">
+                Finish setting up {bot.look.name} in Settings on the right. Its chat and work open here once it&apos;s on the team.
               </p>
             ) : (
               <iframe
-                key={bot.stage.key}
-                src={`/projects/${projectId}/${bot.stage.key}?embed=1&view=chat&box=pill`}
-                title={`${bot.look.name}'s chat`}
-                className="min-h-0 w-full flex-1 border-0 bg-canvas"
-                style={{ zoom: CHAT_ZOOM }}
+                key={`${bot.stage.key}-${botView}`}
+                src={`/projects/${projectId}/${bot.stage.key}?embed=1&view=${botView === "work" ? "output" : "chat"}&box=pill`}
+                title={`${bot.look.name}'s ${botView}`}
+                className={`min-h-0 w-full flex-1 border-0 ${botView === "work" ? "bg-surface" : "bg-canvas"}`}
+                style={botView === "chat" ? { zoom: CHAT_ZOOM } : undefined}
               />
             ))}
           {pane.kind === "bot" && !bot && (
             solo ? (
               <div className="m-6 flex-1 animate-pulse rounded-lg bg-surface-2" aria-label="Opening the bot" />
             ) : (
-              <p className="m-auto text-[15px] text-muted-foreground">That bot is no longer on the team.</p>
+              <p className="m-auto text-[13px] text-muted-foreground">That bot is no longer on the team.</p>
             )
           )}
         </div>
-        {picking && props.picker(() => setPicking(false))}
+        {picking && props.picker(() => setPicking(false), picking === "chat")}
       </main>
 
-      {/* Right: details; with a bot open, also its work and its settings. */}
-      {details && (
+      {/* Right, beside the Chief's chat: its card, then its details (memory, history) or settings. */}
+      {details && pane.kind === "chief" && (
+        <aside className="my-2 mr-2 flex w-[clamp(420px,32vw,560px)] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface max-xl:hidden">
+          <ChiefPanel close={closePanel} />
+        </aside>
+      )}
+
+      {/* Right: details; with a bot open, also its settings. */}
+      {details && pane.kind !== "none" && pane.kind !== "chief" && (
         <aside
           className="my-2 mr-2 flex w-[clamp(420px,32vw,560px)] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface max-xl:hidden"
         >
           {bot ? (
-            <div className="flex shrink-0 items-center gap-1.5 border-b border-line p-2">
-              <div role="tablist" aria-label={bot.look.name} className="grid min-w-0 flex-1 grid-cols-3 rounded-lg bg-surface-2 p-0.5">
-                {(
-                  [
-                    ["details", Info, "Details"],
-                    ["work", Kanban, "Work"],
-                    ["settings", GearSix, "Settings"],
-                  ] as const
-                ).map(([tab, Mark, label]) => {
-                  const on = sideNow === tab;
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      role="tab"
-                      aria-selected={on}
-                      disabled={unsaved && tab !== "settings"}
-                      onClick={() => setSide(tab)}
-                      className={`inline-flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-md text-[14.5px] font-medium transition disabled:opacity-40 ${
-                        on ? "bg-surface text-ink shadow-xs" : "text-muted-foreground hover:text-ink"
-                      }`}
-                    >
-                      <Mark size={17} /> {label}
-                    </button>
-                  );
-                })}
-              </div>
-              {closePanel}
-            </div>
-          ) : peekBot ? (
-            // A bot's work beside the team chat: finish or review it here, or go to its own chat.
-            <div className="flex shrink-0 items-center gap-2.5 border-b border-line px-3 py-2.5">
-              <OrbFace color={peekBot.look.color} icon={peekBot.look.icon} state={peekBot.state} size={32} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[15px] font-semibold">{peekBot.look.name}&apos;s work</span>
-                <span className="block truncate text-[13px] text-muted-foreground">{peekBot.look.does}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => openBot(peekBot.stage.key)}
-                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line px-2.5 text-[13px] font-medium text-ink transition hover:bg-surface-2"
-              >
-                Open chat
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeek(null)}
-                aria-label="Close and show details"
-                title="Close"
-                className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
-              >
-                <X size={16} weight="bold" />
-              </button>
-            </div>
+            // The bot as its card: its colour band, its face, its name; under it, Details and Settings.
+            <PanelCard
+              color={bot.look.color}
+              face={<OrbFace color={bot.look.color} character={bot.look.character} icon={bot.look.icon} state={bot.state} size={74} />}
+              name={bot.look.name}
+              does={bot.look.does}
+              close={closePanel}
+              tabs={[
+                { id: "details", label: "Details", disabled: unsaved },
+                { id: "settings", label: "Settings" },
+              ]}
+              tab={sideNow}
+              onTab={setSide}
+            />
+          ) : !solo ? (
+            // The team as a card: the lead's face and colour, the project's name.
+            <PanelCard
+              color={leadColor(projectId)}
+              face={<LeadOrb projectId={projectId} state={needsYou ? "your_turn" : busyNow ? "working" : "idle"} size={74} />}
+              name={name}
+              does={`The lead and ${agents.length} ${agents.length === 1 ? "bot" : "bots"}${website.length ? `, ${online ? "online" : "not online yet"}` : ""}`}
+              close={closePanel}
+              tabs={[
+                { id: "details", label: "Details" },
+                { id: "settings", label: "Settings" },
+              ]}
+              tab={sideNow}
+              onTab={setSide}
+            />
           ) : (
             <div className="flex shrink-0 items-center justify-between gap-2 pl-4 pr-2 pt-2.5">
-              <p className="text-[17px] font-semibold">Details</p>
+              <p className="text-[15px] font-semibold">Details</p>
               {closePanel}
             </div>
           )}
 
-          {peekBot && (
-            <iframe
-              key={`peek-${peekBot.stage.key}`}
-              src={`/projects/${projectId}/${peekBot.stage.key}?embed=1&view=output&box=pill`}
-              title={`${peekBot.look.name}'s work`}
-              className="min-h-0 w-full flex-1 border-0 bg-surface"
-            />
-          )}
-
-          {bot && sideNow === "work" && (
-            <iframe
-              key={bot.stage.key}
-              src={`/projects/${projectId}/${bot.stage.key}?embed=1&view=output&box=pill`}
-              title={`${bot.look.name}'s work`}
-              className="min-h-0 w-full flex-1 border-0 bg-surface"
-            />
-          )}
           {bot && sideNow === "settings" && (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="px-5 pb-10">{props.settings(bot)}</div>
             </div>
           )}
 
-          {sideNow === "details" && !peekBot && (
+          {/* The team's settings: its name and instructions, the lead's model, its history, deleting it. */}
+          {!bot && !solo && sideNow === "settings" && (
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 pb-10">
+              {props.project && <ProjectHeader projectId={projectId} name={name} agents={agents} settings={props.project} bare />}
+              {modelPicker("lead", "The lead")}
+              {props.project && <ProjectHistory projectId={projectId} settings={props.project} />}
+              {deleteProject}
+            </div>
+          )}
+
+          {sideNow === "details" && (
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
-            {/* The model the open chat's bot thinks with: the lead's on the team chat. */}
-            {(() => {
-              const who = bot ? bot.stage.key : solo ? null : "lead";
-              if (!who) return null;
-              const m = props.model(who);
-              return (
-                <ModelPicker
-                  key={who}
-                  projectId={projectId}
-                  bot={who}
-                  name={bot ? bot.look.name : "The lead"}
-                  claude={m.claude}
-                  openai={m.openai}
-                  fallback={m.fallback}
-                  onModel={(engine, id) => props.onModel(who, engine, id)}
-                />
-              );
-            })()}
+            {/* The model the open bot thinks with (the lead's is in the team's settings). */}
+            {bot && modelPicker(bot.stage.key, bot.look.name)}
 
           {solo && agents[0] && (
             <section>
-              <p className="mb-2.5 text-[14px] font-medium text-faint">About</p>
-              <p className="text-[16px] text-ink">{agents[0].look.does}</p>
-              <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
-                Runs on its own, without a project. Its chat and files here are separate from its copies in
-                your projects.
+              <p className="mb-2.5 text-[12px] font-medium text-faint">About</p>
+              <p className="text-[14px] text-ink">{agents[0].look.does}</p>
+              <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+                Runs on its own, without a team. Its chat and files here are separate from its copies in
+                your teams.
               </p>
             </section>
           )}
 
           {website.length > 0 && (
             <section>
-              <p className="mb-2.5 text-[14px] font-medium text-faint">Website</p>
+              <p className="mb-2.5 text-[12px] font-medium text-faint">Website</p>
               <div className="flex gap-1">
                 {website.map((a) => (
                   <span
@@ -592,32 +872,32 @@ export default function ProjectV2(props: V2Props) {
                   />
                 ))}
               </div>
-              <p className="mt-2 text-[16px] text-ink">
+              <p className="mt-2 text-[14px] text-ink">
                 {stepAt === -1 ? "All steps done" : `Step ${stepAt + 1} of ${website.length}, ${website[stepAt].look.name}`}
               </p>
-              <p className="text-[14px] text-muted-foreground">{online ? "Online" : "Not online yet"}</p>
+              <p className="text-[12px] text-muted-foreground">{online ? "Online" : "Not online yet"}</p>
             </section>
           )}
 
           <section>
-            <p className="mb-2.5 text-[14px] font-medium text-faint">Waiting for you</p>
+            <p className="mb-2.5 text-[12px] font-medium text-faint">Waiting for you</p>
             {waitCount === 0 ? (
-              <p className="text-[16px] text-muted-foreground">Nothing right now.</p>
+              <p className="text-[14px] text-muted-foreground">Nothing right now.</p>
             ) : (
               <div className="space-y-2">
                 {leadAsks && (
                   <button type="button" onClick={openTeam} className="block w-full rounded-lg border border-line px-3 py-2 text-left transition hover:bg-surface-2">
-                    <span className="line-clamp-2 text-[16px] text-ink">{leadAsks}</span>
-                    <span className="mt-0.5 block text-[14px] text-muted-foreground">The lead asks</span>
+                    <span className="line-clamp-2 text-[14px] text-ink">{leadAsks}</span>
+                    <span className="mt-0.5 block text-[12px] text-muted-foreground">The lead asks</span>
                   </button>
                 )}
                 {waiting.map((a) => (
                   <div key={a.stage.key} className="rounded-lg border border-line px-3 py-2">
                     <div className="flex items-center gap-2">
-                      <OrbFace color={a.look.color} icon={a.look.icon} state={a.state} size={32} />
-                      <span className="min-w-0 flex-1 truncate text-[16px] font-medium">{a.look.name}</span>
+                      <OrbFace color={a.look.color} character={a.look.character} icon={a.look.icon} state={a.state} size={32} />
+                      <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{a.look.name}</span>
                     </div>
-                    <p className="mt-1 text-[14px] text-muted-foreground">
+                    <p className="mt-1 text-[12px] text-muted-foreground">
                       {approvable[a.stage.key] ? "Finished. Its work is ready for your approval." : "Asked you something."}
                     </p>
                     <div className="mt-2 flex gap-1.5">
@@ -625,7 +905,7 @@ export default function ProjectV2(props: V2Props) {
                         <button
                           type="button"
                           onClick={() => props.onApprove(a.stage.key)}
-                          className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[14px] font-medium text-primary-foreground transition hover:bg-primary/90"
+                          className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[12px] font-medium text-primary-foreground transition hover:bg-primary/90"
                         >
                           <SealCheck size={13} weight="bold" /> Approve
                         </button>
@@ -633,7 +913,7 @@ export default function ProjectV2(props: V2Props) {
                       <button
                         type="button"
                         onClick={() => openBot(a.stage.key)}
-                        className="inline-flex h-8 items-center rounded-md border border-line px-3 text-[14px] font-medium transition hover:bg-surface-2"
+                        className="inline-flex h-8 items-center rounded-md border border-line px-3 text-[12px] font-medium transition hover:bg-surface-2"
                       >
                         {approvable[a.stage.key] ? "Look first" : "Reply"}
                       </button>
@@ -646,20 +926,25 @@ export default function ProjectV2(props: V2Props) {
 
           {!solo && (
             <section>
-              <p className="mb-2.5 text-[14px] font-medium text-faint">Project</p>
+              <p className="mb-2.5 text-[12px] font-medium text-faint">Team</p>
               <div className="space-y-1.5">
                 {(() => {
-                  const { auto, of, set } = props.autopilot;
+                  const { auto, of, set, bots, setOne } = props.autopilot;
                   const on = of > 0 && auto === of;
+                  const rows = bots.flatMap((b) => {
+                    const a = agents.find((x) => x.stage.key === b.key);
+                    return a ? [{ ...b, a }] : [];
+                  });
                   return (
-                    <div className="flex items-center gap-3 rounded-lg border border-line px-3 py-2.5">
+                    <div className="rounded-lg border border-line">
+                    <div className="flex items-center gap-3 px-3 py-2.5">
                       <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink">
                         <Robot size={19} />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[16px] font-medium text-ink">Let the lead decide</span>
+                        <span className="block text-[14px] font-medium text-ink">Let the lead decide</span>
                         <span
-                          className="block truncate text-[14px] text-muted-foreground"
+                          className="block truncate text-[12px] text-muted-foreground"
                           title={on ? "Every bot's work is approved without you, putting the site online and saving to GitHub included. You're still asked for facts only you know." : undefined}
                         >
                           {on ? "Approves all work, going online included" : auto > 0 ? `${auto} of ${of} bots approve on their own` : "Approves the bots' work for you"}
@@ -667,21 +952,46 @@ export default function ProjectV2(props: V2Props) {
                       </span>
                       <Toggle on={on} size="md" label="Let the lead decide" disabled={of === 0} onClick={() => set(!on)} />
                     </div>
+                    {rows.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPerBot((v) => !v)}
+                        aria-expanded={perBot}
+                        className="flex w-full items-center gap-1.5 border-t border-line px-3 py-2 text-left text-[12px] font-medium text-muted-foreground transition hover:text-ink"
+                      >
+                        <CaretDown size={12} weight="bold" className={`transition-transform ${perBot ? "rotate-180" : ""}`} />
+                        {perBot ? "Hide the bots" : "Choose for each bot"}
+                      </button>
+                    )}
+                    {perBot && rows.length > 0 && (
+                      <ul className="space-y-0.5 px-1.5 pb-1.5">
+                        {rows.map(({ key, auto: mine, a }) => (
+                          <li key={key} className="flex items-center gap-2.5 rounded-md px-1.5 py-1.5">
+                            <OrbFace color={a.look.color} character={a.look.character} icon={a.look.icon} state="idle" size={24} />
+                            <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{a.look.name}</span>
+                            <span role="group" aria-label={`${a.look.name}: who approves its work`} className="flex shrink-0 rounded-md bg-surface-2 p-0.5">
+                              {([false, true] as const).map((choice) => (
+                                <button
+                                  key={String(choice)}
+                                  type="button"
+                                  aria-pressed={mine === choice}
+                                  onClick={() => mine !== choice && setOne(key, choice)}
+                                  title={choice ? "The lead approves its work" : "Waits for your approval"}
+                                  className={`h-6 rounded px-2 text-[11.5px] font-medium transition ${
+                                    mine === choice ? "bg-white text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
+                                  }`}
+                                >
+                                  {choice ? "Auto" : "Ask me"}
+                                </button>
+                              ))}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    </div>
                   );
                 })()}
-                <button
-                  type="button"
-                  onClick={() => setPicking(true)}
-                  className="flex w-full items-center gap-3 rounded-lg border border-line px-3 py-2.5 text-left transition hover:bg-surface-2"
-                >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink">
-                    <Plus size={17} weight="bold" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[16px] font-medium text-ink">Add a bot</span>
-                    <span className="block truncate text-[14px] text-muted-foreground">Put one of your bots on this team</span>
-                  </span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setAddingTeam(true)}
@@ -691,8 +1001,8 @@ export default function ProjectV2(props: V2Props) {
                     <UsersThree size={19} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[16px] font-medium text-ink">Add a team</span>
-                    <span className="block truncate text-[14px] text-muted-foreground">Bug fixing, full-stack, review and test</span>
+                    <span className="block text-[14px] font-medium text-ink">Add a team</span>
+                    <span className="block truncate text-[12px] text-muted-foreground">Bug fixing, full-stack, review and test</span>
                   </span>
                 </button>
                 <button
@@ -704,13 +1014,31 @@ export default function ProjectV2(props: V2Props) {
                     <Plugs size={19} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[16px] font-medium text-ink">Add a service</span>
-                    <span className="block truncate text-[14px] text-muted-foreground">
+                    <span className="block text-[14px] font-medium text-ink">Add a service</span>
+                    <span className="block truncate text-[12px] text-muted-foreground">
                       {props.services.ids.length === 0
                         ? "GitHub, Vercel, Slack and more, for the lead"
                         : props.services.names.length === props.services.ids.length
                           ? `The lead uses ${props.services.names.join(", ")}`
                           : `${props.services.ids.length} on the lead`}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleView("map")}
+                  aria-current={pane.kind === "map" || undefined}
+                  className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition hover:bg-surface-2 ${
+                    pane.kind === "map" ? "border-ink/30 bg-surface-2" : "border-line"
+                  }`}
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink">
+                    <Graph size={19} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-medium text-ink">Team map</span>
+                    <span className="block truncate text-[12px] text-muted-foreground">
+                      {pane.kind === "map" ? "Open. Click again to go back to the chat" : "Who works with whom, and wiring bots together"}
                     </span>
                   </span>
                 </button>
@@ -727,21 +1055,21 @@ export default function ProjectV2(props: V2Props) {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className="text-[16px] font-medium text-ink">Tasks</span>
+                      <span className="text-[14px] font-medium text-ink">Tasks</span>
                       {tasks.length > 0 && (
-                        <span className="text-[14px] tabular-nums text-muted-foreground">
+                        <span className="text-[12px] tabular-nums text-muted-foreground">
                           {tasksDone}/{tasks.length}
                         </span>
                       )}
                     </span>
                     {tasks.length === 0 ? (
-                      <span className="block truncate text-[14px] text-muted-foreground">None yet. Ask the team for something.</span>
+                      <span className="block truncate text-[12px] text-muted-foreground">None yet. Ask the team for something.</span>
                     ) : (
                       <>
                         <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-surface-2">
                           <span className="block h-full rounded-full bg-ink transition-[width] duration-500" style={{ width: `${(tasksDone / tasks.length) * 100}%` }} />
                         </span>
-                        <span className="mt-1 block truncate text-[14px] text-muted-foreground">
+                        <span className="mt-1 block truncate text-[12px] text-muted-foreground">
                           {tasksDone} of {tasks.length} done
                           {tasks.some((t) => t.status === "doing") ? `, ${tasks.filter((t) => t.status === "doing").length} doing` : ""}
                         </span>
@@ -754,49 +1082,53 @@ export default function ProjectV2(props: V2Props) {
             </section>
           )}
 
+          {!bot && !solo && (
+            <ProjectMembers projectId={projectId} agents={agents} onOpenLead={openTeam} onOpenBot={(key) => openBot(key)} onAdd={() => setPicking("chat")} />
+          )}
+
           {working.length > 0 && (
             <section>
-              <p className="mb-2.5 text-[14px] font-medium text-faint">Working now</p>
+              <p className="mb-2.5 text-[12px] font-medium text-faint">Working now</p>
               <div className="space-y-1.5">
                 {working.map((a) => (
                   <button key={a.stage.key} type="button" onClick={() => openBot(a.stage.key)} className="flex w-full items-center gap-2 text-left">
-                    <OrbFace color={a.look.color} icon={a.look.icon} state="working" size={32} />
-                    <span className="truncate text-[16px]">{a.look.name}</span>
+                    <OrbFace color={a.look.color} character={a.look.character} icon={a.look.icon} state="working" size={32} />
+                    <span className="truncate text-[14px]">{a.look.name}</span>
                   </button>
                 ))}
               </div>
             </section>
           )}
 
-          {!solo && (
-            <button
-              type="button"
-              onClick={() =>
-                api
-                  .getProject(projectId)
-                  .then((d) => setRemoving(d.project))
-                  .catch(() => undefined)
-              }
-              className="group mt-auto flex w-full items-center gap-3 rounded-lg bg-danger px-3 py-2.5 text-left text-white shadow-xs transition hover:bg-danger/90 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger"
-            >
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/15">
-                <Trash size={19} weight="bold" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[16px] font-semibold">Delete project</span>
-                <span className="block truncate text-[14px] text-white/80">Removes it and everything made for it</span>
-              </span>
-            </button>
-          )}
           </div>
           )}
         </aside>
       )}
+      </>
+      )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
-      {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+      {creating && <NewProjectDialog template={startWith} onClose={() => setCreating(false)} />}
       {addingTeam && <AddTeamDialog onAdd={props.addTeam} onClose={() => setAddingTeam(false)} />}
       {addingService && <AddServiceDialog value={props.services.ids} onChange={props.services.onChange} onClose={() => setAddingService(false)} />}
-      {removing && <RemoveProjectDialog project={removing} onClose={() => setRemoving(null)} onRemoved={() => router.push("/v2")} />}
+      {removing && <RemoveProjectDialog project={removing} onClose={() => setRemoving(null)} onRemoved={() => router.push("/")} />}
+    </div>
+  );
+}
+
+/** The middle with no chat open: the open project's row was clicked again. */
+function EmptyChat({ onNew }: { onNew: () => void }) {
+  return (
+    <div className="m-auto flex max-w-[360px] flex-col items-center px-6 text-center">
+      <LogoLoader size={64} once />
+      <h2 className="mt-5 text-[17.5px] font-semibold tracking-tight text-ink">No chat open</h2>
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">Pick a team on the left to open its chat, or start a new one.</p>
+      <button
+        type="button"
+        onClick={onNew}
+        className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85"
+      >
+        <Plus size={15} weight="bold" /> New team
+      </button>
     </div>
   );
 }

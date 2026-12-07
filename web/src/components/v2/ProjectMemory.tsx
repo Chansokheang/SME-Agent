@@ -52,10 +52,10 @@ export default function ProjectMemory({ projectId }: { projectId: string }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
-            <span className="text-[16px] font-medium text-ink">Project memory</span>
-            {count > 0 && <span className="text-[14px] tabular-nums text-muted-foreground">{count}</span>}
+            <span className="text-[14px] font-medium text-ink">Team memory</span>
+            {count > 0 && <span className="text-[12px] tabular-nums text-muted-foreground">{count}</span>}
           </span>
-          <span className="block truncate text-[14px] text-muted-foreground">
+          <span className="block truncate text-[12px] text-muted-foreground">
             {count > 0 ? "What the team has settled, shared by every bot" : "Nothing settled yet"}
           </span>
         </span>
@@ -104,8 +104,8 @@ function MemoryDialog({
 
   return (
     <Popup
-      title="Project memory"
-      subtitle="What the team has settled for this project. The lead keeps it as the work goes on, and every bot reads it when its task needs it."
+      title="Team memory"
+      subtitle="What this team has settled so far. The lead keeps it as the work goes on, and every bot reads it when its task needs it."
       onClose={onClose}
       footer={
         <form
@@ -123,7 +123,7 @@ function MemoryDialog({
                 role="radio"
                 aria-checked={kind === k.kind}
                 onClick={() => setKind(k.kind)}
-                className={`h-8 rounded-full px-3 text-[13.5px] font-medium transition ${kind === k.kind ? "bg-surface text-ink shadow-xs" : "text-muted-foreground hover:text-ink"}`}
+                className={`h-8 rounded-full px-3 text-[11.5px] font-medium transition ${kind === k.kind ? "bg-surface text-ink shadow-xs" : "text-muted-foreground hover:text-ink"}`}
               >
                 {k.one}
               </button>
@@ -135,17 +135,17 @@ function MemoryDialog({
             maxLength={300}
             placeholder="Add a note, e.g. Closed on Mondays"
             aria-label="New note"
-            className="h-10 min-w-[200px] flex-1 rounded-full border border-line bg-surface px-4 text-[14.5px] text-ink outline-none placeholder:text-faint focus:border-ink/40"
+            className="h-10 min-w-[200px] flex-1 rounded-full border border-line bg-surface px-4 text-[12.5px] text-ink outline-none placeholder:text-faint focus:border-ink/40"
           />
           <button
             type="submit"
             disabled={!draft.trim() || busy}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-5 text-[14.5px] font-medium text-white transition hover:bg-ink/85 disabled:opacity-40"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85 disabled:opacity-40"
           >
             {busy && <CircleNotch size={14} className="animate-spin" />}
             Add
           </button>
-          {problem && <p className="w-full text-[13.5px] text-danger">{problem}</p>}
+          {problem && <p className="w-full text-[11.5px] text-danger">{problem}</p>}
         </form>
       }
     >
@@ -156,7 +156,7 @@ function MemoryDialog({
           ))}
         </div>
       ) : notes.length === 0 ? (
-        <p className="py-10 text-center text-[15px] text-muted-foreground">
+        <p className="py-10 text-center text-[13px] text-muted-foreground">
           Nothing yet. As the team works, the lead notes your choices, facts about your business and your preferences here.
         </p>
       ) : (
@@ -166,7 +166,7 @@ function MemoryDialog({
             if (!list.length) return null;
             return (
               <section key={k.kind}>
-                <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-wide text-faint">{k.title}</h3>
+                <h3 className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-faint">{k.title}</h3>
                 <ul className="divide-y divide-line">
                   {list.map((n) => (
                     <NoteRow
@@ -229,9 +229,9 @@ function NoteRow({ note, onSave, onRemove }: { note: MemoryNote; onSave: (text: 
             maxLength={300}
             rows={2}
             aria-label="Note"
-            className="min-w-0 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-[15px] leading-snug text-ink outline-none focus:border-ink/40"
+            className="min-w-0 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-[13px] leading-snug text-ink outline-none focus:border-ink/40"
           />
-          <button type="submit" className="h-9 rounded-full bg-ink px-4 text-[14px] font-medium text-white transition hover:bg-ink/85">
+          <button type="submit" className="h-9 rounded-full bg-ink px-4 text-[12px] font-medium text-white transition hover:bg-ink/85">
             Save
           </button>
         </form>
@@ -241,8 +241,8 @@ function NoteRow({ note, onSave, onRemove }: { note: MemoryNote; onSave: (text: 
   return (
     <li className="group flex items-start gap-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] leading-snug text-ink">{note.text}</p>
-        <p className="mt-0.5 text-[13px] text-faint">
+        <p className="text-[13px] leading-snug text-ink">{note.text}</p>
+        <p className="mt-0.5 text-[11.5px] text-faint">
           {note.source || "Lead"} · {day(note.updated_at)}
         </p>
       </div>

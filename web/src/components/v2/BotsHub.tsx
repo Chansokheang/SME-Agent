@@ -1,0 +1,542 @@
+"use client";
+
+import { ArrowRight, BookOpenText, CaretDown, ChatCircleDots, FileText, Globe, MagnifyingGlass, PencilSimple, Plus, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { BotEditor, type BotRow } from "@/components/dashboard/AgentLibrary";
+import { AGENTS, BUILT_IN_SKILLS, CUSTOM_TOOLS, type Tool, TOOLS } from "@/components/team/agents";
+import { api, type InstructionFile, type StageInstructions } from "@/lib/api";
+import { addToLibrary, LIBRARY_EVENT, libraryUsage, loadLibrary, type SavedAgent } from "@/components/team/library";
+import NewAgentDialog from "@/components/team/NewAgentDialog";
+import { CHARACTERS, OrbFace } from "@/components/team/Orb";
+
+type Category = "all" | "yours" | "dev" | "website";
+
+/** A bot as the page shows it: who it is, what kind, and what it can use. */
+export interface Bot {
+  id: string;
+  kind: "Your bot" | "Developer" | "Ready-made" | "Built in" | "On this team";
+  name: string;
+  does: string;
+  color: string;
+  character?: string;
+  /** Its icon name (AGENT_ICONS), kept when it joins a workflow. */
+  icon?: string;
+  /** Its tools, each on or off as it starts. */
+  tools: Tool[];
+  /** Its own instructions (your bots). */
+  notes?: string;
+  /** The skills it comes with: each a SKILL.md, named, with what it's for. */
+  skills?: { name: string; description: string; body?: string }[];
+  meta: string;
+  /** A saved bot of yours: opens its settings. */
+  saved?: SavedAgent;
+  /** A developer team's bot: the team (template) and its id there, to read its tools and instructions. */
+  from?: { template: string; id: string };
+}
+
+/** A bot as a card: its character big on a band of its colour, its name, and what it does. Click: its details. */
+function BotCard({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
+  const { name, does, color, character } = bot;
+  const kind = CHARACTERS.find((c) => c.id === character)?.name ?? "Fuzz";
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`${name}: see what it does`}
+      className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface text-left transition duration-300 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_22px_44px_-28px_rgba(15,23,42,0.45)]"
+    >
+      <div className="relative h-[104px] w-full overflow-hidden" style={{ background: `linear-gradient(150deg, ${color}33, ${color}0d 75%)` }}>
+        <div
+          aria-hidden
+          className="absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent_90%)]"
+          style={{ backgroundImage: `radial-gradient(${color}40 1px, transparent 1.3px)`, backgroundSize: "11px 11px" }}
+        />
+        {/* The bot's name, large and faint, behind its face. */}
+        <span
+          aria-hidden
+          className="absolute -right-1 bottom-1 max-w-[85%] select-none truncate text-[44px] font-bold leading-none tracking-tighter"
+          style={{ color: `${color}24` }}
+        >
+          {name.split(/\s+/)[0]}
+        </span>
+        <span className="absolute left-3 top-3 inline-flex h-5 items-center rounded-full bg-surface/85 px-2 text-[10px] font-medium text-ink backdrop-blur-sm">{bot.kind}</span>
+        <span className="absolute right-3 top-3 text-[10px] font-medium" style={{ color }}>
+          {kind}
+        </span>
+      </div>
+      <span className="absolute left-4 top-[104px] -translate-y-1/2">
+        <span className="grid size-[68px] place-items-center overflow-hidden rounded-full bg-surface shadow-[0_6px_16px_-8px_rgba(15,23,42,0.35)] transition duration-300 group-hover:-rotate-6 group-hover:scale-105">
+          <OrbFace color={color} character={character} state="idle" size={58} />
+        </span>
+      </span>
+      <span className="flex w-full flex-1 flex-col px-4 pb-4 pt-10">
+        <span className="truncate text-[14px] font-semibold tracking-tight text-ink">{name}</span>
+        <span className="mt-0.5 line-clamp-2 min-h-[2.6em] text-[11.5px] leading-snug text-muted-foreground">{does || "No description yet"}</span>
+        <span className="mt-auto flex min-h-8 items-center justify-between gap-2 pt-3">
+          <span className="min-w-0 truncate text-[11px] text-faint">{bot.meta}</span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition group-hover:text-ink">
+            Details <ArrowRight size={13} weight="bold" className="transition group-hover:translate-x-0.5" />
+          </span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** One bot's details: what it does and what it can use. Your own bots can be edited from here. */
+export function BotDetail({
+  bot: given,
+  onClose,
+  onEdit,
+  note = "To put it on a team, open the team in Chat and add it there.",
+  editLabel = "Edit",
+}: {
+  bot: Bot;
+  onClose: () => void;
+  onEdit?: () => void;
+  /** The line at the bottom. */
+  note?: string;
+  editLabel?: string;
+}) {
+  // A developer bot's tools and instructions are set in its team: read them from there.
+  const [team, setTeam] = useState<{ tools?: Tool[]; notes?: string; skills?: Bot["skills"] } | null>(null);
+  useEffect(() => {
+    if (!given.from) return;
+    let live = true;
+    const { template, id } = given.from;
+    api
+      .getTemplateView(template)
+      .then(({ view }) => {
+        const v = view as {
+          tools?: Record<string, Record<string, boolean>>;
+          notes?: Record<string, string>;
+          skills?: Record<string, { name: string; description?: string; body?: string }[]>;
+        };
+        const own = v.tools?.[id];
+        if (live)
+          setTeam({
+            tools: own ? CUSTOM_TOOLS.map((t) => ({ ...t, on: t.required || Boolean(own[t.id] ?? t.on) })) : undefined,
+            notes: v.notes?.[id],
+            skills: (v.skills?.[id] ?? []).map((k) => ({ name: k.name, description: k.description ?? "", body: k.body })),
+          });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [given.from]);
+  const bot: Bot = team ? { ...given, tools: team.tools ?? given.tools, notes: team.notes ?? given.notes, skills: team.skills ?? given.skills } : given;
+  // One of Stackee's website bots: the instructions it runs with, from pipeline/stages/<key>/.
+  const stageKey = given.id in AGENTS ? given.id : null;
+  const [stack, setStack] = useState<StageInstructions | null>(null);
+  useEffect(() => {
+    if (!stageKey) return;
+    let live = true;
+    api
+      .stageInstructions(stageKey)
+      .then((r) => live && setStack(r))
+      .catch(() => live && setStack({ files: [], helpers: [] }));
+    return () => {
+      live = false;
+    };
+  }, [stageKey]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const kind = CHARACTERS.find((c) => c.id === bot.character)?.name ?? "Fuzz";
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={bot.name}>
+      <button type="button" className="absolute inset-0 bg-ink/20" style={{ animation: "overlay-in 160ms ease-out" }} onClick={onClose} aria-label="Close" />
+      <aside
+        className="relative flex h-full w-full max-w-[440px] flex-col overflow-hidden bg-surface shadow-[-24px_0_48px_-28px_rgba(14,27,44,0.4)]"
+        style={{ animation: "drawer-in 220ms cubic-bezier(.2,.8,.2,1)" }}
+      >
+        <div className="relative h-[132px] shrink-0 overflow-hidden" style={{ background: `linear-gradient(150deg, ${bot.color}38, ${bot.color}0d 75%)` }}>
+          <div
+            aria-hidden
+            className="absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent_90%)]"
+            style={{ backgroundImage: `radial-gradient(${bot.color}40 1px, transparent 1.3px)`, backgroundSize: "11px 11px" }}
+          />
+          <span aria-hidden className="absolute -right-1 bottom-1 select-none text-[64px] font-bold leading-none tracking-tighter" style={{ color: `${bot.color}22` }}>
+            {bot.name.split(/\s+/)[0]}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-surface/80 text-muted-foreground backdrop-blur-sm transition hover:text-ink"
+          >
+            <X size={15} weight="bold" />
+          </button>
+        </div>
+        <div className="relative -mt-11 shrink-0 px-6">
+          <span className="grid size-[90px] place-items-center overflow-hidden rounded-full bg-surface shadow-[0_8px_20px_-10px_rgba(15,23,42,0.4)]">
+            <OrbFace color={bot.color} character={bot.character} state="idle" size={76} />
+          </span>
+          <div className="mt-2 flex items-center gap-2">
+            <h2 className="truncate text-[17.5px] font-semibold tracking-tight text-ink">{bot.name}</h2>
+            <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-surface-2 px-2 text-[10px] font-medium text-muted-foreground">{bot.kind}</span>
+          </div>
+          <p className="mt-0.5 text-[12.5px] text-muted-foreground">{bot.does || "No description yet"}</p>
+          <p className="mt-1 text-[10.5px] font-medium" style={{ color: bot.color }}>
+            {kind}
+          </p>
+        </div>
+
+        <div className="mt-5 min-h-0 flex-1 space-y-6 overflow-y-auto border-t border-line px-6 py-5">
+          {stageKey && (
+            <section>
+              <h3 className="mb-2 text-[11.5px] font-medium text-muted-foreground">Stackee&apos;s instructions</h3>
+              {stack === null ? (
+                <p className="text-[11px] text-faint">Loading…</p>
+              ) : (
+                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+                  {stack.files.map((f) => (
+                    <InstructionRow key={f.file} f={f} color={bot.color} />
+                  ))}
+                </ul>
+              )}
+              {stack && stack.helpers.length > 0 && (
+                <>
+                  <h4 className="mb-2 mt-4 text-[11px] font-medium text-muted-foreground">Helpers that run for it</h4>
+                  <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+                    {stack.helpers.flatMap((h) =>
+                      h.files.map((f) => <InstructionRow key={`${h.title}-${f.file}`} f={f} color={bot.color} helper={h} />),
+                    )}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
+          {(!stageKey || bot.notes?.trim() || bot.kind === "On this team") && (
+            <section>
+              <h3 className="mb-2 text-[11.5px] font-medium text-muted-foreground">{stageKey ? "Your extra instructions" : "Instructions"}</h3>
+              <p className="max-h-[280px] overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface-2 px-3.5 py-3 text-[11.5px] leading-relaxed text-ink">
+                {bot.notes?.trim() || <span className="text-faint">{bot.from && !team ? "Loading…" : "None yet."}</span>}
+              </p>
+            </section>
+          )}
+          <section>
+            <h3 className="mb-2 flex items-baseline gap-1.5 text-[11.5px] font-medium text-muted-foreground">
+              Skills {bot.skills && <span className="tabular-nums text-faint">{bot.skills.length}</span>}
+            </h3>
+            {bot.from && !team ? (
+              <p className="text-[11px] text-faint">Loading…</p>
+            ) : bot.skills?.length ? (
+              <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+                {bot.skills.map((k) => (
+                  <li key={k.name} className="flex items-start gap-3 px-3 py-2.5">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ background: `${bot.color}17`, color: bot.color }}>
+                      <BookOpenText size={16} weight="bold" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words font-mono text-[11px] font-medium text-ink">{k.name}</span>
+                      <span className="mt-0.5 block text-[10.5px] leading-snug text-muted-foreground">{k.description || skillSummary(k.body)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-xl border border-dashed border-line-strong px-3 py-3 text-[11px] text-muted-foreground">
+                None yet.{bot.saved || bot.kind === "On this team" ? ` Add one with ${editLabel}.` : ""}
+              </p>
+            )}
+          </section>
+        </div>
+
+        <footer className="flex shrink-0 items-center gap-3 border-t border-line px-6 py-4">
+          <p className="flex min-w-0 flex-1 items-start gap-2 text-[11px] leading-snug text-muted-foreground">
+            <ChatCircleDots size={15} className="mt-px shrink-0" />
+            {note}
+          </p>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line px-4 text-[11.5px] font-medium text-ink transition hover:bg-surface-2"
+            >
+              <PencilSimple size={14} /> {editLabel}
+            </button>
+          )}
+        </footer>
+      </aside>
+    </div>
+  );
+}
+
+/** The first paragraph of an instructions file, under its heading. */
+function firstParagraph(text: string): string {
+  const para = text
+    .split(/\r?\n\s*\r?\n/)
+    .map((p) => p.trim())
+    .find((p) => p && !p.startsWith("#"));
+  return (para ?? "").replace(/\s+/g, " ").replace(/[*`_]/g, "");
+}
+
+/** One instructions file: its title and first lines, open to read all of it. */
+function InstructionRow({ f, color, helper }: { f: InstructionFile; color: string; helper?: StageInstructions["helpers"][number] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-start gap-3 px-3 py-2.5 text-left transition hover:bg-surface-2/60">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ background: `${color}17`, color }}>
+          {helper?.web ? <Globe size={16} weight="bold" /> : <FileText size={16} weight="bold" />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[11.5px] font-medium text-ink">{helper ? helper.title : f.title}</span>
+            {helper?.web && <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-px text-[9.5px] font-medium text-muted-foreground">Searches the web</span>}
+          </span>
+          <span className="mt-0.5 line-clamp-2 block text-[10.5px] leading-snug text-muted-foreground">{helper ? helper.description : firstParagraph(f.text)}</span>
+          <span className="mt-0.5 block font-mono text-[9.5px] text-faint">{f.file}</span>
+        </span>
+        <CaretDown size={13} className={`mt-1 shrink-0 text-faint transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="prose prose-sm max-h-[360px] max-w-none overflow-y-auto border-t border-line bg-surface-2/50 px-4 py-3 text-[11.5px]">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{f.text}</ReactMarkdown>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The developer teams' bots (GitHub bot, System mapper, Bug fixer...): each once, with the teams it is in. Null while loading. */
+export function useDevBots(): Bot[] | null {
+  const [dev, setDev] = useState<Bot[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .listTemplates()
+      .then((list) => {
+        const byName = new Map<string, Bot & { teams: string[] }>();
+        for (const t of list.filter((x) => x.harness)) {
+          for (const c of t.custom as (typeof t.custom[number] & { character?: string })[]) {
+            const had = byName.get(c.name);
+            if (had) {
+              had.teams.push(t.name);
+              continue;
+            }
+            byName.set(c.name, {
+              id: `dev-${c.name}`,
+              kind: "Developer",
+              name: c.name,
+              does: c.does,
+              color: c.color,
+              character: c.character,
+              icon: c.icon,
+              tools: CUSTOM_TOOLS,
+              meta: "",
+              from: { template: t.id, id: c.id },
+              teams: [t.name],
+            });
+          }
+        }
+        const bots = [...byName.values()].map(({ teams, ...b }) => ({
+          ...b,
+          meta: teams.length === 1 ? `In ${teams[0]}` : `In ${teams.length} teams`,
+        }));
+        if (live) setDev(bots);
+      })
+      .catch(() => live && setDev([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return dev;
+}
+
+/** A skill's own description, from its SKILL.md front matter, when none was given. */
+function skillSummary(body?: string): string {
+  const found = body?.match(/^description:\s*(.+)$/m);
+  return found ? found[1].trim().replace(/^["']|["']$/g, "") : "";
+}
+
+/** A saved bot's tools as it starts: each of CUSTOM_TOOLS, on or off as it was saved. */
+const savedTools = (b: SavedAgent): Tool[] => CUSTOM_TOOLS.map((t) => ({ ...t, on: t.required || (b.tools?.[t.id] ?? t.on) }));
+
+/**
+ * Bots: what each bot can do, and New bot. Your saved bots, the developer teams' bots and Stackee's
+ * website team. A bot joins a project's team from that project, in Chat.
+ */
+export default function BotsHub() {
+  const [library, setLibrary] = useState<SavedAgent[]>([]);
+  const [usage, setUsage] = useState<Record<string, number>>({});
+  const [category, setCategory] = useState<Category>("all");
+  const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [editing, setEditing] = useState<BotRow | null>(null);
+
+  const load = useCallback(() => {
+    setLibrary(loadLibrary());
+    setUsage(libraryUsage());
+  }, []);
+  const dev = useDevBots();
+  useEffect(() => {
+    load();
+    window.addEventListener(LIBRARY_EVENT, load);
+    return () => window.removeEventListener(LIBRARY_EVENT, load);
+  }, [load]);
+
+  const yours: Bot[] = library.map((b) => {
+    const used = usage[b.id] ?? 0;
+    return {
+      id: b.id,
+      kind: "Your bot",
+      name: b.name,
+      does: b.does,
+      color: b.color,
+      character: b.character,
+      tools: savedTools(b),
+      notes: b.notes,
+      skills: (b.skills ?? []).map((k) => ({ name: k.name, description: k.description, body: k.body })),
+      meta: b.from ? `From ${b.from}` : `In ${used} team${used === 1 ? "" : "s"}`,
+      saved: b,
+    };
+  });
+  const website: Bot[] = Object.entries(AGENTS).map(([key, l]) => ({
+    id: key,
+    kind: "Built in",
+    name: l.name,
+    does: l.does,
+    color: l.color,
+    character: l.character,
+    tools: TOOLS[key] ?? CUSTOM_TOOLS,
+    skills: (BUILT_IN_SKILLS[key] ?? []).map((k) => ({ name: k.name, description: k.description })),
+    meta: "Every website team",
+  }));
+
+  const q = query.trim().toLowerCase();
+  const match = (b: Bot) => !q || `${b.name} ${b.does}`.toLowerCase().includes(q);
+  const sections: { id: Exclude<Category, "all">; title: string; hint: string; bots: Bot[]; empty: string }[] = [
+    {
+      id: "yours",
+      title: "Your bots",
+      hint: "Bots you made. Open one to see what it does, or to change it.",
+      bots: yours.filter(match),
+      empty: q ? "None match." : "None yet. Make one with New bot.",
+    },
+    {
+      id: "dev",
+      title: "Developer bots",
+      hint: "The bots in Stackee's developer teams: they map, fix, change, test and review code.",
+      bots: (dev ?? []).filter(match),
+      empty: dev === null ? "Loading…" : "None match.",
+    },
+    {
+      id: "website",
+      title: "Stackee's website team",
+      hint: "On every website team, one after another.",
+      bots: website.filter(match),
+      empty: "None match.",
+    },
+  ];
+  const shown = sections.filter((s) => category === "all" || s.id === category);
+  const all = [...yours, ...(dev ?? []), ...website];
+  const detail = open ? all.find((b) => b.id === open) : undefined;
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-[1180px] px-6 py-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[21px] font-semibold tracking-tight text-ink">Bots</h1>
+            <p className="mt-1 text-[12.5px] text-muted-foreground">What each bot can do. Open one for its details, or make a new one.</p>
+          </div>
+          <button type="button" onClick={() => setCreating(true)} className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85">
+            <Plus size={15} weight="bold" /> New bot
+          </button>
+        </header>
+
+        <div className="sticky top-0 z-10 -mx-6 mt-5 flex flex-wrap items-center justify-between gap-3 bg-canvas/90 px-6 py-3 backdrop-blur-md">
+          <div role="tablist" aria-label="Kind of bot" className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["all", "All", sections.reduce((n, s) => n + s.bots.length, 0)],
+                ...sections.map((s) => [s.id, s.title, s.bots.length] as const),
+              ] as const
+            ).map(([id, label, count]) => {
+              const on = category === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setCategory(id as Category)}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium transition ${
+                    on ? "bg-ink text-white" : "bg-surface text-muted-foreground ring-1 ring-line hover:text-ink"
+                  }`}
+                >
+                  {label}
+                  <span className={`tabular-nums ${on ? "text-white/70" : "text-faint"}`}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+          <label className="flex h-9 w-[240px] items-center gap-2 rounded-full bg-surface px-3 text-muted-foreground ring-1 ring-line focus-within:ring-line-strong">
+            <MagnifyingGlass size={15} className="shrink-0" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search bots" aria-label="Search bots" className="min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none placeholder:text-faint" />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-faint hover:text-ink">
+                <X size={13} weight="bold" />
+              </button>
+            )}
+          </label>
+        </div>
+
+        <div className="space-y-9 pb-10 pt-3">
+          {shown.map((s) => (
+            <section key={s.id} aria-label={s.title}>
+              <div className="mb-3 flex items-baseline gap-2">
+                <h2 className="text-[14px] font-semibold text-ink">{s.title}</h2>
+                <span className="text-[11.5px] tabular-nums text-faint">{s.bots.length}</span>
+              </div>
+              <p className="-mt-2 mb-3 text-[11.5px] text-muted-foreground">{s.hint}</p>
+              {s.bots.length ? (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+                  {s.bots.map((b) => (
+                    <BotCard key={b.id} bot={b} onOpen={() => setOpen(b.id)} />
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[11.5px] text-muted-foreground">{s.empty}</p>
+              )}
+            </section>
+          ))}
+        </div>
+      </div>
+
+      {detail && !editing && (
+        <BotDetail
+          bot={detail}
+          onClose={() => setOpen(null)}
+          onEdit={detail.saved ? () => setEditing({ id: detail.id, builtIn: false, bot: detail.saved! }) : undefined}
+        />
+      )}
+      {editing && (
+        <BotEditor
+          row={{ ...editing, bot: library.find((b) => b.id === editing.id) ?? editing.bot }}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {creating && (
+        <NewAgentDialog
+          mode="library"
+          agents={[]}
+          onClose={() => setCreating(false)}
+          onCreate={({ name, does, color, icon, character }, notes) => {
+            addToLibrary({ name, does, color, icon, character, notes: notes || undefined });
+            setCreating(false);
+            setCategory("yours");
+          }}
+        />
+      )}
+    </div>
+  );
+}

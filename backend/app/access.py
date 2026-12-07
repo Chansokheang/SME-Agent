@@ -1,8 +1,8 @@
 """Sign-in for Stackee opened from the internet (compose profile "public", deploy/Caddyfile).
 
 Stackee itself has no accounts. When it is opened on a public port, Caddy asks this module before
-every request (`/auth/check`): without a valid session cookie the browser is sent to a small
-sign-in page that asks for the one shared password (GAGESITE_PASSWORD in .env). The cookie is
+every request (`/auth/check`): without a valid session cookie the browser is sent to the web
+app's sign-in page (/login), which asks for the one shared password (GAGESITE_PASSWORD in .env). The cookie is
 signed with a key derived from the password and the server's own secret, so changing the password
 signs everyone out. Opened through the SSH tunnel (localhost), nothing here is involved.
 
@@ -13,7 +13,6 @@ ticket that `/__gagesite/enter` on that link turns into a session of its own.
 """
 import hashlib
 import hmac
-import html
 import time
 from urllib.parse import quote, urlsplit
 
@@ -121,51 +120,60 @@ def check(request: Request):
     return RedirectResponse(login, status_code=302)
 
 
-def _page(next_url: str, message: str = "") -> HTMLResponse:
-    note = f'<p class="err">{html.escape(message)}</p>' if message else ""
-    missing = "" if settings.gagesite_password else (
-        '<p class="err">No password is set on the server yet: add GAGESITE_PASSWORD to .env and restart.</p>')
-    return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Stackee</title>
-<style>
-:root{{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}}
-body{{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f6f7f9;color:#14171f}}
-form{{width:min(360px,calc(100vw - 32px));background:#fff;border:1px solid #e3e6ec;border-radius:20px;padding:28px;box-shadow:0 18px 40px -28px rgba(20,23,31,.35)}}
-h1{{margin:0 0 4px;font-size:20px}} p{{margin:0 0 18px;color:#5b6272;font-size:14px;line-height:1.5}}
-label{{display:block;font-size:13px;font-weight:600;margin-bottom:6px}}
-input{{box-sizing:border-box;width:100%;height:42px;border:1px solid #cfd4dd;border-radius:12px;padding:0 12px;font-size:15px}}
-input:focus{{outline:none;border-color:#2266d4;box-shadow:0 0 0 4px #dce8fb}}
-button{{margin-top:14px;width:100%;height:42px;border:0;border-radius:12px;background:#2266d4;color:#fff;font-size:15px;font-weight:600;cursor:pointer}}
-button:hover{{background:#1b55b3}} .err{{color:#b42318;margin:12px 0 0}}
-</style></head><body>
-<form method="post" action="/auth/login">
-<h1>Stackee</h1><p>Enter the password to open Stackee.</p>
-<label for="password">Password</label>
-<input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
-<input type="hidden" name="next" value="{html.escape(next_url)}">
-<button type="submit">Sign in</button>{note}{missing}
-</form></body></html>""", headers={"Cache-Control": "no-store"})
+def _page_origin(request: Request) -> str:
+    """The web app's address the sign-in form was sent from, when it's this same host ("" otherwise).
+
+    Behind Caddy the form and this backend share one address. Opened on this computer they don't: the
+    page is on port 3000 and the form posts here (8001), so a relative redirect would leave the browser
+    on the backend's port."""
+    sent_from = request.headers.get("origin") or request.headers.get("referer") or ""
+    parts = urlsplit(sent_from)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    page, here = parts.hostname.lower(), _host(request).strip("[]")
+    local = {"localhost", "127.0.0.1", "::1"}
+    if page == here or (page in local and here in local):  # localhost and 127.0.0.1 are this same computer
+        return f"{parts.scheme}://{parts.netloc}"
+    return ""
+
+
+def _to_page(next_url: str, error: str = "", origin: str = "") -> RedirectResponse:
+    """The sign-in page is the web app's /login (open before signing in: deploy/Caddyfile)."""
+    query = f"next={quote(next_url, safe='')}" + (f"&error={error}" if error else "")
+    return RedirectResponse(f"{origin}/login?{query}", status_code=303)
+
+
+@router.get("/auth/state")
+def state():
+    """For the sign-in page: whether this server asks for a password at all."""
+    return {"password": bool(settings.gagesite_password)}
 
 
 @router.get("/auth/login")
 def login_page(request: Request, next: str = "/"):
+    origin = _page_origin(request)
     if _valid(request.cookies.get(COOKIE)):
-        return RedirectResponse(_safe_next(next, request), status_code=302)
-    return _page(next)
+        target = _safe_next(next, request)
+        return RedirectResponse(origin + target if target.startswith("/") else target, status_code=302)
+    return _to_page(next, origin=origin)
 
 
 @router.post("/auth/login")
 def login(request: Request, password: str = Form(""), next: str = Form("/")):
     address = _client(request)
+    origin = _page_origin(request)
     if _locked(address):
-        return _page(next, "Too many wrong passwords. Try again in 15 minutes.")
-    if not settings.gagesite_password or not hmac.compare_digest(password.encode(), settings.gagesite_password.encode()):
+        return _to_page(next, "locked", origin)
+    if not settings.gagesite_password:
+        return _to_page(next, "unset", origin)
+    if not hmac.compare_digest(password.encode(), settings.gagesite_password.encode()):
         _failures.setdefault(address, []).append(time.time())
         time.sleep(1)
-        return _page(next, "That password isn't right.")
+        return _to_page(next, "wrong", origin)
     _failures.pop(address, None)
     expires = int(time.time()) + SESSION_DAYS * 86400
-    response = RedirectResponse(_safe_next(next, request), status_code=303)
+    target = _safe_next(next, request)
+    response = RedirectResponse(origin + target if target.startswith("/") else target, status_code=303)
     response.set_cookie(COOKIE, _sign(expires), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", path="/")
     return response
 
@@ -227,5 +235,13 @@ def preview_access(request: Request):
 @router.get("/auth/logout")
 def logout():
     response = RedirectResponse("/auth/login", status_code=302)
+    response.delete_cookie(COOKIE, path="/")
+    return response
+
+
+@router.post("/auth/logout")
+def logout_quietly():
+    """Log out from Settings: ends this browser's session; the page then opens the sign-in page."""
+    response = JSONResponse({"ok": True})
     response.delete_cookie(COOKIE, path="/")
     return response

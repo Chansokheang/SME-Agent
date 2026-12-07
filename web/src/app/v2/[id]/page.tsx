@@ -1,10 +1,7 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useParams } from "next/navigation";
-import TeamBoard from "@/components/team/TeamBoard";
-
-/** The chat-first project screen (preview): the same project as /projects/<id>, laid out differently. */
-export default function ProjectV2Page() {
-  const { id } = useParams<{ id: string }>();
-  return <TeamBoard key={id} projectId={id} v2 />;
+/** Projects moved to /<project>: old /v2/<project> links land there. */
+export default async function ProjectV2Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  redirect(`/${id}`);
 }

@@ -5,7 +5,7 @@ import ClaudeAccountMenu from "@/components/home/ClaudeAccountMenu";
 const LINKS = [
   { href: "#how", label: "How it works" },
   { href: "#examples", label: "Examples" },
-  { href: "/projects", label: "Your projects" },
+  { href: "/projects", label: "Your teams" },
 ];
 
 export default function FloatingNav() {
@@ -30,7 +30,7 @@ export default function FloatingNav() {
             href="/projects?new=1"
             className="whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary/90 active:scale-[0.98]"
           >
-            Start a project
+            Start a team
           </Link>
         </div>
       </nav>

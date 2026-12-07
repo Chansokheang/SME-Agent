@@ -222,13 +222,17 @@ export interface Message {
   attachments?: string | null;
   /** An AI reply's work in order (JSON of ReplyStep[]); older replies have none. */
   steps?: string | null;
+  /** In a bot's chat: "lead" when the lead wrote it (a task, a follow-up), not the owner. */
+  author?: "lead" | null;
 }
 
 /** One piece of an AI reply: something it wrote, a tool it used, or (team builds) who wrote it. */
 export type ReplyStep =
   | { t: "text"; text: string }
   | { t: "tool"; name: string; summary: string }
-  | { t: "label"; text: string; task?: string; role?: string; lane?: string };
+  | { t: "label"; text: string; task?: string; role?: string; lane?: string }
+  /** The images a bot saved in its folder during the run (made or replaced), shown under its answer. */
+  | { t: "images"; bot: string; files: { file: string; version?: number }[] };
 
 export function messageSteps(message: Message): ReplyStep[] {
   if (!message.steps) return [];
@@ -951,7 +955,9 @@ export type RunEvent =
   | { type: "started" | "message_start" }
   | { type: "init"; session_id: string; model: string }
   | { type: "text_delta"; text: string }
-  | { type: "tool_use"; name: string; summary: string }
+  | { type: "tool_use"; name: string; summary: string; id?: string; view?: WorkView }
+  /** What a tool gave back (a command's output, a file's text), for the live view of the work. */
+  | { type: "tool_result"; id: string; text: string; is_error: boolean }
   | {
       type: "result";
       is_error: boolean;
@@ -961,6 +967,17 @@ export type RunEvent =
     }
   | { type: "artifact"; ready: boolean; errors: string[] }
   | { type: "done"; status: "succeeded" | "failed" };
+
+/**
+ * What a bot is looking at in one step, for the live view of its work. Files that may hold keys come
+ * as `hidden` (named, never shown); anything that looks like a token is already masked.
+ */
+export type WorkView =
+  | { kind: "terminal"; command: string }
+  | { kind: "code"; path: string; op: "read" | "write" | "edit"; text?: string; edits?: { old: string; new: string }[]; hidden?: boolean }
+  | { kind: "file"; path: string; media: "image" | "pdf" }
+  | { kind: "files"; paths: string[]; more: number }
+  | { kind: "browser" };
 
 /** A key or setting the website reads. The value never comes back: only whether it is set and a hint. */
 export interface ProjectKey {
@@ -1097,6 +1114,27 @@ export interface Automations {
   targets: AutomationTarget[];
 }
 
+/** A tool a connector's service offers bots, as its MCP server describes it. */
+export interface ConnectorTool {
+  name: string;
+  title: string;
+  description: string;
+  params: { name: string; type: string; description: string; required: boolean }[];
+  read_only: boolean;
+  destructive: boolean;
+}
+
+/** Whether a connector's service answered, who it said it is, and its tools. */
+export interface ConnectorCheck {
+  ok: boolean;
+  error: string | null;
+  server: { name: string; version: string; protocol: string; instructions: string } | null;
+  tools: ConnectorTool[];
+  /** When it was checked (seconds since 1970), and how long it took. */
+  checked_at: number;
+  took_ms: number;
+}
+
 export interface Connector {
   id: string;
   name: string;
@@ -1111,6 +1149,14 @@ export interface Connector {
   set: string[];
   /** The bots it's attached to. */
   used_by: { project_id: string; project: string; bot: string; bot_name: string }[];
+  /** A remote service that signs in (OAuth) instead of taking a token. */
+  signin?: boolean;
+  /** The owner has signed in to it (the token itself never comes back). */
+  signed_in?: boolean;
+  /** When the owner signed in. */
+  since?: string | null;
+  /** Turns callers away and has no sign-in Stackee can use (GitHub): it takes a pasted token. */
+  token_only?: boolean;
   updated_at: string;
 }
 
@@ -1197,6 +1243,21 @@ export interface LeadChatSummary {
   busy: boolean;
 }
 
+/** A bot run on its own (its own chat, outside any project), as the chat list's Bots section shows it. */
+export interface SoloChatSummary {
+  bot_id: string;
+  project_id: string;
+  created_at: string;
+  name: string;
+  does: string;
+  color: string;
+  icon: string;
+  character: string | null;
+  last: { text: string; role: string; at: string } | null;
+  busy: boolean;
+  needs_you: boolean;
+}
+
 export interface LeadInfo {
   config: { mode: LeadMode; bots: TeamBotConfig[] };
   state: {
@@ -1231,7 +1292,156 @@ export interface LeadTask {
 
 /** Which Claude account each bot runs on: bot key -> account id, or "computer". Missing: the active account. */
 export interface BotAccounts {
+  /** Each bot's own account (bot key or "lead" -> account id); a bot with none follows the lead. */
   accounts: Record<string, string>;
+  /** Accounts at their usage limit right now: account id -> when it resets ("" when unknown). */
+  limited?: Record<string, string>;
+}
+
+/** One of the Chief's cards: an action waiting for the owner's OK, a link, or quick replies. */
+/** What a browser did while answering: the page it ended on, its steps, and a picture after each
+ * (shots/<name>-<n>.jpg). Older answers kept only the page. */
+export interface BrowserTrail {
+  url: string;
+  title: string;
+  steps?: { at?: string; text: string }[];
+  frames?: { n: number; step: string; url: string; title: string }[];
+}
+
+export type ChiefCard =
+  | { type: "options"; items: string[] }
+  /** The page the Chief's own browser ended on while it answered (shots/<shot>.jpg). */
+  | ({ type: "page"; shot: string } & BrowserTrail)
+  | {
+      type: "create_project" | "rename_project" | "remove_project" | "add_team" | "tell_lead" | "switch_account" | "open_project";
+      status: "waiting" | "done" | "dismissed" | "failed" | "link";
+      label: string;
+      project?: string;
+      project_name?: string;
+      name?: string;
+      team?: string | null;
+      message?: string;
+      to?: string;
+      note?: string;
+      result?: string;
+    }
+  | HandoverCard
+  | AskBotCard
+  | BotReplyCard;
+
+/** A task for one of the owner's own bots (each works on its own, outside any project). */
+export interface AskBotCard {
+  type: "ask_bot";
+  status: "waiting" | "done" | "dismissed" | "failed";
+  label: string;
+  /** The bot's id (a saved bot's, or one made in a project), as /v2/bot/<id> opens it. */
+  bot: string;
+  bot_name: string;
+  does: string;
+  color?: string;
+  character?: string;
+  /** Its own workspace; null for a saved bot that hasn't run yet (the page opens it first). */
+  project?: string | null;
+  task: string;
+  /** After the button: it's working, it answered (the Chief is telling the owner), or the Chief told them. */
+  asked?: "working" | "answered" | "told";
+  /** The Chief and the bot's conversation in order (the task first); older cards have only task and answer. */
+  /** shot: the page the bot's browser ended on, for a turn where it used its browser. */
+  turns?: { who: "chief" | "bot"; text: string; failed?: boolean; shot?: { run: string } & BrowserTrail }[];
+  /** The bot's run, while it works (its live steps). */
+  run?: string;
+  /** The bot's answer (or why it stopped), shown in the card under the task. */
+  answer?: string;
+  failed?: boolean;
+  /** Its work waits for the owner's OK in its workspace. */
+  waiting?: boolean;
+  result?: string;
+}
+
+/** Marks a message as a bot's answer to what the owner asked it through the Chief. */
+export interface BotReplyCard {
+  type: "bot_reply";
+  bot: string;
+  bot_name: string;
+  color?: string;
+  character?: string;
+  project?: string | null;
+  failed?: boolean;
+  /** Its work waits for the owner's OK in its workspace. */
+  waiting?: boolean;
+}
+
+/** One bot of the team the Chief designed for a handover: from the catalogue (its id), or new. */
+export interface HandoverBot {
+  /** "ready:<team>:<id>", "saved:<id>", or "new" for a bot the project makes. */
+  id: string;
+  name: string;
+  does: string;
+  /** Its job on this project, in the Chief's words. */
+  job: string;
+  new?: boolean;
+  color?: string;
+  character?: string;
+}
+
+/** The Chief's handover: a new project's brief, and the team that takes it (designed or ready-made). */
+export interface HandoverCard {
+  type: "handover";
+  status: "waiting" | "done" | "dismissed" | "failed";
+  label: string;
+  name: string;
+  brief: string;
+  bots: HandoverBot[];
+  /** The ready-made team that fits best, if one does. */
+  team?: string;
+  team_name?: string;
+  team_bots?: string[];
+  /** The team picked (the Chief's suggestion until the owner presses the button). */
+  choice: "designed" | "ready";
+  project?: string;
+  project_name?: string;
+  /** After the button: the brief went to the lead, waits for the project's screen, or got stuck. */
+  handover?: "sent" | "pending" | "stuck";
+  result?: string;
+}
+
+export interface ChiefMessage {
+  id: number;
+  /** "bot": one of the owner's bots answering what they asked it through the Chief. */
+  role: "user" | "chief" | "bot";
+  content: string;
+  cards: ChiefCard[];
+  created_at: string;
+}
+
+export interface ChiefChat {
+  messages: ChiefMessage[];
+  /** The Chief is answering. */
+  busy: boolean;
+  /** A bot the owner asked through the Chief is still working. */
+  asking?: boolean;
+  /** The name the owner gave it ("Chief" by default). */
+  name?: string;
+}
+
+/** The Chief's own settings: its name, the owner's instructions for it, and its skills. */
+export interface ChiefSettings {
+  name: string;
+  instructions: string;
+  skills: { id: string; name: string; description: string; body: string; enabled: boolean }[];
+  /** Library skills (ids) the Chief doesn't use. */
+  library_off: string[];
+  /** Its older conversation is folded into a summary. */
+  compacted: boolean;
+  /** Its switches: web search, its own browser, and the owner's services (connector ids) it may use. */
+  tools: { web: boolean; browser: boolean; connectors: string[] };
+}
+
+/** The account a bot runs on: its own, else the lead's (the team follows the lead), "" = the default in Settings. */
+export function runsOn(b: BotAccounts | null | undefined, bot: string): string {
+  const own = b?.accounts[bot];
+  if (own) return own;
+  return bot === "lead" ? "" : (b?.accounts.lead ?? "");
 }
 
 /** A key used in one or more projects (the dashboard's Keys page). Never a value: only set or not, and a hint. */
@@ -1720,6 +1930,17 @@ export interface DeployArtifact {
 }
 
 /** A project's pipeline saved for reuse: a new project made from it starts with the same team. */
+export interface InstructionFile {
+  file: string;
+  title: string;
+  text: string;
+}
+
+export interface StageInstructions {
+  files: InstructionFile[];
+  helpers: { title: string; description: string; web: boolean; files: InstructionFile[] }[];
+}
+
 export interface Template {
   /** Stackee's own five-stage pipeline: always there, can't be renamed or deleted. */
   builtin?: boolean;
@@ -1735,7 +1956,7 @@ export interface Template {
   /** The bots it runs, in order (built-in stage keys). */
   bots: { key: string; name: string; does: string; connected: boolean; approval: "ask" | "auto" }[];
   /** The owner's own bots on its canvas. */
-  custom: { id: string; name: string; does: string; color: string; icon: string; after: string }[];
+  custom: { id: string; name: string; does: string; color: string; icon: string; character?: string; after: string }[];
   /** How many bots have their own account set. */
   accounts: number;
 }
@@ -1754,6 +1975,8 @@ export const api = {
       body: JSON.stringify({ name, kind, setup, folder: folder || null, template: template || null }),
     }),
   listTemplates: () => request<Template[]>("/api/templates"),
+  /** What one of Stackee's website bots is told on every run, and the helpers that run for it. */
+  stageInstructions: (key: string) => request<StageInstructions>(`/api/stages/${encodeURIComponent(key)}/instructions`),
   /** A template's team as the team view lays it out, to add to a running project ("Add a team"). */
   getTemplateView: (id: string) =>
     request<{ name: string; view: Record<string, unknown> }>(`/api/templates/${encodeURIComponent(id)}/view`),
@@ -1765,6 +1988,22 @@ export const api = {
     }),
   editTemplate: (id: string, change: { name?: string; description?: string }) =>
     request<Template>(`/api/templates/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+  /** A workflow made on the Workflows page from the bots picked, one after another. */
+  createWorkflow: (body: {
+    name: string;
+    description: string;
+    bots: {
+      id?: string;
+      name: string;
+      does: string;
+      color: string;
+      icon: string;
+      character?: string;
+      notes: string;
+      tools: Record<string, boolean>;
+      skills: { name: string; description: string; body: string }[];
+    }[];
+  }) => request<Template>("/api/templates/new", { method: "POST", body: JSON.stringify(body) }),
   deleteTemplate: (id: string) => request<{ ok: boolean }>(`/api/templates/${id}`, { method: "DELETE" }),
   localInfo: (name = "") => request<LocalInfo>(`/api/local?name=${encodeURIComponent(name)}`),
   /** Opens this computer's folder picker; null when it was cancelled. */
@@ -2321,6 +2560,10 @@ export const api = {
   /** One picture of the bot's browser as it is now (the live view asks again and again). */
   botBrowserFrameUrl: (id: string, key: string, n: number) =>
     `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/frame?n=${n}`,
+  botBrowserStreamUrl: (id: string, key: string, n: number) =>
+    `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/stream?n=${n}`,
+  botBrowserShotUrl: (id: string, key: string, name: string) =>
+    `${API_URL}/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/shots/${encodeURIComponent(name)}`,
   botBrowserInput: (id: string, key: string, body: BrowserInput) =>
     request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/input`, {
       method: "POST",
@@ -2401,7 +2644,15 @@ export const api = {
     request<{ connectors: Connector[] }>(`/api/services/${id}`, { method: "PUT", body: JSON.stringify(details) }),
   setServiceValues: (id: string, values: Record<string, string | null>) =>
     request<{ connectors: Connector[] }>(`/api/services/${id}/values`, { method: "PUT", body: JSON.stringify({ values }) }),
+  /** Sets a token, adding the key it travels in when the connector has none (or copies a project's GitHub token). */
+  setServiceToken: (id: string, body: { key: string; value?: string; github_project?: string }) =>
+    request<{ connectors: Connector[] }>(`/api/services/${id}/token`, { method: "PUT", body: JSON.stringify(body) }),
   removeService: (id: string) => request<{ connectors: Connector[] }>(`/api/services/${id}`, { method: "DELETE" }),
+  /** The service's own sign-in page, to open in a small window (service_signin.py). */
+  signInService: (id: string) => request<{ url: string }>(`/api/services/${id}/signin`, { method: "POST" }),
+  signOutService: (id: string) => request<{ ok: boolean }>(`/api/services/${id}/signin`, { method: "DELETE" }),
+  /** Connect to a connector's service and list its tools (the last 10 minutes' answer unless fresh). */
+  serviceTools: (id: string, fresh = false) => request<ConnectorCheck>(`/api/services/${id}/tools${fresh ? "?fresh=true" : ""}`),
   getAutomations: (projectId?: string) =>
     request<Automations>(`/api/automations${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
   addAutomation: (a: AutomationDetails) => request<Automations>("/api/automations", { method: "POST", body: JSON.stringify(a) }),
@@ -2451,6 +2702,12 @@ export const api = {
   cancelOpenAILogin: (id: string) => request<{ ok: boolean }>(`/api/openai/logins/${id}`, { method: "DELETE" }),
   getLead: (id: string) => request<LeadInfo>(`/api/projects/${id}/lead`),
   leadChats: () => request<LeadChatSummary[]>(`/api/lead/chats`),
+  soloChats: () => request<SoloChatSummary[]>(`/api/solo-bots/chats`),
+  /** Compact context: each bot keeps a short summary of its conversation, so later runs use fewer tokens. */
+  compactProject: (id: string) =>
+    request<{ compacted: number; skipped: number; failed: number }>(`/api/projects/${id}/compact`, { method: "POST" }),
+  /** Delete history: the team chat's messages go and the lead forgets them. The team's setup stays. */
+  deleteTeamHistory: (id: string) => request<LeadInfo & { deleted: number }>(`/api/projects/${id}/lead/messages`, { method: "DELETE" }),
   cancelLeadTask: (id: string, taskId: number) =>
     request<LeadInfo>(`/api/projects/${id}/lead/tasks/${taskId}`, { method: "DELETE" }),
   /** "Let the lead decide": the lead answers the waiting bot's questions it can, for the owner. */
@@ -2479,6 +2736,34 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ bot, account_id: accountId }),
     }),
+  getChief: () => request<ChiefChat>("/api/chief"),
+  tellChief: (content: string) => request<ChiefChat>("/api/chief/messages", { method: "POST", body: JSON.stringify({ content }) }),
+  chiefCard: (messageId: number, index: number, go: boolean, choice?: "designed" | "ready", project?: string) =>
+    request<ChiefMessage>(`/api/chief/messages/${messageId}/cards/${index}`, {
+      method: "POST",
+      body: JSON.stringify({ go, choice, project }),
+    }),
+  chiefHanded: (messageId: number, index: number, ok: boolean, problem = "") =>
+    request<ChiefMessage>(`/api/chief/messages/${messageId}/cards/${index}/handed`, {
+      method: "POST",
+      body: JSON.stringify({ ok, problem }),
+    }),
+  clearChief: () => request<ChiefChat>("/api/chief/messages", { method: "DELETE" }),
+  getChiefSettings: () => request<ChiefSettings>("/api/chief/settings"),
+  /** The owner's saved bots (kept in this browser), by name and job, so the lead can suggest adding one. */
+  saveLibraryBots: (bots: { id: string; name: string; does: string; images: boolean }[]) =>
+    request<{ saved: number }>("/api/library/bots", { method: "PUT", body: JSON.stringify({ bots }) }),
+  saveChiefSettings: (change: Partial<Omit<ChiefSettings, "compacted">>) =>
+    request<ChiefSettings>("/api/chief/settings", { method: "PUT", body: JSON.stringify(change) }),
+  compactChief: () => request<{ compacted: boolean; note: string }>("/api/chief/compact", { method: "POST" }),
+  getChiefNotes: () => request<{ notes: { id: number; text: string }[] }>("/api/chief/notes"),
+  forgetChiefNote: (id: number) => request<{ notes: { id: number; text: string }[] }>(`/api/chief/notes/${id}`, { method: "DELETE" }),
+  /** Move a bot off its account, with every bot of the project on that same account (the lead too, when the bot follows it). */
+  switchBotAccount: (id: string, bot: string, to: string) =>
+    request<BotAccounts & { moved: string[] }>(`/api/projects/${id}/bot-accounts/switch`, {
+      method: "POST",
+      body: JSON.stringify({ bot, to }),
+    }),
   enhanceInstructions: (id: string, body: { name: string; does: string; brief: string; bot: string }) =>
     request<{ instructions: string }>(`/api/projects/${id}/enhance-instructions`, {
       method: "POST",
@@ -2504,6 +2789,8 @@ export const api = {
       method: "POST",
     }),
   eventsUrl: (runId: string) => `${API_URL}/api/runs/${runId}/events`,
+  /** An image or PDF a running bot opened (its live view). */
+  runFileUrl: (runId: string, path: string) => `${API_URL}/api/runs/${runId}/file/${path.split("/").map(encodeURIComponent).join("/")}`,
 };
 
 /** The Design Strategist's plan (docs/03-design/blueprint.json): what the design follows, approved before styles. */

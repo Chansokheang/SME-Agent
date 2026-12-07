@@ -147,7 +147,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                         <div className="flex items-center gap-3 px-4 py-3">
                           <div className="min-w-0 flex-1">
                             <p className="flex items-center gap-1.5">
-                              <code className="truncate font-mono text-[13px] font-semibold text-ink">{k.name}</code>
+                              <code className="truncate font-mono text-[11.5px] font-semibold text-ink">{k.name}</code>
                               {k.secret && <LockSimple size={12} className="shrink-0 text-faint" aria-label="Secret" />}
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
@@ -255,7 +255,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                     type="button"
                     onClick={() => openAdd({ name: s.name, purpose: s.purpose, secret: s.secret, value: "" })}
                     title={s.purpose}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-line-strong px-2 font-mono text-[12px] text-muted-foreground transition hover:border-primary hover:bg-accent hover:text-accent-foreground"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-line-strong px-2 font-mono text-[10.5px] text-muted-foreground transition hover:border-primary hover:bg-accent hover:text-accent-foreground"
                   >
                     <Plus size={11} weight="bold" />
                     {s.name}

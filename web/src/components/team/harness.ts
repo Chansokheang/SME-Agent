@@ -1,7 +1,7 @@
 import { type CustomAgent, emptyCanvas, LEAD, type Prefs, wouldLoop } from "./agents";
 
 /** The per-bot settings a team template carries, copied for each bot it adds. */
-const PER_BOT = ["notes", "tools", "approval", "models", "turns", "skills", "checks", "browserSites"] as const;
+const PER_BOT = ["notes", "tools", "approval", "models", "turns", "skills", "checks", "browserSites", "imageModels"] as const;
 
 /**
  * One bot of a template's team: the template's view cut down to that bot, its settings and the lines

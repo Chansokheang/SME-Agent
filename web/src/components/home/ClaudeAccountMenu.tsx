@@ -83,14 +83,14 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
         title="Which Claude account Stackee uses"
         className={
           inSidebar
-            ? "flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+            ? "flex h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[11.5px] text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
             : "flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
         }
       >
         <UserCircle size={inSidebar ? 16 : 18} weight={active ? "fill" : "regular"} className={`shrink-0 ${active ? "text-primary" : ""}`} />
         {inSidebar ? (
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block text-[11px] text-faint">Claude account</span>
+            <span className="block text-[10px] text-faint">Claude account</span>
             <span className="block truncate font-medium text-ink">{data ? label : "Loading"}</span>
           </span>
         ) : (
@@ -174,7 +174,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
             <div className="mt-3 space-y-2 rounded-xl border border-line bg-surface-2 p-3">
               <p className="text-xs leading-relaxed text-muted-foreground">
                 In a terminal signed in to that account, run{" "}
-                <code className="rounded bg-surface px-1 py-0.5 font-mono text-[11px] text-ink">claude setup-token</code>{" "}
+                <code className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-ink">claude setup-token</code>{" "}
                 and paste the token it prints. Stackee checks it with one tiny request, then keeps it encrypted.
               </p>
               <input
@@ -228,7 +228,7 @@ export default function ClaudeAccountMenu({ placement = "nav" }: { placement?: "
           )}
 
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
-          <p className="mt-3 text-[11px] leading-snug text-faint">
+          <p className="mt-3 text-[10px] leading-snug text-faint">
             Runs started after a switch use the new account; one already running finishes on its account. Stackee never
             switches accounts by itself.
           </p>

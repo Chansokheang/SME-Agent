@@ -116,7 +116,7 @@ export default function Skills({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className={`truncate font-mono text-[13px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{b.name}</span>
+                      <span className={`truncate font-mono text-[11.5px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{b.name}</span>
                       <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Default</span>
                     </span>
                     <span className="block truncate text-xs text-muted-foreground" title={`${b.description} Source: ${b.source}.`}>
@@ -150,7 +150,7 @@ export default function Skills({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className={`truncate font-mono text-[13px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{s.name}</span>
+                      <span className={`truncate font-mono text-[11.5px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{s.name}</span>
                       <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Library</span>
                     </span>
                     <span className="block truncate text-xs text-muted-foreground" title={s.description}>
@@ -181,7 +181,7 @@ export default function Skills({
                   <BookOpenText size={15} />
                 </span>
                 <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
-                  <span className="block truncate font-mono text-[13px] font-medium">{s.name}</span>
+                  <span className="block truncate font-mono text-[11.5px] font-medium">{s.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{s.description}</span>
                 </button>
                 <Toggle on={s.enabled} label={`Use ${s.name}`} onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
@@ -195,13 +195,13 @@ export default function Skills({
                 </button>
               </div>
               {open === s.id && (
-                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed text-muted-foreground">{s.body}</pre>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-surface-2 p-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{s.body}</pre>
               )}
             </li>
           ))}
         </ul>
       ) : (
-        !adding && builtIn.length === 0 && !(showLibrary && library.length > 0) && <p className="text-[13px] text-muted-foreground">None yet.</p>
+        !adding && builtIn.length === 0 && !(showLibrary && library.length > 0) && <p className="text-[11.5px] text-muted-foreground">None yet.</p>
       )}
 
       {adding ? (
@@ -213,7 +213,7 @@ export default function Skills({
             spellCheck={false}
             aria-label="SKILL.md"
             placeholder={TEMPLATE}
-            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
+            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10.5px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
           />
           {info?.error ? (
             <p className="text-xs text-danger">{info.error}</p>
@@ -224,7 +224,7 @@ export default function Skills({
               <span className="font-mono">{info.name}</span>: {info.description}
             </p>
           ) : (
-            <p className="text-[11px] text-faint">Paste a SKILL.md, or upload one. Its front matter needs a name and a description.</p>
+            <p className="text-[10px] text-faint">Paste a SKILL.md, or upload one. Its front matter needs a name and a description.</p>
           )}
           <div className="flex items-center justify-between gap-2">
             <button type="button" onClick={() => file.current?.click()} className={btn.ghost}>

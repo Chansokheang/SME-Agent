@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
@@ -37,7 +37,7 @@ MODELS = ("opus", "sonnet", "haiku")
 DEFAULT_TURNS, MAX_TURNS = 60, 250
 # The switches in a bot's settings, and their defaults (web/team/agents.ts CUSTOM_TOOLS).
 TOOL_DEFAULTS = {"files": True, "links": True, "web": False, "code": False, "github": False, "images": False,
-                 "browser": False, "checks": False}
+                 "browser": True, "checks": False}
 STATUSES = ("open", "doing", "done", "wont_do")
 PRIORITIES = ("high", "medium", "low")
 # Without "Change code", a bot can't touch the code (its own folder and notes stay writable).
@@ -104,7 +104,7 @@ def image_account(project: Project | None, key: str) -> tuple[dict | None, str |
     on the account it runs on ({id: "codex", name}); or None and the reason in plain words."""
     from . import claude_accounts
 
-    return image_tool.choose(_view(project), key, claude_accounts.bot_accounts(project).get(key))
+    return image_tool.choose(_view(project), key, claude_accounts.effective(project, key))
 
 
 def browser_sites(project: Project | None, key: str) -> list[str]:
@@ -126,6 +126,12 @@ def clean_checks(value) -> list[str]:
 def check_commands(project: Project | None, key: str) -> list[str]:
     """The commands a bot with "Run checks" on may run (tests, type check, lint, build)."""
     return clean_checks((_view(project).get("checks") or {}).get(key))
+
+
+def has_browser(project_id: str, key: str) -> bool:
+    """True when the bot opens pages itself (its "Use a browser" switch on, and a browser here): links
+    the owner sends it aren't read for it beforehand, so they see it open them."""
+    return bool(tools(_project(project_id), key)["browser"]) and not bot_browser.problem()
 
 
 def browser_problem(project: Project | None, key: str) -> str | None:
@@ -161,7 +167,9 @@ def _identity(project_id: str, project: Project, key: str, me: dict, allowed: di
         "- Generate images: " + ("off" if not allowed["images"] else
                                  f"on (your own built-in image generation tool, on \"{images[0]['name']}\")"
                                  if images[0] and images[0]["id"] == image_tool.CODEX else
-                                 f"on (the `{image_tool.TOOL}` tool, OpenAI account \"{images[0]['name']}\")" if images[0]
+                                 f"on (the `{image_tool.TOOL}` tool, OpenAI account \"{images[0]['name']}\""
+                                 + (f", model {image_tool.model_for(_view(project), key)}"
+                                    if image_tool.model_for(_view(project), key) else "") + ")" if images[0]
                                  else f"on, but it can't work yet: {images[1]}"),
         "- Use a browser: " + ("off" if not allowed["browser"] else
                                f"on, but it can't work yet: {bot_browser.problem()}" if bot_browser.problem() else
@@ -211,7 +219,8 @@ def stage(project_id: str, key: str) -> Stage | None:
     if images[0] and images[0]["id"] == image_tool.CODEX:
         can.append(image_tool.CODEX_TOOL)  # Codex keeps its own image tool for this run (codex_runner)
     elif images[0]:
-        servers[image_tool.SERVER] = image_tool.mcp_entry(workspace.workspace_path(project_id), key, images[0]["id"])
+        servers[image_tool.SERVER] = image_tool.mcp_entry(workspace.workspace_path(project_id), key, images[0]["id"],
+                                                          image_tool.model_for(_view(project), key))
         can.append(f"mcp__{image_tool.SERVER}")
     if allowed["browser"] and not bot_browser.problem():
         servers[bot_browser.SERVER] = bot_browser.mcp_entry(workspace.workspace_path(project_id), project_id, key,
@@ -230,6 +239,27 @@ def stage(project_id: str, key: str) -> Stage | None:
     )
 
 
+def website_note(project_id: str) -> str:
+    """Where this project's website is right now, for a bot with a browser (a tester clicks through it there).
+    Empty when it has none running."""
+    from . import site_runner
+    from .db import Deployment
+
+    places = []
+    preview = site_runner.previews.info(project_id).get("url")
+    if preview:
+        places.append(f"the preview on this computer, {preview}")
+    with Session(engine) as session:
+        live = session.exec(select(Deployment).where(Deployment.project_id == project_id,
+                                                     Deployment.status == "live")).first()
+    if live and live.url and not live.offline_at:
+        places.append(f"the live website, {live.url}")
+    if not places:
+        return ""
+    return ("\n\n[The project's website, for your browser: " + "; ".join(places)
+            + ". Open it there to see or test it as a visitor would.]")
+
+
 async def prepare(project_id: str, key: str) -> str:
     """Added to a custom bot's message: the repository's state, when its GitHub switch is on, and
     why it can't make images, when its "Generate images" switch is on but has no usable account."""
@@ -242,6 +272,8 @@ async def prepare(project_id: str, key: str) -> str:
             note = ("\n\n[Your \"Generate images\" switch is on, but you can't make images in this run: "
                     f"{problem} "
                     "Do the rest of your task, and say this plainly in your reply and your report.]")
+    if allowed["browser"] and not bot_browser.problem():
+        note += website_note(project_id)
     if browser_problem(project, key):
         note += ("\n\n[Your \"Use a browser\" switch is on, but you have no browser in this run: "
                  f"{browser_problem(project, key)} Do the rest of your task, and say this plainly in your reply and report.]")
@@ -369,14 +401,26 @@ def image(project_id: str, key: str, name: str, download: bool = False, session:
 # ---------- its browser ("Use a browser"): the live view, and the owner taking over ----------
 
 def _running(project_id: str, key: str) -> bool:
+    from . import chief, lead
+
+    if project_id == chief.ID:
+        return chief.busy()  # the Chief's browser: in use while it answers
+    key = lead.browser_bot(key)  # a Build team developer's browser: the Build team's run
     with Session(engine) as s:
         return s.exec(select(Run).where(Run.project_id == project_id, Run.stage_key == key,
                                         Run.status == "running")).first() is not None
 
 
 def _bot_or_404(session: Session, project_id: str, key: str) -> Project:
+    """A bot the owner made, or a built-in bot with a browser of its own (lead.BROWSER_CAPABLE)."""
+    from . import lead
+
+    from . import chief
+
+    if project_id == chief.ID and key == chief.ID:
+        return None  # the Chief's own browser (it has no project)
     project = session.get(Project, project_id)
-    if not project or not look(project, key):
+    if not project or not (look(project, key) or lead.browser_bot(key) in lead.BROWSER_CAPABLE):
         raise HTTPException(404, "Bot not found")
     return project
 
@@ -418,6 +462,30 @@ async def browser_frame(project_id: str, key: str, session: Session = Depends(ge
     if not data:
         raise HTTPException(404, "The browser is closed.")
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/browser/stream")
+async def browser_stream(project_id: str, key: str, session: Session = Depends(get_session)):
+    """The bot's screen, live and smooth (a motion-JPEG stream for an <img>); 404 while the browser is closed."""
+    _bot_or_404(session, project_id, key)
+    if not bot_browser.state(project_id, key):
+        raise HTTPException(404, "The browser is closed.")
+    return StreamingResponse(bot_browser.stream(project_id, key),
+                             media_type=f"multipart/x-mixed-replace; boundary={bot_browser.BOUNDARY}",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/browser/shots/{name}")
+def browser_shot(project_id: str, key: str, name: str, session: Session = Depends(get_session)):
+    """The page a bot's run ended on (kept by the Chief's card when the run used the browser)."""
+    _bot_or_404(session, project_id, key)
+    try:
+        data = bot_browser.shot(project_id, key, name)
+    except ValueError:
+        data = None
+    if not data:
+        raise HTTPException(404, "No picture of that page.")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 class BrowserInput(BaseModel):
@@ -463,8 +531,12 @@ def browser_answer(project_id: str, key: str, body: BrowserAnswer, session: Sess
 @router.post("/api/projects/{project_id}/bots/{key}/browser/open")
 async def browser_open(project_id: str, key: str, session: Session = Depends(get_session)):
     """Opens the bot's browser for the owner (to sign in to a site before the bot's task, say)."""
+    from . import chief
+
     project = _bot_or_404(session, project_id, key)
-    if browser_problem(project, key) or not tools(project, key)["browser"]:
+    if project_id == chief.ID and not chief.tools()["browser"]:
+        raise HTTPException(409, "Turn on the Chief's browser in its details first.")
+    if browser_problem(project, key) or not (project_id == chief.ID or tools(project, key)["browser"]):
         raise HTTPException(409, browser_problem(project, key) or "Turn on the bot's \"Use a browser\" switch first.")
     try:
         await asyncio.to_thread(bot_browser.ensure, project_id, key)
@@ -488,8 +560,11 @@ SHOT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(png|jpe?g)$")
 @router.get("/api/projects/{project_id}/bots/{key}/browser-files/{name}")
 def browser_file(project_id: str, key: str, name: str, download: bool = False, session: Session = Depends(get_session)):
     """A screenshot the bot took with its browser (its report shows them)."""
+    from . import chief
+
     _bot_or_404(session, project_id, key)
-    path = workspace.workspace_path(project_id) / bot_browser.out_dir(key) / name
+    folder = chief.FOLDER if project_id == chief.ID else workspace.workspace_path(project_id)
+    path = folder / bot_browser.out_dir(key) / name
     if not SHOT.match(name) or not path.is_file():
         raise HTTPException(404, "Screenshot not found")
     return FileResponse(path, media_type="image/png" if name.lower().endswith(".png") else "image/jpeg",

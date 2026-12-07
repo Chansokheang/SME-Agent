@@ -501,7 +501,7 @@ const FIELD =
 
 /** The same look for every card's button. */
 const ACTION =
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-ink transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line disabled:hover:text-ink";
+  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[11.5px] font-medium text-ink transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line disabled:hover:text-ink";
 
 /**
  * Text boxes that grow with what is typed (up to the max height in their class, then they
@@ -620,7 +620,7 @@ function DesignerCard({
   return (
     <section className="px-5 py-4">
       <h3 className="text-sm font-semibold leading-6">Who draws the styles</h3>
-      <p className="text-[13px] leading-relaxed text-muted-foreground">
+      <p className="text-[11.5px] leading-relaxed text-muted-foreground">
         Either way, Stackee builds the final pages, so your website works the
         same.
       </p>
@@ -655,12 +655,12 @@ function DesignerCard({
                 <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                   {o.title}
                   {o.tag && (
-                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                       {o.tag}
                     </span>
                   )}
                   {o.value === "stitch" && stitch?.connected && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
                       <Check size={10} weight="bold" /> Connected
                     </span>
                   )}
@@ -682,7 +682,7 @@ function DesignerCard({
               <span>
                 Google Stitch is connected (key ending{" "}
                 <span className="font-mono">{stitch.hint}</span>). It&apos;s
-                used for every project that chooses it.
+                used for every team that chooses it.
               </span>
               <button
                 type="button"
@@ -787,7 +787,7 @@ function Row({
               </span>
             )}
           </h3>
-          <p className="text-[13px] leading-relaxed text-muted-foreground">{hint}</p>
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">{hint}</p>
         </div>
         <div className="shrink-0">{action}</div>
       </div>

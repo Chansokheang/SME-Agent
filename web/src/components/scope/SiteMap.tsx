@@ -84,7 +84,7 @@ export default function SiteMap({
                         className={`grid gap-3 px-4 py-4 sm:grid-cols-[148px_minmax(0,1fr)] ${i % 2 ? "bg-surface" : "bg-surface-2"} ${i ? "border-t border-line" : ""}`}
                       >
                         <div className="min-w-0">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{role}</p>
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{role}</p>
                           {description && <p className="mt-1 text-xs leading-snug text-faint">{description}</p>}
                           {reach.length > 0 && (
                             <p className="mt-1.5 text-xs text-faint" title={reach.map((p) => p.name).join(", ")}>
@@ -201,19 +201,19 @@ function FlowCard({
       onClick={() => onOpen(`flow-${flow.id}`)}
       className="group flex w-full max-w-[15rem] flex-col gap-2 rounded-lg border border-line-strong bg-surface p-3 text-left transition hover:border-primary"
     >
-      <span className="text-[13px] font-semibold leading-snug text-ink group-hover:text-accent-foreground">{flow.name}</span>
+      <span className="text-[11.5px] font-semibold leading-snug text-ink group-hover:text-accent-foreground">{flow.name}</span>
       {flow.goal && <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">{flow.goal}</span>}
       {pageNames.length > 0 && (
         <span className="flex flex-wrap gap-1">
           {pageNames.slice(0, 4).map((p) => (
-            <span key={p} className="rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+            <span key={p} className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground">
               {p}
             </span>
           ))}
-          {pageNames.length > 4 && <span className="px-1 text-[10.5px] text-faint">+{pageNames.length - 4}</span>}
+          {pageNames.length > 4 && <span className="px-1 text-[10px] text-faint">+{pageNames.length - 4}</span>}
         </span>
       )}
-      <span className="text-[11px] text-faint">
+      <span className="text-[10px] text-faint">
         {steps.length} {steps.length === 1 ? "step" : "steps"}
         {others.length > 0 && <> · with {others.join(", ")}</>}
       </span>

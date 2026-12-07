@@ -18,12 +18,12 @@ import { motion, useReducedMotion } from "motion/react";
 import { useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
-import { OrbFace } from "@/components/team/Orb";
+import { LeadOrb, OrbFace } from "@/components/team/Orb";
 import { useDictation } from "@/components/team/useDictation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, isReference, messageFiles, messageSteps, type ChatFile, type Message, type ReplyStep } from "@/lib/api";
-import { splitReply, StepsFold } from "@/components/stage/ReplySteps";
+import { ReplyImages, splitReply, StepsFold } from "@/components/stage/ReplySteps";
 import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread";
 import type { TeamTask } from "@/lib/api";
 
@@ -42,6 +42,7 @@ type Pending = {
 };
 import type { LiveTurn } from "@/lib/useStageRun";
 import type { LiveGroup } from "@/lib/useTeamLive";
+import { MINE, THEIRS } from "@/components/chat/messaging";
 
 export default function ChatColumn({
   title,
@@ -135,9 +136,13 @@ export default function ChatColumn({
     const box = textarea.current;
     if (!box) return;
     box.style.height = "auto";
-    box.style.height = `${pill ? Math.min(box.scrollHeight, 260) : box.scrollHeight}px`;
+    // Empty, one line (its placeholder is cut with an ellipsis); else as tall as the text.
+    if (!pill || input) box.style.height = `${pill ? Math.min(box.scrollHeight, 260) : box.scrollHeight}px`;
     if (!pill) return;
-    if (!tall && (input.includes("\n") || box.scrollHeight > 46)) setTallAt(input.length);
+    // Only what's written counts: an empty box measures its placeholder, which wraps when it's long.
+    if (!input) {
+      if (tall) setTallAt(null);
+    } else if (!tall && (input.includes("\n") || box.scrollHeight > 46)) setTallAt(input.length);
     else if (tall && !input.includes("\n") && input.length < (tallAt ?? 0)) setTallAt(null);
   }, [input, pill, tall, tallAt]);
 
@@ -166,7 +171,7 @@ export default function ChatColumn({
       <header className="mx-auto flex w-full max-w-[728px] items-center justify-between gap-4 px-6 pb-2 pt-5">
         <div className="min-w-0">
           <h1 className="font-display text-xl font-bold tracking-tight">{title}</h1>
-          <p className="truncate text-[13px] text-muted-foreground">{subtitle}</p>
+          <p className="truncate text-[11.5px] text-muted-foreground">{subtitle}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {running && (
@@ -205,6 +210,7 @@ export default function ChatColumn({
                     files={messageFiles(item.message)}
                     steps={messageSteps(item.message)}
                     projectId={projectId}
+                    author={item.message.author}
                   />
                 ),
               )}
@@ -220,6 +226,7 @@ export default function ChatColumn({
                   files={messageFiles(message)}
                   steps={messageSteps(message)}
                   projectId={projectId}
+                  author={message.author}
                 />
               ))}
               {/* One folded line per agent at work, headed by its task. */}
@@ -386,10 +393,10 @@ export default function ChatColumn({
               placeholder={approved ? "This step is approved. Reopen it to make changes." : placeholder}
               className={
                 pill
-                  ? `block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[15px] leading-6 text-ink outline-none [grid-area:text] [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:text-faint disabled:cursor-not-allowed ${
+                  ? `block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[13px] leading-6 text-ink outline-none [grid-area:text] [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:truncate placeholder:text-faint disabled:cursor-not-allowed ${
                       tall ? "px-2.5 pb-1" : "px-2"
                     }`
-                  : "block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[15px] leading-[1.6] text-ink outline-none transition-[height] duration-150 [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:text-faint disabled:cursor-not-allowed"
+                  : "block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[13px] leading-[1.6] text-ink outline-none transition-[height] duration-150 [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:text-faint disabled:cursor-not-allowed"
               }
             />
             {pill ? (
@@ -500,12 +507,13 @@ export default function ChatColumn({
   );
 }
 
-/** On /v2 (box=pill), the bot the chat belongs to: its face replaces Stackee's sparkle. */
-export const ChatFace = createContext<{ color: string; icon: Icon } | null>(null);
+/** On /v2 (box=pill), the bot the chat belongs to: its face replaces Stackee's sparkle, and the chat
+ * names who is talking (the lead, the bot, you). */
+export const ChatFace = createContext<{ color: string; icon?: Icon; character?: string; name?: string } | null>(null);
 
 export function Avatar() {
   const face = useContext(ChatFace);
-  if (face) return <OrbFace color={face.color} icon={face.icon} state="idle" size={28} />;
+  if (face) return <OrbFace color={face.color} character={face.character} state="idle" size={28} />;
   return (
     <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-sky-400 text-white shadow-[0_4px_12px_-4px_rgba(34,102,212,0.6)]">
       <Sparkle size={13} weight="fill" />
@@ -551,7 +559,7 @@ function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: str
               <FileText size={18} className="shrink-0 text-muted-foreground" />
               <span className="min-w-0">
                 <span className="block truncate font-medium">{f.name}</span>
-                <span className="block truncate text-[11px] text-muted-foreground">Reference · from {f.from}</span>
+                <span className="block truncate text-[10px] text-muted-foreground">Reference · from {f.from}</span>
               </span>
             </a>
           );
@@ -584,23 +592,30 @@ function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: str
   );
 }
 
+/** A bot's words on /v2: a grey bubble on the left (prose's own outer margins dropped). */
+const BOT_BUBBLE = `${THEIRS} bg-surface-2 text-ink [&>*:first-child]:mt-0 [&>*:last-child]:mb-0`;
+
 /** The reply being written: its work so far folded into one line, the answer streaming under it. */
 function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; status: string; label?: string }) {
   const split = splitReply(steps, true);
   const { work, answer } = split;
   const label = heading ?? split.label;
+  const face = useContext(ChatFace);
+  const bubble = face ? BOT_BUBBLE : "";
   return (
-    <div className="flex gap-3">
-      <Avatar />
-      <div className="min-w-0 flex-1 space-y-2 pt-1" aria-live="polite">
+    <div className={face ? "flex items-end gap-2" : "flex gap-3"}>
+      <span className="shrink-0">
+        <Avatar />
+      </span>
+      <div className={`min-w-0 flex-1 space-y-2 ${face ? "" : "pt-1"}`} aria-live="polite">
         {label && (
-          <div className="prose-doc text-sm">
+          <div className={`prose-doc text-sm ${bubble}`}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{label}</ReactMarkdown>
           </div>
         )}
         <StepsFold steps={work} live status={answer ? "Writing the answer..." : status} />
         {answer && (
-          <div className="prose-doc text-sm">
+          <div className={`prose-doc text-sm ${bubble}`}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
           </div>
         )}
@@ -615,13 +630,16 @@ function ChatMessage({
   files = [],
   steps = [],
   projectId,
+  author,
 }: {
   role: Message["role"];
   text: string;
   files?: ChatFile[];
   steps?: ReplyStep[];
   projectId?: string;
+  author?: Message["author"];
 }) {
+  const face = useContext(ChatFace);
   const reduce = useReducedMotion();
   const enter = reduce
     ? {}
@@ -631,9 +649,47 @@ function ChatMessage({
         transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] as const },
       };
 
+  if (role === "user" && face && author === "lead" && projectId) {
+    // The lead handing the bot a task: on the left, named, like the bot's replies.
+    const { brief, request, instructions } = leadBrief(text);
+    return (
+      <motion.div {...enter} className="flex items-end gap-2">
+        <span className="shrink-0">
+          <LeadOrb projectId={projectId} size={28} />
+        </span>
+        <div className="min-w-0 max-w-[calc(100%-2.25rem)] flex-1 space-y-1">
+          <p className="pl-3 text-[11px] text-muted-foreground">
+            <span className="font-medium">Stackee lead</span>
+            {face.name ? <> to <span className="font-medium" style={{ color: face.color }}>{face.name}</span></> : null}
+          </p>
+          <div className={`${THEIRS} whitespace-pre-wrap bg-surface-2 text-ink`}>
+            {brief}
+            {request && (
+              <div className="mt-3 border-l-2 border-line-strong pl-3 text-muted-foreground">
+                <p className="mb-0.5 text-[11px] font-medium text-ink">Your request</p>
+                {request}
+              </div>
+            )}
+            {instructions && <p className="mt-2 border-t border-line pt-2 text-[11px] text-muted-foreground">With your instructions for this bot</p>}
+          </div>
+          <MessageFiles files={files} projectId={projectId} />
+        </div>
+      </motion.div>
+    );
+  }
+  if (role === "user" && face) {
+    // On /v2, as in a messaging app: your message on the right, in a dark bubble.
+    return (
+      <motion.div {...enter} className="flex flex-col items-end gap-1.5">
+        <MessageFiles files={files} projectId={projectId} />
+        {text.trim() && <div className={MINE}>{text}</div>}
+      </motion.div>
+    );
+  }
   if (role === "user") {
     return (
       <motion.div {...enter} className="flex flex-col items-end gap-1.5">
+        {face && <p className="text-[11px] font-semibold text-ink">You</p>}
         <MessageFiles files={files} projectId={projectId} />
         <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-sm leading-relaxed text-ink">
           {text}
@@ -661,28 +717,69 @@ function ChatMessage({
   // Replies saved with their steps: the work folds away under "Took N steps", the answer stays open.
   // Older replies (saved before steps were kept) show as they were.
   const reply = steps.length ? splitReply(steps) : null;
+  // On /v2 the answer sits in a bubble, as in a messaging app, with the bot's face at its foot.
+  const bubble = face ? BOT_BUBBLE : "";
   return (
-    <motion.div {...enter} className="flex gap-3">
-      <Avatar />
+    <motion.div {...enter} className={face ? "flex items-end gap-2" : "flex gap-3"}>
+      <span className="shrink-0">
+        <Avatar />
+      </span>
       {reply ? (
-        <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+        <div className={`min-w-0 flex-1 space-y-2 ${face ? "" : "pt-0.5"}`}>
+          {face?.name && (
+            <p className="pl-3 text-[11px] font-semibold" style={{ color: face.color }}>
+              {face.name}
+            </p>
+          )}
           {reply.label && (
-            <div className="prose-doc text-sm">
+            <div className={`prose-doc text-sm ${bubble}`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{reply.label}</ReactMarkdown>
             </div>
           )}
           <StepsFold steps={reply.work} />
           {reply.answer && (
-            <div className="prose-doc text-sm">
+            <div className={`prose-doc text-sm ${bubble}`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{reply.answer}</ReactMarkdown>
             </div>
           )}
+          <ReplyImages steps={steps} projectId={projectId} />
         </div>
       ) : (
-        <div className="prose-doc min-w-0 flex-1 pt-0.5 text-sm">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+        <div className={`min-w-0 flex-1 ${face ? "" : "prose-doc pt-0.5 text-sm"}`}>
+          {face?.name && (
+            <p className="not-prose mb-1 pl-3 text-[11px] font-semibold" style={{ color: face.color }}>
+              {face.name}
+            </p>
+          )}
+          {face ? (
+            <div className={`prose-doc text-sm ${bubble}`}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+            </div>
+          ) : (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+          )}
         </div>
       )}
     </motion.div>
   );
+}
+
+/**
+ * The lead's message to a bot, in parts: the task itself, the owner's own words it was planned from
+ * (<owner-request>, lead.py REQUEST_TAG), and whether it carries the owner's instructions for the bot
+ * (<owner-instructions-for-you>, added once by _run_bot). The tags are for the bot, not the chat.
+ */
+function leadBrief(text: string): { brief: string; request: string | null; instructions: boolean } {
+  let rest = text;
+  const at = rest.indexOf("<owner-instructions-for-you>");
+  const instructions = at >= 0;
+  if (instructions) rest = rest.slice(0, at);
+  let request: string | null = null;
+  const found = rest.match(/<owner-request>([\s\S]*?)(?:<\/owner-request>|$)/);
+  if (found && found.index !== undefined) {
+    // Its first line tells the bot what the quote is; the chat says "Your request" instead.
+    request = found[1].replace(/^\s*The owner's message[^\n]*\n/, "").trim() || null;
+    rest = rest.slice(0, found.index);
+  }
+  return { brief: rest.trimEnd(), request, instructions };
 }

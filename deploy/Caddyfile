@@ -14,12 +14,14 @@
 	servers {
 		# Cloudflare tunnels (compose profile "tunnel") reach Caddy from this server itself: keep the
 		# visitor's address and https from their headers (the sign-in pauses per visitor address).
-		trusted_proxies static 127.0.0.1/32 ::1/128
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
+		# Read X-Forwarded-For from the right: the left end is whatever the visitor sent.
+		trusted_proxies_strict
 	}
 }
 
 (signed_in) {
-	forward_auth 127.0.0.1:8001 {
+	forward_auth {$UPSTREAM:127.0.0.1}:8001 {
 		uri /auth/check
 	}
 }
@@ -27,25 +29,35 @@
 :{$PUBLIC_PORT:9021} {
 	encode gzip
 	handle /auth/* {
-		reverse_proxy 127.0.0.1:8001
+		reverse_proxy {$UPSTREAM:127.0.0.1}:8001 {
+			# The sign-in pauses per address: hand on only the one Caddy worked out, so a visitor
+			# can't dodge the pause by sending a new X-Forwarded-For with each guess.
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	# The sign-in page (the web app's /login) and the files it loads: open before signing in. They
+	# hold no data; the app's code is public anyway.
+	@sign_in path /login /_next/static/* /icon.svg
+	handle @sign_in {
+		reverse_proxy {$UPSTREAM:127.0.0.1}:3000
 	}
 	handle /api/* {
 		import signed_in
 		# Live run updates are a stream: pass them on at once.
-		reverse_proxy 127.0.0.1:8001 {
+		reverse_proxy {$UPSTREAM:127.0.0.1}:8001 {
 			flush_interval -1
 		}
 	}
 	handle {
 		import signed_in
-		reverse_proxy 127.0.0.1:3000
+		reverse_proxy {$UPSTREAM:127.0.0.1}:3000
 	}
 }
 
 :{$PREVIEW_PORT:9022} {
 	# The tunnel's preview link signs itself in with a ticket from Stackee (backend/app/access.py).
 	handle /__gagesite/* {
-		reverse_proxy 127.0.0.1:8001
+		reverse_proxy {$UPSTREAM:127.0.0.1}:8001
 	}
 
 	handle {
@@ -73,8 +85,8 @@
 
 		handle {
 			map {cookie.gagesite_preview} {preview_upstream} {
-				~^(31[01][0-9])$ "127.0.0.1:${1}"
-				default "127.0.0.1:3100"
+				~^(31[01][0-9])$ "{$UPSTREAM:127.0.0.1}:${1}"
+				default "{$UPSTREAM:127.0.0.1}:3100"
 			}
 			reverse_proxy {preview_upstream} {
 				header_up Host localhost
@@ -88,7 +100,7 @@
 	# Opened in its own tab (the API docs), so a plain session cookie is enough here; the tunnel's
 	# API link signs itself in with a ticket like the preview link.
 	handle /__gagesite/* {
-		reverse_proxy 127.0.0.1:8001
+		reverse_proxy {$UPSTREAM:127.0.0.1}:8001
 	}
 
 	handle {
@@ -106,8 +118,8 @@
 
 		handle {
 			map {cookie.gagesite_api} {api_upstream} {
-				~^(41[01][0-9])$ "127.0.0.1:${1}"
-				default "127.0.0.1:4100"
+				~^(41[01][0-9])$ "{$UPSTREAM:127.0.0.1}:${1}"
+				default "{$UPSTREAM:127.0.0.1}:4100"
 			}
 			reverse_proxy {api_upstream} {
 				flush_interval -1

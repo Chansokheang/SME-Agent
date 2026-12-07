@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type ChatAccess } from "@/lib/api";
 
 const MODES = [
-  { id: "edit", icon: PencilSimple, title: "Edit files", text: "Reads and changes the project's files." },
+  { id: "edit", icon: PencilSimple, title: "Edit files", text: "Reads and changes the team's files." },
   { id: "read", icon: Eye, title: "Read only", text: "Reads and answers, changes nothing." },
 ] as const;
 
@@ -75,7 +75,7 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
                 <span className="block text-sm font-semibold" style={{ color: on ? color : "var(--color-ink)" }}>
                   {title}
                 </span>
-                <span className="block text-[11px] leading-snug text-muted-foreground">{text}</span>
+                <span className="block text-[10px] leading-snug text-muted-foreground">{text}</span>
               </span>
             </button>
           );
@@ -83,11 +83,11 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
       </div>
 
       <div>
-        <p className="text-xs font-medium text-muted-foreground">Folder outside the project it may read</p>
+        <p className="text-xs font-medium text-muted-foreground">Folder outside the team's folder it may read</p>
         {shared ? (
           <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-line bg-surface-2/60 py-1 pl-2.5 pr-1">
             <FolderOpen size={14} className="shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]" title={shared}>
+            <span className="min-w-0 flex-1 truncate font-mono text-[10px]" title={shared}>
               {shared}
             </span>
             <button
@@ -127,7 +127,7 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
             </button>
           </div>
         )}
-        <p className="mt-1.5 text-[11px] text-faint">Never changed. Key and password files stay off-limits.</p>
+        <p className="mt-1.5 text-[10px] text-faint">Never changed. Key and password files stay off-limits.</p>
         {error && <p className="mt-1 text-xs leading-snug text-danger">{error}</p>}
       </div>
     </div>

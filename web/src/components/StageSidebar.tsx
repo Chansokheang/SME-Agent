@@ -89,7 +89,7 @@ export default function StageSidebar({
           <div className="mx-3 flex animate-[fade-in_0.4s_ease-out] items-center gap-3 rounded-2xl bg-gradient-to-br from-accent to-surface-2 px-4 py-4">
             <LeadOrb projectId={projectId} size={40} />
             <div className="min-w-0">
-              <p className="text-xs font-medium text-accent-foreground">Project</p>
+              <p className="text-xs font-medium text-accent-foreground">Team</p>
               <p className="mt-0.5 truncate font-display text-xl font-bold tracking-tight">{projectName}</p>
             </div>
           </div>
@@ -162,11 +162,11 @@ export default function StageSidebar({
           </Link>
           <Link
             href="/projects"
-            aria-label={collapsed ? "All projects" : undefined}
+            aria-label={collapsed ? "All teams" : undefined}
             className="group/rail relative flex items-center justify-center gap-1.5 py-1.5 text-sm text-muted-foreground transition hover:text-ink"
           >
             <ArrowLeft size={14} />
-            {collapsed ? <RailTip>All projects</RailTip> : <span className="whitespace-nowrap">All projects</span>}
+            {collapsed ? <RailTip>All teams</RailTip> : <span className="whitespace-nowrap">All teams</span>}
           </Link>
         </div>
       </aside>
@@ -200,7 +200,7 @@ export function MobileStageBar({
       <div className="flex items-center justify-between px-4 pt-3">
         <Link href="/projects" className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <ArrowLeft size={14} />
-          Projects
+          Teams
         </Link>
         <span className="truncate pl-4 font-display text-lg font-bold">{projectName}</span>
       </div>

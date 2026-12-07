@@ -14,7 +14,7 @@ import {
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { ReplyStep } from "@/lib/api";
+import { api, type ReplyStep } from "@/lib/api";
 
 /**
  * Splits an AI reply the way Claude shows one: the work (notes it wrote along the way and the tools
@@ -159,7 +159,7 @@ function StepRow({ row }: { row: Row }) {
         onClick={() => setOpen((o) => !o)}
         disabled={!more}
         aria-expanded={open}
-        className="flex w-full items-start gap-2 px-3 py-2.5 text-left text-[13px] text-ink transition hover:bg-surface-2/60 disabled:hover:bg-transparent"
+        className="flex w-full items-start gap-2 px-3 py-2.5 text-left text-[11.5px] text-ink transition hover:bg-surface-2/60 disabled:hover:bg-transparent"
       >
         <span className="min-w-0 flex-1 leading-snug">{title}</span>
         {more && <CaretRight size={12} className={`mt-1 shrink-0 text-faint transition-transform ${open ? "rotate-90" : ""}`} />}
@@ -167,7 +167,7 @@ function StepRow({ row }: { row: Row }) {
       {open && (
         <div className="space-y-1.5 px-3 pb-3">
           {row.note && row.note.replace(/\s+/g, " ").length > title.length + 2 && (
-            <div className="prose-doc text-[13px] text-muted-foreground">
+            <div className="prose-doc text-[11.5px] text-muted-foreground">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{row.note}</ReactMarkdown>
             </div>
           )}
@@ -183,7 +183,7 @@ function StepRow({ row }: { row: Row }) {
 function ToolLine({ name, summary }: { name: string; summary: string }) {
   const { Icon, text, detail } = describeTool(name, summary);
   return (
-    <div className="flex items-center gap-2.5 text-[13px] text-muted-foreground" title={detail || undefined}>
+    <div className="flex items-center gap-2.5 text-[11.5px] text-muted-foreground" title={detail || undefined}>
       <Icon size={14} className="shrink-0 text-faint" />
       <span className="min-w-0 truncate">{text}</span>
     </div>
@@ -226,4 +226,41 @@ function describeTool(name: string, summary: string) {
     default:
       return { Icon: Wrench, text: summary || name, detail: target };
   }
+}
+
+/**
+ * The images a reply's run saved in the bot's folder, as thumbnails under its answer (each opens full
+ * size). The same picture saved twice in a conversation shows once, as its newest version.
+ */
+export function ReplyImages({ steps, projectId, small = false }: { steps: ReplyStep[]; projectId?: string; small?: boolean }) {
+  if (!projectId) return null;
+  const seen = new Map<string, { bot: string; file: string; version?: number }>();
+  for (const s of steps) if (s.t === "images") for (const f of s.files) seen.set(`${s.bot}/${f.file}`, { bot: s.bot, ...f });
+  const images = [...seen.values()];
+  if (!images.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {images.map((img) => {
+        const url = api.botImageUrl(projectId, img.bot, img.file, false, img.version);
+        return (
+          <a
+            key={`${img.bot}/${img.file}`}
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            title={`${img.file}: open full size`}
+            className="group block overflow-hidden rounded-xl border border-line bg-surface-2"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={url}
+              alt={img.file}
+              loading="lazy"
+              className={`${small ? "size-28" : "size-44"} object-cover transition-transform duration-300 group-hover:scale-[1.03]`}
+            />
+          </a>
+        );
+      })}
+    </div>
+  );
 }

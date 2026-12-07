@@ -7,7 +7,7 @@ import { Badge, btn, tableClass, tableWrap, tdClass, thClass } from "@/component
 import { api, type ClaudeAccounts, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
 
 const input =
-  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
+  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[11.5px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 const code = "rounded bg-surface-2 px-1 py-0.5 font-mono text-xs text-ink";
 
 type Tab = "subscriptions" | "keys";
@@ -67,7 +67,7 @@ export default function SettingsPage() {
               aria-selected={tab === t.id}
               aria-controls={`panel-${t.id}`}
               onClick={() => choose(t.id)}
-              className={`-mb-px border-b-2 pb-2.5 text-[13px] font-medium transition ${
+              className={`-mb-px border-b-2 pb-2.5 text-[11.5px] font-medium transition ${
                 tab === t.id ? "border-primary text-ink" : "border-transparent text-muted-foreground hover:text-ink"
               }`}
             >
@@ -75,8 +75,8 @@ export default function SettingsPage() {
             </button>
           ))}
         </div>
-        <p className="mt-3 text-[13px] text-muted-foreground">{note}</p>
-        {loadError && <p className="mt-3 text-[13px] text-danger">{loadError}</p>}
+        <p className="mt-3 text-[11.5px] text-muted-foreground">{note}</p>
+        {loadError && <p className="mt-3 text-[11.5px] text-danger">{loadError}</p>}
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-6 space-y-9">
           {tab === "subscriptions" ? (
             <>
@@ -100,8 +100,8 @@ function Section({ title, description, actions, children }: { title: string; des
     <section>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold">{title}</h2>
-          <p className="mt-0.5 max-w-[640px] text-[13px] text-muted-foreground">{description}</p>
+          <h2 className="text-[13px] font-semibold">{title}</h2>
+          <p className="mt-0.5 max-w-[640px] text-[11.5px] text-muted-foreground">{description}</p>
         </div>
         {actions}
       </div>
@@ -240,7 +240,7 @@ function AddSecret({ help, placeholder, label, checking, busy, onAdd, onCancel }
         }
       }}
     >
-      <p className="text-[13px] text-muted-foreground">{help}</p>
+      <p className="text-[11.5px] text-muted-foreground">{help}</p>
       <div className="grid gap-2 sm:grid-cols-[220px_1fr]">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Lab account 2" maxLength={60} aria-label="Account name" className={input} />
         <input value={secret} onChange={(e) => setSecret(e.target.value)} type="password" autoComplete="off" spellCheck={false} placeholder={placeholder} aria-label={label} className={`${input} font-mono`} />
@@ -347,7 +347,7 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
           }}
         />
       )}
-      {error && <p className="mt-2 text-[13px] text-danger">{error}</p>}
+      {error && <p className="mt-2 text-[11.5px] text-danger">{error}</p>}
     </Section>
   );
 }
@@ -465,7 +465,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
                 void start();
               }}
             >
-              <p className="text-[13px] text-muted-foreground">
+              <p className="text-[11.5px] text-muted-foreground">
                 Name the account, then Stackee asks Codex for a sign-in code. You open a link on any device, sign in to ChatGPT there and type the code.
               </p>
               <div className="flex flex-wrap gap-2">
@@ -479,12 +479,12 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
               </div>
             </form>
           ) : login.status === "starting" ? (
-            <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            <p className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
               <CircleNotch size={14} className="animate-spin" /> Asking Codex for a code...
             </p>
           ) : (
             <div className="space-y-3">
-              <ol className="list-decimal space-y-2 pl-5 text-[13px] text-muted-foreground">
+              <ol className="list-decimal space-y-2 pl-5 text-[11.5px] text-muted-foreground">
                 <li>
                   Open{" "}
                   <a href={login.url ?? "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
@@ -512,7 +512,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
                 </li>
               </ol>
               <div className="flex items-center gap-3">
-                <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                <span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
                   <CircleNotch size={14} className="animate-spin" /> Waiting for you to finish signing in...
                 </span>
                 <button type="button" onClick={cancel} className={btn.ghost}>
@@ -523,7 +523,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
           )}
         </div>
       )}
-      {error && <p className="mt-2 text-[13px] text-danger">{error}</p>}
+      {error && <p className="mt-2 text-[11.5px] text-danger">{error}</p>}
     </Section>
   );
 }
@@ -583,7 +583,7 @@ function OpenAIKeysSection({ data, setData }: { data: OpenAIAccounts | null; set
           }}
         />
       )}
-      {error && <p className="mt-2 text-[13px] text-danger">{error}</p>}
+      {error && <p className="mt-2 text-[11.5px] text-danger">{error}</p>}
     </Section>
   );
 }

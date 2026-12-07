@@ -46,8 +46,10 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { catalogFor } from "@/components/connectors/catalog";
-import { ConnectorTile, missingKeys } from "@/components/connectors/ConnectorsPanel";
+import { CONNECTORS_CHANGED } from "@/components/connectors/AttachConnectors";
+import { CATALOG, catalogFor } from "@/components/connectors/catalog";
+import { ConnectorTile, stillNeeds } from "@/components/connectors/ConnectorsPanel";
+import { openSignInWindow, signInToService } from "@/components/connectors/signin";
 import { api, type Connector } from "@/lib/api";
 import { ACCOUNTS_CHANGED, AccountsCard, type CardContext, ServiceCard } from "./ChatCards";
 import { type AgentView, type Canvas, joinNames, LEAD, type McpServer, mcpState, shortDate, type Skill, wouldLoop } from "./agents";
@@ -245,7 +247,7 @@ function Flow({
   const svcOk = (id: string) => {
     if (id.startsWith(ACCOUNT)) return Boolean(accounts?.[id.slice(1)]);
     const c = byId[id];
-    return Boolean(c) && missingKeys(c).filter((k) => !setKeys?.has(k)).length === 0;
+    return Boolean(c) && stillNeeds(c, setKeys).length === 0;
   };
 
   useEffect(() => {
@@ -401,8 +403,8 @@ function Flow({
       if (at.x < pane.left || at.y < pane.top || at.x + w > pane.right || at.y > pane.bottom - 40)
         flow.fitView({ padding: 0.2, maxZoom: 1, duration: 300 });
     }, 150);
-    const lacking = missingKeys(service).filter((k) => !setKeys?.has(k));
-    setDropNote(lacking.length ? `${service.name} is on ${name}. It still needs ${lacking.join(", ")}: click it on the map to add it.` : `${service.name} is on ${name}.`);
+    const lacking = stillNeeds(service, setKeys);
+    setDropNote(lacking.length ? `${service.name} is on ${name}. It still needs ${lacking.join(", ")}: click it on the map to set it up.` : `${service.name} is on ${name}.`);
   };
 
   const tools = (vertical: boolean) => (
@@ -546,15 +548,15 @@ function Flow({
             <Panel position="top-center" className="flex w-[min(520px,calc(100vw-1.5rem))] flex-col items-center gap-2">
               {banner}
               {placing ? (
-                <div role="status" className="anim-in flex w-full items-center gap-2.5 rounded-xl bg-ink py-2 pl-3.5 pr-2 text-[13px] text-white shadow-lg">
+                <div role="status" className="anim-in flex w-full items-center gap-2.5 rounded-xl bg-ink py-2 pl-3.5 pr-2 text-[11.5px] text-white shadow-lg">
                   <span className="min-w-0 flex-1">Tap a bot or the lead to give it {byId[placing]?.name ?? "this service"}.</span>
-                  <button type="button" onClick={() => setPlacing(null)} className="h-7 shrink-0 rounded-md bg-white/15 px-2.5 text-[12px] font-medium transition hover:bg-white/25">
+                  <button type="button" onClick={() => setPlacing(null)} className="h-7 shrink-0 rounded-md bg-white/15 px-2.5 text-[10.5px] font-medium transition hover:bg-white/25">
                     Cancel
                   </button>
                 </div>
               ) : (
                 dropNote && (
-                  <p role="status" className="anim-in w-full rounded-xl border border-line bg-surface px-3.5 py-2 text-center text-[13px] text-ink shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)]">
+                  <p role="status" className="anim-in w-full rounded-xl border border-line bg-surface px-3.5 py-2 text-center text-[11.5px] text-ink shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)]">
                     {dropNote}
                   </p>
                 )
@@ -596,22 +598,22 @@ function Flow({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">Put your team together</p>
-                  <p className="text-[13px] text-muted-foreground md:truncate" title="Add bots, then drag from the lead's dot to a bot to hand it work, or from one bot to the next.">
+                  <p className="text-[11.5px] text-muted-foreground md:truncate" title="Add bots, then drag from the lead's dot to a bot to hand it work, or from one bot to the next.">
                     Add bots, then drag from the lead&apos;s dot to a bot to hand it work, or from one bot to the next.
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  <button type="button" onClick={onAdd} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-[13px] font-medium text-white hover:bg-primary/90">
+                  <button type="button" onClick={onAdd} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-[11.5px] font-medium text-white hover:bg-primary/90">
                     <Plus size={14} weight="bold" /> Add bots
                   </button>
-                  <button type="button" onClick={onUsualTeam} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-3.5 text-[13px] font-medium hover:bg-surface-2">
+                  <button type="button" onClick={onUsualTeam} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-3.5 text-[11.5px] font-medium hover:bg-surface-2">
                     <Sparkle size={14} /> Use the usual five
                   </button>
                 </div>
               </div>
             </Panel>
           ) : (
-            <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur md:block">
+            <Panel position="bottom-right" className="hidden rounded-md border border-line bg-surface/90 px-2.5 py-1.5 text-[10px] text-muted-foreground backdrop-blur md:block">
               Drag from a bot&apos;s dot and drop it on another bot to hand on work. Bots with no line between them work at the same time
               {byKey["04-build"] && byKey["05-deploy"]
                 ? ` (except ${byKey["04-build"].look.name} and ${byKey["05-deploy"].look.name}, which always take turns)`
@@ -638,7 +640,7 @@ function LeadNode() {
       <div className="flex items-center gap-3">
         <LeadOrb projectId={ctx.lead.projectId} state={ctx.lead.needsYou ? "your_turn" : ctx.lead.working ? "working" : "idle"} size={56} />
         <div className="min-w-0">
-          <p className="text-[15px] font-semibold leading-tight">Stackee lead</p>
+          <p className="text-[13px] font-semibold leading-tight">Stackee lead</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {ctx.lead.watching ? `Watching ${ctx.lead.watching} bot${ctx.lead.watching === 1 ? "" : "s"}` : "No bots yet"}
             {ctx.lead.needsYou ? ` · ${ctx.lead.needsYou} need${ctx.lead.needsYou === 1 ? "s" : ""} you` : ""}
@@ -651,11 +653,11 @@ function LeadNode() {
           e.stopPropagation();
           ctx.openLead();
         }}
-        className="nodrag mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium text-ink transition hover:bg-accent hover:text-accent-foreground"
+        className="nodrag mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[11.5px] font-medium text-ink transition hover:bg-accent hover:text-accent-foreground"
       >
         <ChatCircleDots size={15} /> Chat with the lead
       </button>
-      <p className="mt-2 text-center text-[11px] text-faint">Every bot reports here</p>
+      <p className="mt-2 text-center text-[10px] text-faint">Every bot reports here</p>
       <Handle id="out-bottom" type="source" position={Position.Bottom} style={{ background: leadColor(ctx.lead.projectId) }} />
       {/* Where service lines end (not for drawing lines by hand). */}
       <Handle id="svc-in-l" type="target" position={Position.Left} isConnectable={false} className="!pointer-events-none !opacity-0" />
@@ -706,7 +708,7 @@ function BotNode({ id, selected }: NodeProps) {
 
       <div className="flex items-center gap-3 pr-5">
         <span className="relative shrink-0">
-          <OrbFace color={look.color} icon={look.icon} state={agent.state} size={58} />
+          <OrbFace color={look.color} character={look.character} icon={look.icon} state={agent.state} size={58} />
           <button
             type="button"
             onClick={(e) => {
@@ -721,7 +723,7 @@ function BotNode({ id, selected }: NodeProps) {
           </button>
         </span>
         <div className="min-w-0">
-          <p className="truncate text-[15px] font-semibold leading-tight">{look.name}</p>
+          <p className="truncate text-[13px] font-semibold leading-tight">{look.name}</p>
           <p className="mt-1 flex items-center gap-1.5 text-xs" style={{ color: status.color }}>
             <span className={`size-1.5 shrink-0 rounded-full ${status.pulse ? "animate-pulse" : ""}`} style={{ background: status.color }} />
             <span className="truncate">{status.label}</span>
@@ -738,7 +740,7 @@ function BotNode({ id, selected }: NodeProps) {
             e.stopPropagation();
             ctx.open(id, "chat");
           }}
-          className="nodrag inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium transition hover:bg-line disabled:cursor-not-allowed disabled:opacity-45"
+          className="nodrag inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[11.5px] font-medium transition hover:bg-line disabled:cursor-not-allowed disabled:opacity-45"
         >
           <ChatCircleDots size={14} /> Chat
         </button>
@@ -748,13 +750,13 @@ function BotNode({ id, selected }: NodeProps) {
             e.stopPropagation();
             ctx.open(id, "settings");
           }}
-          className="nodrag inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[13px] font-medium transition hover:bg-line"
+          className="nodrag inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface-2 text-[11.5px] font-medium transition hover:bg-line"
         >
           <GearSix size={14} /> Settings
         </button>
       </div>
       <Connects id={id} />
-      <p className="mt-2.5 flex items-center gap-1.5 truncate text-[11px] text-faint" title={agent.log[agent.log.length - 1]}>
+      <p className="mt-2.5 flex items-center gap-1.5 truncate text-[10px] text-faint" title={agent.log[agent.log.length - 1]}>
         <TerminalWindow size={12} className="shrink-0" />
         <span className="truncate">{agent.log[agent.log.length - 1] ?? look.does}</span>
       </p>
@@ -811,16 +813,16 @@ function Connects({ id }: { id: string }) {
       {shown.map((s) => {
         const st = mcpState(s, ctx.setKeys).state;
         return (
-          <span key={s.id} className="inline-flex h-5 max-w-[110px] items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted-foreground">
+          <span key={s.id} className="inline-flex h-5 max-w-[110px] items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10px] font-medium text-muted-foreground">
             <span className={`size-1.5 shrink-0 rounded-full ${st === "needs_key" ? "bg-[#d97706]" : st === "ready" ? "bg-[#1c9b62]" : "bg-line-strong"}`} />
             <Plug size={10} className="shrink-0" />
             <span className="truncate">{s.name}</span>
           </span>
         );
       })}
-      {servers.length > shown.length && <span className="text-[10.5px] text-faint">+{servers.length - shown.length} MCP</span>}
+      {servers.length > shown.length && <span className="text-[10px] text-faint">+{servers.length - shown.length} MCP</span>}
       {skills.length > 0 && (
-        <span className="inline-flex h-5 items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10.5px] font-medium text-muted-foreground">
+        <span className="inline-flex h-5 items-center gap-1 rounded border border-line bg-surface-2/60 px-1.5 text-[10px] font-medium text-muted-foreground">
           <BookOpenText size={10} /> {skills.length} skill{skills.length === 1 ? "" : "s"}
         </span>
       )}
@@ -931,7 +933,7 @@ function ServiceNode({ id, selected }: NodeProps) {
   const account = accountName ? ACCOUNTS[accountName] : null;
   const service = account ? null : ctx.services[key];
   if (!account && !service) return null;
-  const lacking = service ? missingKeys(service).filter((k) => !ctx.setKeys?.has(k)) : [];
+  const lacking = service ? stillNeeds(service, ctx.setKeys) : [];
   const ok = accountName ? Boolean(ctx.accounts[accountName]) : lacking.length === 0;
   const users = ctx.users[key] ?? 0;
   const name = account?.name ?? service!.name;
@@ -960,12 +962,12 @@ function ServiceNode({ id, selected }: NodeProps) {
       {accountName ? <AccountTile name={accountName} /> : <ConnectorTile brand={service!.brand ?? catalogFor(service!)?.brand} transport={service!.transport} size={34} />}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold leading-tight">{name}</span>
+          <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold leading-tight">{name}</span>
           {!ok && (
             <span className="shrink-0 rounded-full bg-amber-500 px-1.5 py-[3px] text-[10px] font-semibold leading-none text-white">Set up</span>
           )}
         </span>
-        <span className={`flex items-center gap-1 text-[11px] ${ok ? "text-[#16714a]" : "font-medium text-[#94570f]"}`}>
+        <span className={`flex items-center gap-1 text-[10px] ${ok ? "text-[#16714a]" : "font-medium text-[#94570f]"}`}>
           {ok ? <span className="size-1.5 shrink-0 rounded-full bg-[#1c9b62]" aria-hidden /> : <Warning size={11} weight="fill" className="shrink-0" />}
           <span className="truncate">{line}</span>
         </span>
@@ -1032,8 +1034,8 @@ function ServicePanel({
           <ConnectorTile brand={service.brand ?? catalogFor(service)?.brand} transport={service.transport} size={30} />
         ) : null}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-semibold">{name}</span>
-          <span className={`block text-[12px] ${ok ? "text-[#16714a]" : "font-medium text-[#94570f]"}`}>
+          <span className="block truncate text-[12px] font-semibold">{name}</span>
+          <span className={`block text-[10.5px] ${ok ? "text-[#16714a]" : "font-medium text-[#94570f]"}`}>
             {ok ? (accountName ? "Connected" : "Ready to use") : accountName ? "Not connected yet" : "Not set up yet"}
           </span>
         </span>
@@ -1042,10 +1044,10 @@ function ServicePanel({
         </button>
       </div>
       <div className="min-h-0 overflow-y-auto px-3.5 py-3">
-        <p className="mb-1.5 text-[11.5px] font-medium uppercase tracking-wide text-faint">Used by</p>
+        <p className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-faint">Used by</p>
         <div className="mb-3.5 flex flex-wrap gap-1.5">
           {holders.map((holder) => (
-            <span key={holder} className="flex h-7 items-center gap-1.5 rounded-full bg-surface-2 pl-2.5 pr-1 text-[12.5px]">
+            <span key={holder} className="flex h-7 items-center gap-1.5 rounded-full bg-surface-2 pl-2.5 pr-1 text-[11px]">
               {holder !== LEAD && ctx.byKey[holder] && <span className="size-1.5 rounded-full" style={{ background: ctx.byKey[holder].look.color }} />}
               {who(holder)}
               {accountName ? (
@@ -1075,8 +1077,9 @@ function ServicePanel({
 }
 
 /**
- * Every service set up on the Connectors page, to drag onto a bot (or the lead), or to pick and then
- * tap a card (on a phone, where nothing drags).
+ * Every service: the ones set up on the Connectors page, to drag onto a bot (or the lead) or to pick
+ * and then tap a card (on a phone, where nothing drags), then the rest of the catalog, to connect in
+ * one click.
  */
 function ServiceTray({
   services,
@@ -1094,26 +1097,50 @@ function ServiceTray({
   onPick: (id: string) => void;
   className?: string;
 }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // One click each; a service that needs a folder (Obsidian's vault) is set up on the Connectors page.
+  const more = CATALOG.filter((item) => !item.folder && !services.some((c) => (c.brand ?? catalogFor(c)?.brand) === item.brand));
+  const connect = async (brand: string) => {
+    const item = CATALOG.find((i) => i.brand === brand);
+    if (!item || busy) return;
+    const win = item.signin ? openSignInWindow() : null; // opened on the click, or it's blocked
+    setBusy(brand);
+    setProblem(null);
+    try {
+      const before = (await api.getServices()).connectors;
+      const { connectors } = await api.addService({ name: item.name, brand: item.brand, transport: item.transport, url: item.url, command: item.command, keys: item.keys });
+      window.dispatchEvent(new Event(CONNECTORS_CHANGED));
+      const added = connectors.find((c) => !before.some((b) => b.id === c.id));
+      if (added && item.signin) await signInToService(added.id, win);
+    } catch (e) {
+      win?.close();
+      setProblem(e instanceof Error ? e.message : `Couldn't connect ${item.name}`);
+    } finally {
+      setBusy(null);
+    }
+  };
   return (
     <div className={`anim-in ${className} overflow-hidden rounded-xl border border-line bg-surface/95 shadow-[0_12px_32px_-22px_rgba(14,27,44,0.45)] backdrop-blur`}>
       <div className="flex items-center gap-2 py-1.5 pl-3 pr-1.5">
         <Plug size={15} className="text-muted-foreground" />
-        <span className="flex-1 text-[13px] font-semibold">Services</span>
-        <span className="text-[11px] text-faint">{services.length}</span>
+        <span className="flex-1 text-[11.5px] font-semibold">Services</span>
+        <span className="text-[10px] text-faint">{services.length + more.length}</span>
         <button type="button" onClick={onClose} aria-label="Close services" className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-surface-2 hover:text-ink">
           <X size={13} weight="bold" />
         </button>
       </div>
-      <div className="border-t border-line">
+      <div className="max-h-[min(420px,55dvh)] overflow-y-auto border-t border-line">
         {services.length ? (
           <>
-            <p className="px-3 pt-2 text-[11px] text-faint">
+            <p className="px-3 pt-2 text-[10px] font-medium text-muted-foreground">Connected</p>
+            <p className="px-3 text-[10px] text-faint">
               <span className="max-md:hidden">Drag one onto a bot or the lead, or click it and then a card.</span>
               <span className="md:hidden">Tap one, then tap a bot or the lead.</span>
             </p>
-            <ul className="max-h-[min(300px,40dvh)] space-y-0.5 overflow-y-auto p-1.5">
+            <ul className="space-y-0.5 p-1.5">
               {services.map((c) => {
-                const lacking = missingKeys(c).filter((k) => !setKeys?.has(k));
+                const lacking = stillNeeds(c, setKeys);
                 const n = users[c.id] ?? 0;
                 return (
                   <li key={c.id}>
@@ -1130,8 +1157,8 @@ function ServiceTray({
                     >
                       <ConnectorTile brand={c.brand ?? catalogFor(c)?.brand} transport={c.transport} size={28} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium">{c.name}</span>
-                        <span className={`block truncate text-[11px] ${lacking.length ? "text-[#94570f]" : "text-muted-foreground"}`}>
+                        <span className="block truncate text-[11.5px] font-medium">{c.name}</span>
+                        <span className={`block truncate text-[10px] ${lacking.length ? "text-[#94570f]" : "text-muted-foreground"}`}>
                           {lacking.length ? `Needs ${lacking.join(", ")}` : n ? `Used by ${n} ${n === 1 ? "card" : "cards"}` : "Not used yet"}
                         </span>
                       </span>
@@ -1142,13 +1169,45 @@ function ServiceTray({
             </ul>
           </>
         ) : (
-          <p className="px-3 py-3 text-[12px] text-muted-foreground">No services yet. Connect GitHub, Notion, Slack and more, then drag them onto bots here.</p>
+          <p className="px-3 py-3 text-[10.5px] text-muted-foreground">None connected yet. Connect one below, then drag it onto a bot.</p>
         )}
+        {more.length > 0 && (
+          <div className="border-t border-line">
+            <p className="px-3 pt-2 text-[10px] font-medium text-muted-foreground">Not connected yet</p>
+            <ul className="space-y-0.5 p-1.5">
+              {more.map((item) => (
+                <li key={item.brand}>
+                  <button
+                    type="button"
+                    onClick={() => connect(item.brand)}
+                    disabled={busy !== null}
+                    title={`Connect ${item.name}`}
+                    className="group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-surface-2 disabled:opacity-60"
+                  >
+                    <ConnectorTile brand={item.brand} transport={item.transport} size={28} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[11.5px] font-medium">{item.name}</span>
+                      <span className="block truncate text-[10px] text-muted-foreground">{item.does}</span>
+                    </span>
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[10px] font-medium text-muted-foreground transition group-hover:border-ink group-hover:text-ink">
+                      {busy === item.brand ? (item.signin ? "Signing in…" : "Connecting…") : (
+                        <>
+                          <Plus size={10} weight="bold" /> Connect
+                        </>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {problem && <p className="px-3 pb-2 text-[10.5px] text-danger">{problem}</p>}
         <Link
           href="/settings/connectors"
-          className="flex items-center gap-1.5 border-t border-line px-3 py-2 text-[12px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+          className="flex items-center gap-1.5 border-t border-line px-3 py-2 text-[10.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
-          <Plus size={12} weight="bold" /> Add a service
+          <Plus size={12} weight="bold" /> Another service, or tokens
         </Link>
       </div>
     </div>

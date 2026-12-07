@@ -28,15 +28,18 @@ import {
   type LeadMode,
   type Message,
   type ProjectDetail,
+  runsOn,
   type TeamInfo,
 } from "@/lib/api";
 import AgentsTable from "./AgentsTable";
 import { SlidingTabs } from "@/components/ui/motion";
 import TaskBoard from "./TaskBoard";
 import {
+  AGENT_COLORS,
   type AgentState,
   type AgentView,
   type Canvas,
+  BUILT_IN_SKILLS,
   type CustomAgent,
   customLook,
   emptyCanvas,
@@ -67,6 +70,7 @@ import {
   fromLibrary,
   LIBRARY_EVENT,
   loadLibrary,
+  syncLibrary,
   type SavedAgent,
   saveToLibrary,
 } from "./library";
@@ -77,6 +81,8 @@ import StageDrawer, { type DrawerTab } from "./StageDrawer";
 import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
 import TeamCanvas, { type DropItem, type Engine } from "./TeamCanvas";
 import ProjectV2 from "@/components/v2/ProjectV2";
+import LogoLoader from "@/components/LogoLoader";
+import ProjectV3 from "@/components/v3/ProjectV3";
 
 /** Is a stage's work ready for approval? Asked only of the step that's waiting for the owner. */
 async function stageReady(projectId: string, key: string): Promise<boolean> {
@@ -106,12 +112,14 @@ async function stageReady(projectId: string, key: string): Promise<boolean> {
  * and the lead asks for approval (or approves, for bots set to). The layout and settings are a
  * preview kept in this browser; Stackee's five steps still run one after another on the server.
  */
-export default function TeamBoard({ projectId, chatOnly = false, v2 = false, solo }: {
+export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 = false, solo }: {
   projectId: string;
   /** The Chats page: only the lead's chat, like a messenger, with the project one click away. */
   chatOnly?: boolean;
   /** The chat-first preview at /v2: the same project and team, laid out as team chat, bots and details. */
   v2?: boolean;
+  /** The Studio preview at /v3: the same data as /v2, with projects as folders and every bot a chat. */
+  v3?: boolean;
   /** In /v2: this project only runs one saved bot on its own (the saved bot's id). */
   solo?: string;
 }) {
@@ -158,6 +166,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, sol
   useEffect(() => {
     const load = () => setLibrary(loadLibrary());
     load();
+    syncLibrary(); // the lead can suggest the owner's saved bots
     window.addEventListener(LIBRARY_EVENT, load);
     return () => window.removeEventListener(LIBRARY_EVENT, load);
   }, []);
@@ -196,9 +205,11 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, sol
         .catch(() => undefined);
       api
         .getBotAccounts(projectId)
-        .then((b) =>
-          setEngines(Object.fromEntries(Object.entries(b.accounts).map(([k, v]) => [k, v.startsWith("openai:") ? "openai" : "claude"]))),
-        )
+        .then((b) => {
+          // Each bot's account, its own or the lead's (a bot with none follows the lead).
+          const keys = ["lead", ...d.stages.map((s) => s.key), ...(d.bots ?? []).map((x) => x.key)];
+          setEngines(Object.fromEntries(keys.map((k) => [k, runsOn(b, k).startsWith("openai:") ? "openai" : "claude"])));
+        })
         .catch(() => undefined);
       const open = [
         ...d.stages.filter((s) => s.status !== "locked").map((s) => s.key),
@@ -250,7 +261,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, sol
       );
       setReady(Object.fromEntries(candidates.filter((_, i) => checked[i]).map((key) => [key, true])));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load the project");
+      setError(e instanceof Error ? e.message : "Couldn't load the team");
     }
   }, [projectId]);
 
@@ -322,6 +333,26 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, sol
       saveNotes(projectId, next);
       return next;
     });
+
+  // "?addTeam=<template>" in the address (the Chief's "Add a team" card): add that team once the saved
+  // layout is in, the way "Add a team" does, and take it out of the address so a reload doesn't add it twice.
+  useEffect(() => {
+    if (!layoutLoaded) return;
+    const url = new URL(window.location.href);
+    const templateId = url.searchParams.get("addTeam");
+    if (!templateId) return;
+    url.searchParams.delete("addTeam");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    api
+      .getTemplateView(templateId)
+      .then(({ name, view }) => {
+        const { added } = mergeTeam(prefs, view as Partial<Prefs>);
+        update((p) => mergeTeam(p, view as Partial<Prefs>).next);
+        note(added.length ? `Added ${name}: ${added.join(", ")}.` : `${name}: its bots are already on this team.`);
+      })
+      .catch((e) => note(e instanceof Error ? e.message : "Couldn't add that team", "error"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the layout has loaded
+  }, [layoutLoaded]);
 
   /* ---------- every bot of this project, and the ones on the team ---------- */
 
@@ -541,6 +572,11 @@ ${layout}`;
   const newId = () =>
     `agent-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   // A saved bot joins with the settings it was saved with, as this project's own copy.
+  // A bot added from the chat joins it: a line from the lead, unless something already hands it work.
+  const wireFromLead = (key: string) =>
+    setCanvas((c) => (c.edges.some((e) => e.to === key) ? c : { ...c, edges: [...c.edges, { from: LEAD, to: key }] }));
+  // "Create a new bot" from the chat's picker: the new bot joins the chat too.
+  const wireNew = useRef(false);
   const addFromLibrary = (saved: SavedAgent, at?: { x: number; y: number }) => {
     const { agent, settings } = fromLibrary(saved, "");
     const id = newId();
@@ -555,11 +591,15 @@ ${layout}`;
         canvas: { ...c, nodes: { ...c.nodes, [id]: at ?? freeSpot(c) } },
       };
     });
+    return id;
   };
-  const addItem = (item: DropItem, at?: { x: number; y: number }) => {
+  const addItem = (item: DropItem, at?: { x: number; y: number }, wire = false) => {
     if (item.kind === "saved") {
       const saved = library.find((s) => s.id === item.id);
-      if (saved) addFromLibrary(saved, at);
+      if (saved) {
+        const id = addFromLibrary(saved, at);
+        if (wire) wireFromLead(id);
+      }
     } else if (item.kind === "template") {
       // A ready-made bot: its settings and skills as in its team, wired to the bots here that feed it there.
       api
@@ -571,20 +611,50 @@ ${layout}`;
             return next;
           }),
         )
+        .then(() => wire && wireFromLead(item.id))
         .catch(() => undefined);
-    } else if (!canvas.nodes[item.key]) place(item.key, at);
-    else if (at) place(item.key, at);
+    } else {
+      if (!canvas.nodes[item.key] || at) place(item.key, at);
+      if (wire) wireFromLead(item.key);
+    }
   };
-  const createBot = (agent: Omit<CustomAgent, "id">) => {
+  // A bot the lead suggested (its "add_bot" card): "bot:<key>", "ready:<template>:<id>" or "saved:<id>"
+  // (backend bot_catalog). It joins wired from the lead, ready for work. False: it can't be found here.
+  const addSuggested = (id: string) => {
+    const [kind, ...rest] = id.split(":");
+    const tail = rest.join(":");
+    if (kind === "bot" && tail) addItem({ kind: "bot", key: tail }, undefined, true);
+    else if (kind === "ready" && rest.length >= 2) addItem({ kind: "template", template: rest[0], id: rest.slice(1).join(":") }, undefined, true);
+    else if (kind === "saved" && library.some((s) => s.id === tail)) addItem({ kind: "saved", id: tail }, undefined, true);
+    else return false;
+    return true;
+  };
+  // A bot the Chief designed for a handover that no bot in the catalogue covers: made here, wired from the lead.
+  const addDesigned = (name: string, job: string, n: number) => {
+    const id = `${newId()}${n}`;
+    update((p) => {
+      const c = p.canvas ?? emptyCanvas();
+      return {
+        ...p,
+        custom: [...p.custom, { id, name, does: job, color: AGENT_COLORS[n % AGENT_COLORS.length], icon: "sparkle", after: "" }],
+        notes: { ...p.notes, [id]: `Your job on this team: ${job}` },
+        canvas: { ...c, nodes: { ...c.nodes, [id]: freeSpot(c) } },
+      };
+    });
+    wireFromLead(id);
+  };
+  const createBot = (agent: Omit<CustomAgent, "id">, notes = "") => {
     const id = newId();
     update((p) => {
       const c = p.canvas ?? emptyCanvas();
       return {
         ...p,
         custom: [...p.custom, { ...agent, after: "", id }],
+        notes: notes ? { ...p.notes, [id]: notes } : p.notes,
         canvas: { ...c, nodes: { ...c.nodes, [id]: freeSpot(c) } },
       };
     });
+    if (wireNew.current) wireFromLead(id);
   };
   const removeFromTeam = (key: string) => {
     setOpen((o) => (o?.key === key ? null : o));
@@ -676,6 +746,56 @@ ${layout}`;
     }
   };
 
+  // "?handover=<message>.<card>" (the Chief's handover card, with the team it designed): put that team
+  // together here, wired from the lead, then give the lead the brief once the bots are on the team, and
+  // tell the Chief's card how it went. Out of the address at once, so a reload doesn't do it twice.
+  const handover = useRef<{ message: number; index: number; brief: string; expect: number; since: number } | null>(null);
+  const [handoverTick, setHandoverTick] = useState(0);
+  useEffect(() => {
+    if (!layoutLoaded) return;
+    const url = new URL(window.location.href);
+    const ref = url.searchParams.get("handover");
+    if (!ref) return;
+    url.searchParams.delete("handover");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    const [message, index] = ref.split(".").map(Number);
+    api
+      .getChief()
+      .then((chat) => {
+        const card = chat.messages.find((m) => m.id === message)?.cards[index];
+        if (!card || card.type !== "handover" || card.handover !== "pending" || card.project !== projectId) return;
+        let expect = 0;
+        card.bots.forEach((b, n) => {
+          if (b.new) {
+            addDesigned(b.name, b.job, n);
+            expect++;
+          } else if (addSuggested(b.id)) expect++;
+        });
+        note(`The Chief put your team together: ${joinNames(card.bots.map((b) => b.name))}.`);
+        handover.current = { message, index, brief: card.brief, expect, since: Date.now() };
+        setHandoverTick((t) => t + 1);
+      })
+      .catch((e) => note(e instanceof Error ? e.message : "Couldn't read the Chief's handover", "error"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the layout has loaded
+  }, [layoutLoaded]);
+  useEffect(() => {
+    const h = handover.current;
+    if (!h) return;
+    const wired = agents.filter((a) => a.connected).length;
+    // Ready-made bots join once their team's settings load: wait for them, but not for ever.
+    if (wired < h.expect && Date.now() - h.since < 15000) {
+      const timer = window.setTimeout(() => setHandoverTick((t) => t + 1), 800);
+      return () => window.clearTimeout(timer);
+    }
+    handover.current = null;
+    send(h.brief, []).then((ok) =>
+      api
+        .chiefHanded(h.message, h.index, ok, ok ? "" : "no bot was on the team yet. Open the team, wire its bots and send the brief.")
+        .catch(() => undefined),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send reads this render's team
+  }, [agents, handoverTick]);
+
   const decide = async () => {
     try {
       setLead(await api.leadDecide(projectId));
@@ -735,19 +855,25 @@ ${layout}`;
     window.setTimeout(() => setCopied(false), 1500);
   };
 
+  if (!error && !detail && (v2 || v3))
+    return (
+      <div className="grid h-[100dvh] place-items-center bg-sidebar">
+        <LogoLoader label="Opening the team" />
+      </div>
+    );
   if (error || !detail) {
     return (
       <div className="flex h-[100dvh] flex-col bg-canvas">
         {error ? (
           <div className="grid flex-1 place-items-center px-4">
-            <p className="rounded-md bg-danger-soft px-4 py-3 text-[13px] text-danger">
+            <p className="rounded-md bg-danger-soft px-4 py-3 text-[11.5px] text-danger">
               {error}
             </p>
           </div>
         ) : (
           <div
             className="animate-pulse px-6 py-4"
-            aria-label="Loading the project"
+            aria-label="Loading the team"
           >
             <div className="h-6 w-64 rounded bg-surface-2" />
             <div className="mt-6 h-[70dvh] rounded-lg bg-surface-2" />
@@ -792,7 +918,7 @@ ${layout}`;
   const banner = leadAsks ? (
     <div className="flex max-w-[min(720px,90vw)] items-center gap-2.5 rounded-full border border-amber-200 bg-surface py-1 pl-3 pr-1 shadow-[0_12px_28px_-18px_rgba(14,27,44,0.45)]">
       <span className="size-2 shrink-0 animate-pulse rounded-full bg-amber-500" aria-hidden />
-      <p className="min-w-0 truncate text-[13px]">
+      <p className="min-w-0 truncate text-[11.5px]">
         <span className="font-semibold">The lead needs you</span>
         <span className="text-muted-foreground">
           {lead.state.bot && byKey[lead.state.bot] ? ` for ${byKey[lead.state.bot].look.name}` : ""}:{" "}
@@ -811,11 +937,12 @@ ${layout}`;
     <div className="flex items-center gap-2.5 whitespace-nowrap rounded-full border border-amber-200 bg-surface py-1 pl-1 pr-1 shadow-[0_12px_28px_-18px_rgba(14,27,44,0.45)]">
       <OrbFace
         color={needsYou.look.color}
+        character={needsYou.look.character}
         icon={needsYou.look.icon}
         state="your_turn"
         size={28}
       />
-      <p className="text-[13px]">
+      <p className="text-[11.5px]">
         <span className="font-semibold">{needsYou.look.name}</span>{" "}
         <span className="text-muted-foreground">
           {approvable[needsYou.stage.key] ? "finished" : "needs you"}
@@ -840,9 +967,10 @@ ${layout}`;
       </button>
     </div>
   ) : working.length ? (
-    <div className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-3 text-[13px] shadow-sm">
+    <div className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-3 text-[11.5px] shadow-sm">
       <OrbFace
         color={working[0].look.color}
+        character={working[0].look.character}
         icon={working[0].look.icon}
         state="working"
         size={28}
@@ -856,11 +984,12 @@ ${layout}`;
     </div>
   ) : null;
 
-  if (v2) {
+  if (v2 || v3) {
+    const Screen = v3 ? ProjectV3 : ProjectV2;
     const chatBots = bots.filter((b) => onTeam.has(b.stage.key) || hasChat(b) || b.state === "working");
     return (
       <>
-        <ProjectV2
+        <Screen
           projectId={projectId}
           name={detail.project.name}
           solo={solo}
@@ -891,6 +1020,7 @@ ${layout}`;
               onOpenWork={openWork}
               pill
               onAddToTeam={(key) => place(key)}
+              onAddBot={addSuggested}
               inputRef={composer}
               onClose={() => undefined}
             />
@@ -991,6 +1121,8 @@ ${layout}`;
                 ...p,
                 approval: { ...p.approval, ...Object.fromEntries(agents.map((a) => [a.stage.key, on ? "auto" : "ask"])) },
               })),
+            bots: agents.filter((a) => onTeam.has(a.stage.key)).map((a) => ({ key: a.stage.key, auto: prefs.approval[a.stage.key] === "auto" })),
+            setOne: (key, on) => update((p) => ({ ...p, approval: { ...p.approval, [key]: on ? "auto" : "ask" } })),
           }}
           services={{
             ids: prefs.connectors?.lead ?? [],
@@ -1003,15 +1135,50 @@ ${layout}`;
             update((p) => mergeTeam(p, view as Partial<Prefs>).next);
             return added.length ? `Added ${added.join(", ")}.` : `${name}: its bots are already on this team.`;
           }}
-          picker={(close) => (
+          createBot={() => {
+            wireNew.current = false;
+            setCreating(true);
+          }}
+          addSaved={(saved) => addFromLibrary(saved)}
+          botInfo={(key) => ({
+            notes: prefs.notes[key] ?? "",
+            // Stackee's own skills it keeps on, then the ones added to it.
+            skills: [
+              ...(BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)),
+              ...(prefs.skills?.[key] ?? []).filter((k) => k.enabled),
+            ].map((k) => ({ name: k.name, description: k.description, body: "body" in k ? k.body : undefined })),
+          })}
+          project={{
+            rename: async (next) => {
+              const saved = await api.renameProject(projectId, next);
+              setDetail((d) => (d ? { ...d, project: { ...d.project, name: saved.name } } : d));
+            },
+            instructions: prefs.notes.lead ?? "",
+            setInstructions: (text) =>
+              update((p) => {
+                const notes = { ...p.notes };
+                if (text) notes.lead = text;
+                else delete notes.lead;
+                return { ...p, notes };
+              }),
+            clearHistory: async () => {
+              const next = await api.deleteTeamHistory(projectId);
+              setLead((l) => (l ? { ...l, ...next, messages: [] } : l));
+            },
+          }}
+          picker={(close, chat = false) => (
             <BotPicker
               bots={bots}
               onTeam={onTeam}
               saved={library}
-              onAdd={(item) => addItem(item)}
-              onCreate={() => setCreating(true)}
+              onAdd={(item) => addItem(item, undefined, chat)}
+              onCreate={() => {
+                wireNew.current = chat;
+                setCreating(true);
+              }}
               onDelete={deleteBot}
               onClose={close}
+              hint={chat ? "Pick a bot to add it to this chat. The lead can hand it work right away." : undefined}
             />
           )}
         />
@@ -1020,8 +1187,8 @@ ${layout}`;
             mode="project"
             agents={agents}
             onClose={() => setCreating(false)}
-            onCreate={(a) => {
-              createBot(a);
+            onCreate={(a, notes) => {
+              createBot(a, notes);
               setCreating(false);
             }}
           />
@@ -1057,11 +1224,11 @@ ${layout}`;
             </Badge>
           </span>
           <Link href={`/projects/${projectId}`} className={`${btn.secondary} max-lg:hidden`}>
-            Open project
+            Open team
           </Link>
           <Link
             href={`/projects/${projectId}`}
-            aria-label="Open project"
+            aria-label="Open team"
             className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-transform duration-150 active:scale-90 lg:hidden"
           >
             <SquaresFour size={21} />
@@ -1105,13 +1272,13 @@ ${layout}`;
             <span className="hidden h-5 w-px shrink-0 bg-line sm:block" aria-hidden />
             <nav
               aria-label="Breadcrumb"
-              className="flex min-w-0 items-center gap-0.5 rounded-full border border-line bg-surface-2/70 p-0.5 text-[13px]"
+              className="flex min-w-0 items-center gap-0.5 rounded-full border border-line bg-surface-2/70 p-0.5 text-[11.5px]"
             >
               <Link
                 href="/projects"
                 className="flex h-7 shrink-0 items-center rounded-full px-2.5 text-muted-foreground transition hover:bg-surface hover:text-ink"
               >
-                Projects
+                Teams
               </Link>
               <span className="shrink-0 text-line-strong" aria-hidden>
                 /
@@ -1128,7 +1295,7 @@ ${layout}`;
           <div className="hidden md:block">
             <SlidingTabs
               group="project-view"
-              label="Project sections"
+              label="Team sections"
               value={view}
               onChange={setView}
               tabs={[
@@ -1174,7 +1341,7 @@ ${layout}`;
               )}
             </button>
             <RowMenu
-              label="Project actions"
+              label="Team actions"
               items={[
                 {
                   label: "Open stage view",
@@ -1193,7 +1360,7 @@ ${layout}`;
                     ]
                   : []),
                 {
-                  label: copied ? "Copied" : "Copy project ID",
+                  label: copied ? "Copied" : "Copy team ID",
                   icon: Copy,
                   onClick: copyId,
                 },
@@ -1308,7 +1475,10 @@ ${layout}`;
             onTeam={onTeam}
             saved={library}
             onAdd={(item) => addItem(item)}
-            onCreate={() => setCreating(true)}
+            onCreate={() => {
+              wireNew.current = false;
+              setCreating(true);
+            }}
             onDelete={deleteBot}
             onClose={() => setPicking(false)}
           />
@@ -1394,8 +1564,8 @@ ${layout}`;
           mode="project"
           agents={agents}
           onClose={() => setCreating(false)}
-          onCreate={(a) => {
-            createBot(a);
+          onCreate={(a, notes) => {
+            createBot(a, notes);
             setCreating(false);
           }}
         />
@@ -1434,7 +1604,7 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
       setEditing(false);
       setError("");
     } catch (e) {
-      setError((e as Error).message || "Couldn't rename the project");
+      setError((e as Error).message || "Couldn't rename the team");
     } finally {
       setSaving(false);
     }
@@ -1448,7 +1618,7 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
           setDraft(name);
           setEditing(true);
         }}
-        title="Rename project"
+        title="Rename team"
         className="group flex h-7 min-w-0 items-center gap-1.5 rounded-full px-2.5 font-semibold text-ink transition hover:bg-surface hover:shadow-[0_1px_3px_rgba(14,27,44,0.12)]"
       >
         <span className="truncate">{name}</span>
@@ -1469,7 +1639,7 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
         value={draft}
         maxLength={120}
         disabled={saving}
-        aria-label="Project name"
+        aria-label="Team name"
         aria-invalid={!!error}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}
@@ -1483,7 +1653,7 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
           }
         }}
         style={{ width: `calc(${Math.min(Math.max(draft.length, 24), 52)}ch + 92px)`, maxWidth: "min(30vw, 400px)" }}
-        className={`h-7 min-w-0 rounded-full border bg-surface pl-3 pr-[92px] text-[13px] font-semibold text-ink shadow-[0_1px_3px_rgba(14,27,44,0.1)] outline-none transition-[width,box-shadow] duration-300 ease-out focus:ring-4 ${
+        className={`h-7 min-w-0 rounded-full border bg-surface pl-3 pr-[92px] text-[11.5px] font-semibold text-ink shadow-[0_1px_3px_rgba(14,27,44,0.1)] outline-none transition-[width,box-shadow] duration-300 ease-out focus:ring-4 ${
           error ? "border-danger focus:ring-danger/15" : "border-primary/60 focus:ring-primary/15"
         }`}
       />

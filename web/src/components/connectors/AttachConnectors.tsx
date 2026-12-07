@@ -8,7 +8,7 @@ import { btn } from "@/components/ui/kit";
 import { api, type Connector } from "@/lib/api";
 import type { McpServer } from "@/components/team/agents";
 import { catalogFor } from "./catalog";
-import { ConnectorTile, missingKeys } from "./ConnectorsPanel";
+import { ConnectorTile, missingKeys, stillNeeds } from "./ConnectorsPanel";
 
 /** Sent when a connector's keys change outside its own page (the chat, the map): lists read it again. */
 export const CONNECTORS_CHANGED = "stackee:connectors";
@@ -71,7 +71,7 @@ export default function AttachConnectors({
   if (!connectors.length)
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-line-strong px-3 py-3">
-        <p className="text-[13px] text-muted-foreground">No connectors yet. Connect GitHub, Notion, Supabase and more once, then switch them on here.</p>
+        <p className="text-[11.5px] text-muted-foreground">No connectors yet. Connect GitHub, Notion, Supabase and more once, then switch them on here.</p>
         <Link href="/settings/connectors" className={btn.secondary}>
           Add connectors <ArrowRight size={13} />
         </Link>
@@ -82,7 +82,7 @@ export default function AttachConnectors({
       <ul className="divide-y divide-line rounded-lg border border-line">
         {connectors.map((c) => {
           const on = value.includes(c.id);
-          const lacking = missingKeys(c).filter((k) => !setKeys?.has(k));
+          const lacking = stillNeeds(c, setKeys);
           return (
             <li key={c.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
               <ConnectorTile brand={c.brand ?? catalogFor(c)?.brand} transport={c.transport} size={32} />
@@ -93,7 +93,7 @@ export default function AttachConnectors({
                     <Warning size={11} weight="bold" /> Needs {lacking.join(", ")} on the Connectors page
                   </span>
                 ) : (
-                  <span className="block truncate font-mono text-[11px] text-faint">{c.url || c.command}</span>
+                  <span className="block truncate font-mono text-[10px] text-faint">{c.url || c.command}</span>
                 )}
               </span>
               <Toggle on={on} label={`Use ${c.name}`} onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])} />

@@ -122,7 +122,7 @@ export default function CustomBotStage({
           emptyState={
             <ChatGreeting title={`${name} is ready`}>
               {key === "agent-solo"
-                ? "It runs on its own, without a project: tell it what to do here. It keeps a report and a task board, which you can download."
+                ? "It runs on its own, without a team: tell it what to do here. It keeps a report and a task board, which you can download."
                 : "The Stackee lead hands it work along the lines you drew on the team. You can also write to it here. It keeps a report and a task board on the right, which you can download."}
             </ChatGreeting>
           }
@@ -229,12 +229,12 @@ function WorkPanel({
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[15px] font-semibold">{name}&apos;s work</h2>
+              <h2 className="text-[13px] font-semibold">{name}&apos;s work</h2>
               <Badge tone={state.tone} pulse={state.tone === "blue"}>
                 {state.label}
               </Badge>
             </div>
-            <p className="mt-1 text-[13.5px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
               {artifact.summary ||
                 (has ? "Its report and task board are below." : `When ${name} finishes a task, its report and task board show here.`)}
             </p>
@@ -258,7 +258,7 @@ function WorkPanel({
         </div>
 
         {artifact.push && !approved && (
-          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[11.5px] text-amber-950">
             <p className="flex items-center gap-1.5 font-semibold">
               <GithubLogo size={15} weight="fill" />
               {pushCommits.length > 1
@@ -272,7 +272,7 @@ function WorkPanel({
                     <span className="mt-px w-4 shrink-0 text-right font-semibold tabular-nums text-amber-800">{i + 1}.</span>
                     <span className="min-w-0">
                       <span className="font-medium">{c.message}</span>
-                      <span className="block truncate font-mono text-[11.5px] text-amber-800" title={c.files.join("\n")}>
+                      <span className="block truncate font-mono text-[10px] text-amber-800" title={c.files.join("\n")}>
                         {c.files.join(", ")}
                       </span>
                     </span>
@@ -288,7 +288,7 @@ function WorkPanel({
         )}
 
         {artifact.errors.length > 0 && (
-          <div className="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
+          <div className="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-[11.5px] text-danger">
             <p className="flex items-center gap-1.5 font-semibold">
               <WarningCircle size={15} weight="fill" /> Its output has problems to fix before it can be approved
             </p>
@@ -301,7 +301,7 @@ function WorkPanel({
         )}
 
         {artifact.tools.images && artifact.image_problem && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[11.5px] text-amber-950">
             <ImageSquare size={16} weight="fill" className="mt-0.5 shrink-0" />
             <p>
               <span className="font-semibold">It can&apos;t make images yet. </span>
@@ -311,7 +311,7 @@ function WorkPanel({
         )}
 
         {artifact.tools.browser && artifact.browser_problem && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-950">
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[11.5px] text-amber-950">
             <Browser size={16} weight="fill" className="mt-0.5 shrink-0" />
             <p>
               <span className="font-semibold">It can&apos;t use a browser yet. </span>
@@ -343,7 +343,7 @@ function WorkPanel({
                 role="tab"
                 aria-selected={tab === id}
                 onClick={() => setTab(id)}
-                className={`inline-flex h-10 items-center gap-1.5 border-b-2 text-[13px] font-medium transition ${
+                className={`inline-flex h-10 items-center gap-1.5 border-b-2 text-[11.5px] font-medium transition ${
                   tab === id ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
                 }`}
               >
@@ -362,7 +362,7 @@ function WorkPanel({
                 ) : id === "browser" && running && browser.status?.open ? (
                   <span className="size-2 animate-pulse rounded-full bg-blue-500" aria-label="In use" />
                 ) : null}
-                {count ? <span className="rounded-full bg-surface-2 px-1.5 text-[11px] text-muted-foreground">{count}</span> : null}
+                {count ? <span className="rounded-full bg-surface-2 px-1.5 text-[10px] text-muted-foreground">{count}</span> : null}
               </button>
             ))}
           </div>
@@ -393,7 +393,7 @@ function WorkPanel({
         ) : tab === "board" ? (
           <Board items={artifact.items} counts={artifact.counts} />
         ) : artifact.report ? (
-          <article className="prose-doc mt-5 text-[14px]">
+          <article className="prose-doc mt-5 text-[12px]">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               components={{
@@ -471,13 +471,13 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
                 <span className={`mt-1.5 size-2 shrink-0 rounded-full ${PRIORITY_DOT[item.priority]}`} title={`${item.priority} priority`} />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-mono text-[11px] text-faint">{item.id}</span>
-                    <span className="text-[13.5px] font-medium leading-snug">{item.title}</span>
+                    <span className="font-mono text-[10px] text-faint">{item.id}</span>
+                    <span className="text-[11.5px] font-medium leading-snug">{item.title}</span>
                   </span>
                   <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                     {item.kind && <span className="capitalize">{item.kind}</span>}
                     {item.file && (
-                      <span className="truncate font-mono text-[11.5px]">
+                      <span className="truncate font-mono text-[10px]">
                         {item.file}
                         {item.line ? `:${item.line}` : ""}
                       </span>
@@ -496,7 +496,7 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
                 </span>
               </button>
               {expanded && (
-                <div className="space-y-2 px-4 pb-4 pl-9 text-[13px] leading-relaxed text-ink/90">
+                <div className="space-y-2 px-4 pb-4 pl-9 text-[11.5px] leading-relaxed text-ink/90">
                   {item.details && <p className="whitespace-pre-line">{item.details}</p>}
                   {item.steps && (
                     <p className="whitespace-pre-line">
@@ -536,11 +536,11 @@ function Gallery({ projectId, botKey, images, name }: { projectId: string; botKe
               <img src={src} alt={img.prompt.slice(0, 120)} loading="lazy" className="aspect-square w-full object-contain" />
             </a>
             <div className="space-y-2 p-3">
-              <p className="line-clamp-4 text-[13px] leading-snug text-ink/90" title={img.prompt}>
+              <p className="line-clamp-4 text-[11.5px] leading-snug text-ink/90" title={img.prompt}>
                 {img.prompt}
               </p>
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[11px] text-faint">
+                <span className="truncate text-[10px] text-faint">
                   {[img.size, img.quality && `${img.quality} quality`, img.model, when && when.toLocaleString()].filter(Boolean).join(" · ")}
                 </span>
                 <a href={api.botImageUrl(projectId, botKey, img.file, true, img.version)} download={img.file} className={`${btn.ghost} shrink-0`}>
@@ -557,7 +557,7 @@ function Gallery({ projectId, botKey, images, name }: { projectId: string; botKe
 
 function Empty({ text }: { text: string }) {
   return (
-    <div className="mt-6 grid place-items-center rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-[13px] text-muted-foreground">
+    <div className="mt-6 grid place-items-center rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-[11.5px] text-muted-foreground">
       {text}
     </div>
   );

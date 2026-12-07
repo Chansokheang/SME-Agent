@@ -316,9 +316,18 @@ def add_missing_columns() -> None:
                 continue
             have = {c["name"] for c in inspector.get_columns(table.name)}
             for column in table.columns:
-                if column.name not in have and column.nullable:
-                    kind = column.type.compile(dialect=engine.dialect)
+                if column.name in have:
+                    continue
+                kind = column.type.compile(dialect=engine.dialect)
+                if column.nullable:
                     connection.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {kind}'))
+                    continue
+                # A required column with a plain default (e.g. `str = ""`): existing rows get the default.
+                default = getattr(column.default, "arg", None)
+                if isinstance(default, (str, int, float, bool)) and not callable(default):
+                    literal = column.type.literal_processor(dialect=engine.dialect)
+                    value = literal(default) if literal else repr(default)
+                    connection.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {kind} NOT NULL DEFAULT {value}'))
 
 
 def get_session():
@@ -369,6 +378,9 @@ class Connector(SQLModel, table=True):
     # Fernet-encrypted JSON {key name: value}. Never returned by the API, logged, written to a
     # workspace or put on a command line: values reach a run as environment variables only.
     encrypted_values: str = ""
+    # A service the owner signed in to (service_signin): Fernet-encrypted JSON of Stackee's registration
+    # with it and the tokens. Never returned by the API; a run gets the token as an environment variable.
+    encrypted_oauth: str = ""
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -407,3 +419,39 @@ class MemoryNote(SQLModel, table=True):
     source: str = ""  # who settled it: "Owner", "Lead" or a bot's name
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ChiefMessage(SQLModel, table=True):
+    """One line of the owner's chat with the Chief (chief.py), the bot over every project."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    role: str  # "user" (the owner) or "chief"
+    content: str
+    # The Chief's cards under its words (JSON list): actions waiting for the owner's OK, and links.
+    cards: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ChiefSettings(SQLModel, table=True):
+    """The Chief's own settings (one row): its name, the owner's instructions for it, its skills, and the
+    summary that a compact leaves of its older conversation."""
+
+    id: int = Field(default=1, primary_key=True)
+    name: str = "Chief"
+    instructions: str = ""
+    skills: str = "[]"  # JSON list of {id, name, description, body, enabled}: SKILL.md files of its own
+    library_off: str = "[]"  # JSON list of the owner's library skills (ids) the Chief doesn't use
+    summary: str = ""  # what a compact kept of the conversation up to summary_upto
+    summary_upto: int = 0  # the last message id the summary covers
+    # Its switches: {"web": bool, "browser": bool, "connectors": [ids of the owner's services it may use]}.
+    tools: str = "{}"
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ChiefNote(SQLModel, table=True):
+    """Something the Chief keeps for every project: an owner preference or fact (their language, the team
+    they usually start with). A project's own decisions stay in its MemoryNote rows."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    text: str
+    created_at: datetime = Field(default_factory=utcnow)

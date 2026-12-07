@@ -15,8 +15,10 @@ import dataclasses
 import json
 import re
 
-from . import connectors, project_keys
-from .db import Project
+from sqlmodel import Session
+
+from . import connectors, project_keys, service_signin
+from .db import Connector, Project, engine
 
 NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
@@ -83,6 +85,16 @@ def apply(stage, project: Project | None, project_id: str, key: str):
     for server in wanted:
         values = {**saved, **held.get(server.get("connector") or "", {})}  # the connector's own first
         names = server["all_keys"]
+        # A service the owner signs in to: its token, renewed when it runs out.
+        signed = None
+        if server.get("connector") and server["transport"] != "stdio":
+            with Session(engine) as session:
+                row = session.get(Connector, server["connector"])
+            if row and service_signin.can_sign_in(row):
+                signed = service_signin.token(row)
+                if not signed:
+                    missing.append(f"{server['name']} (the owner hasn't signed in to it yet)")
+                    continue
         lacking = [k for k in names if not values.get(k)]
         if lacking:
             missing.append(f"{server['name']} (needs {', '.join(lacking)})")
@@ -98,14 +110,18 @@ def apply(stage, project: Project | None, project_id: str, key: str):
             headers = {}
             for i, k in enumerate(names):
                 headers["Authorization" if i == 0 else k] = ("Bearer ${" + k + "}") if i == 0 else "${" + k + "}"
+            if signed:
+                var = f"STACKEE_SIGNIN_{len(used)}"
+                headers["Authorization"] = "Bearer ${" + var + "}"
+                env[var] = signed
             entry = {"type": server["transport"], "url": server["url"], **({"headers": headers} if headers else {})}
         config["mcpServers"][name] = entry
         tools.append(f"mcp__{name}")
         env.update({k: values[k] for k in names})
     note = ""
     if missing:
-        note = ("\n\n[Some of your MCP servers aren't connected yet, because the owner hasn't set their keys "
-                "(on the Connectors page): "
+        note = ("\n\n[Some of your MCP servers aren't connected yet: the owner hasn't set their keys or signed in "
+                "to them on the Services page: "
                 + "; ".join(missing) + ". Work without them, and say so if your task needs them.]")
     if not tools:
         return stage, {}, note

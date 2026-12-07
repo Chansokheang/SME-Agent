@@ -23,7 +23,7 @@ export default function StartSection() {
           Start with your business name
         </h2>
         <p className="mt-6 max-w-xl text-lg text-white/75">
-          Open your dashboard, name the project and pick its folder. Stackee puts a team of bots on it, and you add,
+          Open your dashboard, name the team and pick its folder. Stackee puts bots on it, and you add,
           customize or detach bots to fit what you are making.
         </p>
 
@@ -32,7 +32,7 @@ export default function StartSection() {
             href="/projects?new=1"
             className="group inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white px-7 py-4 font-semibold text-[#0e2a57] transition hover:bg-accent active:scale-[0.98]"
           >
-            Start a project
+            Start a team
             <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />
           </Link>
           <Link
@@ -40,7 +40,7 @@ export default function StartSection() {
             className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full border border-white/25 px-7 py-4 font-medium text-white/90 transition hover:border-white/60 hover:bg-white/10"
           >
             <SquaresFour size={18} weight="duotone" />
-            {count ? `Open your projects (${count})` : "Open your projects"}
+            {count ? `Open your teams (${count})` : "Open your teams"}
           </Link>
         </div>
       </div>

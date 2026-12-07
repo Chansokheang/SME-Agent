@@ -396,7 +396,7 @@ function Welcome({
       <h2 className="mt-4 font-display text-xl font-bold tracking-tight">
         Start with a sentence or two
       </h2>
-      <p className="mt-1.5 max-w-[56ch] text-[15px] leading-relaxed text-muted-foreground">
+      <p className="mt-1.5 max-w-[56ch] text-[13px] leading-relaxed text-muted-foreground">
         What does your business do, and what should the website help with?
         Stackee asks a few questions and fills in the plan as you go.
       </p>

@@ -19,6 +19,7 @@ import Skills, { useLibrarySkills } from "./Skills";
 import {
   type AgentView,
   type Approval,
+  BROWSER_BOTS,
   BUILT_IN,
   BUILT_IN_SKILLS,
   type CustomAgent,
@@ -93,7 +94,7 @@ export default function BotSettings({
   const onTeam = Boolean(prefs.canvas?.nodes[key]);
   // The account it runs on, as its picker reports it: an OpenAI one shows OpenAI's models instead of Claude's.
   const [account, setAccount] = useState("");
-  // The short part (job, approval, files, connectors) shows; the rest waits under Advanced.
+  // The short part (job, instructions, skills, approval, files, connectors) shows; the rest waits under Advanced.
   const [advanced, setAdvanced] = useState(false);
   const onOpenAI = account.startsWith("openai:");
   const library = useLibrarySkills();
@@ -136,8 +137,41 @@ export default function BotSettings({
         </Section>
       )}
 
+      <Section title="Instructions" description="Added to every run.">
+        <textarea
+          value={notes}
+          onChange={(e) => set("notes", e.target.value)}
+          rows={notes.split("\n").length > 3 ? 7 : 3}
+          placeholder="e.g. friendly tone, prices in won, mention free parking"
+          className="w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-transparent focus:ring-2"
+          style={{ ["--tw-ring-color" as string]: look.color }}
+        />
+        <Enhance projectId={projectId} bot={key} name={look.name} does={look.does} brief={notes} color={look.color} onUse={(text) => set("notes", text)} />
+      </Section>
+
+      <Section
+        title="Skills"
+        description="Know-how it follows on every run."
+        hint={`${
+          (BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length +
+          library.filter((s) => !(prefs.libraryOff?.[key] ?? []).includes(s.id)).length +
+          (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length
+        } on`}
+      >
+        <Skills
+          value={prefs.skills?.[key] ?? []}
+          onChange={(skills) => update((p) => ({ ...p, skills: { ...p.skills, [key]: skills } }))}
+          builtIn={BUILT_IN_SKILLS[key] ?? []}
+          off={prefs.skillsOff?.[key] ?? []}
+          onOffChange={(off) => update((p) => ({ ...p, skillsOff: { ...p.skillsOff, [key]: off } }))}
+          library={library}
+          libraryOff={prefs.libraryOff?.[key] ?? []}
+          onLibraryOffChange={(off) => update((p) => ({ ...p, libraryOff: { ...p.libraryOff, [key]: off } }))}
+        />
+      </Section>
+
       {key === "05-deploy" && (
-        <Section title="Accounts" description="Where this project goes online.">
+        <Section title="Accounts" description="Where this team's site goes online.">
           <BotConnectors projectId={projectId} projectName={projectName} />
         </Section>
       )}
@@ -180,7 +214,7 @@ export default function BotSettings({
                   <span className="block text-sm font-semibold" style={{ color: on ? look.color : "var(--color-ink)" }}>
                     {a.name}
                   </span>
-                  <span className="block text-[11px] leading-snug text-muted-foreground">{a.note}</span>
+                  <span className="block text-[10px] leading-snug text-muted-foreground">{a.note}</span>
                 </span>
               </button>
             );
@@ -213,8 +247,8 @@ export default function BotSettings({
       >
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-ink">Advanced</span>
-          <span className="block truncate text-[13px] text-muted-foreground">
-            Instructions, tools, skills, helpers, account, model{agent.custom ? ", look" : ""} and wiring. The defaults work.
+          <span className="block truncate text-[11.5px] text-muted-foreground">
+            Tools, helpers, account, model{agent.custom ? ", look" : ""} and wiring. The defaults work.
           </span>
         </span>
         <CaretDown size={14} weight="bold" className={`shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-ink ${advanced ? "rotate-180" : ""}`} />
@@ -222,17 +256,6 @@ export default function BotSettings({
 
       {advanced && (
       <div className="anim-in border-t border-line">
-      <Section title="Extra instructions" description="Added to every run.">
-        <textarea
-          value={notes}
-          onChange={(e) => set("notes", e.target.value)}
-          rows={notes.split("\n").length > 3 ? 7 : 3}
-          placeholder="e.g. friendly tone, prices in won, mention free parking"
-          className="w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-transparent focus:ring-2"
-          style={{ ["--tw-ring-color" as string]: look.color }}
-        />
-        <Enhance projectId={projectId} bot={key} name={look.name} does={look.does} brief={notes} color={look.color} onUse={(text) => set("notes", text)} />
-      </Section>
 
       <Section title="Tools" description="What it may use.">
         <ul className="divide-y divide-line rounded-lg border border-line">
@@ -246,7 +269,7 @@ export default function BotSettings({
                   <span className="block text-xs text-muted-foreground">{tool.does}</span>
                 </span>
                 {tool.required && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-faint" title="Part of this bot's job, so it stays on">
+                  <span className="inline-flex items-center gap-1 text-[10px] text-faint" title="Part of this bot's job, so it stays on">
                     <Lock size={11} /> Required
                   </span>
                 )}
@@ -263,9 +286,11 @@ export default function BotSettings({
                     bot={key}
                     value={prefs.imageAccounts?.[key] ?? ""}
                     onChange={(id) => update((p) => ({ ...p, imageAccounts: { ...p.imageAccounts, [key]: id } }))}
+                    model={prefs.imageModels?.[key] ?? ""}
+                    onModel={(model) => update((p) => ({ ...p, imageModels: { ...p.imageModels, [key]: model } }))}
                   />
                 )}
-                {tool.id === "browser" && on && agent.custom && (
+                {tool.id === "browser" && on && (agent.custom || BROWSER_BOTS.has(key)) && (
                   <BrowserSites
                     projectId={projectId}
                     bot={key}
@@ -286,26 +311,6 @@ export default function BotSettings({
       </Section>
 
 
-      <Section
-        title="Skills"
-        description="Know-how it follows on every run."
-        hint={`${
-          (BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length +
-          library.filter((s) => !(prefs.libraryOff?.[key] ?? []).includes(s.id)).length +
-          (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length
-        } on`}
-      >
-        <Skills
-          value={prefs.skills?.[key] ?? []}
-          onChange={(skills) => update((p) => ({ ...p, skills: { ...p.skills, [key]: skills } }))}
-          builtIn={BUILT_IN_SKILLS[key] ?? []}
-          off={prefs.skillsOff?.[key] ?? []}
-          onOffChange={(off) => update((p) => ({ ...p, skillsOff: { ...p.skillsOff, [key]: off } }))}
-          library={library}
-          libraryOff={prefs.libraryOff?.[key] ?? []}
-          onLibraryOffChange={(off) => update((p) => ({ ...p, libraryOff: { ...p.libraryOff, [key]: off } }))}
-        />
-      </Section>
 
 
       <Section title="Helpers" description="Smaller bots working under it." hint={`${attached.length + builtIn.length} on this bot`}>
@@ -317,7 +322,7 @@ export default function BotSettings({
                 <span className="block text-sm font-medium">{m.name}</span>
                 <span className="block text-xs text-muted-foreground">Part of this bot</span>
               </span>
-              <span className="inline-flex w-[5.5rem] items-center justify-center gap-1 text-[11px] text-faint">
+              <span className="inline-flex w-[5.5rem] items-center justify-center gap-1 text-[10px] text-faint">
                 <Lock size={11} /> Built in
               </span>
             </li>
@@ -384,7 +389,7 @@ export default function BotSettings({
               <span className="block text-sm font-semibold" style={{ color: model === m.id ? look.color : "var(--color-ink)" }}>
                 {m.name}
               </span>
-              <span className="block text-[11px] text-muted-foreground">{m.note}</span>
+              <span className="block text-[10px] text-muted-foreground">{m.note}</span>
             </button>
           ))}
         </div>
@@ -406,16 +411,16 @@ export default function BotSettings({
         />
           <span className="w-10 shrink-0 text-right text-sm font-semibold tabular-nums">{turns}</span>
         </div>
-        <p className="mt-1 text-[11px] text-faint">Usually {look.turns}</p>
+        <p className="mt-1 text-[10px] text-faint">Usually {look.turns}</p>
       </Section>
 
       {agent.custom && onEdit && (
-        <Section title="Look" description="Its colour and icon on the team.">
+        <Section title="Look" description="Its colour and character on the team.">
           <LookPicker
             color={agent.custom.color}
-            icon={agent.custom.icon}
+            character={agent.custom.character}
             onColor={(color) => onEdit({ color })}
-            onIcon={(icon) => onEdit({ icon })}
+            onCharacter={(character) => onEdit({ character })}
           />
         </Section>
       )}
@@ -480,8 +485,8 @@ export function BotActions({
           setSaved(true);
           window.setTimeout(() => setSaved(false), 2400);
         }}
-        title="Saves its name, instructions and tools to Bots, to use in other projects"
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-[13px] font-medium transition hover:bg-surface-2"
+        title="Saves its name, instructions and tools to Bots, to use in other teams"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-[11.5px] font-medium transition hover:bg-surface-2"
         style={saved ? { color: agent.look.color, borderColor: `${agent.look.color}66` } : undefined}
       >
         {saved ? <Check size={14} weight="bold" /> : <BookmarkSimple size={14} />}
@@ -544,13 +549,13 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
             <ArrowCounterClockwise size={12} /> Back to my idea
           </button>
         )}
-        {!ready && !busy && <span className="text-[11px] text-faint">A few words is enough.</span>}
+        {!ready && !busy && <span className="text-[10px] text-faint">A few words is enough.</span>}
       </div>
       {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
       {draft && (
         <div className="mt-2 rounded-lg border p-3" style={{ borderColor: `${color}55`, background: `${color}0d` }}>
-          <p className="text-[11px] font-medium text-muted-foreground">Suggested instructions</p>
-          <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed">{draft}</p>
+          <p className="text-[10px] font-medium text-muted-foreground">Suggested instructions</p>
+          <p className="mt-1.5 whitespace-pre-wrap text-[11.5px] leading-relaxed">{draft}</p>
           <div className="mt-2.5 flex gap-2">
             <button
               type="button"
@@ -642,7 +647,7 @@ function OpenAIModels({ value, color, onChange }: { value: string; color: string
               <span className="block truncate text-sm font-semibold" style={{ color: on ? color : "var(--color-ink)" }}>
                 {shortName(m.name)}
               </span>
-              <span className="block truncate text-[11px] text-muted-foreground">{tagline(m.note)}</span>
+              <span className="block truncate text-[10px] text-muted-foreground">{tagline(m.note)}</span>
             </button>
           );
         })}
@@ -663,7 +668,7 @@ function OpenAIModels({ value, color, onChange }: { value: string; color: string
           ))}
         </select>
       )}
-      <p className="text-[11px] text-faint">
+      <p className="text-[10px] text-faint">
         {value ? "Click the chosen model again to go back to Codex's default." : "Nothing picked: it uses Codex's default model."}
       </p>
     </div>
@@ -684,6 +689,8 @@ export function BotAccount({
   const [claude, setClaude] = useState<ClaudeAccounts | null>(null);
   const [openai, setOpenai] = useState<OpenAIAccounts | null>(null);
   const [chosen, setChosen] = useState<string>("");
+  // The lead's own account: a bot with none of its own follows it ("" the default in Settings).
+  const [leadAccount, setLeadAccount] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -699,6 +706,7 @@ export function BotAccount({
         setClaude(c);
         setOpenai(o);
         const mine = b.accounts[bot] ?? "";
+        setLeadAccount(bot === "lead" ? "" : (b.accounts.lead ?? ""));
         // An account removed since then: the bot is back on the default.
         const known =
           mine === "computer" ||
@@ -730,7 +738,16 @@ export function BotAccount({
     }
   };
 
-  const fallback = claude?.accounts.find((a) => a.active)?.name ?? "this computer's login";
+  const settingsDefault = claude?.accounts.find((a) => a.active)?.name ?? "this computer's login";
+  const nameOf = (id: string) =>
+    !id
+      ? settingsDefault
+      : id === "computer"
+        ? "this computer's login"
+        : id === OPENAI_COMPUTER
+          ? "this computer's Codex login"
+          : (claude?.accounts.find((a) => a.id === id)?.name ?? openai?.accounts.find((a) => `openai:${a.id}` === id)?.name ?? settingsDefault);
+  const fallback = nameOf(leadAccount);
   return (
     <div>
       <div className="flex items-center gap-2">
@@ -741,7 +758,9 @@ export function BotAccount({
           aria-label="Account"
           className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm outline-none focus:border-primary disabled:opacity-60"
         >
-          <option value="">Default ({claude ? fallback : "loading"})</option>
+          <option value="">
+            {bot === "lead" ? "Default" : "Same as the lead"} ({claude ? fallback : "loading"})
+          </option>
           <optgroup label="Claude">
             <option value="computer">This computer&apos;s login</option>
             {claude?.accounts.map((a) => (
@@ -766,11 +785,11 @@ export function BotAccount({
         {saving && <CircleNotch size={14} className="animate-spin text-muted-foreground" />}
       </div>
       {chosen.startsWith("openai:") && (
-        <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
           Runs on OpenAI with Codex. Its earlier Claude conversation carries on as a recap.
         </p>
       )}
-      <p className="mt-1.5 text-[11px] text-faint">
+      <p className="mt-1.5 text-[10px] text-faint">
         Add or remove accounts in{" "}
         <Link href="/settings" className="text-primary hover:underline">
           Settings
@@ -831,10 +850,10 @@ function Section({ title, description, hint, children }: { title: string; descri
         <div className="flex min-h-5 flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-ink">{title}</h3>
           {hint && (
-            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">{hint}</span>
+            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">{hint}</span>
           )}
         </div>
-        {description && <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
+        {description && <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       <div className="min-w-0">{children}</div>
     </section>

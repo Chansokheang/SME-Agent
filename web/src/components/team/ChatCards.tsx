@@ -2,6 +2,7 @@
 
 import {
   ArrowSquareOut,
+  ArrowsLeftRight,
   CalendarCheck,
   Check,
   CheckCircle,
@@ -11,6 +12,8 @@ import {
   Globe,
   ListChecks,
   Plug,
+  Plus,
+  UserPlus,
   Warning,
   XCircle,
 } from "@phosphor-icons/react";
@@ -20,7 +23,8 @@ import { scheduleText } from "@/components/automations/AutomationsPanel";
 import RepoConnect from "@/components/bots/RepoConnect";
 import { CONNECTORS_CHANGED } from "@/components/connectors/AttachConnectors";
 import { catalogFor } from "@/components/connectors/catalog";
-import { ConnectorTile, missingKeys, TokenRow } from "@/components/connectors/ConnectorsPanel";
+import { ConnectorTile, SignInButton, stillNeeds, TokenRow } from "@/components/connectors/ConnectorsPanel";
+import { needsSignIn } from "@/components/connectors/signin";
 import AccountRows, { ACCOUNTS_CHANGED } from "@/components/deploy/AccountRows";
 import {
   api,
@@ -29,6 +33,8 @@ import {
   type DbConnection,
   type GitHubInfo,
   type LeadTask,
+  OPENAI_COMPUTER,
+  runsOn,
   type VercelInfo,
 } from "@/lib/api";
 import type { AgentView } from "./agents";
@@ -43,6 +49,9 @@ export type ChatCard =
   | { type: "board" }
   | { type: "site"; url?: string }
   | { type: "work"; bot: string }
+  | { type: "account"; bot: string }
+  /** A bot the lead suggests adding: its catalogue id (backend bot_catalog), who it is, and why. */
+  | { type: "add_bot"; bot: string; name: string; does: string; why?: string }
   | { type: "connect"; what: "accounts"; focus?: "github" | "vercel" | "database" }
   | { type: "connect"; what: "repo"; bot?: string | null }
   | { type: "connect"; what: "service"; service: string; bot?: string | null }
@@ -74,7 +83,10 @@ function wellFormed(c: unknown): c is ChatCard {
     case "site":
       return card.url === undefined || text(card.url);
     case "work":
+    case "account":
       return text(card.bot);
+    case "add_bot":
+      return text(card.bot) && text(card.name);
     case "connect":
       return card.what === "accounts" || card.what === "repo" || (card.what === "service" && text(card.service));
     case "automation":
@@ -110,6 +122,10 @@ export interface CardContext {
   openBot: (key: string) => void;
   /** Keys set for the whole project (Settings): a service needing one of them is ready. */
   setKeys?: Set<string>;
+  /** Sends the owner's words to the lead, as if typed (a card that has the lead carry on). */
+  send?: (text: string) => Promise<unknown>;
+  /** Adds a bot the lead suggested to the team (TeamBoard): false when it can't be found. */
+  addBot?: (id: string) => boolean;
 }
 
 export default function ChatCards({ cards, ctx }: { cards: ChatCard[]; ctx: CardContext }) {
@@ -135,13 +151,70 @@ function Card({ card, ctx }: { card: ChatCard; ctx: CardContext }) {
       return <SiteCard url={card.url} ctx={ctx} />;
     case "work":
       return <WorkCard bot={card.bot} ctx={ctx} />;
+    case "account":
+      return <AccountCard bot={card.bot} ctx={ctx} />;
     case "connect":
       if (card.what === "accounts") return <AccountsCard ctx={ctx} />;
       if (card.what === "repo") return <RepoCard ctx={ctx} />;
       return <ServiceCard id={card.service} bot={card.bot ?? null} ctx={ctx} />;
     case "automation":
       return <AutomationCard card={card} ctx={ctx} />;
+    case "add_bot":
+      return <AddBotCard card={card} ctx={ctx} />;
   }
+}
+
+/* ---------- a bot the lead suggests adding ---------- */
+
+function AddBotCard({ card, ctx }: { card: Extract<ChatCard, { type: "add_bot" }>; ctx: CardContext }) {
+  // On the team means the lead can hand it work: wired from the lead (a chat may also list bots that aren't).
+  const key = card.bot.startsWith("bot:") ? card.bot.slice(4) : null;
+  const there = ctx.agents.some(
+    (a) => a.connected && (a.stage.key === key || a.look.name.trim().toLowerCase() === card.name.trim().toLowerCase()),
+  );
+  const [added, setAdded] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [told, setTold] = useState(false);
+  const on = added || there;
+  const add = () => {
+    if (!ctx.addBot) return;
+    if (ctx.addBot(card.bot)) {
+      setAdded(true);
+      setProblem(null);
+    } else setProblem("That bot isn't here any more. Add one from Add bots instead.");
+  };
+  return (
+    <Shell
+      icon={<UserPlus size={14} />}
+      title="Add a bot to the team"
+      aside={on ? <span className="text-[11px] font-medium text-[#16714a]">On the team</span> : undefined}
+    >
+      <span className="block text-[12.5px] font-semibold text-ink">{card.name}</span>
+      {card.does && <span className="mt-0.5 block leading-snug text-muted-foreground">{card.does}</span>}
+      {card.why && <span className="mt-1.5 block leading-snug text-ink">{card.why}</span>}
+      {problem && <span className="mt-1.5 block text-danger">{problem}</span>}
+      <span className="mt-2.5 flex flex-wrap items-center gap-2">
+        {!on && ctx.addBot && (
+          <button type="button" onClick={add} className={primary}>
+            <Plus size={13} weight="bold" /> Add to the team
+          </button>
+        )}
+        {!on && !ctx.addBot && <span className="text-muted-foreground">Add it from Add bots, on the team map.</span>}
+        {added && ctx.send && !told && (
+          <button
+            type="button"
+            onClick={() => {
+              setTold(true);
+              ctx.send?.(`I added ${card.name} to the team. Go ahead.`);
+            }}
+            className={secondary}
+          >
+            Tell the lead to go ahead
+          </button>
+        )}
+      </span>
+    </Shell>
+  );
 }
 
 /* ---------- the shell every card shares ---------- */
@@ -162,10 +235,10 @@ function Shell({
 }) {
   if (bare) return <span className="block">{children}</span>;
   return (
-    <span className="block overflow-hidden rounded-xl border border-line bg-surface text-[14px] shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
+    <span className="block overflow-hidden rounded-xl border border-line bg-surface text-[12px] shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
       <span className="flex items-center gap-2 border-b border-line bg-surface-2/50 px-3.5 py-2">
         <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{icon}</span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">{title}</span>
         {aside}
       </span>
       <span className="block px-3.5 py-3">{children}</span>
@@ -195,7 +268,7 @@ function TasksCard({ title, tasks, ctx }: { title: string; tasks: LeadTask[]; ct
     <Shell
       icon={<ListChecks size={15} weight="bold" />}
       title={title}
-      aside={tasks.length > 0 && <span className="text-[12px] text-muted-foreground">{done} of {tasks.length} done</span>}
+      aside={tasks.length > 0 && <span className="text-[10.5px] text-muted-foreground">{done} of {tasks.length} done</span>}
     >
       {tasks.length ? (
         <>
@@ -217,19 +290,19 @@ function TasksCard({ title, tasks, ctx }: { title: string; tasks: LeadTask[]; ct
                   <TaskMark status={t.status} />
                   <span className={`min-w-0 flex-1 truncate ${t.status === "done" ? "text-muted-foreground" : "text-ink"}`}>{t.title}</span>
                   {bot && (
-                    <span className="hidden shrink-0 items-center gap-1 text-[12px] text-muted-foreground sm:flex">
+                    <span className="hidden shrink-0 items-center gap-1 text-[10.5px] text-muted-foreground sm:flex">
                       <span className="size-1.5 rounded-full" style={{ background: bot.look.color }} />
                       {bot.look.name}
                     </span>
                   )}
-                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium ${s.tone}`}>{s.label}</span>
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${s.tone}`}>{s.label}</span>
                 </button>
               );
             })}
           </span>
         </>
       ) : (
-        <span className="block text-[13px] text-muted-foreground">Nothing on the board yet.</span>
+        <span className="block text-[11.5px] text-muted-foreground">Nothing on the board yet.</span>
       )}
     </Shell>
   );
@@ -260,7 +333,7 @@ function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
   if (!url)
     return (
       <Shell icon={<Globe size={15} weight="bold" />} title="Your website">
-        <span className="block text-[13px] text-muted-foreground">It isn&apos;t online yet.</span>
+        <span className="block text-[11.5px] text-muted-foreground">It isn&apos;t online yet.</span>
         {ship && (
           <span className="mt-2.5 flex gap-2">
             <button type="button" onClick={() => ctx.openWork("05-deploy")} className={secondary}>
@@ -272,7 +345,7 @@ function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
     );
   const host = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return (
-    <Shell icon={<Globe size={15} weight="bold" />} title="Your website" aside={<span className="flex items-center gap-1 text-[12px] font-medium text-[#16714a]"><span className="size-1.5 rounded-full bg-[#1c9b62]" /> Online</span>}>
+    <Shell icon={<Globe size={15} weight="bold" />} title="Your website" aside={<span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><span className="size-1.5 rounded-full bg-[#1c9b62]" /> Online</span>}>
       <span className="block truncate font-medium text-ink">{host}</span>
       <span className="mt-2.5 flex flex-wrap gap-2">
         <a href={url} target="_blank" rel="noreferrer" className={primary}>
@@ -302,10 +375,10 @@ function WorkCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
   if (!agent) return null;
   return (
     <span className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
-      <OrbFace color={agent.look.color} icon={agent.look.icon} state="idle" size={30} />
+      <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state="idle" size={30} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-semibold text-ink">{agent.look.name}&apos;s work</span>
-        <span className="block truncate text-[12.5px] text-muted-foreground">{agent.look.does}</span>
+        <span className="block truncate text-[12px] font-semibold text-ink">{agent.look.name}&apos;s work</span>
+        <span className="block truncate text-[11px] text-muted-foreground">{agent.look.does}</span>
       </span>
       <button type="button" onClick={() => ctx.openWork(bot)} className={primary}>
         <Eye size={13} weight="bold" /> See it
@@ -314,6 +387,125 @@ function WorkCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
         Its chat
       </button>
     </span>
+  );
+}
+
+/* ---------- the account a bot runs on ---------- */
+
+type AccountRow = { id: string; who: string; plan: string };
+
+/**
+ * A bot (or the lead) stopped at its account's usage limit: the accounts that still have room, one tap
+ * each. Moving it moves every bot of the project on the same account (the lead, when the bot follows
+ * it), then the lead is told to start again.
+ */
+function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
+  const [state, setState] = useState<{ rows: AccountRow[]; now: string; limited: Record<string, string> } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const agent = ctx.agents.find((a) => a.stage.key === bot);
+  const name = bot === "lead" ? "The lead" : (agent?.look.name ?? "This bot");
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([
+      api.getClaudeAccounts().catch(() => null),
+      api.getOpenAIAccounts().catch(() => null),
+      api.getBotAccounts(ctx.projectId).catch(() => null),
+    ]).then(([c, o, b]) => {
+      if (!live) return;
+      const rows: AccountRow[] = [
+        ...(c?.computer.logged_in ? [{ id: "computer", who: c.computer.email ?? "This computer's login", plan: "Claude" }] : []),
+        ...(c?.accounts ?? []).map((a) => ({ id: a.id, who: a.name, plan: a.kind === "token" ? "Claude subscription" : "Claude API key" })),
+        ...(o?.computer.logged_in ? [{ id: OPENAI_COMPUTER, who: "This computer's Codex login", plan: "ChatGPT (Codex)" }] : []),
+        ...(o?.accounts ?? [])
+          .filter((a) => !(a.kind === "chatgpt" && a.logged_in === false))
+          .map((a) => ({ id: `openai:${a.id}`, who: a.name, plan: a.kind === "chatgpt" ? "ChatGPT plan" : "OpenAI API key" })),
+      ];
+      setState({ rows, now: runsOn(b, bot) || (c?.active_id ?? "computer"), limited: b?.limited ?? {} });
+    });
+    return () => {
+      live = false;
+    };
+  }, [ctx.projectId, bot, done]);
+
+  const move = async (row: AccountRow) => {
+    setBusy(row.id);
+    setProblem(null);
+    try {
+      const r = await api.switchBotAccount(ctx.projectId, bot, row.id);
+      window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
+      const others = r.moved.filter((k) => k !== bot && k !== "lead").length;
+      const what = bot === "lead" ? "you" : others ? `${name} and ${others} other bot${others === 1 ? "" : "s"}` : name;
+      setDone(`Moved ${what} to ${row.who}.`);
+      await ctx.send?.(`I moved ${what} to ${row.who}. Start again now.`);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "Couldn't switch the account");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const current = state?.rows.find((r) => r.id === state.now);
+  const others = (state?.rows ?? []).filter((r) => r.id !== state?.now);
+  const room = others.filter((r) => !(r.id in (state?.limited ?? {})));
+  const full = others.filter((r) => r.id in (state?.limited ?? {}));
+  const when = state ? state.limited[state.now] : undefined;
+  return (
+    <Shell
+      icon={<ArrowsLeftRight size={15} weight="bold" />}
+      title={`${name}'s account`}
+      aside={
+        current && (
+          <span className={`max-w-[55%] truncate text-[10.5px] ${when !== undefined ? "text-[#94570f]" : "text-muted-foreground"}`}>
+            {current.who}
+            {when !== undefined ? (when ? ` · at its limit until ${when}` : " · at its limit") : ""}
+          </span>
+        )
+      }
+    >
+      {!state ? (
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <CircleNotch size={13} className="animate-spin" /> Loading accounts…
+        </span>
+      ) : done ? (
+        <span className="flex items-center gap-2 text-ink">
+          <CheckCircle size={15} weight="fill" className="text-[#16714a]" /> {done}
+        </span>
+      ) : (
+        <span className="block">
+          <span className="mb-2 block text-muted-foreground">
+            {room.length
+              ? "Move it to an account with room. Bots on the same account move with it."
+              : "No other account has room right now. Add one in Settings, or wait for the reset."}
+          </span>
+          <span className="flex flex-col gap-1.5">
+            {[...room, ...full].map((r) => {
+              const out = r.id in state.limited;
+              return (
+                <span key={r.id} className="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12px] font-medium text-ink">{r.who}</span>
+                    <span className={`block truncate text-[11px] ${out ? "text-[#94570f]" : "text-muted-foreground"}`}>
+                      {out ? `At its limit${state.limited[r.id] ? ` · resets ${state.limited[r.id]}` : ""}` : r.plan}
+                    </span>
+                  </span>
+                  <button type="button" disabled={busy !== null || out} onClick={() => move(r)} className={out ? secondary : primary}>
+                    {busy === r.id ? <CircleNotch size={13} className="animate-spin" /> : null}
+                    Use it
+                  </button>
+                </span>
+              );
+            })}
+          </span>
+          <Link href="/settings" className="mt-2 inline-block text-[11.5px] font-medium text-ink underline underline-offset-2 hover:no-underline">
+            Add another account in Settings
+          </Link>
+          {problem && <span className="mt-1.5 block text-danger">{problem}</span>}
+        </span>
+      )}
+    </Shell>
   );
 }
 
@@ -355,7 +547,7 @@ export function AccountsCard({ ctx, bare = false }: { ctx: CardContext; bare?: b
       bare={bare}
       icon={<Plug size={15} weight="bold" />}
       title="Accounts for going online"
-      aside={all && <span className="flex items-center gap-1 text-[12px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> All connected</span>}
+      aside={all && <span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> All connected</span>}
     >
       <AccountRows
         projectId={ctx.projectId}
@@ -387,14 +579,20 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api.getServices().then(
-      ({ connectors }) => setService(connectors.find((c) => c.id === id) ?? null),
-      () => setService(null),
-    );
+    const load = () =>
+      api.getServices().then(
+        ({ connectors }) => setService(connectors.find((c) => c.id === id) ?? null),
+        () => setService((was) => was ?? null),
+      );
+    load();
+    window.addEventListener(CONNECTORS_CHANGED, load); // a sign-in finished
+    return () => window.removeEventListener(CONNECTORS_CHANGED, load);
   }, [id]);
   if (service === undefined) return <Loading />;
   if (!service) return null;
-  const lacking = missingKeys(service).filter((k) => !ctx.setKeys?.has(k));
+  const lacking = stillNeeds(service, ctx.setKeys);
+  const signIn = needsSignIn(service);
+  const keysLacking = lacking.length - (signIn ? 1 : 0);
   const on = ctx.agents.find((a) => a.stage.key === bot);
   const save = async (values: Record<string, string | null>) => {
     setBusy(true);
@@ -418,17 +616,31 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
       title={service.name}
       aside={
         lacking.length ? (
-          <span className="text-[12px] font-medium text-[#94570f]">Needs {lacking.length === 1 ? "a key" : `${lacking.length} keys`}</span>
+          <span className="text-[10.5px] font-medium text-[#94570f]">
+            Needs {keysLacking ? (keysLacking === 1 ? "a key" : `${keysLacking} keys`) : "a sign-in"}
+          </span>
         ) : (
-          <span className="flex items-center gap-1 text-[12px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> Ready</span>
+          <span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> Ready</span>
         )
       }
     >
-      <span className="block text-[13px] text-muted-foreground">
-        {lacking.length
-          ? `Paste ${lacking.length === 1 ? "its key" : "its keys"} here${on ? ` so ${on.look.name} can use it` : ""}. ${lacking.length === 1 ? "It's" : "They're"} saved encrypted, never shown in the chat.`
-          : `${service.name} is set up${on ? ` for ${on.look.name}` : ""}.`}
+      <span className="block text-[11.5px] text-muted-foreground">
+        {keysLacking
+          ? `Paste ${keysLacking === 1 ? "its key" : "its keys"} here${on ? ` so ${on.look.name} can use it` : ""}. ${keysLacking === 1 ? "It's" : "They're"} saved encrypted, never shown in the chat.`
+          : signIn
+            ? `Sign in to ${service.name} on its own page${on ? ` so ${on.look.name} can use it` : ""}. Stackee never sees your password.`
+            : `${service.name} is set up${on ? ` for ${on.look.name}` : ""}.`}
       </span>
+      {signIn && (
+        <span className="mt-2 flex">
+          <SignInButton
+            id={service.id}
+            label={`Sign in to ${service.name}`}
+            onError={setError}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[11.5px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
+          />
+        </span>
+      )}
       {service.keys.length > 0 && (
         <ul className="mt-2 space-y-1.5">
           {service.keys.map((k) => (
@@ -436,9 +648,9 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
           ))}
         </ul>
       )}
-      {error && <span role="alert" className="mt-1.5 block text-[12.5px] text-danger">{error}</span>}
+      {error && <span role="alert" className="mt-1.5 block text-[11px] text-danger">{error}</span>}
       <span className="mt-2.5 flex">
-        <Link href="/settings/connectors" className="text-[12.5px] font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
+        <Link href="/settings/connectors" className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
           All services
         </Link>
       </span>
@@ -494,14 +706,14 @@ function AutomationCard({ card, ctx }: { card: Extract<ChatCard, { type: "automa
     }
   };
   return (
-    <Shell icon={<CalendarCheck size={15} weight="bold" />} title={card.name} aside={<span className="text-[12px] text-muted-foreground">{scheduleText(details)}</span>}>
-      <span className="block text-[13px] text-muted-foreground">
+    <Shell icon={<CalendarCheck size={15} weight="bold" />} title={card.name} aside={<span className="text-[10.5px] text-muted-foreground">{scheduleText(details)}</span>}>
+      <span className="block text-[11.5px] text-muted-foreground">
         {bot ? <span className="font-medium text-ink">{bot.look.name}</span> : "A bot"}: {card.instruction}
       </span>
-      {error && <span role="alert" className="mt-1.5 block text-[12.5px] text-danger">{error}</span>}
+      {error && <span role="alert" className="mt-1.5 block text-[11px] text-danger">{error}</span>}
       <span className="mt-2.5 flex flex-wrap items-center gap-2">
         {state === "saved" ? (
-          <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#16714a]">
+          <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#16714a]">
             <CheckCircle size={15} weight="fill" /> On schedule
             {next && <span className="font-normal text-muted-foreground">· next {new Date(next).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>}
           </span>

@@ -13,7 +13,7 @@ export default function SiteFooter() {
         </div>
         <nav className="flex gap-6 text-sm font-medium text-muted-foreground">
           <a href="#how" className="hover:text-ink">How it works</a>          <a href="#examples" className="hover:text-ink">Examples</a>
-          <Link href="/projects" className="hover:text-ink">Your projects</Link>
+          <Link href="/projects" className="hover:text-ink">Your teams</Link>
         </nav>
       </div>
     </footer>

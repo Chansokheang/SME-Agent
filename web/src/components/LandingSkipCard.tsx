@@ -6,7 +6,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 
 const ACTION =
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-ink transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[11.5px] font-medium text-ink transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
  * "Only need a landing page?": the same card, in the same place (the bottom of the stage's
@@ -56,7 +56,7 @@ export default function LandingSkipCard({
       <Rocket size={22} weight="duotone" className="mt-0.5 shrink-0 text-primary" />
       <div className="min-w-0 flex-1">
         <h3 className="text-sm font-semibold leading-6">Only need a landing page?</h3>
-        <p className="text-[13px] leading-relaxed text-muted-foreground">
+        <p className="text-[11.5px] leading-relaxed text-muted-foreground">
           {onSkip
             ? "Skip this step. Implementation builds one modern landing page and designs it there, using anything you added above. You can come back and design a full website later."
             : "Skip the remaining steps. A two-minute brief replaces them (anything already in your plan fills it in), then Implementation builds one modern landing page."}

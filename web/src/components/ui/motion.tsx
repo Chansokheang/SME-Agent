@@ -119,7 +119,7 @@ export function SlidingTabs<T extends string>({
           role="tab"
           aria-selected={value === id}
           onClick={() => onChange(id)}
-          className={`relative h-7 rounded px-2.5 text-[13px] font-medium transition-colors duration-150 ${value === id ? "text-ink" : "text-muted-foreground hover:text-ink"}`}
+          className={`relative h-7 rounded px-2.5 text-[11.5px] font-medium transition-colors duration-150 ${value === id ? "text-ink" : "text-muted-foreground hover:text-ink"}`}
         >
           {value === id && (
             <motion.span layoutId={`tab-${group}`} transition={SPRING} className="absolute inset-0 rounded bg-surface shadow-sm" />

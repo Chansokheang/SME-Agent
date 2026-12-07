@@ -234,7 +234,7 @@ function Row({
               <p className="truncate text-sm text-muted-foreground">{connected.label}</p>
             )
           ) : (
-            <p className="text-[13px] text-muted-foreground">{purpose}</p>
+            <p className="text-[11.5px] text-muted-foreground">{purpose}</p>
           )}
         </div>
         {connected ? (
@@ -264,7 +264,7 @@ function Row({
           <button
             onClick={onToggle}
             disabled={locked}
-            className={`inline-flex h-8 shrink-0 items-center rounded-md border px-3 text-[13px] font-medium transition active:scale-[0.98] disabled:opacity-40 ${
+            className={`inline-flex h-8 shrink-0 items-center rounded-md border px-3 text-[11.5px] font-medium transition active:scale-[0.98] disabled:opacity-40 ${
               open ? "border-transparent text-muted-foreground hover:text-ink" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
             }`}
           >
@@ -299,7 +299,7 @@ function Submit({ busy, disabled, label }: { busy: boolean; disabled: boolean; l
   return (
     <button
       disabled={busy || disabled}
-      className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md bg-ink px-3 text-[13px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.98] disabled:bg-line-strong"
+      className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md bg-ink px-3 text-[11.5px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.98] disabled:bg-line-strong"
     >
       {busy && <CircleNotch size={13} className="animate-spin" />}
       {busy ? "Checking..." : label}
@@ -308,7 +308,7 @@ function Submit({ busy, disabled, label }: { busy: boolean; disabled: boolean; l
 }
 
 function Failure({ text }: { text: string | null }) {
-  return text ? <p className="anim-in mt-2 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{text}</p> : null;
+  return text ? <p className="anim-in mt-2 rounded-md bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{text}</p> : null;
 }
 
 /** A one-click button for an account already connected to another project. */
@@ -332,7 +332,7 @@ function Reuse({ label, from, busy, onClick }: { label: string; from: string; bu
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
   return (
     <div className="flex gap-2.5">
-      <span className="mt-1 grid size-5 shrink-0 place-items-center rounded-full bg-surface-2 text-[11px] font-semibold text-muted-foreground">{n}</span>
+      <span className="mt-1 grid size-5 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-semibold text-muted-foreground">{n}</span>
       <div className="min-w-0 flex-1 space-y-1.5">{children}</div>
     </div>
   );
@@ -344,7 +344,7 @@ function OpenLink({ href, children }: { href: string; children: React.ReactNode 
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-3 text-[13px] font-medium transition hover:bg-surface-2"
+      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-3 text-[11.5px] font-medium transition hover:bg-surface-2"
     >
       {children} <ArrowSquareOut size={12} />
     </a>

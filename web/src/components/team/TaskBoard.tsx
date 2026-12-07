@@ -102,8 +102,8 @@ export default function TaskBoard({
               <section key={col.id} className="flex min-h-[180px] flex-col rounded-xl border border-line bg-surface-2/40" aria-label={col.title}>
                 <header className="flex h-11 items-center gap-2 border-b border-line/70 px-3.5">
                   <span className="size-2 rounded-full" style={{ background: col.dot }} aria-hidden />
-                  <h2 className="text-[13px] font-semibold">{col.title}</h2>
-                  <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-surface px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                  <h2 className="text-[11.5px] font-semibold">{col.title}</h2>
+                  <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-surface px-1.5 text-[10px] font-medium tabular-nums text-muted-foreground">
                     {count}
                   </span>
                 </header>
@@ -176,7 +176,7 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
       <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: bot.color }} aria-hidden />
       <div className="flex items-start gap-2">
         <p
-          className={`min-w-0 flex-1 break-words text-[13px] font-medium leading-snug ${task.status === "done" ? "text-muted-foreground" : "text-ink"}`}
+          className={`min-w-0 flex-1 break-words text-[11.5px] font-medium leading-snug ${task.status === "done" ? "text-muted-foreground" : "text-ink"}`}
           title={task.detail}
         >
           {task.title}
@@ -210,7 +210,7 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
             {badge.text}
           </span>
         )}
-        <span className="ml-auto shrink-0 text-[11px] tabular-nums text-faint">{when}</span>
+        <span className="ml-auto shrink-0 text-[10px] tabular-nums text-faint">{when}</span>
       </div>
     </motion.li>
   );
@@ -229,7 +229,7 @@ function Upcoming({ item, who, onOpenBot }: { item: UpNext; who: Who; onOpenBot:
       transition={SPRING}
       className="rounded-lg border border-dashed border-line-strong/80 bg-surface/50 px-3.5 py-3"
     >
-      <p className="text-[13px] font-medium leading-snug text-muted-foreground">{bot.name}&apos;s turn</p>
+      <p className="text-[11.5px] font-medium leading-snug text-muted-foreground">{bot.name}&apos;s turn</p>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-faint">
         <Clock size={12} />
         {item.after.length ? `Starts after ${item.after.join(" and ")}` : "Starts when the lead hands it work"}

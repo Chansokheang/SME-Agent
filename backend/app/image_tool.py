@@ -60,6 +60,13 @@ def manifest(key: str) -> str:
 
 # ---------- which account ----------
 
+def model_for(view: dict, key: str) -> str:
+    """The image model picked for the bot (view "imageModels"), or "" for the newest one open to the account.
+    A picked model always goes through OpenAI's Images API, so the run engine doesn't decide it."""
+    model = str((view.get("imageModels") or {}).get(key) or "")
+    return model if model in MODELS else ""
+
+
 def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, str | None]:
     """(how the bot makes images: an API-key account {id, name, hint}, or {id: "codex", name} for Codex's own
     tool on the account it runs on; or None and why it can't, in plain words)."""
@@ -69,6 +76,7 @@ def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, 
     from .db import OpenAIAccount, engine
 
     picked = str((view.get("imageAccounts") or {}).get(key) or "")
+    model = model_for(view, key)
     with Session(engine) as session:
         saved = session.exec(select(OpenAIAccount).order_by(OpenAIAccount.created_at)).all()
     keys = [a for a in saved if (a.kind or "api_key") == "api_key"]
@@ -87,21 +95,26 @@ def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, 
                           "OpenAI's API. Pick an OpenAI API key under Generate images in this bot's settings.")
         return public(account), None
     own = by_id.get(bot_account or "")
-    if openai_accounts.is_openai(bot_account):  # runs on Codex: its own image tool, on that account
+    if openai_accounts.is_openai(bot_account) and not model:  # runs on Codex: its own image tool, on that account
         return {"id": CODEX, "name": own.name if own else openai_accounts.COMPUTER, "hint": ""}, None
     if own and (own.kind or "api_key") == "api_key":
         return public(own), None
     if keys:
         return public(keys[0]), None
+    if model:
+        return None, (f"This bot's image model is set to {model}, which works through OpenAI's API, and no OpenAI "
+                      "API key is saved. Add an OpenAI API key (from platform.openai.com) in Stackee's Settings, "
+                      "under OpenAI, or set its image model back to Automatic.")
     return None, ("This bot runs on Claude, which can't make images itself, and no OpenAI API key is saved. "
                   "Either run this bot on your ChatGPT/Codex sign-in (its Account setting) to use your ChatGPT "
                   "plan, or add an OpenAI API key (from platform.openai.com) in Stackee's Settings, under OpenAI.")
 
 
-def mcp_entry(workspace: Path, key: str, account_id: str) -> dict:
-    """The MCP server for a run (Claude's --mcp-config format). No secret in it: only the account's id."""
-    return {"command": sys.executable,
-            "args": [str(LAUNCHER), "--workspace", str(workspace), "--bot", key, "--account", account_id]}
+def mcp_entry(workspace: Path, key: str, account_id: str, model: str = "") -> dict:
+    """The MCP server for a run (Claude's --mcp-config format). No secret in it: only the account's id (and
+    the image model, when one is picked)."""
+    args = [str(LAUNCHER), "--workspace", str(workspace), "--bot", key, "--account", account_id]
+    return {"command": sys.executable, "args": args + (["--model", model] if model in MODELS else [])}
 
 
 # ---------- what it made ----------
@@ -123,6 +136,20 @@ def listed(workspace: Path, key: str) -> list[dict]:
                         # Changes when the file is replaced under the same name: the page asks for it again.
                         "version": int((workspace / folder(key) / name).stat().st_mtime)})
     return list(reversed(out))[:200]
+
+
+def made_since(workspace: Path, key: str, since: float) -> list[dict]:
+    """The images saved in the bot's folder during a run (written since `since`, made or replaced), oldest
+    first, as a reply step's files: the chat shows them under the bot's answer."""
+    target = workspace / folder(key)
+    if not target.is_dir():
+        return []
+    try:
+        found = [p for p in target.iterdir() if p.is_file() and FILE.match(p.name) and p.stat().st_mtime >= since - 2]
+    except OSError:
+        return []
+    found.sort(key=lambda p: p.stat().st_mtime)
+    return [{"file": p.name, "version": int(p.stat().st_mtime)} for p in found[-12:]]
 
 
 def harvest(workspace: Path, key: str, codex_home: Path, since: float, prompts: list[str]) -> list[str]:
@@ -260,7 +287,7 @@ def _call(key: str, name: str, body: dict) -> tuple[dict | None, str | None]:
 
 
 def generate(workspace: Path, key: str, account_id: str, prompt: str, size: str = "1024x1024", count: int = 1,
-             quality: str = "medium") -> list[dict]:
+             quality: str = "medium", model: str = "") -> list[dict]:
     """Make the images and save them in the bot's folder. Returns what was saved; raises ImageError."""
     prompt = (prompt or "").strip()
     if not prompt:
@@ -279,7 +306,8 @@ def generate(workspace: Path, key: str, account_id: str, prompt: str, size: str 
         raise ImageError(f"Count must be 1 to {MAX_COUNT}.")
     secret, name = _key(account_id)
     answer, problems = None, []
-    for model in MODELS:
+    models = (model,) if model in MODELS else MODELS  # a picked model only; else the newest open to the account
+    for model in models:
         body = {"model": model, "prompt": prompt, "n": count, "size": size, "quality": quality,
                 "output_format": "png"}
         answer, problem = _call(secret, name, body)
@@ -289,7 +317,7 @@ def generate(workspace: Path, key: str, account_id: str, prompt: str, size: str 
     if answer is None:
         said = "; ".join(dict.fromkeys(p.rstrip(".") for p in problems))[:500]  # each reason once
         raise ImageError(f'The OpenAI account "{name}" can\'t use any of OpenAI\'s image models '
-                         f"({', '.join(MODELS)}): {said}. Image models may need the organization verified at "
+                         f"({', '.join(models)}): {said}. Image models may need the organization verified at "
                          "platform.openai.com (Settings > Organization > General).")
     pictures = [d.get("b64_json") for d in answer.get("data") or [] if isinstance(d, dict) and d.get("b64_json")]
     if not pictures:
@@ -350,12 +378,12 @@ def _text(text: str, is_error: bool = False) -> dict:
     return {"content": [{"type": "text", "text": text}], "isError": is_error}
 
 
-def run_tool(workspace: Path, key: str, account_id: str, arguments: dict) -> dict:
+def run_tool(workspace: Path, key: str, account_id: str, arguments: dict, model: str = "") -> dict:
     started = time.time()
     try:
         saved = generate(workspace, key, account_id, str(arguments.get("prompt") or ""),
                          str(arguments.get("size") or "1024x1024"), arguments.get("count") or 1,
-                         str(arguments.get("quality") or "medium"))
+                         str(arguments.get("quality") or "medium"), model)
     except ImageError as exc:
         return _text(f"No image was made. {exc}", True)
     except Exception as exc:  # anything unexpected: say so plainly, never a traceback with paths
@@ -373,6 +401,7 @@ def serve(argv: list[str]) -> None:
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stdin.reconfigure(encoding="utf-8")
     workspace, key, account_id = Path(args.get("--workspace", ".")), args.get("--bot", ""), args.get("--account", "")
+    model = args.get("--model", "")
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -395,7 +424,7 @@ def serve(argv: list[str]) -> None:
             if params.get("name") != TOOL:
                 _answer(message_id, error={"code": -32602, "message": f"Unknown tool {params.get('name')}"})
             else:
-                _answer(message_id, run_tool(workspace, key, account_id, params.get("arguments") or {}))
+                _answer(message_id, run_tool(workspace, key, account_id, params.get("arguments") or {}, model))
         elif method == "ping":
             _answer(message_id, {})
         else:

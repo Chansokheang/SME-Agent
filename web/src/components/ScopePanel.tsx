@@ -493,7 +493,7 @@ function PlanDocument({
                 <li key={s.id}>
                   <button
                     onClick={() => go(s.id)}
-                    className={`-ml-px block w-full border-l-2 py-1 pl-3 text-left text-[13px] transition ${
+                    className={`-ml-px block w-full border-l-2 py-1 pl-3 text-left text-[11.5px] transition ${
                       active === s.id
                         ? "border-primary font-medium text-ink"
                         : "border-transparent text-muted-foreground hover:text-ink"
@@ -540,7 +540,7 @@ function PlanDocument({
               {s.subs.map((sub, j) => (
                 <div key={sub.id} id={sub.id} className="scroll-mt-6 pt-6">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-[15px] font-semibold">
+                    <h3 className="text-[13px] font-semibold">
                       <span className="mr-2 tabular-nums text-faint">
                         {i + 1}.{j + 1}
                       </span>
@@ -773,7 +773,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               <ul className="space-y-1.5">
                 {scope.keys!.map((k) => (
                   <li key={k.name}>
-                    <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[12.5px] font-semibold">
+                    <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] font-semibold">
                       {k.name}
                     </code>
                     {k.purpose && (
@@ -1715,7 +1715,7 @@ function ContentRow({
         <div className="min-w-0">
           <p className="font-semibold leading-6">{item.item}</p>
           {item.detail && (
-            <p className="text-[13px] leading-6 text-muted-foreground">{item.detail}</p>
+            <p className="text-[11.5px] leading-6 text-muted-foreground">{item.detail}</p>
           )}
           {linked && state !== "provided" && missing.length > 0 && (
             <p className="text-xs leading-6 text-faint">
@@ -1928,7 +1928,7 @@ function Table({
 }) {
   return (
     <div className="overflow-x-auto rounded-lg ring-1 ring-line">
-      <table className="w-full border-collapse text-[13px] leading-6">
+      <table className="w-full border-collapse text-[11.5px] leading-6">
         <thead className="bg-surface-2">
           <tr>
             {head.map((h, i) => (
@@ -1977,7 +1977,7 @@ export function Overview({ scope }: { scope: Scope }) {
       )}
       {overview?.subs.map((sub, j) => (
         <div key={sub.id} className="pt-5">
-          <h4 className="text-[15px] font-semibold">
+          <h4 className="text-[13px] font-semibold">
             <span className="mr-2 tabular-nums text-faint">1.{j + 1}</span>
             {sub.title}
           </h4>

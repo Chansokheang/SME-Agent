@@ -100,7 +100,7 @@ export default function ConnectView({
     <div className="mx-auto max-w-2xl space-y-6">
       <header>
         <h3 className="font-display text-2xl font-bold tracking-tight">Where will your website&apos;s data live?</h3>
-        <p className="mt-2 max-w-[60ch] text-[15px] leading-relaxed text-muted-foreground">
+        <p className="mt-2 max-w-[60ch] text-[13px] leading-relaxed text-muted-foreground">
           Bookings, menus and customer details are stored in a database you own. We don&apos;t keep your website&apos;s data on
           our platform, so you stay in control even if you leave.
         </p>
@@ -129,7 +129,7 @@ export default function ConnectView({
 
       <p className="flex items-start gap-2 rounded-2xl bg-surface-2 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
         <ShieldCheck size={16} className="mt-px shrink-0 text-primary" />
-        The connection string is stored encrypted and is never shown to Stackee, written into your project files or displayed
+        The connection string is stored encrypted and is never shown to Stackee, written into your code or displayed
         again. It is only used to set up your tables and import your data when the site goes live.
       </p>
     </div>
@@ -250,7 +250,7 @@ export function ConnectForm({
         <ol className="mt-3 space-y-2">
           {guide.steps.map((step, i) => (
             <li key={step} className="flex gap-3 text-sm leading-relaxed text-muted-foreground">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">
+              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground">
                 {i + 1}
               </span>
               {step}

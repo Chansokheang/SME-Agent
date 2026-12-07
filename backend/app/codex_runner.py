@@ -27,7 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import bot_browser, image_tool, openai_accounts
+from . import bot_browser, image_tool, openai_accounts, work_view
 from .config import settings
 from .stages import Stage
 
@@ -254,7 +254,12 @@ def normalize(raw: dict, result, state: dict) -> list[dict]:
         if item_type == "command_execution":
             summary = _short(item.get("command", ""))
             result.steps.append({"t": "tool", "name": "Bash", "summary": summary})
-            return [{"type": "tool_use", "name": "Bash", "summary": summary}]
+            event = {"type": "tool_use", "name": "Bash", "summary": summary}
+            if item.get("id"):
+                view = work_view.for_tool("Bash", {"command": item.get("command", "")}, getattr(result, "root", ""))
+                getattr(result, "views", {})[item["id"]] = view
+                event.update(id=item["id"], view=view)
+            return [event]
         if item_type == "mcp_tool_call":
             name = f"{item.get('server', 'mcp')}.{item.get('tool', '')}"
             summary = name
@@ -278,11 +283,18 @@ def normalize(raw: dict, result, state: dict) -> list[dict]:
             result.assistant_text += ("\n\n" if result.assistant_text else "") + text
             result.steps.append({"t": "text", "text": text})
             return [{"type": "message_start"}, {"type": "text_delta", "text": text}]
+        if item_type == "command_execution" and item.get("id") in getattr(result, "views", {}):
+            text = work_view.result_text(result.views.pop(item["id"]), str(item.get("aggregated_output") or ""))
+            return [{"type": "tool_result", "id": item["id"], "text": text,
+                     "is_error": item.get("exit_code") not in (0, None)}] if text is not None else []
         if item_type == "file_change":
             names = [Path(c.get("path", "")).name for c in item.get("changes") or [] if c.get("path")]
             summary = "Edit " + ", ".join(names[:4]) + (" ..." if len(names) > 4 else "")
             result.steps.append({"t": "tool", "name": "Edit", "summary": summary})
-            return [{"type": "tool_use", "name": "Edit", "summary": summary}]
+            root = getattr(result, "root", "")
+            paths = [work_view.rel(str(c.get("path")), root) for c in item.get("changes") or [] if c.get("path")]
+            view = {"kind": "files", "paths": paths[:12], "more": max(len(paths) - 12, 0)}
+            return [{"type": "tool_use", "name": "Edit", "summary": summary, "id": item.get("id") or summary, "view": view}]
         return []
     if kind == "turn.completed":
         state["completed"] = True

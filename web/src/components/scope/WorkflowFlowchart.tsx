@@ -67,8 +67,8 @@ function StepNode({ data }: NodeProps<Node<NodeData>>) {
       >
         {node.actor}
       </span>
-      <span className="mt-0.5 line-clamp-2 text-[12px] font-medium leading-4 text-ink">{node.label}</span>
-      {node.page && <span className="mt-0.5 truncate text-[10.5px] text-faint">{node.page}</span>}
+      <span className="mt-0.5 line-clamp-2 text-[10.5px] font-medium leading-4 text-ink">{node.label}</span>
+      {node.page && <span className="mt-0.5 truncate text-[10px] text-faint">{node.page}</span>}
     </div>
   );
 }
@@ -86,7 +86,7 @@ function DecisionNode({ data }: NodeProps<Node<NodeData>>) {
           strokeWidth={1}
         />
       </svg>
-      <span className="relative line-clamp-3 w-[76px] text-center text-[11.5px] font-semibold leading-[14px] text-ink">
+      <span className="relative line-clamp-3 w-[76px] text-center text-[10px] font-semibold leading-[14px] text-ink">
         {data.node.label}
       </span>
     </div>
@@ -97,7 +97,7 @@ function TerminalNode({ data }: NodeProps<Node<NodeData>>) {
   const start = data.node.type === "start";
   return (
     <div
-      className={`grid place-items-center rounded-full border px-4 text-center text-[12px] font-semibold leading-4 ${
+      className={`grid place-items-center rounded-full border px-4 text-center text-[10.5px] font-semibold leading-4 ${
         start ? "border-ink bg-ink text-white" : "border-line-strong bg-surface text-ink"
       }`}
       style={{ width: SIZE.start.w, height: SIZE.start.h }}

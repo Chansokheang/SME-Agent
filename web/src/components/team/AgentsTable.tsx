@@ -50,7 +50,7 @@ export default function AgentsTable({
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-[11.5px] text-muted-foreground">
           {agents.length} on the team{offTeam.length ? ` · ${offTeam.length} detached` : ""}. Every bot reports to the Stackee lead.
         </p>
         <button type="button" onClick={onAdd} className={btn.secondary}>
@@ -102,7 +102,7 @@ export default function AgentsTable({
                   >
                     <td className={tdClass}>
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <OrbFace color={agent.look.color} icon={agent.look.icon} state={off ? "waiting" : agent.state} size={28} />
+                        <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state={off ? "waiting" : agent.state} size={28} />
                         <div className="min-w-0">
                           <p className="truncate font-medium">{agent.look.name}</p>
                           <p className="truncate text-xs text-muted-foreground">{agent.look.does}</p>

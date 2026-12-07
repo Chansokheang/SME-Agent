@@ -244,10 +244,10 @@ export function FlowSwimlane({ flow }: { flow: ScopeFlow }) {
               strokeWidth={1}
             />
             <Text x={x + 10} y={y + 6} w={SW.box - 20} h={SW.boxH - 12} title={tip}>
-              <span className="text-[12px] font-semibold leading-4 text-ink" style={clamp(step.page ? 2 : 3)}>
+              <span className="text-[10.5px] font-semibold leading-4 text-ink" style={clamp(step.page ? 2 : 3)}>
                 {step.action || step.actor}
               </span>
-              {step.page && <span className="mt-1 truncate text-[10.5px] leading-4 text-muted-foreground">{step.page}</span>}
+              {step.page && <span className="mt-1 truncate text-[10px] leading-4 text-muted-foreground">{step.page}</span>}
             </Text>
           </g>
         );
@@ -478,7 +478,7 @@ export function LifecycleDiagram({ cycle }: { cycle: ScopeLifecycle }) {
             {c.trigger && (
               <Text x={label.x} y={label.y} w={label.w} h={LC.labelH} title={c.trigger}>
                 <span
-                  className={`text-[10.5px] leading-[13px] text-muted-foreground ${label.align === "right" ? "text-right" : ""}`}
+                  className={`text-[10px] leading-[13px] text-muted-foreground ${label.align === "right" ? "text-right" : ""}`}
                   style={clamp(2)}
                 >
                   {c.trigger}
@@ -493,9 +493,9 @@ export function LifecycleDiagram({ cycle }: { cycle: ScopeLifecycle }) {
         <g key={p.name}>
           <rect x={x(p)} y={y(p)} width={LC.box} height={LC.boxH} rx={8} fill={C.paper} stroke={C.lineStrong} />
           <Text x={x(p) + 10} y={y(p) + 4} w={LC.box - 20} h={LC.boxH - 8} title={p.meaning || p.name}>
-            <span className="truncate text-center text-[12px] font-semibold leading-4 text-ink">{p.name}</span>
+            <span className="truncate text-center text-[10.5px] font-semibold leading-4 text-ink">{p.name}</span>
             {p.meaning && (
-              <span className="mt-0.5 text-center text-[10.5px] leading-[13px] text-muted-foreground" style={clamp(2)}>
+              <span className="mt-0.5 text-center text-[10px] leading-[13px] text-muted-foreground" style={clamp(2)}>
                 {p.meaning}
               </span>
             )}

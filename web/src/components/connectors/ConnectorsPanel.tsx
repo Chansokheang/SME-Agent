@@ -1,24 +1,83 @@
 "use client";
 
-import { Check, CircleNotch, Code, Plug, Plus, Terminal, Trash, Warning } from "@phosphor-icons/react";
+import { Check, CircleNotch, Code, FolderOpen, Plug, Plus, SignIn, Terminal, Trash, Warning } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/shell/AppShell";
 import { type Brand, BrandTile } from "@/components/ui/brands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { btn, SearchBox } from "@/components/ui/kit";
 import { api, type Connector, type ConnectorDetails } from "@/lib/api";
-import { CATALOG, CATEGORIES, type CatalogItem, type Category, catalogFor, keyList, looksLikeSecret, parseMcpConfig, TRANSPORT } from "./catalog";
+import { CONNECTORS_CHANGED } from "./AttachConnectors";
+import ConnectorTools from "./ConnectorTools";
+import TokenSetup, { GitHubAccounts } from "./TokenSetup";
+import { CATALOG, CATEGORIES, type CatalogItem, type Category, catalogFor, keyList, looksLikeSecret, parseMcpConfig, TRANSPORT, withFolder } from "./catalog";
+import { needsSignIn, openSignInWindow, signInToService } from "./signin";
 
 type Open = { kind: "catalog"; item: CatalogItem } | { kind: "manage"; id: string } | { kind: "custom" } | null;
 
 /** Grey pill buttons, as in an app directory. */
-const pill = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-surface-2 px-3.5 text-[13px] font-medium text-ink transition hover:bg-[#e8e8e8] active:scale-[0.97]";
+const pill = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-surface-2 px-3.5 text-[11.5px] font-medium text-ink transition hover:bg-[#e8e8e8] active:scale-[0.97]";
+
+/** The same pill, filled: the one thing to do next. */
+const pillDark = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-ink px-3.5 text-[11.5px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60";
 
 const input =
-  "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
+  "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[11.5px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 
 /** What a connector still needs before a bot can use it. */
 export const missingKeys = (c: Connector) => c.keys.filter((k) => !c.set.includes(k));
+
+/**
+ * Everything a service still needs before a bot can use it: its keys (unless the project holds them,
+ * as a run looks there too) and, for one that signs in, the owner's sign-in.
+ */
+export const stillNeeds = (c: Connector, projectKeys?: Set<string> | null) => [
+  ...missingKeys(c).filter((k) => !projectKeys?.has(k)),
+  ...(needsSignIn(c) ? ["a sign-in"] : []),
+  ...(c.token_only && !c.keys.length ? ["a token"] : []),
+];
+
+/**
+ * Signs in to a service (OAuth): its own sign-in page opens in a small window, straight from the
+ * click so the browser doesn't block it. What went wrong shows on the button's title and goes to `onError`.
+ */
+export function SignInButton({
+  id,
+  label = "Sign in",
+  className = pill,
+  onDone,
+  onError,
+}: {
+  id: string;
+  label?: string;
+  className?: string;
+  onDone?: (ok: boolean) => void;
+  onError?: (message: string | null) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const go = async () => {
+    const win = openSignInWindow();
+    setBusy(true);
+    setFailed(null);
+    onError?.(null);
+    try {
+      onDone?.(await signInToService(id, win));
+    } catch (e) {
+      const message = (e as Error).message;
+      setFailed(message);
+      onError?.(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" onClick={go} disabled={busy} title={failed ?? undefined} className={className}>
+      {busy ? <CircleNotch size={12} className="animate-spin" /> : <SignIn size={12} weight="bold" />}
+      {busy ? "Signing in" : label}
+    </button>
+  );
+}
 
 /** A connector's logo: the service's own, or a plug (remote) or terminal (local). */
 export function ConnectorTile({ brand, transport, size = 36 }: { brand?: string | null; transport: Connector["transport"]; size?: number }) {
@@ -44,10 +103,14 @@ export default function ConnectorsPanel() {
   const [open, setOpen] = useState<Open>(null);
 
   useEffect(() => {
-    api
-      .getServices()
-      .then((r) => setList(r.connectors))
-      .catch((e) => setError((e as Error).message));
+    const load = () =>
+      api
+        .getServices()
+        .then((r) => setList(r.connectors))
+        .catch((e) => setError((e as Error).message));
+    load();
+    window.addEventListener(CONNECTORS_CHANGED, load); // a sign-in finished
+    return () => window.removeEventListener(CONNECTORS_CHANGED, load);
   }, []);
 
   const q = query.trim().toLowerCase();
@@ -69,9 +132,9 @@ export default function ConnectorsPanel() {
       <PageHeader
         title="Connectors"
         description="Services your bots can reach. Connect one here once, then attach it to a bot in that bot's settings."
-        actions={list && <span className="text-[13px] text-muted-foreground">{list.length} connected</span>}
+        actions={list && <span className="text-[11.5px] text-muted-foreground">{list.length} connected</span>}
       />
-      {error && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+      {error && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
 
       <div className="mt-5 space-y-3">
         <SearchBox value={query} onChange={setQuery} placeholder="Search services" />
@@ -82,7 +145,7 @@ export default function ConnectorsPanel() {
               type="button"
               aria-pressed={category === c}
               onClick={() => setCategory(c)}
-              className={`h-8 rounded-full px-3.5 text-[13px] font-medium transition ${
+              className={`h-8 rounded-full px-3.5 text-[11.5px] font-medium transition ${
                 category === c ? "bg-ink text-white" : "bg-surface-2 text-[#404040] hover:bg-[#e8e8e8]"
               }`}
             >
@@ -115,6 +178,10 @@ export default function ConnectorsPanel() {
                         <span className="inline-flex items-center gap-1 text-[#94570f]">
                           <Warning size={11} weight="bold" /> Needs {need.join(", ")}
                         </span>
+                      ) : needsSignIn(c) ? (
+                        <span className="inline-flex items-center gap-1 text-[#94570f]">
+                          <Warning size={11} weight="bold" /> Needs a sign-in
+                        </span>
                       ) : bots ? (
                         `On ${bots} bot${bots === 1 ? "" : "s"}`
                       ) : (
@@ -122,9 +189,12 @@ export default function ConnectorsPanel() {
                       )
                     }
                     action={
-                      <button type="button" onClick={() => setOpen({ kind: "manage", id: c.id })} className={pill}>
-                        Manage
-                      </button>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {needsSignIn(c) && <SignInButton id={c.id} className={pillDark} />}
+                        <button type="button" onClick={() => setOpen({ kind: "manage", id: c.id })} className={pill}>
+                          Manage
+                        </button>
+                      </span>
                     }
                   />
                 );
@@ -144,7 +214,7 @@ export default function ConnectorsPanel() {
                     line={item.does}
                     action={
                       have ? (
-                        <button type="button" onClick={() => setOpen({ kind: "manage", id: have.id })} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-[#16714a] hover:bg-surface-2">
+                        <button type="button" onClick={() => setOpen({ kind: "manage", id: have.id })} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11.5px] font-medium text-[#16714a] hover:bg-surface-2">
                           <Check size={13} weight="bold" /> Connected
                         </button>
                       ) : (
@@ -177,7 +247,7 @@ export default function ConnectorsPanel() {
               />
             </Group>
           )}
-          {q && !connected.length && !groups.length && <p className="text-[13px] text-muted-foreground">No services match &ldquo;{query}&rdquo;.</p>}
+          {q && !connected.length && !groups.length && <p className="text-[11.5px] text-muted-foreground">No services match &ldquo;{query}&rdquo;.</p>}
         </div>
       )}
 
@@ -219,7 +289,7 @@ export default function ConnectorsPanel() {
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h2 className="mb-2 text-[14px] font-semibold">{title}</h2>
+      <h2 className="mb-2 text-[12px] font-semibold">{title}</h2>
       <ul className="grid gap-x-8 gap-y-1 xl:grid-cols-2">{children}</ul>
     </section>
   );
@@ -230,7 +300,7 @@ function Row({ tile, name, line, action }: { tile: React.ReactNode; name: string
     <li className="anim-in flex min-w-0 items-center gap-3 rounded-lg py-2">
       {tile}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium">{name}</span>
+        <span className="block truncate text-[12px] font-medium">{name}</span>
         <span className="block truncate text-xs text-muted-foreground">{line}</span>
       </span>
       {action}
@@ -247,19 +317,48 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [folder, setFolder] = useState("");
+  const [picking, setPicking] = useState(false);
+  const command = item.command && item.folder && folder.trim() ? withFolder(item.command, folder) : item.command;
+  const pickFolder = async () => {
+    setPicking(true);
+    setError(null);
+    try {
+      const { folder: picked } = await api.pickFolder();
+      if (picked) setFolder(picked);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPicking(false);
+    }
+  };
   const connect = async () => {
+    if (item.folder && !folder.trim()) return setError(`Pick ${item.folder.toLowerCase()} first.`);
+    // The sign-in window opens on the click itself, or the browser blocks it.
+    const win = item.signin ? openSignInWindow() : null;
     setBusy(true);
     setError(null);
+    let id: string | undefined;
     try {
       const before = (await api.getServices()).connectors;
       let after = (
-        await api.addService({ name: item.name, brand: item.brand, transport: item.transport, url: item.url, command: item.command, keys })
+        await api.addService({ name: item.name, brand: item.brand, transport: item.transport, url: item.url, command, keys })
       ).connectors;
-      const id = added(before, after);
+      id = added(before, after);
       const typed = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
       if (id && Object.keys(typed).length) after = (await api.setServiceValues(id, typed)).connectors;
+      if (id && item.signin) {
+        await signInToService(id, win);
+        after = (await api.getServices()).connectors;
+      }
       onDone(after, id);
     } catch (e) {
+      win?.close();
+      if (id) {
+        // Connected, but the sign-in didn't start: Manage has Sign in to try again.
+        onDone((await api.getServices()).connectors, id);
+        return;
+      }
       setError((e as Error).message);
       setBusy(false);
     }
@@ -270,17 +369,48 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
         <BrandTile brand={item.brand} size={44} />
         <div className="min-w-0">
           <DialogTitle>Connect {item.name}</DialogTitle>
-          <DialogDescription className="mt-0.5 text-[13px]">{item.does}</DialogDescription>
+          <DialogDescription className="mt-0.5 text-[11.5px]">{item.does}</DialogDescription>
         </div>
       </div>
-      <p className="mt-4 truncate rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-[11.5px] text-muted-foreground" title={item.url ?? item.command}>
-        {item.url ?? item.command}
+      <p className="mt-4 truncate rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground" title={item.url ?? command}>
+        {item.url ?? command}
       </p>
+      {item.folder && (
+        <div className="mt-4">
+          <span className="mb-1 block text-[11.5px] font-medium">{item.folder}</span>
+          <div className="flex gap-2">
+            <input
+              value={folder}
+              onChange={(e) => {
+                setFolder(e.target.value);
+                setError(null);
+              }}
+              placeholder="D:\Notes\My vault"
+              aria-label={item.folder}
+              spellCheck={false}
+              className={`${input} font-mono`}
+            />
+            <button
+              type="button"
+              onClick={pickFolder}
+              disabled={picking}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-[11.5px] font-medium transition hover:bg-surface-2 disabled:opacity-60"
+            >
+              {picking ? <CircleNotch size={14} className="animate-spin" /> : <FolderOpen size={15} />} Browse
+            </button>
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-faint">
+            {picking
+              ? "The folder picker is open on this PC. It may be behind this window."
+              : `The folder with your notes, the one ${item.name} opens. Bots that use it can read and change the notes in it.`}
+          </p>
+        </div>
+      )}
       {keys.length > 0 ? (
         <div className="mt-4 space-y-2.5">
           {keys.map((k) => (
             <label key={k} className="block">
-              <span className="mb-1 block font-mono text-[12px] font-medium">{k}</span>
+              <span className="mb-1 block font-mono text-[10.5px] font-medium">{k}</span>
               <input
                 type="password"
                 value={values[k] ?? ""}
@@ -292,15 +422,20 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
               />
             </label>
           ))}
-          <p className="text-[11px] leading-relaxed text-faint">Kept encrypted on this computer. A bot gets it only while it runs, never in its instructions. You can add it later too.</p>
+          <p className="text-[10px] leading-relaxed text-faint">Kept encrypted on this computer. A bot gets it only while it runs, never in its instructions. You can add it later too.</p>
         </div>
+      ) : item.signin ? (
+        <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
+          You sign in on {item.name}&apos;s own page, in a small window, and choose what to allow. Stackee never sees your password: it keeps only the access {item.name} gives it,
+          encrypted on this computer.
+        </p>
       ) : (
-        <p className="mt-4 text-[13px] text-muted-foreground">No token to paste here. Once it&apos;s connected, attach it to a bot in that bot&apos;s settings.</p>
+        <p className="mt-4 text-[11.5px] text-muted-foreground">No token to paste here. Once it&apos;s connected, attach it to a bot in that bot&apos;s settings.</p>
       )}
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
         <button type="button" onClick={connect} disabled={busy} className={btn.primary}>
-          {busy && <CircleNotch size={14} className="animate-spin" />} Connect
+          {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? "Waiting for the sign-in" : "Connect and sign in") : "Connect"}
         </button>
       </div>
     </div>
@@ -339,7 +474,7 @@ function DetailsForm({ draft, set }: { draft: Draft; set: (change: Partial<Draft
           That looks like a token itself. Write only a name here (e.g. CRM_TOKEN); the token goes in the field that appears once it&apos;s added. If you pasted a real token, revoke it and make a new one.
         </p>
       ) : (
-        <p className="text-[11px] leading-relaxed text-faint">Only the key&apos;s name here. Its value goes in a field you get once the connector is added.</p>
+        <p className="text-[10px] leading-relaxed text-faint">Only the key&apos;s name here. Its value goes in a field you get once the connector is added.</p>
       )}
     </div>
   );
@@ -383,7 +518,7 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
   return (
     <div className="p-6">
       <DialogTitle>Add an MCP server</DialogTitle>
-      <DialogDescription className="mt-0.5 text-[13px]">Any service with an MCP server, remote or on this computer.</DialogDescription>
+      <DialogDescription className="mt-0.5 text-[11.5px]">Any service with an MCP server, remote or on this computer.</DialogDescription>
       <div className="mt-4 flex gap-4 border-b border-line" role="tablist">
         {(["form", "paste"] as const).map((m) => (
           <button
@@ -392,7 +527,7 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
             role="tab"
             aria-selected={mode === m}
             onClick={() => setMode(m)}
-            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 pb-2 text-[13px] font-medium ${mode === m ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"}`}
+            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 pb-2 text-[11.5px] font-medium ${mode === m ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"}`}
           >
             {m === "paste" && <Code size={12} />}
             {m === "form" ? "Enter details" : "Paste a config"}
@@ -411,7 +546,7 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
               spellCheck={false}
               aria-label="MCP config JSON"
               placeholder={'{\n  "mcpServers": {\n    "my-service": { "command": "npx", "args": ["-y", "my-mcp-server"], "env": { "MY_TOKEN": "..." } }\n  }\n}'}
-              className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
+              className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10.5px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
             />
             {parsed?.error ? (
               <p className="text-xs text-danger">{parsed.error}</p>
@@ -421,7 +556,7 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
                 {parsed.dropped > 0 && " Token values in it are left out: you set them on the connector afterwards."}
               </p>
             ) : (
-              <p className="text-[11px] leading-relaxed text-faint">Paste the JSON from the service&apos;s docs (Claude, Cursor or VS Code format). Token values are left out; you set them on the connector.</p>
+              <p className="text-[10px] leading-relaxed text-faint">Paste the JSON from the service&apos;s docs (Claude, Cursor or VS Code format). Token values are left out; you set them on the connector.</p>
             )}
           </div>
         )}
@@ -466,15 +601,58 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
         <ConnectorTile brand={brand} transport={c.transport} size={44} />
         <div className="min-w-0 flex-1">
           <DialogTitle className="truncate">{c.name}</DialogTitle>
-          <DialogDescription className="mt-0.5 truncate font-mono text-[11.5px]" title={c.url || c.command}>
+          <DialogDescription className="mt-0.5 truncate font-mono text-[10px]" title={c.url || c.command}>
             {TRANSPORT[c.transport]} · {c.url || c.command}
           </DialogDescription>
         </div>
       </div>
 
+      {c.signin && (
+        <section className="mt-5">
+          <h3 className="text-[11.5px] font-semibold">Sign-in</h3>
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2">
+            <span className="min-w-0 flex-1 text-[11.5px]">
+              {c.signed_in ? (
+                <span className="inline-flex items-center gap-1.5 text-[#16714a]">
+                  <Check size={12} weight="bold" /> Signed in{c.since ? ` since ${new Date(c.since).toLocaleDateString()}` : ""}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[#94570f]">
+                  <Warning size={12} weight="bold" /> Not signed in: bots can&apos;t use it yet
+                </span>
+              )}
+            </span>
+            <SignInButton
+              id={c.id}
+              label={c.signed_in ? "Sign in again" : "Sign in"}
+              className={c.signed_in ? pill : pillDark}
+              onError={setError}
+            />
+            {c.signed_in && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => run(async () => (await api.signOutService(c.id), api.getServices()))}
+                className="text-xs font-medium text-muted-foreground hover:text-danger"
+              >
+                Sign out
+              </button>
+            )}
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-faint">
+            You sign in on the service&apos;s own page; Stackee never sees your password. It keeps only the access you allowed, encrypted on this computer, and a bot gets it
+            only while it runs.
+          </p>
+        </section>
+      )}
+
+      {c.token_only && c.keys.length === 0 && (
+        <TokenSetup c={c} keyName={catalogFor(c)?.keys?.[0] ?? "ACCESS_TOKEN"} brand={brand} onChange={onChange} />
+      )}
+
       {c.keys.length > 0 && (
         <section className="mt-5">
-          <h3 className="text-[13px] font-semibold">Tokens</h3>
+          <h3 className="text-[11.5px] font-semibold">Tokens</h3>
           <ul className="mt-2 space-y-2">
             {c.keys.map((k) => (
               <TokenRow
@@ -487,14 +665,17 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
               />
             ))}
           </ul>
-          <p className="mt-1.5 text-[11px] text-faint">Kept encrypted on this computer. A bot gets them only while it runs.</p>
+          {brand === "github" && !c.set.includes(c.keys[0]) && <GitHubAccounts c={c} keyName={c.keys[0]} onChange={onChange} />}
+          <p className="mt-1.5 text-[10px] text-faint">Kept encrypted on this computer. A bot gets them only while it runs.</p>
         </section>
       )}
 
+      <ConnectorTools c={c} />
+
       <section className="mt-5">
-        <h3 className="text-[13px] font-semibold">On these bots</h3>
+        <h3 className="text-[11.5px] font-semibold">On these bots</h3>
         {c.used_by.length ? (
-          <ul className="mt-1.5 space-y-1 text-[13px]">
+          <ul className="mt-1.5 space-y-1 text-[11.5px]">
             {c.used_by.map((u) => (
               <li key={`${u.project_id}-${u.bot}`} className="flex items-center gap-1.5">
                 <span className="size-1.5 rounded-full bg-[#1c9b62]" />
@@ -504,14 +685,14 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
             ))}
           </ul>
         ) : (
-          <p className="mt-1 text-[13px] text-muted-foreground">None yet. Open a bot&apos;s settings and switch it on under Connectors.</p>
+          <p className="mt-1 text-[11.5px] text-muted-foreground">None yet. Open a bot&apos;s settings and switch it on under Connectors.</p>
         )}
       </section>
 
       <section className="mt-5">
         {editing ? (
           <div className="space-y-2.5">
-            <h3 className="text-[13px] font-semibold">Details</h3>
+            <h3 className="text-[11.5px] font-semibold">Details</h3>
             <DetailsForm draft={draft} set={(change) => setDraft((d) => ({ ...d, ...change }))} />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditing(false)} className={btn.ghost}>
@@ -539,7 +720,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
       <div className="mt-6 border-t border-line pt-4">
         {confirm ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[13px] text-danger">
+            <p className="text-[11.5px] text-danger">
               {c.used_by.length ? `It comes off ${c.used_by.length} bot${c.used_by.length === 1 ? "" : "s"}, and its tokens are deleted.` : "Its tokens are deleted."}
             </p>
             <span className="flex gap-2">
@@ -550,14 +731,14 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
                 type="button"
                 disabled={busy}
                 onClick={() => run(() => api.removeService(c.id), onRemoved)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-danger px-3 text-[13px] font-semibold text-white disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-danger px-3 text-[11.5px] font-semibold text-white disabled:opacity-50"
               >
                 Remove
               </button>
             </span>
           </div>
         ) : (
-          <button type="button" onClick={() => setConfirm(true)} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-danger hover:underline">
+          <button type="button" onClick={() => setConfirm(true)} className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-danger hover:underline">
             <Trash size={13} /> Remove connector
           </button>
         )}
@@ -573,11 +754,11 @@ export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; s
   return (
     <li className="rounded-lg border border-line px-3 py-2">
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-medium">{name}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] font-medium">{name}</span>
         {set ? (
-          <span className="rounded bg-[#e6f5ee] px-1.5 text-[10.5px] font-medium text-[#16714a]">Set</span>
+          <span className="rounded bg-[#e6f5ee] px-1.5 text-[10px] font-medium text-[#16714a]">Set</span>
         ) : (
-          <span className="rounded bg-[#fdf3e4] px-1.5 text-[10.5px] font-medium text-[#94570f]">Not set</span>
+          <span className="rounded bg-[#fdf3e4] px-1.5 text-[10px] font-medium text-[#94570f]">Not set</span>
         )}
         {set && !replacing && (
           <>
@@ -612,7 +793,7 @@ export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; s
             type="button"
             disabled={!value.trim() || busy}
             onClick={async () => (await onSave(value.trim())) && setValue("")}
-            className="h-8 shrink-0 rounded-md bg-ink px-3 text-[12px] font-semibold text-white disabled:opacity-40"
+            className="h-8 shrink-0 rounded-md bg-ink px-3 text-[10.5px] font-semibold text-white disabled:opacity-40"
           >
             Save
           </button>

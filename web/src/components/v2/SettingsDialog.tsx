@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowSquareOut, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, CircleNotch, SignOut, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import AutomationsPanel from "@/components/automations/AutomationsPanel";
@@ -9,6 +9,7 @@ import KeysPage from "@/components/dashboard/KeysPage";
 import SettingsPage from "@/components/settings/SettingsPage";
 import { SETTINGS_SECTIONS } from "@/components/settings/SettingsShell";
 import SkillLibraryPage from "@/components/skills/SkillLibraryPage";
+import { API_URL } from "@/lib/api";
 
 /** A section of Settings, by its page's address (as in SETTINGS_SECTIONS). */
 export type SettingsSection = string;
@@ -22,6 +23,31 @@ const PANELS: Record<string, () => React.ReactNode> = {
   "/settings/automations": () => <AutomationsPanel />,
   "/settings/keys": () => <KeysPage />,
 };
+
+/** At the foot of the section list: ends this browser's session and opens the sign-in page. */
+function LogOut() {
+  const [leaving, setLeaving] = useState(false);
+  const leave = async () => {
+    setLeaving(true);
+    try {
+      await fetch(`${API_URL}/auth/logout`, { method: "POST", credentials: "include" });
+    } catch {
+      // The sign-in page still opens; a session the server didn't end just signs this browser back in.
+    }
+    window.location.href = "/login";
+  };
+  return (
+    <button
+      type="button"
+      onClick={leave}
+      disabled={leaving}
+      className="mt-auto flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-[#525252] transition-colors hover:bg-[#f0f0f0] hover:text-ink disabled:opacity-60 max-md:ml-auto max-md:mt-0"
+    >
+      {leaving ? <CircleNotch size={18} className="animate-spin" /> : <SignOut size={18} />}
+      {leaving ? "Logging out" : "Log out"}
+    </button>
+  );
+}
 
 /**
  * Settings as a popup over the /v2 screen: the same sections as the Settings page (AI accounts,
@@ -71,7 +97,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
         className="relative flex h-[min(860px,calc(100dvh-2rem))] w-[min(1180px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-canvas shadow-[0_32px_80px_-24px_rgba(15,23,42,0.45)] [animation:rise-in_220ms_ease-out] max-md:h-[100dvh] max-md:w-full max-md:flex-col max-md:rounded-none"
       >
         <nav aria-label="Settings sections" className="flex w-[230px] shrink-0 flex-col gap-0.5 border-r border-line bg-sidebar p-3 max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:border-b max-md:border-r-0">
-          <p className="px-2.5 pb-2 pt-1 text-[17px] font-semibold max-md:hidden">Settings</p>
+          <p className="px-2.5 pb-2 pt-1 text-[15px] font-semibold max-md:hidden">Settings</p>
           {SETTINGS_SECTIONS.map((s) => {
             const on = section === s.href;
             return (
@@ -80,7 +106,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
                 type="button"
                 onClick={() => setSection(s.href)}
                 aria-current={on ? "page" : undefined}
-                className={`flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[15px] font-medium transition-colors ${
+                className={`flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium transition-colors ${
                   on ? "bg-[#ececec] text-ink" : "text-[#525252] hover:bg-[#f0f0f0] hover:text-ink"
                 }`}
               >
@@ -89,6 +115,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
               </button>
             );
           })}
+          <LogOut />
         </nav>
 
         <div ref={body} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
@@ -96,7 +123,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
             {PANELS[section] ? (
               PANELS[section]()
             ) : (
-              <Link href={section} className="inline-flex items-center gap-1.5 text-[15px] font-medium text-primary hover:underline">
+              <Link href={section} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-primary hover:underline">
                 Open this section <ArrowSquareOut size={15} />
               </Link>
             )}

@@ -111,7 +111,7 @@ def save(project_id: str, mode: str, folders: list[str], bot: str | None = None)
         raise AccessError("Unknown mode.")
     checked = list(dict.fromkeys(check_folder(f) for f in folders))
     if len(checked) > MAX_FOLDERS:
-        raise AccessError("Bots can read one folder outside the project. Remove the current one to pick another.")
+        raise AccessError("Bots can read one folder outside the team's folder. Remove the current one to pick another.")
     data = _load(project_id)
     if bot:
         data["bots"] = {**(data.get("bots") or {}), bot: {"mode": mode, "folders": checked}}

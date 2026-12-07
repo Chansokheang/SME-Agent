@@ -26,7 +26,10 @@ export default function BotPicker({
   onCreate,
   onDelete,
   onClose,
+  hint,
 }: {
+  /** The line at the bottom (default: how to place and wire a bot on the canvas). */
+  hint?: string;
   /** This project's bots: the five website bots and the ones you added. */
   bots: AgentView[];
   onTeam: Set<string>;
@@ -82,7 +85,7 @@ export default function BotPicker({
               item={{ kind: "bot", key: b.stage.key }}
               name={b.look.name}
               does={b.look.does}
-              face={<OrbFace color={b.look.color} icon={b.look.icon} state="idle" size={34} />}
+              face={<OrbFace color={b.look.color} character={b.look.character} icon={b.look.icon} state="idle" size={34} />}
               added={onTeam.has(b.stage.key)}
               onAdd={onAdd}
             />
@@ -95,21 +98,21 @@ export default function BotPicker({
                 item={{ kind: "template", template: r.template, id: r.id }}
                 name={r.name}
                 does={r.does}
-                face={<OrbFace color={look.color} icon={look.icon} state="idle" size={34} />}
+                face={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={34} />}
                 onAdd={onAdd}
               />
             );
           })}
         </Group>
         {own.length > 0 && (
-          <Group title="Made for this project" count={own.length}>
+          <Group title="Made for this team" count={own.length}>
             {own.map((b) => (
               <Row
                 key={b.stage.key}
                 item={{ kind: "bot", key: b.stage.key }}
                 name={b.look.name}
                 does={b.look.does}
-                face={<OrbFace color={b.look.color} icon={b.look.icon} state="idle" size={34} />}
+                face={<OrbFace color={b.look.color} character={b.look.character} icon={b.look.icon} state="idle" size={34} />}
                 added={onTeam.has(b.stage.key)}
                 onAdd={onAdd}
                 onDelete={onTeam.has(b.stage.key) ? undefined : () => onDelete(b.stage.key)}
@@ -133,20 +136,20 @@ export default function BotPicker({
                 item={{ kind: "saved", id: s.id }}
                 name={s.name}
                 does={s.does}
-                face={<OrbFace color={s.color} icon={AGENT_ICONS[s.icon] ?? AGENT_ICONS.sparkle} state="idle" size={34} />}
+                face={<OrbFace color={s.color} character={s.character} icon={AGENT_ICONS[s.icon] ?? AGENT_ICONS.sparkle} state="idle" size={34} />}
                 onAdd={onAdd}
               />
             ))
           ) : (
             <p className="rounded-lg bg-muted px-3 py-2.5 text-xs text-muted-foreground">
-              None yet. Open a bot&apos;s settings and press Save to Bots to reuse it in any project.
+              None yet. Open a bot&apos;s settings and press Save to Bots to reuse it in any team.
             </p>
           )}
         </Group>
       </div>
       </ScrollArea>
-      <p className="border-t px-4 py-2.5 text-[11px] leading-snug text-muted-foreground">
-        Drag a bot onto the canvas, then drag from the lead&apos;s dot (or another bot&apos;s) to it to hand it work.
+      <p className="border-t px-4 py-2.5 text-[10px] leading-snug text-muted-foreground">
+        {hint ?? "Drag a bot onto the canvas, then drag from the lead's dot (or another bot's) to it to hand it work."}
       </p>
     </aside>
   );
@@ -223,7 +226,7 @@ function Row({
       <DotsSixVertical size={14} className={added ? "text-transparent" : "text-faint"} />
       {face}
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[13px] font-medium ${added ? "text-muted-foreground" : ""}`}>{name}</span>
+        <span className={`block truncate text-[11.5px] font-medium ${added ? "text-muted-foreground" : ""}`}>{name}</span>
         <span className="block truncate text-xs text-muted-foreground">{does}</span>
       </span>
       {added ? (

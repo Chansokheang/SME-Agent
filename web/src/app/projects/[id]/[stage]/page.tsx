@@ -281,7 +281,7 @@ function WorkspaceSkeleton({
     );
   }
   return (
-    <div className="flex h-[100dvh] animate-pulse bg-canvas" aria-label="Loading project">
+    <div className="flex h-[100dvh] animate-pulse bg-canvas" aria-label="Loading team">
       <div className="hidden w-[272px] shrink-0 space-y-4 border-r border-line bg-surface p-5 lg:block">
         <div className="h-8 w-40 rounded-lg bg-surface-2" />
         <div className="h-16 rounded-2xl bg-surface-2" />

@@ -39,7 +39,7 @@ function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
       <Handle type="target" position={Position.Top} className="!size-2 !border-0 !bg-primary" />
       <Handle type="source" position={Position.Bottom} className="!size-2 !border-0 !bg-primary" />
       <div className="bg-gradient-to-r from-primary to-sky-500 px-4 py-2.5 text-white" style={{ height: HEADER_HEIGHT }}>
-        <p className="truncate font-display text-[15px] font-bold leading-tight">{table.label || table.name}</p>
+        <p className="truncate font-display text-[13px] font-bold leading-tight">{table.label || table.name}</p>
         <p className="truncate font-mono text-[10px] text-white/75">{table.name}</p>
       </div>
       <ul>
@@ -61,7 +61,7 @@ function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
               {column.name}
               {!column.required && <span className="text-faint">?</span>}
             </span>
-            <span className="max-w-[96px] shrink-0 truncate text-[10.5px] text-faint">{typeLabel(column, schema)}</span>
+            <span className="max-w-[96px] shrink-0 truncate text-[10px] text-faint">{typeLabel(column, schema)}</span>
           </li>
         ))}
       </ul>
@@ -176,7 +176,7 @@ export default function ErdDiagram({ schema }: { schema: DatabaseSchema }) {
       label: RELATION_SHORT[relation.type],
       animated: Boolean(focus) && active,
       style: { stroke: active ? "#2266d4" : "#d4d4d4", strokeWidth: active ? 2 : 1.5 },
-      labelStyle: { fill: "#171717", fontSize: 11, fontWeight: 600 },
+      labelStyle: { fill: "#171717", fontSize: 10, fontWeight: 600 },
       labelBgStyle: { fill: "#f5f5f5" },
       labelBgPadding: [6, 3] as [number, number],
       labelBgBorderRadius: 999,

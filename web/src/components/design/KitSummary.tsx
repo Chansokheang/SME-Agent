@@ -63,7 +63,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
             {kit.photos.map((photo) => (
               <li key={photo.file} className="overflow-hidden rounded-lg border border-line">
                 <img src={api.previewUrl(projectId, `brand/${photo.file}`)} alt="" className="aspect-[4/3] w-full object-cover" />
-                <p className="truncate px-2 py-1 text-[11px] text-muted-foreground">{TAG_LABEL[photo.tag] ?? photo.tag}</p>
+                <p className="truncate px-2 py-1 text-[10px] text-muted-foreground">{TAG_LABEL[photo.tag] ?? photo.tag}</p>
               </li>
             ))}
           </ul>

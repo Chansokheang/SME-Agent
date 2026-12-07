@@ -112,14 +112,14 @@ export default function LiveBrowser({
     );
 
   if (status.problem)
-    return <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-950">{status.problem}</p>;
+    return <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-[11.5px] text-amber-950">{status.problem}</p>;
 
   if (!open)
     return (
       <div className="mt-5 rounded-xl border border-dashed border-line px-6 py-10 text-center">
         <Browser size={28} className="mx-auto text-faint" />
-        <p className="mt-2 text-[13.5px] font-medium">{name}&apos;s browser is closed</p>
-        <p className="mx-auto mt-1 max-w-md text-[13px] text-muted-foreground">
+        <p className="mt-2 text-[11.5px] font-medium">{name}&apos;s browser is closed</p>
+        <p className="mx-auto mt-1 max-w-md text-[11.5px] text-muted-foreground">
           It opens when {name} starts a task that needs it, and you can watch it here. To sign in to a site for {name} first,
           open it now: what you sign in to stays for its next tasks.
         </p>
@@ -137,7 +137,7 @@ export default function LiveBrowser({
   return (
     <div className="mt-5 space-y-3">
       {ask && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[13px] text-amber-950">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[11.5px] text-amber-950">
           <p className="flex items-center gap-1.5 font-semibold">
             {ask.kind === "approve" ? <SealCheck size={15} weight="fill" /> : <HandPointing size={15} weight="fill" />}
             {ask.kind === "approve" ? `${name} asks before it goes on` : `${name} handed you the browser`}
@@ -147,7 +147,7 @@ export default function LiveBrowser({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="A note for the bot (optional)"
-            className="mt-2 h-8 w-full rounded-lg border border-amber-200 bg-white px-2.5 text-[13px] outline-none focus:border-amber-400"
+            className="mt-2 h-8 w-full rounded-lg border border-amber-200 bg-white px-2.5 text-[11.5px] outline-none focus:border-amber-400"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button
@@ -195,11 +195,11 @@ export default function LiveBrowser({
               onBlur={() => setAddress(null)}
               readOnly={!control}
               aria-label="Address"
-              className="h-7 w-full truncate rounded-md bg-surface-2 px-2.5 font-mono text-[12px] text-muted-foreground outline-none focus:text-ink"
+              className="h-7 w-full truncate rounded-md bg-surface-2 px-2.5 font-mono text-[10.5px] text-muted-foreground outline-none focus:text-ink"
             />
           </form>
           <span
-            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
               ask ? "bg-amber-100 text-amber-900" : status.running ? "bg-blue-50 text-blue-700" : "bg-surface-2 text-muted-foreground"
             }`}
           >
@@ -243,7 +243,7 @@ export default function LiveBrowser({
             className={`block w-full select-none ${control ? "cursor-pointer" : "cursor-default"} ${loaded ? "" : "min-h-64"}`}
           />
           {!control && (
-            <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/45 to-transparent px-3 pb-2 pt-6 text-[11.5px] text-white">
+            <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/45 to-transparent px-3 pb-2 pt-6 text-[10px] text-white">
               <Eye size={12} className="mr-1 inline" />
               Watching {name}. You can act when it hands you the browser, or after it stops.
             </p>
@@ -268,7 +268,7 @@ export default function LiveBrowser({
                 autoComplete="off"
                 placeholder="Click a field in the page, then type here"
                 aria-label="Type into the page"
-                className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[13px] outline-none focus:border-primary"
+                className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[11.5px] outline-none focus:border-primary"
               />
               <button type="button" aria-label={hidden ? "Show what I type" : "Hide what I type"} onClick={() => setHidden((v) => !v)} className={`${btn.ghost} px-1.5`}>
                 {hidden ? <Eye size={14} /> : <EyeSlash size={14} />}
@@ -279,7 +279,7 @@ export default function LiveBrowser({
             </form>
             <div className="flex gap-1">
               {KEYS.map(([key, label]) => (
-                <button key={key} type="button" onClick={() => send({ kind: "key", text: key })} className="rounded-md border border-line px-2 py-0.5 text-[11.5px] text-muted-foreground hover:text-ink">
+                <button key={key} type="button" onClick={() => send({ kind: "key", text: key })} className="rounded-md border border-line px-2 py-0.5 text-[10px] text-muted-foreground hover:text-ink">
                   {label}
                 </button>
               ))}
@@ -295,7 +295,7 @@ export default function LiveBrowser({
           <p className="text-xs font-medium text-muted-foreground">Recent steps</p>
           <ol className="mt-1.5 space-y-1">
             {[...status.steps].reverse().map((s, i) => (
-              <li key={`${s.at}-${i}`} className="flex gap-2 text-[12.5px]">
+              <li key={`${s.at}-${i}`} className="flex gap-2 text-[11px]">
                 <span className="w-14 shrink-0 tabular-nums text-faint">
                   {new Date(s.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </span>

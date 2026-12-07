@@ -44,12 +44,13 @@ export default function FolderField({
   tone = "light",
 }: {
   state: ReturnType<typeof useProjectFolder>;
-  tone?: "light" | "dark";
+  tone?: "light" | "dark" | "popup";
 }) {
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!state.local) return null;
   const dark = tone === "dark";
+  const popup = tone === "popup";
 
   async function pick() {
     setPicking(true);
@@ -66,7 +67,7 @@ export default function FolderField({
 
   return (
     <div>
-      <label htmlFor="project-folder" className={`text-[13px] font-medium ${dark ? "text-white/85" : ""}`}>
+      <label htmlFor="project-folder" className={popup ? "text-[12px] font-medium text-ink" : `text-[11.5px] font-medium ${dark ? "text-white/85" : ""}`}>
         Folder on this PC
       </label>
       <div className="mt-1.5 flex gap-2">
@@ -77,9 +78,11 @@ export default function FolderField({
           spellCheck={false}
           placeholder="D:\Projects\my-shop"
           className={
-            dark
-              ? "h-11 min-w-0 flex-1 rounded-full border border-white/25 bg-white/10 px-5 font-mono text-[13px] text-white outline-none placeholder:text-white/45 focus:border-white/70"
-              : "h-9 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 font-mono text-[12.5px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+            popup
+              ? "h-11 min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 font-mono text-[11.5px] outline-none transition placeholder:text-faint focus:border-line-strong"
+              : dark
+              ? "h-11 min-w-0 flex-1 rounded-full border border-white/25 bg-white/10 px-5 font-mono text-[11.5px] text-white outline-none placeholder:text-white/45 focus:border-white/70"
+              : "h-9 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 font-mono text-[11px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
           }
         />
         <button
@@ -87,16 +90,18 @@ export default function FolderField({
           onClick={pick}
           disabled={picking}
           className={
-            dark
+            popup
+              ? "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-line bg-surface px-4 text-[12.5px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
+              : dark
               ? "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-white/25 px-4 text-sm font-medium text-white hover:bg-white/10 disabled:opacity-60"
-              : "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-[13px] font-medium hover:bg-surface-2 disabled:opacity-60"
+              : "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-[11.5px] font-medium hover:bg-surface-2 disabled:opacity-60"
           }
         >
           {picking ? <CircleNotch size={14} className="animate-spin" /> : <FolderOpen size={15} />} Browse
         </button>
       </div>
       <p className={`mt-1.5 text-xs ${dark ? "text-white/60" : "text-faint"}`}>
-        {picking ? "The folder picker is open on this PC. It may be behind this window." : "The bots write the project's files here. Use a new or empty folder."}
+        {picking ? "The folder picker is open on this PC. It may be behind this window." : "The bots write the team's files here. Use a new or empty folder."}
       </p>
       {error && <p className={`mt-1.5 text-xs ${dark ? "text-white" : "text-danger"}`}>{error}</p>}
     </div>

@@ -39,10 +39,14 @@ references, work from what you know of those products.
   avatars and the page's actions.
 - **The main area full of realistic data** for an organisation of the target size: 15-30 rows of
   mixed length, owners as initials avatars, statuses, dates and figures that add up. Never
-  "Item 1", lorem ipsum or three lonely cards.
+  "Item 1", lorem ipsum or three lonely cards. The story holds together everywhere it shows:
+  times written inside text match the timestamps beside them, and an incident in one region
+  shows that region's numbers.
 - **Depth:** detail side panels, a command palette, dialogs (sharing with roles, confirmations),
   other views of the same data (board, calendar, timeline), and designed empty, loading and
   error states.
+- **Context, not repetition:** a banner or link that points to a page is hidden on that page
+  itself; a strip or chart fills the width of its card.
 - **Layers:** menus, popovers and palettes sit cleanly on top of what they cover (a solid
   surface, a shadow, the content behind dimmed for a dialog). Never page text showing
   half-hidden beside them.
@@ -84,7 +88,9 @@ one. Never emoji, letters in boxes or home-made SVG shapes as icons.
 - a toolbar with a view switcher, filter, sort, group, search and one primary "New" button;
 - bulk selection with an action bar;
 - tables with a sticky header, aligned columns (numbers right-aligned, never run together with
-  the next column), and a row count or pagination footer;
+  the next column), and a row count or pagination footer. A short code, ID, region or time never
+  wraps onto a second line: give its column room (`whitespace-nowrap`) or truncate with the full
+  value on hover;
 - charts with real axes, gridlines, units, a legend and a time range picker, their values
   matching the numbers beside them;
 - a page header with breadcrumbs, the title, one line of context and the actions.

@@ -60,7 +60,7 @@ export function TargetChips({
               aria-checked={active}
               onClick={() => onChange(t)}
               title={t.label}
-              className={`flex min-w-0 max-w-[13rem] items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
+              className={`flex min-w-0 max-w-[13rem] items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] transition ${
                 active ? "bg-primary text-white" : "bg-surface-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
               }`}
             >

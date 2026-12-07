@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LeadOrb } from "@/components/team/Orb";
-import { api, type LeadChatSummary } from "@/lib/api";
+import { api, type LeadChatSummary, type SoloChatSummary } from "@/lib/api";
 
 /* The lead chats: one per project, as a messenger lists its conversations. Shared by the desktop
  * sidebar and the phone's Chats screen, so both read the same list and never flicker. */
@@ -22,6 +22,30 @@ export function useLeadChats(): LeadChatSummary[] | null {
         .leadChats()
         .then((list) => {
           chatsCache = list;
+          setChats(list);
+        })
+        .catch(() => undefined);
+    load();
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), 8000);
+    window.addEventListener(CHATS_EVENT, load);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(CHATS_EVENT, load);
+    };
+  }, []);
+  return chats;
+}
+
+/** The bots run on their own (one chat each, outside any project), refreshed like the lead chats. */
+let soloCache: SoloChatSummary[] | null = null;
+export function useSoloChats(): SoloChatSummary[] | null {
+  const [chats, setChats] = useState<SoloChatSummary[] | null>(soloCache);
+  useEffect(() => {
+    const load = () =>
+      api
+        .soloChats()
+        .then((list) => {
+          soloCache = list;
           setChats(list);
         })
         .catch(() => undefined);
@@ -151,7 +175,7 @@ export function ChatRows({ chats, activeId, variant }: { chats: LeadChatSummary[
             style={screen ? { animation: `appear 260ms cubic-bezier(0.2, 0, 0, 1) ${Math.min(i, 10) * 35}ms both` } : undefined}
           >
             <Link
-              href={`/v2/${c.id}`}
+              href={`/${c.id}`}
               aria-current={active ? "page" : undefined}
               className={
                 screen
@@ -163,19 +187,19 @@ export function ChatRows({ chats, activeId, variant }: { chats: LeadChatSummary[
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
                   <span
-                    className={`min-w-0 flex-1 truncate text-ink ${screen ? "text-[16px]" : "text-[14.5px]"} ${
+                    className={`min-w-0 flex-1 truncate text-ink ${screen ? "text-[14px]" : "text-[12.5px]"} ${
                       active || (screen && c.needs_you) ? "font-semibold" : "font-medium"
                     }`}
                   >
                     {c.name}
                   </span>
-                  <span className={`shrink-0 tabular-nums ${screen ? "text-[12px]" : "text-[11px]"} ${screen && c.needs_you ? "font-semibold text-amber-700" : "text-faint"}`}>
+                  <span className={`shrink-0 tabular-nums ${screen ? "text-[10.5px]" : "text-[10px]"} ${screen && c.needs_you ? "font-semibold text-amber-700" : "text-faint"}`}>
                     {chatTime(c.last?.at ?? c.created_at)}
                   </span>
                 </span>
                 <span className="flex items-center gap-2">
                   <span
-                    className={`min-w-0 flex-1 truncate ${screen ? "text-[14px]" : "text-[13px]"} ${
+                    className={`min-w-0 flex-1 truncate ${screen ? "text-[12px]" : "text-[11.5px]"} ${
                       c.needs_you ? "font-medium text-amber-700" : "text-muted-foreground"
                     }`}
                   >

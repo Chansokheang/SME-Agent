@@ -171,7 +171,7 @@ export default function ImportDialog({
                     }`}
                   >
                     <span
-                      className={`grid size-5 place-items-center rounded-full text-[11px] transition-colors duration-200 ${
+                      className={`grid size-5 place-items-center rounded-full text-[10px] transition-colors duration-200 ${
                         i < stepIndex
                           ? "bg-emerald-100 text-emerald-700"
                           : i === stepIndex
@@ -657,7 +657,7 @@ function CheckStep({ check, plan, provider }: { check: ImportCheck; plan: Import
             The first {check.sample.length} rows, as they will be saved
           </h3>
           <div className="overflow-x-auto rounded-xl ring-1 ring-line">
-            <table className="w-max min-w-full text-[13px]">
+            <table className="w-max min-w-full text-[11.5px]">
               <thead className="bg-surface-2">
                 <tr>
                   {check.columns.map((c) => (

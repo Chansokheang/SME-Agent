@@ -206,7 +206,7 @@ export default function DataModelPanel({
           </>
         ) : tab === "summary" ? (
           artifact.markdown ? (
-            <div className="prose-doc text-[15px]">
+            <div className="prose-doc text-[13px]">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
             </div>
           ) : (
@@ -350,7 +350,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
 
       {files.length > 0 && (
         <section>
-          <h3 className="mb-2.5 font-display text-[15px] font-bold tracking-tight">What&apos;s on your website</h3>
+          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">What&apos;s on your website</h3>
           <ul className="divide-y divide-line border-y border-line">
             {files.map((f) => (
               <li key={f.file} className="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
@@ -364,7 +364,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
 
       {forms.length > 0 && (
         <section>
-          <h3 className="mb-2.5 font-display text-[15px] font-bold tracking-tight">What arrives by email</h3>
+          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">What arrives by email</h3>
           <ul className="divide-y divide-line border-y border-line">
             {forms.map((f) => (
               <li key={f.form} className="py-2.5">
@@ -372,7 +372,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
                   {f.form}
                   {f.to && <span className="font-normal text-muted-foreground">, sent to {f.to}</span>}
                 </p>
-                {f.note && <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{f.note}</p>}
+                {f.note && <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{f.note}</p>}
               </li>
             ))}
           </ul>
@@ -381,7 +381,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
 
       {leftOut.length > 0 && (
         <section>
-          <h3 className="mb-2.5 font-display text-[15px] font-bold tracking-tight">Not included from your plan</h3>
+          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">Not included from your plan</h3>
           <ul className="divide-y divide-line border-y border-line">
             {leftOut.map((item) => (
               <li key={item} className="py-2.5 leading-relaxed text-muted-foreground">

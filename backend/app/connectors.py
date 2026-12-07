@@ -17,8 +17,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 
-from . import project_keys, secrets_store
-from .db import Connector, Project, engine, utcnow
+from . import project_keys, secrets_store, service_signin
+from .db import Connector, GitHubConnection, Project, engine, utcnow
 
 router = APIRouter()
 
@@ -60,7 +60,9 @@ def _view(project: Project) -> tuple[dict, dict]:
 
 def attached_ids(project: Project | None, key: str) -> list[str]:
     if project is None:
-        return []
+        from . import chief
+
+        return chief.tools()["connectors"] if key == chief.ID else []  # the Chief's services (its settings)
     found = (_view(project)[1].get("connectors") or {}).get(key)
     return [str(i) for i in found if isinstance(i, str)] if isinstance(found, list) else []
 
@@ -154,6 +156,10 @@ def _out(c: Connector, used: list[dict]) -> dict:
     keys = keys_of(c)
     return {"id": c.id, "name": c.name, "brand": c.brand, "transport": c.transport, "url": c.url, "command": c.command,
             "keys": keys, "set": [k for k in keys if held.get(k)], "used_by": used,
+            # Signs in instead of a token (OAuth), and whether the owner has.
+            "signin": service_signin.can_sign_in(c), **service_signin.status(c),
+            # Turns callers away and has no sign-in Stackee can use (GitHub): it takes a pasted token.
+            "token_only": service_signin.needs_token(c),
             "updated_at": c.updated_at.isoformat()}
 
 
@@ -161,6 +167,7 @@ def _all() -> dict:
     with Session(engine) as session:
         used = _used_by(session)
         rows = session.exec(select(Connector).order_by(Connector.name)).all()
+        service_signin.check(list(rows))  # which keyless remote services ask for a sign-in
         return {"connectors": [_out(c, used.get(c.id, [])) for c in rows]}
 
 
@@ -223,6 +230,8 @@ def change_connector(connector_id: str, body: ConnectorBody):
         c = session.get(Connector, connector_id)
         if not c:
             raise HTTPException(404, "That connector was removed")
+        if (c.transport, c.url) != (body.transport, url):
+            c.encrypted_oauth = ""  # another address: its sign-in was for the old one
         c.name, c.brand, c.transport, c.url, c.command = body.name.strip(), body.brand, body.transport, url, command
         c.keys = json.dumps(keys)
         held = {k: v for k, v in values_of(c).items() if k in keys}  # a key taken off loses its value
@@ -257,6 +266,51 @@ def set_values(connector_id: str, body: ValuesBody):
             else:
                 held.pop(name, None)
         c.encrypted_values = secrets_store.encrypt(json.dumps(held)) if held else ""
+        c.updated_at = utcnow()
+        session.add(c)
+        session.commit()
+    return _all()
+
+
+class TokenBody(BaseModel):
+    key: str = PydanticField(min_length=1, max_length=60)
+    value: str = PydanticField(default="", max_length=MAX_VALUE)
+    # Instead of a value: the token of the GitHub account already connected to this project (it never
+    # leaves the server).
+    github_project: str | None = PydanticField(default=None, max_length=40)
+
+
+@router.put("/api/services/{connector_id}/token")
+def set_token(connector_id: str, body: TokenBody):
+    """Gives a connector a token, adding the key it travels in when the connector has none yet (a
+    service that turned out to take a token rather than a sign-in, like GitHub)."""
+    key = body.key.strip().upper()
+    if project_keys.looks_secret(key) or not project_keys.NAME.match(key):
+        raise HTTPException(400, "That isn't a key name. Use capitals, digits and _, like GITHUB_TOKEN")
+    with Session(engine) as session:
+        c = session.get(Connector, connector_id)
+        if not c:
+            raise HTTPException(404, "That connector was removed")
+        value = body.value.strip()
+        if body.github_project:
+            row = session.get(GitHubConnection, body.github_project)
+            if not row:
+                raise HTTPException(404, "That team isn't connected to GitHub any more")
+            try:
+                value = secrets_store.decrypt(row.encrypted_token)
+            except Exception:  # noqa: BLE001 - a key file that changed
+                raise HTTPException(400, "That team's GitHub token can't be read any more. Paste a token instead") from None
+        if not value:
+            raise HTTPException(400, "Paste the token")
+        keys = keys_of(c)
+        if key not in keys:
+            if len(keys) >= MAX_KEYS:
+                raise HTTPException(400, f"A connector can hold up to {MAX_KEYS} keys")
+            keys.append(key)
+        held = values_of(c)
+        held[key] = value
+        c.keys = json.dumps(keys)
+        c.encrypted_values = secrets_store.encrypt(json.dumps(held))
         c.updated_at = utcnow()
         session.add(c)
         session.commit()

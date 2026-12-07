@@ -94,7 +94,7 @@ export function DrawerShell({
             <span className="grid size-9 shrink-0 place-items-center">{avatar}</span>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-2">
-                <p className="truncate text-[15px] font-semibold leading-tight">{title}</p>
+                <p className="truncate text-[13px] font-semibold leading-tight">{title}</p>
                 {chip}
               </div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>
@@ -124,7 +124,7 @@ export function DrawerTabButton({ active, onClick, icon, label }: { active: bool
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`inline-flex h-10 items-center gap-1.5 border-b-2 text-[13px] font-medium transition ${
+      className={`inline-flex h-10 items-center gap-1.5 border-b-2 text-[11.5px] font-medium transition ${
         active ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"
       }`}
     >
@@ -165,7 +165,7 @@ export default function StageDrawer({
     <DrawerShell
       label={look.name}
       color={look.color}
-      avatar={<OrbFace color={look.color} icon={look.icon} state={agent.state} size={34} />}
+      avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state={agent.state} size={34} />}
       title={look.name}
       chip={<StateChip state={agent.state} color={look.color} />}
       subtitle={`${agent.custom ? look.does : stage.title} · reports to the Stackee lead`}
@@ -191,7 +191,7 @@ export default function StageDrawer({
         <div className="min-h-0 flex-1 overflow-y-auto bg-surface">
           <div className="px-5 pb-10">
             {agent.custom && !hasChat && (
-              <p className="mt-6 rounded-lg border border-dashed border-line-strong bg-surface-2/60 px-4 py-3 text-[13px] text-muted-foreground">
+              <p className="mt-6 rounded-lg border border-dashed border-line-strong bg-surface-2/60 px-4 py-3 text-[11.5px] text-muted-foreground">
                 {look.name} is your own bot. Its chat opens in a moment, once the team with it is saved.
               </p>
             )}

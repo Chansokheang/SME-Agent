@@ -53,7 +53,7 @@ export default function Hero() {
             href="/projects?new=1"
             className="group inline-flex items-center gap-2 rounded-full bg-primary px-7 py-3.5 font-medium text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-primary/90 active:scale-[0.98]"
           >
-            Start a project
+            Start a team
             <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />
           </Link>
           <a

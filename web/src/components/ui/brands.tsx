@@ -1,83 +1,101 @@
-import {
-  GithubLogo,
-  MaskHappy,
-  NotionLogo,
-  SlackLogo,
-  StripeLogo,
-} from "@phosphor-icons/react";
+import { MARKS } from "./brand-marks";
 
-/* Small, flat marks of the services people connect, so each is recognisable at a glance. */
+/* The services people connect, each by its own official logo on its own colours, so each is
+   recognisable at a glance. One-colour marks come from Simple Icons (brand-marks.ts); Figma, Slack and
+   Playwright keep their full-colour marks, drawn here. */
 
-export function VercelMark({ size = 18 }: { size?: number }) {
+type MarkProps = { size?: number };
+
+/** A one-colour official mark, in `color` (the brand's own unless a tile needs another). */
+function Mark({ brand, size = 18, color }: { brand: keyof typeof MARKS; size?: number; color?: string }) {
+  const m = MARKS[brand];
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="currentColor"
-      aria-hidden
-    >
-      <path d="M12 2.5 23 21.5H1z" />
+    <svg viewBox="0 0 24 24" width={size} height={size} fill={color ?? m.hex} role="img" aria-label={m.title}>
+      <path d={m.path} />
     </svg>
   );
 }
 
-export function SupabaseMark({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-      <path
-        fill="#3ECF8E"
-        d="M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z"
-      />
-    </svg>
-  );
+export function VercelMark({ size = 18 }: MarkProps) {
+  return <Mark brand="vercel" size={size} color="currentColor" />;
 }
 
-export function NeonMark({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-      <rect x="2" y="2" width="20" height="20" rx="5" fill="#00E599" />
-      <path d="M7.5 17V7h1.6l5.4 6.9V7h1.9v10h-1.5L9.4 10v7z" fill="#0b1a14" />
-    </svg>
-  );
+export function SupabaseMark({ size = 18 }: MarkProps) {
+  return <Mark brand="supabase" size={size} />;
 }
 
-export function FigmaMark({ size = 18 }: { size?: number }) {
+export function NeonMark({ size = 18 }: MarkProps) {
+  return <Mark brand="neon" size={size} />;
+}
+
+export function FigmaMark({ size = 18 }: MarkProps) {
   return (
-    <svg viewBox="0 0 38 57" width={(size * 38) / 57} height={size} aria-hidden>
-      <path
-        fill="#1ABCFE"
-        d="M19 28.5a9.5 9.5 0 1 1 19 0 9.5 9.5 0 0 1-19 0z"
-      />
-      <path
-        fill="#0ACF83"
-        d="M0 47.5A9.5 9.5 0 0 1 9.5 38H19v9.5a9.5 9.5 0 1 1-19 0z"
-      />
+    <svg viewBox="0 0 38 57" width={(size * 38) / 57} height={size} role="img" aria-label="Figma">
+      <path fill="#1ABCFE" d="M19 28.5a9.5 9.5 0 1 1 19 0 9.5 9.5 0 0 1-19 0z" />
+      <path fill="#0ACF83" d="M0 47.5A9.5 9.5 0 0 1 9.5 38H19v9.5a9.5 9.5 0 1 1-19 0z" />
       <path fill="#FF7262" d="M19 0v19h9.5a9.5 9.5 0 1 0 0-19H19z" />
+      <path fill="#F24E1E" d="M0 9.5A9.5 9.5 0 0 0 9.5 19H19V0H9.5A9.5 9.5 0 0 0 0 9.5z" />
+      <path fill="#A259FF" d="M0 28.5A9.5 9.5 0 0 0 9.5 38H19V19H9.5A9.5 9.5 0 0 0 0 28.5z" />
+    </svg>
+  );
+}
+
+/** Slack's four-colour mark. */
+function SlackMark({ size = 18 }: MarkProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} role="img" aria-label="Slack">
       <path
-        fill="#F24E1E"
-        d="M0 9.5A9.5 9.5 0 0 0 9.5 19H19V0H9.5A9.5 9.5 0 0 0 0 9.5z"
+        fill="#E01E5A"
+        d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313z"
       />
       <path
-        fill="#A259FF"
-        d="M0 28.5A9.5 9.5 0 0 0 9.5 38H19V19H9.5A9.5 9.5 0 0 0 0 28.5z"
+        fill="#36C5F0"
+        d="M8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312z"
+      />
+      <path
+        fill="#2EB67D"
+        d="M18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312z"
+      />
+      <path
+        fill="#ECB22E"
+        d="M15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"
       />
     </svg>
   );
 }
 
-function LinearMark({ size = 18 }: { size?: number }) {
+/** Playwright's two masks, as Playwright ships them (playwright-core, Apache-2.0). */
+function PlaywrightMark({ size = 18 }: MarkProps) {
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="#fff" aria-hidden>
-      <path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z" />
-    </svg>
-  );
-}
-
-function SentryMark({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="#fff" aria-hidden>
-      <path d="M13.91 2.505c-.873-1.448-2.972-1.448-3.844 0L6.904 7.92a15.478 15.478 0 0 1 8.53 12.811h-2.221A13.301 13.301 0 0 0 5.784 9.814l-2.926 5.06a7.65 7.65 0 0 1 4.435 5.848H2.194a.365.365 0 0 1-.298-.534l1.413-2.402a5.16 5.16 0 0 0-1.614-.913L.296 19.275a2.182 2.182 0 0 0 .812 2.999 2.24 2.24 0 0 0 1.086.288h6.983a9.322 9.322 0 0 0-3.845-8.318l1.11-1.922a11.47 11.47 0 0 1 4.95 10.24h5.915a17.242 17.242 0 0 0-7.885-15.28l2.244-3.845a.37.37 0 0 1 .504-.13c.255.14 9.75 16.708 9.928 16.9a.365.365 0 0 1-.327.543h-2.287c.029.612.029 1.223 0 1.831h2.297a2.206 2.206 0 0 0 1.922-3.31z" />
+    <svg viewBox="20 75 352 265" width={size} height={(size * 265) / 352} role="img" aria-label="Playwright">
+      <path
+        fill="#2D4552"
+        d="M136.444 221.556C123.558 225.213 115.104 231.625 109.535 238.032C114.869 233.364 122.014 229.08 131.652 226.348C141.51 223.554 149.92 223.574 156.869 224.915V219.481C150.941 218.939 144.145 219.371 136.444 221.556ZM108.946 175.876L61.0895 188.484C61.0895 188.484 61.9617 189.716 63.5767 191.36L104.153 180.668C104.153 180.668 103.578 188.077 98.5847 194.705C108.03 187.559 108.946 175.876 108.946 175.876ZM149.005 288.347C81.6582 306.486 46.0272 228.438 35.2396 187.928C30.2556 169.229 28.0799 155.067 27.5 145.928C27.4377 144.979 27.4665 144.179 27.5336 143.446C24.04 143.657 22.3674 145.473 22.7077 150.721C23.2876 159.855 25.4633 174.016 30.4473 192.721C41.2301 233.225 76.8659 311.273 144.213 293.134C158.872 289.185 169.885 281.992 178.152 272.81C170.532 279.692 160.995 285.112 149.005 288.347ZM161.661 128.11V132.903H188.077C187.535 131.206 186.989 129.677 186.447 128.11H161.661Z"
+      />
+      <path
+        fill="#2D4552"
+        d="M193.981 167.584C205.861 170.958 212.144 179.287 215.465 186.658L228.711 190.42C228.711 190.42 226.904 164.623 203.57 157.995C181.741 151.793 168.308 170.124 166.674 172.496C173.024 167.972 182.297 164.268 193.981 167.584ZM299.422 186.777C277.573 180.547 264.145 198.916 262.535 201.255C268.89 196.736 278.158 193.031 289.837 196.362C301.698 199.741 307.976 208.06 311.307 215.436L324.572 219.212C324.572 219.212 322.736 193.41 299.422 186.777ZM286.262 254.795L176.072 223.99C176.072 223.99 177.265 230.038 181.842 237.869L274.617 263.805C282.255 259.386 286.262 254.795 286.262 254.795ZM209.867 321.102C122.618 297.71 133.166 186.543 147.284 133.865C153.097 112.156 159.073 96.0203 164.029 85.204C161.072 84.5953 158.623 86.1529 156.203 91.0746C150.941 101.747 144.212 119.124 137.7 143.45C123.586 196.127 113.038 307.29 200.283 330.682C241.406 341.699 273.442 324.955 297.323 298.659C274.655 319.19 245.714 330.701 209.867 321.102Z"
+      />
+      <path
+        fill="#E2574C"
+        d="M161.661 262.296V239.863L99.3324 257.537C99.3324 257.537 103.938 230.777 136.444 221.556C146.302 218.762 154.713 218.781 161.661 220.123V128.11H192.869C189.471 117.61 186.184 109.526 183.423 103.909C178.856 94.612 174.174 100.775 163.545 109.665C156.059 115.919 137.139 129.261 108.668 136.933C80.1966 144.61 57.179 142.574 47.5752 140.911C33.9601 138.562 26.8387 135.572 27.5049 145.928C28.0847 155.062 30.2605 169.224 35.2445 187.928C46.0272 228.433 81.663 306.481 149.01 288.342C166.602 283.602 179.019 274.233 187.626 262.291H161.661V262.296ZM61.0848 188.484L108.946 175.876C108.946 175.876 107.551 194.288 89.6087 199.018C71.6614 203.743 61.0848 188.484 61.0848 188.484Z"
+      />
+      <path
+        fill="#2EAD33"
+        d="M341.786 129.174C329.345 131.355 299.498 134.072 262.612 124.185C225.716 114.304 201.236 97.0224 191.537 88.8994C177.788 77.3834 171.74 69.3802 165.788 81.4857C160.526 92.163 153.797 109.54 147.284 133.866C133.171 186.543 122.623 297.706 209.867 321.098C297.093 344.47 343.53 242.92 357.644 190.238C364.157 165.917 367.013 147.5 367.799 135.625C368.695 122.173 359.455 126.078 341.786 129.174ZM166.497 172.756C166.497 172.756 180.246 151.372 203.565 158C226.899 164.628 228.706 190.425 228.706 190.425L166.497 172.756ZM223.42 268.713C182.403 256.698 176.077 223.99 176.077 223.99L286.262 254.796C286.262 254.791 264.021 280.578 223.42 268.713ZM262.377 201.495C262.377 201.495 276.107 180.126 299.422 186.773C322.736 193.411 324.572 219.208 324.572 219.208L262.377 201.495Z"
+      />
+      <path
+        fill="#D65348"
+        d="M139.88 246.04L99.3324 257.532C99.3324 257.532 103.737 232.44 133.607 222.496L110.647 136.33L108.663 136.933C80.1918 144.611 57.1742 142.574 47.5704 140.911C33.9554 138.563 26.834 135.572 27.5001 145.929C28.08 155.063 30.2557 169.224 35.2397 187.929C46.0225 228.433 81.6583 306.481 149.005 288.342L150.989 287.719L139.88 246.04ZM61.0848 188.485L108.946 175.876C108.946 175.876 107.551 194.288 89.6087 199.018C71.6615 203.743 61.0848 188.485 61.0848 188.485Z"
+      />
+      <path
+        fill="#1D8D22"
+        d="M225.27 269.163L223.415 268.712C182.398 256.698 176.072 223.99 176.072 223.99L232.89 239.872L262.971 124.281L262.607 124.185C225.711 114.304 201.232 97.0224 191.532 88.8994C177.783 77.3834 171.735 69.3802 165.783 81.4857C160.526 92.163 153.797 109.54 147.284 133.866C133.171 186.543 122.623 297.706 209.867 321.097L211.655 321.5L225.27 269.163ZM166.497 172.756C166.497 172.756 180.246 151.372 203.565 158C226.899 164.628 228.706 190.425 228.706 190.425L166.497 172.756Z"
+      />
+      <path
+        fill="#C04B41"
+        d="M141.946 245.451L131.072 248.537C133.641 263.019 138.169 276.917 145.276 289.195C146.513 288.922 147.74 288.687 149 288.342C152.302 287.451 155.364 286.348 158.312 285.145C150.371 273.361 145.118 259.789 141.946 245.451ZM137.7 143.451C132.112 164.307 127.113 194.326 128.489 224.436C130.952 223.367 133.554 222.371 136.444 221.551L138.457 221.101C136.003 188.939 141.308 156.165 147.284 133.866C148.799 128.225 150.318 122.978 151.832 118.085C149.393 119.637 146.767 121.228 143.776 122.867C141.759 129.093 139.722 135.898 137.7 143.451Z"
+      />
     </svg>
   );
 }
@@ -93,68 +111,40 @@ export type Brand =
   | "sentry"
   | "figma"
   | "playwright"
-  | "slack";
+  | "slack"
+  | "kakao"
+  | "resend"
+  | "obsidian";
 
-/** A service's logo on its own colour, as a square tile. */
-export function BrandTile({
-  brand,
-  size = 40,
-}: {
-  brand: Brand;
-  size?: number;
-}) {
+/** A service's official logo on its own colour, as a square tile. */
+export function BrandTile({ brand, size = 40 }: { brand: Brand; size?: number }) {
   const icon = Math.round(size * 0.55);
-  const tiles: Record<
-    Brand,
-    { bg: string; fg?: string; border?: boolean; mark: React.ReactNode }
-  > = {
-    github: {
-      bg: "#181717",
-      fg: "#fff",
-      mark: <GithubLogo size={icon} weight="fill" />,
-    },
-    vercel: {
-      bg: "#000",
-      fg: "#fff",
-      mark: <VercelMark size={Math.round(icon * 0.8)} />,
-    },
-    supabase: { bg: "#1c1c1c", mark: <SupabaseMark size={icon} /> },
-    neon: { bg: "#1c1c1c", mark: <NeonMark size={icon} /> },
-    notion: {
-      bg: "#fff",
-      fg: "#000",
-      border: true,
-      mark: <NotionLogo size={icon} weight="fill" />,
-    },
-    linear: { bg: "#5E6AD2", mark: <LinearMark size={icon} /> },
-    stripe: {
-      bg: "#635BFF",
-      fg: "#fff",
-      mark: <StripeLogo size={icon} weight="bold" />,
-    },
-    sentry: { bg: "#362D59", mark: <SentryMark size={icon} /> },
+  const tiles: Record<Brand, { bg: string; border?: boolean; mark: React.ReactNode }> = {
+    github: { bg: "#181717", mark: <Mark brand="github" size={icon} color="#fff" /> },
+    vercel: { bg: "#000", mark: <Mark brand="vercel" size={Math.round(icon * 0.8)} color="#fff" /> },
+    supabase: { bg: "#1c1c1c", mark: <Mark brand="supabase" size={icon} /> },
+    neon: { bg: "#1c1c1c", mark: <Mark brand="neon" size={Math.round(icon * 0.9)} /> },
+    notion: { bg: "#fff", border: true, mark: <Mark brand="notion" size={icon} /> },
+    linear: { bg: "#5E6AD2", mark: <Mark brand="linear" size={icon} color="#fff" /> },
+    stripe: { bg: "#635BFF", mark: <Mark brand="stripe" size={icon} color="#fff" /> },
+    sentry: { bg: "#362D59", mark: <Mark brand="sentry" size={icon} color="#fff" /> },
     figma: { bg: "#fff", border: true, mark: <FigmaMark size={icon} /> },
-    playwright: {
-      bg: "#2EAD33",
-      fg: "#fff",
-      mark: <MaskHappy size={icon} weight="fill" />,
-    },
-    slack: {
-      bg: "#4A154B",
-      fg: "#fff",
-      mark: <SlackLogo size={icon} weight="fill" />,
-    },
+    playwright: { bg: "#fff", border: true, mark: <PlaywrightMark size={Math.round(size * 0.72)} /> },
+    slack: { bg: "#fff", border: true, mark: <SlackMark size={icon} /> },
+    // KakaoTalk's app mark fills its tile: yellow, with the speech bubble in Kakao's brown.
+    kakao: { bg: "#3A1D1D", mark: <Mark brand="kakao" size={size} color="#FFCD00" /> },
+    resend: { bg: "#000", mark: <Mark brand="resend" size={Math.round(icon * 0.85)} color="#fff" /> },
+    obsidian: { bg: "#1e1e1e", mark: <Mark brand="obsidian" size={icon} /> },
   };
   const t = tiles[brand];
   return (
     <span
-      className="grid shrink-0 place-items-center"
+      className="grid shrink-0 place-items-center overflow-hidden"
       style={{
         width: size,
         height: size,
         borderRadius: Math.round(size * 0.28),
         background: t.bg,
-        color: t.fg,
         boxShadow: t.border ? "inset 0 0 0 1px var(--color-line)" : undefined,
       }}
     >

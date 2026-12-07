@@ -295,7 +295,7 @@ class ConnectRepo(BaseModel):
 def _project(session: Session, project_id: str) -> Project:
     project = session.get(Project, project_id)
     if not project:
-        raise HTTPException(404, "Project not found")
+        raise HTTPException(404, "Team not found")
     return project
 
 

@@ -83,7 +83,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
           return (
             <li
               key={name}
-              className={`rounded-full px-2.5 py-1 font-mono text-[11px] ${exists ? "bg-accent text-accent-foreground" : "bg-surface-2 text-muted-foreground"}`}
+              className={`rounded-full px-2.5 py-1 font-mono text-[10px] ${exists ? "bg-accent text-accent-foreground" : "bg-surface-2 text-muted-foreground"}`}
             >
               {name}
             </li>
@@ -161,7 +161,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
       )}
 
       {showSql && (
-        <pre className="mt-4 max-h-80 overflow-auto rounded-2xl bg-[#0e1b2c] p-4 font-mono text-[11px] leading-relaxed text-sky-100">
+        <pre className="mt-4 max-h-80 overflow-auto rounded-2xl bg-[#0e1b2c] p-4 font-mono text-[10px] leading-relaxed text-sky-100">
           {sql ?? "Generating..."}
         </pre>
       )}

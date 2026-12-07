@@ -129,7 +129,7 @@ export default function DeployPanel({
 
           {(going || deployment.status === "failed") && (
             <section className="rounded-3xl border border-line bg-surface p-5">
-              <h3 className="font-display text-[15px] font-bold tracking-tight">
+              <h3 className="font-display text-[13px] font-bold tracking-tight">
                 {going ? "Putting your website online..." : "Your website didn't go online"}
               </h3>
               <ol className="mt-3 space-y-2.5">
@@ -261,7 +261,7 @@ export default function DeployPanel({
               {artifact.markdown && (
                 <details className="rounded-2xl border border-line px-4 py-3">
                   <summary className="cursor-pointer text-sm font-semibold">About going online</summary>
-                  <div className="prose-doc mt-3 text-[14px]">
+                  <div className="prose-doc mt-3 text-[12px]">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
                   </div>
                 </details>
@@ -334,7 +334,7 @@ function LiveCard({
       }
     >
       <p
-        className={`flex items-center gap-2 font-display text-[17px] font-bold tracking-tight ${offline ? "text-ink" : "text-emerald-900"}`}
+        className={`flex items-center gap-2 font-display text-[15px] font-bold tracking-tight ${offline ? "text-ink" : "text-emerald-900"}`}
       >
         {offline ? <MoonStars size={20} weight="duotone" /> : <Globe size={20} weight="duotone" />}
         {offline ? "Your website is offline" : "Your website is online"}
@@ -350,7 +350,7 @@ function LiveCard({
             href={d.url ?? "#"}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-2 inline-flex items-center gap-1.5 break-all text-[15px] font-semibold text-accent-foreground hover:underline"
+            className="mt-2 inline-flex items-center gap-1.5 break-all text-[13px] font-semibold text-accent-foreground hover:underline"
           >
             {d.url} <ArrowSquareOut size={14} />
           </a>
@@ -649,7 +649,7 @@ function SettingRow({
             {s.label}
             {!s.required && <span className="font-normal text-faint"> · optional</span>}
           </p>
-          <code className="font-mono text-[11px] text-faint">{s.name}</code>
+          <code className="font-mono text-[10px] text-faint">{s.name}</code>
         </div>
         <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${status.tone}`}>
           {status.text === "Saved" && <CheckCircle size={12} weight="fill" />}

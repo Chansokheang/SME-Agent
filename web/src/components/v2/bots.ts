@@ -78,3 +78,41 @@ export async function findSoloBot(id: string, library: SavedAgent[]): Promise<So
   if (saved) return fromSaved(saved);
   return (await projectBots()).find((b) => b.id === id) ?? null;
 }
+
+/** One request per bot, however often it's asked (React runs effects twice in development). */
+const opening = new Map<string, Promise<{ project_id: string; bot: string }>>();
+
+/**
+ * A bot's own workspace (made the first time it runs on its own), for its page and for the Chief when it
+ * passes the bot a task: a saved bot or one made in a project, else a bot that already has a workspace.
+ */
+export function openSolo(id: string, library: SavedAgent[]): Promise<{ project_id: string; bot: string }> {
+  if (!opening.has(id))
+    opening.set(
+      id,
+      findSoloBot(id, library)
+        .then(async (bot) => {
+          if (!bot) {
+            // Taken out of the library or its project, but its own workspace is still here: use that.
+            const chat = (await api.soloChats()).find((c) => c.bot_id === id);
+            if (chat) return { project_id: chat.project_id, bot: id };
+            throw new Error("That bot isn't in your Bots or projects any more.");
+          }
+          return api.openSoloBot({
+            bot_id: bot.id,
+            name: bot.name,
+            does: bot.does,
+            color: bot.color,
+            icon: bot.icon,
+            notes: bot.notes,
+            tools: bot.tools,
+            skills: bot.skills,
+          });
+        })
+        .catch((e) => {
+          opening.delete(id);
+          throw e;
+        }),
+    );
+  return opening.get(id)!;
+}

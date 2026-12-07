@@ -179,7 +179,7 @@ export default function GitHubConnect({
               </a>{" "}
               and fill it in like this:
             </p>
-            <ul className="mt-2 space-y-1 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] leading-relaxed text-muted-foreground ring-1 ring-line">
+            <ul className="mt-2 space-y-1 rounded-xl bg-surface px-3.5 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground ring-1 ring-line">
               <li>
                 <span className="font-medium text-ink">Token name:</span> Stackee
               </li>

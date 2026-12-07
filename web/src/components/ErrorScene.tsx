@@ -14,20 +14,21 @@ type Variant = "error" | "missing";
 const COPY: Record<Variant, { title: [string, string]; body: string; sign: string }> = {
   error: {
     title: ["This page tripped", "over something."],
-    body: "Your projects, chats and files are safe: nothing was lost. Try again, and if it keeps happening, the details below help us find it.",
+    body: "Your teams, chats and files are safe: nothing was lost. Try again, and if it keeps happening, the details below help us find it.",
     sign: "Back soon",
   },
   missing: {
     title: ["There's nothing", "on this shelf."],
-    body: "The link may be old, or the project it pointed to was removed. Everything else is where you left it.",
+    body: "The link may be old, or the team it pointed to was removed. Everything else is where you left it.",
     sign: "Not here",
   },
 };
 
 /**
- * The page shown when something breaks or isn't there: the Stackee shop window with a sign on
- * its door, a plain-words headline and a way back. Motion is a short entrance and a swinging
- * sign, and stops for anyone who asked for reduced motion.
+ * The page shown when something breaks or isn't there: the Stackee mark drawn large, with its
+ * middle brick knocked out (an error) or missing (nothing here), a plain-words headline and a way
+ * back. Motion is a short entrance and the brick falling, and stops for anyone who asked for
+ * reduced motion.
  */
 export default function ErrorScene({
   variant,
@@ -50,9 +51,11 @@ export default function ErrorScene({
         tl.from("[data-scene]", { scale: 0.8, opacity: 0, duration: 1.3 })
           .from("[data-line]", { yPercent: 110, duration: 1.1, stagger: 0.09 }, 0.15)
           .from("[data-fade]", { y: 14, opacity: 0, duration: 0.9, stagger: 0.07 }, 0.45)
-          .from("[data-sign]", { rotation: 28, svgOrigin: "200 214", duration: 2.4, ease: "elastic.out(1, 0.25)" }, 0.6);
+          .from("[data-brick]", { y: -36, opacity: 0, duration: 0.9, stagger: 0.12 }, 0.3)
+          // The middle brick drops out of its slot and lands below the mark.
+          .from("[data-fall]", { x: -94, y: -205, rotation: -8, svgOrigin: "275 352", duration: 1.5, ease: "bounce.out" }, 0.9);
         gsap.to("[data-float]", { y: -10, duration: 3.2, ease: "sine.inOut", yoyo: true, repeat: -1 });
-        gsap.to("[data-awning]", { scaleY: 1.06, duration: 2.6, ease: "sine.inOut", yoyo: true, repeat: -1, svgOrigin: "200 100" });
+        gsap.to("[data-slot]", { opacity: 0.35, duration: 1.4, ease: "sine.inOut", yoyo: true, repeat: -1 });
       });
       return () => mm.revert();
     },
@@ -62,8 +65,8 @@ export default function ErrorScene({
   return (
     <main ref={root} className="relative isolate min-h-[100dvh] w-full max-w-full overflow-hidden bg-canvas">
       {/* Ambient light: two soft washes and a fine dot grid. */}
-      <div aria-hidden className="pointer-events-none absolute -left-40 -top-40 -z-10 size-[620px] rounded-full bg-[#2266d4]/15 blur-[120px]" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-48 right-[-10%] -z-10 size-[560px] rounded-full bg-[#7c5cf0]/12 blur-[130px]" />
+      <div aria-hidden className="pointer-events-none absolute -left-40 -top-40 -z-10 size-[620px] rounded-full bg-[#171717]/[0.07] blur-[120px]" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-48 right-[-10%] -z-10 size-[560px] rounded-full bg-[#a1a1a1]/15 blur-[130px]" />
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-10 opacity-[0.5] [background-image:radial-gradient(rgba(14,27,44,0.09)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]"
@@ -72,7 +75,7 @@ export default function ErrorScene({
       <header className="mx-auto flex w-full max-w-6xl items-center px-6 pt-7 md:px-10">
         <Link href="/" className="inline-flex items-center gap-2.5 rounded-full border border-line/80 bg-surface/70 py-1.5 pl-1.5 pr-4 backdrop-blur transition hover:border-line-strong">
           <Logo size={26} />
-          <span className="font-display text-[15px] font-bold tracking-tight">Stackee</span>
+          <span className="font-display text-[13px] font-bold tracking-tight">Stackee</span>
         </Link>
       </header>
 
@@ -87,7 +90,7 @@ export default function ErrorScene({
               </span>
             ))}
           </h1>
-          <p data-fade className="mt-6 max-w-[46ch] text-[15px] leading-relaxed text-muted-foreground md:text-base">
+          <p data-fade className="mt-6 max-w-[46ch] text-[13px] leading-relaxed text-muted-foreground md:text-base">
             {copy.body}
           </p>
 
@@ -111,7 +114,7 @@ export default function ErrorScene({
               }`}
             >
               <ArrowLeft size={16} weight="bold" className="transition-transform duration-300 group-hover:-translate-x-0.5" />
-              Back to your projects
+              Back to your teams
             </Link>
           </div>
 
@@ -120,7 +123,7 @@ export default function ErrorScene({
 
         <div data-scene className="mx-auto w-full max-w-[420px]">
           <div data-float>
-            <Shopfront sign={copy.sign} />
+            <StackMark variant={variant} sign={copy.sign} />
           </div>
         </div>
       </section>
@@ -133,7 +136,7 @@ function Details({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <details data-fade className="group mt-10 max-w-[52ch] rounded-2xl border border-line bg-surface/70 backdrop-blur open:shadow-[0_18px_40px_-28px_rgba(14,27,44,0.4)]">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[13px] font-medium text-muted-foreground transition hover:text-ink">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[11.5px] font-medium text-muted-foreground transition hover:text-ink">
         Details for support
         <span className="text-faint transition-transform duration-300 group-open:rotate-90">›</span>
       </summary>
@@ -156,55 +159,54 @@ function Details({ text }: { text: string }) {
   );
 }
 
-/** The Stackee mark drawn large: a shop in a browser window, its door shut behind a hanging sign. */
-function Shopfront({ sign }: { sign: string }) {
+/**
+ * The Stackee mark (Logo.tsx: three offset bricks on a near-black tile) drawn large. An error: its grey
+ * middle brick has fallen out and lies below, the sign's words on it. Nothing here: its slot is empty.
+ */
+function StackMark({ variant, sign }: { variant: Variant; sign: string }) {
+  // Logo.tsx's 64-unit mark, scaled: the tile is 300 wide at (50, 10).
+  const s = 300 / 56;
+  const at = (x: number, y: number) => ({ x: 50 + (x - 4) * s, y: 10 + (y - 4) * s });
+  const brick = { width: 28 * s, height: 10 * s, rx: 5 * s };
+  const top = at(22, 14);
+  const middle = at(14, 27);
+  const bottom = at(22, 40);
   return (
-    <svg viewBox="0 0 400 380" className="h-auto w-full drop-shadow-[0_40px_50px_rgba(34,102,212,0.22)]" role="img" aria-label={`A shop window with a "${sign}" sign on its door`}>
-      <defs>
-        <linearGradient id="es-frame" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3b7fe6" />
-          <stop offset="1" stopColor="#1d56b8" />
-        </linearGradient>
-        <linearGradient id="es-glass" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f2f7fe" />
-          <stop offset="1" stopColor="#dce9fb" />
-        </linearGradient>
-      </defs>
-      {/* window */}
-      <rect x="20" y="30" width="360" height="320" rx="44" fill="url(#es-frame)" />
-      <circle cx="62" cy="68" r="7" fill="#e5f0fd" opacity="0.9" />
-      <circle cx="86" cy="68" r="7" fill="#e5f0fd" opacity="0.7" />
-      <circle cx="110" cy="68" r="7" fill="#e5f0fd" opacity="0.5" />
-      <rect x="48" y="108" width="304" height="214" rx="22" fill="url(#es-glass)" />
-      {/* awning */}
-      <g data-awning>
-        {[0, 1, 2, 3].map((i) => (
-          <path
-            key={i}
-            d={`M${48 + i * 76} 100 h76 v16 a38 38 0 0 1 -76 0 Z`}
-            fill={i % 2 ? "#7fb0f0" : "#ffffff"}
-          />
-        ))}
-      </g>
-      {/* door */}
-      <path d="M156 322 V236 a44 44 0 0 1 88 0 V322 Z" fill="#2266d4" />
-      <path d="M164 322 V238 a36 36 0 0 1 72 0 V322 Z" fill="#1b4fa8" />
-      <circle cx="226" cy="284" r="4" fill="#e5f0fd" />
-      {/* hanging sign */}
-      <g data-sign>
-        <path d="M200 214 L176 248 M200 214 L224 248" stroke="#e5f0fd" strokeWidth="2.5" strokeLinecap="round" fill="none" />
-        <circle cx="200" cy="214" r="4" fill="#e5f0fd" />
-        <rect x="150" y="246" width="100" height="36" rx="9" fill="#ffffff" />
-        <rect x="150" y="246" width="100" height="36" rx="9" fill="none" stroke="#f59e0b" strokeWidth="2.5" />
-        <text x="200" y="269" textAnchor="middle" fontFamily="var(--font-geist-sans), system-ui, sans-serif" fontSize="14" fontWeight="700" fill="#0e1b2c">
+    <svg viewBox="0 0 400 400" className="h-auto w-full drop-shadow-[0_40px_50px_rgba(23,23,23,0.22)]" role="img" aria-label={`The Stackee mark with its middle brick ${variant === "error" ? "fallen out" : "missing"}: "${sign}"`}>
+      <rect x="50" y="10" width="300" height="300" rx={14 * s} fill="#171717" />
+      <rect data-brick {...top} {...brick} fill="#ffffff" />
+      {/* the middle brick's slot, left empty */}
+      <rect
+        data-slot={variant === "missing" ? "" : undefined}
+        x={middle.x + 3}
+        y={middle.y + 3}
+        width={brick.width - 6}
+        height={brick.height - 6}
+        rx={brick.rx - 3}
+        fill="none"
+        stroke={variant === "missing" ? "#a1a1a1" : "#3a3a3a"}
+        strokeWidth="3"
+        strokeDasharray={variant === "missing" ? "10 9" : undefined}
+      />
+      {variant === "missing" && (
+        <text x={middle.x + brick.width / 2} y={middle.y + brick.height / 2 + 6} textAnchor="middle" fontFamily="var(--font-geist-sans), system-ui, sans-serif" fontSize="17" fontWeight="700" fill="#a1a1a1">
           {sign}
         </text>
-      </g>
-      {/* little windows either side of the door */}
-      <rect x="76" y="160" width="58" height="46" rx="10" fill="#ffffff" opacity="0.85" />
-      <rect x="266" y="160" width="58" height="46" rx="10" fill="#ffffff" opacity="0.85" />
-      <path d="M86 196 h38 M86 184 h26" stroke="#bcd3f5" strokeWidth="5" strokeLinecap="round" />
-      <path d="M276 196 h38 M276 184 h20" stroke="#bcd3f5" strokeWidth="5" strokeLinecap="round" />
+      )}
+      <rect data-brick {...bottom} {...brick} fill="#ffffff" />
+      {variant === "error" && (
+        <>
+          <ellipse cx="275" cy="384" rx="78" ry="7" fill="#171717" opacity="0.12" />
+          <g data-fall>
+            <g transform="rotate(8 275 352)">
+              <rect x={275 - brick.width / 2} y={352 - brick.height / 2} {...brick} fill="#a1a1a1" />
+              <text x="275" y="358" textAnchor="middle" fontFamily="var(--font-geist-sans), system-ui, sans-serif" fontSize="17" fontWeight="700" fill="#171717">
+                {sign}
+              </text>
+            </g>
+          </g>
+        </>
+      )}
     </svg>
   );
 }

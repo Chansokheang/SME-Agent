@@ -248,17 +248,17 @@ export default function Dashboard() {
     <AppShell>
       <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
         <PageHeader
-          title="Projects"
-          description="Each project has its own team of bots, run by the Stackee lead."
+          title="Teams"
+          description="Each team has its own bots, run by the Stackee lead."
           actions={
             <button type="button" onClick={() => setCreating(true)} className={btn.primary}>
-              <Plus size={14} weight="bold" /> New project
+              <Plus size={14} weight="bold" /> New team
             </button>
           }
         />
 
         <dl className="mt-5 grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-surface md:grid-cols-4">
-          <Metric label="Projects" value={counts.all} />
+          <Metric label="Teams" value={counts.all} />
           <Metric label="Needs your input" value={counts.needs_you} accent={counts.needs_you > 0 ? "#b4690e" : undefined} />
           <Metric label="Bots working" value={counts.working} />
           <Metric label="Live sites" value={counts.live} />
@@ -278,7 +278,7 @@ export default function Dashboard() {
           <SearchBox value={query} onChange={setQuery} placeholder="Search by name or ID" />
         </div>
 
-        {error && <p className="mt-3 rounded-md border border-danger/20 bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+        {error && <p className="mt-3 rounded-md border border-danger/20 bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
 
         <div className={`mt-3 ${tableWrap}`}>
           {/* Columns come and go with the table's own width, so it always fits: no scroll bar. */}
@@ -295,7 +295,7 @@ export default function Dashboard() {
               </colgroup>
               <thead>
                 <tr>
-                  <SortHeader label="Project" column="name" sort={sort} onSort={onSort} />
+                  <SortHeader label="Team" column="name" sort={sort} onSort={onSort} />
                   <th scope="col" className={thClass}>
                     Status
                   </th>
@@ -416,11 +416,11 @@ export default function Dashboard() {
                               router.push(`/projects/${project.id}/${stage?.key ?? "01-scope"}`);
                             },
                           },
-                          { label: copied === project.id ? "Copied" : "Copy project ID", icon: Copy, onClick: () => copy(project.id) },
+                          { label: copied === project.id ? "Copied" : "Copy team ID", icon: Copy, onClick: () => copy(project.id) },
                           ...(project.team?.length
                             ? [{ label: "Save as template", icon: Stack, onClick: () => setSavingTemplate(project) }]
                             : []),
-                          { label: "Delete project", icon: Trash, danger: true, onClick: () => setRemoving(project) },
+                          { label: "Delete team", icon: Trash, danger: true, onClick: () => setRemoving(project) },
                         ]}
                       />
                     </td>
@@ -432,23 +432,23 @@ export default function Dashboard() {
                     <td colSpan={7} className="px-4 py-14 text-center">
                       {rows.length === 0 && error ? (
                         <>
-                          <p className="text-sm font-medium">Your projects couldn&apos;t load</p>
-                          <p className="mt-1 text-[13px] text-muted-foreground">Trying again every few seconds.</p>
+                          <p className="text-sm font-medium">Your teams couldn&apos;t load</p>
+                          <p className="mt-1 text-[11.5px] text-muted-foreground">Trying again every few seconds.</p>
                           <button type="button" onClick={load} className={`mt-4 ${btn.secondary}`}>
                             Try now
                           </button>
                         </>
                       ) : rows.length === 0 ? (
                         <>
-                          <p className="text-sm font-medium">No projects yet</p>
-                          <p className="mt-1 text-[13px] text-muted-foreground">Create one and the Stackee lead puts a team of bots on it.</p>
+                          <p className="text-sm font-medium">No teams yet</p>
+                          <p className="mt-1 text-[11.5px] text-muted-foreground">Create one and the Stackee lead puts a team of bots on it.</p>
                           <button type="button" onClick={() => setCreating(true)} className={`mt-4 ${btn.primary}`}>
-                            <Plus size={14} weight="bold" /> New project
+                            <Plus size={14} weight="bold" /> New team
                           </button>
                         </>
                       ) : (
                         <>
-                          <p className="text-sm font-medium">No matching projects</p>
+                          <p className="text-sm font-medium">No matching teams</p>
                           <button
                             type="button"
                             onClick={() => {
@@ -468,7 +468,7 @@ export default function Dashboard() {
             </table>
           </div>
           {visible.length > 0 && (
-            <Pagination page={page} pageSize={pageSize} total={visible.length} onPage={setPage} onPageSize={setPageSize} noun="projects" />
+            <Pagination page={page} pageSize={pageSize} total={visible.length} onPage={setPage} onPageSize={setPageSize} noun="teams" />
           )}
         </div>
       </main>
@@ -583,9 +583,9 @@ function NewProjectDialog({
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
             <h2 id="new-project-title" className="text-base font-semibold">
-              New project
+              New team
             </h2>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">
+            <p className="mt-0.5 text-[11.5px] text-muted-foreground">
               {picked
                 ? `It starts with the team from “${picked.name}”, already wired and set up.`
                 : "It starts with Stackee’s five built-in bots. You can change the team afterwards."}
@@ -597,8 +597,8 @@ function NewProjectDialog({
         </div>
         <div className="space-y-4 px-5 py-4">
           <div>
-            <label htmlFor="new-project-name" className="text-[13px] font-medium">
-              Business or project name
+            <label htmlFor="new-project-name" className="text-[11.5px] font-medium">
+              Business or team name
             </label>
             <input
               id="new-project-name"
@@ -611,7 +611,7 @@ function NewProjectDialog({
           </div>
           {templates && templates.length > 0 && (
             <div>
-              <label htmlFor="new-project-template" className="text-[13px] font-medium">
+              <label htmlFor="new-project-template" className="text-[11.5px] font-medium">
                 Start from
               </label>
               <Select value={template} onValueChange={setTemplate}>
@@ -632,21 +632,21 @@ function NewProjectDialog({
                 </SelectContent>
               </Select>
               {picked && (
-                <p className="mt-1.5 text-[12px] text-muted-foreground">
+                <p className="mt-1.5 text-[10.5px] text-muted-foreground">
                   {[...picked.bots.map((b) => b.name), ...picked.custom.map((c) => c.name)].join(" → ")}
                 </p>
               )}
             </div>
           )}
           <FolderField state={folder} />
-          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
           <button type="button" onClick={onClose} className={btn.secondary}>
             Cancel
           </button>
           <button disabled={busy || !name.trim()} className={btn.primary}>
-            {busy ? "Creating…" : "Create project"} <ArrowRight size={13} weight="bold" />
+            {busy ? "Creating…" : "Create team"} <ArrowRight size={13} weight="bold" />
           </button>
         </div>
       </form>

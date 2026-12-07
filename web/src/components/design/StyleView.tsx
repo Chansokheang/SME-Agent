@@ -107,7 +107,7 @@ export default function StyleView({
               <div className="h-20 transition-transform duration-500 group-hover:scale-105" style={{ background: value }} />
               <div className="border-t border-line px-3 py-2.5">
                 <p className="text-sm font-medium">{COLOR_ROLES[name] ?? name}</p>
-                <p className="mt-0.5 flex justify-between gap-2 font-mono text-[11px] text-faint">
+                <p className="mt-0.5 flex justify-between gap-2 font-mono text-[10px] text-faint">
                   <span>{name}</span>
                   <span className="uppercase">{value}</span>
                 </p>

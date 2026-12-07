@@ -28,7 +28,7 @@ import {
 type SortKey = "name" | "saved" | "used";
 type Kind = "all" | "builtin" | "custom";
 
-interface BotRow {
+export interface BotRow {
   id: string;
   builtIn: boolean;
   bot: SavedAgent;
@@ -92,7 +92,7 @@ export default function AgentLibrary() {
       <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
         <PageHeader
           title="Bots"
-          description="Every bot that can join a project's team. Define a bot once, then add it to any project."
+          description="Every bot that can join a team. Define a bot once, then add it to any team."
           actions={
             <button type="button" onClick={() => setCreating(true)} className={btn.primary}>
               <Plus size={14} weight="bold" /> New bot
@@ -157,7 +157,7 @@ export default function AgentLibrary() {
                     <tr key={row.id} onClick={() => setEditing(row)} className="cursor-pointer transition-colors hover:bg-surface-2/50">
                       <td className={tdClass}>
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <OrbFace color={bot.color} icon={Icon} state="idle" size={28} />
+                          <OrbFace color={bot.color} character={bot.character} icon={Icon} state="idle" size={28} />
                           <div className="min-w-0">
                             <p className="truncate font-medium">{bot.name}</p>
                             <p className="truncate text-xs text-muted-foreground">{bot.does || "No description"}</p>
@@ -169,7 +169,7 @@ export default function AgentLibrary() {
                         {builtIn ? <span className="text-faint">Stackee&apos;s own</span> : bot.notes?.trim() ? firstLine(bot.notes) : <span className="text-faint">—</span>}
                       </td>
                       <td className={`${tdClass} hidden truncate text-xs text-muted-foreground @3xl:table-cell`}>
-                        {builtIn ? <span className="text-faint">Per project</span> : tools.map((t) => t.name).join(", ")}
+                        {builtIn ? <span className="text-faint">Per team</span> : tools.map((t) => t.name).join(", ")}
                         {!builtIn && (bot.skills?.length ?? 0) > 0 && (
                           <span className="ml-1.5 text-faint">
                             · {bot.skills!.length} skill{bot.skills!.length === 1 ? "" : "s"}
@@ -178,7 +178,7 @@ export default function AgentLibrary() {
                       </td>
                       <td className={`${tdClass} hidden truncate text-muted-foreground @4xl:table-cell`}>{builtIn ? "Stackee" : (bot.from ?? "Made here")}</td>
                       <td className={`${tdClass} hidden text-right tabular-nums text-muted-foreground @xl:table-cell`}>
-                        {builtIn ? "Every project" : `${used} project${used === 1 ? "" : "s"}`}
+                        {builtIn ? "Every team" : `${used} team${used === 1 ? "" : "s"}`}
                       </td>
                       <td className={`${tdClass} px-2 text-right`} onClick={(e) => e.stopPropagation()}>
                         <RowMenu
@@ -219,7 +219,7 @@ export default function AgentLibrary() {
           </div>
           {visible.length > 0 && <Pagination page={page} pageSize={pageSize} total={visible.length} onPage={setPage} onPageSize={setPageSize} noun="bots" />}
         </div>
-        <p className="mt-3 text-xs text-faint">Your bots are kept in this browser for now. Drag one from a project&apos;s Bots tray onto its team to add it.</p>
+        <p className="mt-3 text-xs text-faint">Your bots are kept in this browser for now. Drag one from a team&apos;s Bots tray onto its canvas to add it.</p>
       </main>
 
       {current && <BotEditor row={current} onClose={() => setEditing(null)} />}
@@ -228,8 +228,8 @@ export default function AgentLibrary() {
           mode="library"
           agents={[]}
           onClose={() => setCreating(false)}
-          onCreate={({ name, does, color, icon }) => {
-            addToLibrary({ name, does, color, icon });
+          onCreate={({ name, does, color, icon, character }, notes) => {
+            addToLibrary({ name, does, color, icon, character, notes: notes || undefined });
             setCreating(false);
           }}
         />
@@ -241,10 +241,10 @@ export default function AgentLibrary() {
 const firstLine = (text: string) => text.trim().split(/\r?\n/)[0];
 
 const field =
-  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15";
+  "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[11.5px] outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15";
 
 /** One saved bot: who it is, its instructions, tools and skills. Everything else is set per project. */
-function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
+export function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
   const { bot, builtIn } = row;
   const Icon = AGENT_ICONS[bot.icon] ?? AGENT_ICONS.sparkle;
   const save = (change: Partial<SavedAgent>) => !builtIn && updateInLibrary(bot.id, change);
@@ -263,10 +263,10 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
         style={{ animation: "drawer-in 220ms cubic-bezier(.2,.8,.2,1)" }}
       >
         <header className="flex items-start gap-3 border-b border-line px-5 py-4">
-          <OrbFace color={bot.color} icon={Icon} state="idle" size={40} />
+          <OrbFace color={bot.color} character={bot.character} icon={Icon} state="idle" size={40} />
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base font-semibold">{bot.name}</h2>
-            <p className="truncate text-[13px] text-muted-foreground">{bot.does}</p>
+            <p className="truncate text-[11.5px] text-muted-foreground">{bot.does}</p>
           </div>
           {builtIn ? <Badge tone="blue">Built-in</Badge> : <Badge tone="gray">Custom</Badge>}
           <button type="button" onClick={onClose} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2" aria-label="Close">
@@ -276,8 +276,8 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
           {builtIn ? (
-            <p className="rounded-md bg-surface-2 px-3 py-2.5 text-[13px] leading-relaxed text-muted-foreground">
-              A built-in bot is on every new project. Change its instructions, tools, skills and MCP servers per project, in that project&apos;s
+            <p className="rounded-md bg-surface-2 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+              A built-in bot is on every new team. Change its instructions, tools, skills and MCP servers per team, in that team&apos;s
               bot settings, or duplicate it to make a bot of your own.
             </p>
           ) : (
@@ -287,7 +287,7 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
                   <input value={bot.name} onChange={(e) => save({ name: e.target.value })} aria-label="Name" className={field} />
                   <input value={bot.does} onChange={(e) => save({ does: e.target.value })} aria-label="What it does" placeholder="What it does" className={field} />
                   <div className="pt-2">
-                    <LookPicker color={bot.color} icon={bot.icon} onColor={(color) => save({ color })} onIcon={(icon) => save({ icon })} />
+                    <LookPicker color={bot.color} character={bot.character} onColor={(color) => save({ color })} onCharacter={(character) => save({ character })} />
                   </div>
                 </div>
               </Group>
@@ -297,8 +297,8 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
                   value={bot.notes ?? ""}
                   onChange={(e) => save({ notes: e.target.value })}
                   rows={4}
-                  placeholder="How this bot should work, in every project it joins."
-                  className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[13px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                  placeholder="How this bot should work, in every team it joins."
+                  className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[11.5px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
                 />
               </Group>
 
@@ -315,11 +315,11 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
                           <t.icon size={16} weight={on ? "bold" : "regular"} />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[13px] font-medium">{t.name}</span>
-                          <span className="block text-[11px] text-muted-foreground">{t.does}</span>
+                          <span className="block text-[11.5px] font-medium">{t.name}</span>
+                          <span className="block text-[10px] text-muted-foreground">{t.does}</span>
                         </span>
                         {t.required ? (
-                          <span className="inline-flex w-8 justify-center text-[11px] text-faint" title="Part of its job, so it stays on">
+                          <span className="inline-flex w-8 justify-center text-[10px] text-faint" title="Part of its job, so it stays on">
                             <Lock size={13} />
                           </span>
                         ) : (
@@ -332,8 +332,8 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
               </Group>
 
               <Group title="Skills">
-                <p className="mb-2 text-[12px] leading-relaxed text-muted-foreground">
-                  A skill is a SKILL.md the bot follows when the work calls for it. Each project this bot joins gets its own copy.
+                <p className="mb-2 text-[10.5px] leading-relaxed text-muted-foreground">
+                  A skill is a SKILL.md the bot follows when the work calls for it. Each team this bot joins gets its own copy.
                 </p>
                 <Skills value={bot.skills ?? []} onChange={(skills) => save({ skills })} />
               </Group>
@@ -343,8 +343,8 @@ function BotEditor({ row, onClose }: { row: BotRow; onClose: () => void }) {
         </div>
         {!builtIn && (
           <footer className="border-t border-line px-5 py-3 text-xs text-faint">
-            A saved bot keeps its instructions, tools and skills. Model, MCP servers and its account are set in each project. Changes save as you type;
-            projects that already use this bot keep their copy.
+            A saved bot keeps its instructions, tools and skills. Model, MCP servers and its account are set in each team. Changes save as you type;
+            teams that already use this bot keep their copy.
           </footer>
         )}
       </aside>

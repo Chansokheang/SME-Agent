@@ -50,6 +50,8 @@ export interface AgentLook {
   does: string;
   icon: Icon;
   color: string;
+  /** The owner's bots: the character they picked. */
+  character?: string;
   soft: string;
   turns: number;
 }
@@ -118,7 +120,7 @@ export const CUSTOM_TOOLS: Tool[] = [
   { id: "code", name: "Change code", does: "edit the website or the repository", icon: Code, on: false },
   { id: "github", name: "GitHub repository", does: "work on a repository you connect", icon: GithubLogo, on: false },
   { id: "images", name: "Generate images", does: "make pictures with OpenAI (ChatGPT plan or API key)", icon: ImageSquare, on: false },
-  { id: "browser", name: "Use a browser", does: "open sites, click and fill in forms while you watch", icon: Browser, on: false },
+  { id: "browser", name: "Use a browser", does: "open sites, click and fill in forms while you watch", icon: Browser, on: true },
   { id: "checks", name: "Run checks", does: "run the tests and checks you list, in the repository", icon: TestTube, on: false },
 ];
 
@@ -128,28 +130,38 @@ export const TOOLS: Record<string, Tool[]> = {
     { id: "files", name: "Project files", does: "read and write its plan", icon: FileText, required: true, on: true },
     { id: "links", name: "Read your links", does: "open pages you paste in the chat", icon: Globe, on: true },
     { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
+    { id: "browser", name: "Use a browser", does: "open your links and competitors' sites while you watch", icon: Browser, on: true },
   ],
   "02-database": [
     { id: "files", name: "Project files", does: "read the plan, write the schema", icon: FileText, required: true, on: true },
     { id: "diagram", name: "Diagram", does: "draw tables and links", icon: TreeStructure, required: true, on: true },
     { id: "web", name: "Web search", does: "look things up on its own", icon: MagnifyingGlass, on: false },
+    { id: "browser", name: "Use a browser", does: "read docs and your links while you watch", icon: Browser, on: true },
   ],
   "03-design": [
     { id: "files", name: "Project files", does: "write the pages and components", icon: FileText, required: true, on: true },
     { id: "photos", name: "Photo search", does: "openly licensed photos", icon: ImageSquare, on: true },
     { id: "shots", name: "Screenshots", does: "check its own previews", icon: Camera, on: true },
+    { id: "browser", name: "Use a browser", does: "look at real sites in your field before it designs", icon: Browser, on: true },
   ],
   "04-build": [
     { id: "files", name: "Project files", does: "write the website's code", icon: FileText, required: true, on: true },
     { id: "scripts", name: "Build commands", does: "install, database, typecheck, build", icon: Terminal, required: true, on: true },
     { id: "shots", name: "Screenshots", does: "QA opens each page", icon: Camera, on: true },
     { id: "web", name: "Web search", does: "look up library docs", icon: MagnifyingGlass, on: false },
+    { id: "browser", name: "Use a browser", does: "click through the website it builds while you watch", icon: Browser, on: true },
   ],
   "05-deploy": [
     { id: "files", name: "Project files", does: "fix what blocks the release", icon: FileText, required: true, on: true },
     { id: "scripts", name: "Build commands", does: "build before it goes online", icon: Terminal, required: true, on: true },
+    { id: "browser", name: "Use a browser", does: "check the live website while you watch", icon: Browser, on: true },
   ],
 };
+
+/** Built-in bots with a browser of their own (backend lead.BROWSER_CAPABLE). */
+export const BROWSER_BOTS = new Set(["01-scope", "02-database", "03-design", "04-build", "05-deploy"]);
+/** The browsers a bot works in: the Build team's developers side by side each have their own. */
+export const browserKeys = (key: string) => (key === "04-build" ? ["04-build", "04-build-api", "04-build-ui"] : [key]);
 
 /* ---------- agents the owner adds ---------- */
 
@@ -159,6 +171,8 @@ export interface CustomAgent {
   does: string;
   color: string;
   icon: string;
+  /** Its character (see CHARACTERS in Orb.tsx); unset: Fuzz. */
+  character?: string;
   /** The agent it runs after ("" = first). */
   after: string;
   /** Added from the agent library: the saved agent it came from. */
@@ -206,12 +220,12 @@ export const AGENT_COLORS = ["#7c5cf0", "#e0a21b", "#0c8a8a", "#e2533c", "#5b6cf
 
 /** Ready-made agents to start from. */
 export const AGENT_TEMPLATES: Omit<CustomAgent, "id" | "after">[] = [
-  { name: "Content writer", does: "writes every page's text", color: "#7c5cf0", icon: "pencil" },
-  { name: "SEO specialist", does: "makes pages easy to find", color: "#e0a21b", icon: "search" },
-  { name: "Test engineer", does: "tests every flow end to end", color: "#e2533c", icon: "flask" },
-  { name: "Launch marketer", does: "plans the launch posts", color: "#c2410c", icon: "megaphone" },
-  { name: "Analytics", does: "sets up visitor stats", color: "#0c8a8a", icon: "chart" },
-  { name: "Support bot", does: "answers customers' questions", color: "#5b6cff", icon: "chat" },
+  { name: "Content writer", does: "writes every page's text", color: "#7c5cf0", icon: "pencil", character: "sprout" },
+  { name: "SEO specialist", does: "makes pages easy to find", color: "#e0a21b", icon: "search", character: "pebble" },
+  { name: "Test engineer", does: "tests every flow end to end", color: "#e2533c", icon: "flask", character: "bolt" },
+  { name: "Launch marketer", does: "plans the launch posts", color: "#c2410c", icon: "megaphone", character: "fuzz" },
+  { name: "Analytics", does: "sets up visitor stats", color: "#0c8a8a", icon: "chart", character: "wisp" },
+  { name: "Support bot", does: "answers customers' questions", color: "#5b6cff", icon: "chat", character: "mochi" },
 ];
 
 export function customLook(agent: CustomAgent): AgentLook {
@@ -221,6 +235,7 @@ export function customLook(agent: CustomAgent): AgentLook {
     does: agent.does || "a new agent",
     icon: AGENT_ICONS[agent.icon] ?? Sparkle,
     color: agent.color,
+    character: agent.character,
     soft: `${agent.color}17`,
     turns: 60,
   };
@@ -383,6 +398,8 @@ export interface Prefs {
   needs: Record<string, string[]>;
   /** The OpenAI account ("openai:<id>") each bot makes images with. Unset: chosen for it (backend image_tool.choose). */
   imageAccounts?: Record<string, string>;
+  /** The OpenAI image model each bot uses, always through OpenAI's API. Unset: the newest open to its account. */
+  imageModels?: Record<string, string>;
   /** Skills from the owner's library (ids) each bot doesn't use. Unset: it uses every one that's on. */
   libraryOff?: Record<string, string[]>;
   /** The sites each bot may open with its browser ("Use a browser"); unset or empty: any site. */

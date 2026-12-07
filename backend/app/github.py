@@ -316,7 +316,7 @@ def push(site: Path, repo: str, token: str, message: str) -> dict:
         if "rejected" in output or "fetch first" in output or "non-fast-forward" in output:
             raise GitHubError(
                 "The repository already has changes that aren't from Stackee. Use an empty repository, "
-                "or bring those changes into this project first."
+                "or bring those changes into this team's code first."
             )
         if "403" in output or "permission" in output:
             raise GitHubError("GitHub refused the save: the token needs write access to this repository.")

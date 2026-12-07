@@ -3,6 +3,7 @@
 import { ArrowRight, Check, CircleNotch, Plus, X } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import FolderField, { useProjectFolder } from "@/components/dashboard/FolderField";
 import { api, type Template } from "@/lib/api";
 import { customLook } from "@/components/team/agents";
 import { OrbFace } from "@/components/team/Orb";
@@ -53,8 +54,8 @@ export function Popup({ title, subtitle, onClose, children, footer }: { title: s
       >
         <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">
           <div>
-            <h2 className="text-[20px] font-semibold tracking-tight text-ink">{title}</h2>
-            <p className="mt-0.5 text-[14.5px] text-muted-foreground">{subtitle}</p>
+            <h2 className="text-[17.5px] font-semibold tracking-tight text-ink">{title}</h2>
+            <p className="mt-0.5 text-[12.5px] text-muted-foreground">{subtitle}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-ink">
             <X size={18} />
@@ -73,13 +74,13 @@ function Chain({ t }: { t: Template }) {
   return (
     <div className="flex flex-wrap items-center gap-y-1.5">
       {custom.length === 0 ? (
-        <span className="text-[13px] text-muted-foreground">{t.bots.length} bots, one after another</span>
+        <span className="text-[11.5px] text-muted-foreground">{t.bots.length} bots, one after another</span>
       ) : (
         custom.map((look, i) => (
           <span key={`${look.name}-${i}`} className="flex items-center">
             {i > 0 && <span className="mx-1 h-px w-3 bg-line-strong" aria-hidden />}
             <span title={look.name}>
-              <OrbFace color={look.color} icon={look.icon} state="idle" size={26} />
+              <OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={26} />
             </span>
           </span>
         ))
@@ -97,17 +98,17 @@ function TemplateCard({ t, selected, onPick, action }: { t: Template; selected?:
   const body = (
     <>
       <div className="flex items-start justify-between gap-3">
-        <span className="text-[16px] font-semibold text-ink">{t.name}</span>
+        <span className="text-[14px] font-semibold text-ink">{t.name}</span>
         {selected && (
           <span className="grid size-5 shrink-0 place-items-center rounded-full bg-ink text-white">
             <Check size={11} weight="bold" />
           </span>
         )}
       </div>
-      <p className="mt-1 line-clamp-3 text-[13.5px] leading-snug text-muted-foreground">{t.description || "Saved from one of your projects."}</p>
+      <p className="mt-1 line-clamp-3 text-[11.5px] leading-snug text-muted-foreground">{t.description || "Saved from one of your teams."}</p>
       <div className="mt-auto pt-3">
         <Chain t={t} />
-        <p className="mt-1.5 truncate text-[12.5px] text-faint" title={names(t)}>
+        <p className="mt-1.5 truncate text-[11px] text-faint" title={names(t)}>
           {names(t)}
         </p>
       </div>
@@ -133,7 +134,7 @@ function Grid({ children }: { children: React.ReactNode }) {
 }
 
 function Loading({ error }: { error: string | null }) {
-  if (error) return <p className="text-[14px] text-danger">{error}</p>;
+  if (error) return <p className="text-[12px] text-danger">{error}</p>;
   return (
     <Grid>
       {[0, 1, 2].map((i) => (
@@ -146,24 +147,35 @@ function Loading({ error }: { error: string | null }) {
 const BLANK = "";
 
 /** New project from /v2: a name and the team it starts with (a harness, another template, or none). */
-export function NewProjectDialog({ onClose }: { onClose: () => void }) {
+export function NewProjectDialog({
+  onClose,
+  base = "",
+  template,
+}: {
+  onClose: () => void;
+  /** The screen the new project opens on. */
+  base?: string;
+  /** The team picked to start with (a template id); the engineering team when unset. */
+  template?: string;
+}) {
   const router = useRouter();
   const { list, error } = useTemplates();
   const [name, setName] = useState("");
-  const [pick, setPick] = useState<string>("engineering-team");
+  const [pick, setPick] = useState<string>(template ?? "engineering-team");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const folder = useProjectFolder(name);
 
   const create = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
     setProblem(null);
     try {
-      const project = await api.createProject(name.trim(), "website", "unsure", null, pick || null);
-      router.push(`/v2/${project.id}`);
+      const project = await api.createProject(name.trim(), "website", "unsure", folder.folder || null, pick || null);
+      router.push(`${base}/${project.id}`);
       onClose();
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Couldn't create the project");
+      setProblem(e instanceof Error ? e.message : "Couldn't create the team");
       setBusy(false);
     }
   };
@@ -173,41 +185,46 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Popup
-      title="New project"
-      subtitle="Pick the team it starts with. You can add bots or another team later."
+      title="New team"
+      subtitle="Pick the bots it starts with. You can add more later."
       onClose={onClose}
       footer={
         <>
-          {problem && <p className="mr-auto text-[13.5px] text-danger">{problem}</p>}
-          <button type="button" onClick={onClose} className="h-10 rounded-full px-4 text-[14.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink">
+          {problem && <p className="mr-auto text-[11.5px] text-danger">{problem}</p>}
+          <button type="button" onClick={onClose} className="h-10 rounded-full px-4 text-[12.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink">
             Cancel
           </button>
           <button
             type="button"
             onClick={create}
             disabled={!name.trim() || busy}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-5 text-[14.5px] font-medium text-white transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
           >
             {busy ? <CircleNotch size={16} className="animate-spin" /> : null}
-            Create project
+            Create team
             {!busy && <ArrowRight size={15} weight="bold" />}
           </button>
         </>
       }
     >
       <label className="block">
-        <span className="text-[14px] font-medium text-ink">Project name</span>
+        <span className="text-[12px] font-medium text-ink">Team name</span>
         <input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && create()}
           placeholder="e.g. Shop backend, Mobile app API"
-          className="mt-1.5 h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-[15px] outline-none transition placeholder:text-faint focus:border-line-strong"
+          className="mt-1.5 h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-[13px] outline-none transition placeholder:text-faint focus:border-line-strong"
         />
       </label>
+      {folder.local && (
+        <div className="mt-4">
+          <FolderField state={folder} tone="popup" />
+        </div>
+      )}
 
-      <p className="mb-2.5 mt-6 text-[14px] font-medium text-ink">Start simple</p>
+      <p className="mb-2.5 mt-6 text-[12px] font-medium text-ink">Start simple</p>
       <Grid>
         <button
           type="button"
@@ -215,13 +232,13 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
           aria-pressed={pick === BLANK}
           className={`flex h-full min-h-32 flex-col rounded-xl border border-dashed p-4 text-left transition ${pick === BLANK ? "border-ink bg-surface ring-1 ring-ink" : "border-line-strong hover:bg-surface"}`}
         >
-          <span className="text-[16px] font-semibold text-ink">Empty project</span>
-          <span className="mt-1 text-[13.5px] text-muted-foreground">Just the lead. Add bots yourself from the team map.</span>
+          <span className="text-[14px] font-semibold text-ink">Empty team</span>
+          <span className="mt-1 text-[11.5px] text-muted-foreground">Just the lead. Add bots yourself from the team map.</span>
         </button>
         {website && <TemplateCard t={website} selected={pick === website.id} onPick={() => setPick(website.id)} />}
       </Grid>
 
-      <p className="mb-2.5 mt-6 text-[14px] font-medium text-ink">Developer teams</p>
+      <p className="mb-2.5 mt-6 text-[12px] font-medium text-ink">Developer teams</p>
       {list === null ? (
         <Loading error={error} />
       ) : (
@@ -234,7 +251,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
 
       {saved.length > 0 && (
         <>
-          <p className="mb-2.5 mt-6 text-[14px] font-medium text-ink">Your templates</p>
+          <p className="mb-2.5 mt-6 text-[12px] font-medium text-ink">Your templates</p>
           <Grid>
             {saved.map((t) => (
               <TemplateCard key={t.id} t={t} selected={pick === t.id} onPick={() => setPick(t.id)} />
@@ -267,7 +284,7 @@ export function AddTeamDialog({ onAdd, onClose }: { onAdd: (templateId: string) 
   const teams = list?.filter((t) => t.custom.length > 0) ?? [];
 
   return (
-    <Popup title="Add a team" subtitle="Its bots join this project's team map, wired as in the template. Bots already here keep their settings." onClose={onClose}>
+    <Popup title="Add a ready-made team's bots" subtitle="They join this team's map, wired as in the template. Bots already here keep their settings." onClose={onClose}>
       {list === null ? (
         <Loading error={error} />
       ) : (
@@ -278,13 +295,13 @@ export function AddTeamDialog({ onAdd, onClose }: { onAdd: (templateId: string) 
               t={t}
               action={
                 done[t.id] ? (
-                  <span className="text-right text-[13px] text-emerald-700">{done[t.id]}</span>
+                  <span className="text-right text-[11.5px] text-emerald-700">{done[t.id]}</span>
                 ) : (
                   <button
                     type="button"
                     onClick={() => add(t.id)}
                     disabled={busy !== null}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[13.5px] font-medium text-white transition hover:bg-ink/85 disabled:opacity-50"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[11.5px] font-medium text-white transition hover:bg-ink/85 disabled:opacity-50"
                   >
                     {busy === t.id ? <CircleNotch size={14} className="animate-spin" /> : <Plus size={14} weight="bold" />}
                     Add to team

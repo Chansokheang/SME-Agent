@@ -1,0 +1,804 @@
+"use client";
+
+import { Browser, CaretDown, CaretLeft, CaretRight, CaretUp, CircleNotch, Globe, HandPointing, LockSimple, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import LiveBrowser, { useBotBrowser } from "@/components/bots/LiveBrowser";
+import { api, type LeadTask, type Message, messageSteps, type ReplyStep, type RunEvent } from "@/lib/api";
+import { type AgentView, BROWSER_BOTS, browserKeys } from "./agents";
+import { LeadOrb, OrbFace } from "./Orb";
+import { ReplyImages } from "@/components/stage/ReplySteps";
+import WorkScreen, { type WorkStep } from "./WorkScreen";
+
+/** What the team chat knows about the team's work, for the cards that show it. */
+export interface WorkContext {
+  projectId: string;
+  tasks: LeadTask[];
+  messages: Record<string, Message[]>;
+  activeRuns: { id: string; stage_key: string }[];
+  /** The bot's own chat (what it's doing now). */
+  openBot: (key: string) => void;
+}
+
+export interface Talk {
+  at: number;
+  text: string;
+  full?: string;
+}
+
+type Status = "working" | "queued" | "waiting" | "done" | "stopped";
+
+const STATUS: Record<Status, { label: string; tone: string }> = {
+  working: { label: "Working", tone: "bg-blue-50 text-blue-700" },
+  queued: { label: "Up next", tone: "bg-surface-2 text-muted-foreground" },
+  waiting: { label: "Needs you", tone: "bg-amber-50 text-amber-800" },
+  done: { label: "Done", tone: "bg-emerald-50 text-emerald-700" },
+  stopped: { label: "Stopped", tone: "bg-danger-soft text-danger" },
+};
+
+const time = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`).getTime();
+
+/**
+ * The board's task this handoff belongs to: the bot's task under way when the lead wrote it (a
+ * follow-up, like an answer to its question, joins the task it's for), else the one begun closest to it.
+ */
+function taskFor(tasks: LeadTask[], key: string, at: number): LeadTask | undefined {
+  const mine = tasks.filter((t) => t.bot === key && t.started_at);
+  const during = mine.filter((t) => time(t.started_at as string) <= at + 60_000 && (!t.finished_at || time(t.finished_at) >= at - 60_000));
+  if (during.length) return during[during.length - 1];
+  let best: LeadTask | undefined;
+  let gap = 3 * 60_000;
+  for (const t of mine) {
+    const d = Math.abs(time(t.started_at as string) - at);
+    if (d < gap) [best, gap] = [t, d];
+  }
+  return best;
+}
+
+function domain(url: string): string | null {
+  try {
+    return new URL(url.trim()).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/** What a bot looked up: its web searches, and the sites it read or opened in its browser. */
+export function webActivity(steps: ReplyStep[]) {
+  const searches: string[] = [];
+  const sites: string[] = [];
+  let browser = 0;
+  for (const s of steps) {
+    if (s.t !== "tool") continue;
+    if (s.name === "WebSearch") {
+      const q = s.summary.replace(/^WebSearch\s*/, "").trim();
+      if (q && !searches.includes(q)) searches.push(q);
+    } else if (s.name === "WebFetch") {
+      const d = domain(s.summary.replace(/^WebFetch\s*/, ""));
+      if (d && !sites.includes(d)) sites.push(d);
+    } else if (s.name.startsWith("mcp__browser__")) {
+      browser += 1;
+      const url = /^Opened (\S+)/.exec(s.summary)?.[1];
+      const d = url ? domain(url) : null;
+      if (d && !sites.includes(d)) sites.push(d);
+    }
+  }
+  return { searches, sites, browser };
+}
+
+/** A bot's live run: its steps as they come, and the line it's on now. */
+export function useRunSteps(runId: string | null) {
+  const [steps, setSteps] = useState<ReplyStep[]>([]);
+  const [now, setNow] = useState<string | null>(null);
+  const [works, setWorks] = useState<WorkStep[]>([]);
+  useEffect(() => {
+    setSteps([]);
+    setNow(null);
+    setWorks([]);
+    if (!runId) return;
+    const source = new EventSource(api.eventsUrl(runId));
+    let text = "";
+    source.onmessage = (message) => {
+      const event = JSON.parse(message.data) as RunEvent;
+      if (event.type === "message_start") text = "";
+      else if (event.type === "text_delta") {
+        text += event.text;
+        const line = text.trim().split(/\n+/).pop() ?? "";
+        if (line) setNow(line.replace(/[#*_`>]/g, "").slice(0, 160));
+      } else if (event.type === "tool_use") {
+        setSteps((s) => [...s, { t: "tool", name: event.name ?? "", summary: event.summary ?? "" }]);
+        setNow(nowLine(event.name ?? "", event.summary ?? ""));
+        const { id, view } = event;
+        if (id && view) setWorks((w) => [...w.slice(-59), { id, name: event.name, summary: event.summary, view }]);
+      } else if (event.type === "tool_result") {
+        setWorks((w) => w.map((x) => (x.id === event.id ? { ...x, output: event.text, failed: event.is_error } : x)));
+      } else if (event.type === "done") source.close();
+    };
+    source.onerror = () => source.close();
+    return () => source.close();
+  }, [runId]);
+  return { steps, now, works };
+}
+
+/** A tool step in words, for the line under a working bot. */
+function nowLine(name: string, summary: string): string {
+  const rest = summary.replace(new RegExp(`^${name}\\s*`), "");
+  if (name === "WebSearch") return `Searching the web for "${rest}"`;
+  if (name === "WebFetch") return `Reading ${domain(rest) ?? "a page"}`;
+  if (name.startsWith("mcp__browser__")) return summary;
+  if (name === "Read") return `Reading ${rest}`;
+  if (name === "Write" || name === "Edit") return `Writing ${rest}`;
+  if (name === "Bash" || name === "PowerShell") return "Running a command";
+  if (name === "Glob" || name === "Grep") return "Looking through the files";
+  return "Working on it";
+}
+
+/** Pages a bot's browser shows that the chat keeps blurred: sign-ins, accounts and payments. */
+const PRIVATE = /log-?in|sign-?in|sign-?up|auth|passw|account|checkout|payment|billing|wallet/i;
+
+/**
+ * One piece of the team's work in the chat: the lead's task to a bot and the bot's answer in one
+ * card that updates in place. While the bot works it shows what it's doing now, what it searched
+ * and read, and (for a bot with "Use a browser") a small live view of its browser.
+ */
+export default function WorkCard({
+  bot,
+  task,
+  reply,
+  latest,
+  ctx,
+  leadName = "Stackee",
+}: {
+  bot: AgentView;
+  task: Talk;
+  reply?: Talk;
+  /** The bot's newest task in the chat: only that one can be the run going on now. */
+  latest: boolean;
+  ctx: WorkContext;
+  leadName?: string;
+}) {
+  const key = bot.stage.key;
+  const { look } = bot;
+  const row = taskFor(ctx.tasks, key, task.at);
+  const status: Status = (() => {
+    if (row?.status === "waiting") return "waiting";
+    if (row?.status === "failed") return "stopped";
+    if (reply || row?.status === "done") return "done";
+    if (row?.status === "doing" || (latest && bot.state === "working")) return "working";
+    if (row?.status === "todo") return "queued";
+    return latest && bot.state === "your_turn" ? "waiting" : "stopped";
+  })();
+  const live = latest && status === "working";
+  const runId = live ? (ctx.activeRuns.find((r) => r.stage_key === key)?.id ?? null) : null;
+  const run = useRunSteps(runId);
+
+  // Finished work: the steps of the bot's replies between the task and its answer.
+  const saved = useMemo(() => {
+    if (live) return [];
+    const until = reply ? reply.at + 15_000 : Infinity;
+    return (ctx.messages[key] ?? [])
+      .filter((m) => m.role === "assistant" && time(m.created_at) >= task.at - 5_000 && time(m.created_at) <= until)
+      .flatMap(messageSteps);
+  }, [live, reply, ctx.messages, key, task.at]);
+  const web = webActivity(live ? run.steps : saved);
+
+  const title = row?.title || task.text.split(/(?<=[.!?])\s/)[0].slice(0, 90);
+  const heading =
+    status === "working" ? `Working with ${look.name}` : status === "waiting" ? `${look.name} needs you` : status === "done" ? `${look.name} reported back` : status === "queued" ? `${look.name} is up next` : `${look.name} stopped`;
+
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-3 shadow-xs" style={{ animation: "rise-in 260ms ease-out" }}>
+      {/* Who's talking, about what, and where it stands; it opens the bot's chat */}
+      <button
+        type="button"
+        onClick={() => ctx.openBot(key)}
+        title={`Open ${look.name}'s chat`}
+        className="group -m-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-surface-2/70"
+      >
+        <span className="flex shrink-0 items-center">
+          <LeadOrb projectId={ctx.projectId} state="idle" size={24} />
+          <span className="-ml-2 rounded-full ring-2 ring-surface">
+            <OrbFace color={look.color} character={look.character} icon={look.icon} state={live ? "working" : "idle"} size={24} />
+          </span>
+        </span>
+        <span className="block min-w-0 flex-1">
+          <span className="block truncate text-[12.5px] font-semibold leading-tight text-ink">{heading}</span>
+          <span className="block truncate text-[11px] leading-tight text-muted-foreground">{title}</span>
+        </span>
+        {/* Finished work needs no flag; the rest says where it stands. */}
+        {status !== "done" && (
+          <span title={STATUS[status].label}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 max-sm:py-1 text-[10px] font-medium ${STATUS[status].tone}`}>
+            {status === "working" && <CircleNotch size={10} className="animate-spin" />}
+            {status === "waiting" && <HandPointing size={10} weight="fill" />}
+            {status === "stopped" && <Warning size={10} weight="fill" />}
+            <span className="max-sm:sr-only">{STATUS[status].label}</span>
+          </span>
+        )}
+        <CaretRight size={12} weight="bold" className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
+      </button>
+
+      {/* The exchange */}
+      <div className="mt-2.5 space-y-2 rounded-xl bg-surface-2 p-2.5">
+        <Bubble side="right" avatar={<LeadOrb projectId={ctx.projectId} state="idle" size={18} />} label={`${leadName} to ${look.name}`} talk={task} more="Full task" />
+        {reply ? (
+          <Bubble
+            side="left"
+            avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={18} />}
+            label={`${look.name} to ${leadName}`}
+            talk={reply}
+            more="Full report"
+          />
+        ) : live ? (
+          <div className="flex items-end gap-2">
+            <OrbFace color={look.color} character={look.character} icon={look.icon} state="working" size={18} />
+            <p className="flex min-w-0 items-center gap-1.5 rounded-2xl rounded-bl-md bg-surface px-3 py-2 text-[12px] text-muted-foreground">
+              <CircleNotch size={11} className="shrink-0 animate-spin" />
+              <span className="min-w-0 truncate">{run.now ?? "Getting started"}</span>
+            </p>
+          </div>
+        ) : null}
+      </div>
+
+      {/* The images its run saved, under the exchange (they open full size). */}
+      {reply && saved.some((s) => s.t === "images") && (
+        <div className="mt-2.5">
+          <ReplyImages steps={saved} projectId={ctx.projectId} small />
+        </div>
+      )}
+      {runId && run.works.length > 0 && <WorkScreen runId={runId} steps={run.works} name={look.name} />}
+      {(web.searches.length > 0 || web.sites.length > 0) && <WebRow searches={web.searches} sites={web.sites} live={live} />}
+      {live &&
+        (bot.custom || BROWSER_BOTS.has(key)) &&
+        browserKeys(key).map((k) => (
+          <BrowserPeek key={k} projectId={ctx.projectId} botKey={k} name={k.endsWith("-ui") ? `${look.name} (UI)` : k.endsWith("-api") ? `${look.name} (API)` : look.name} />
+        ))}
+    </div>
+  );
+}
+
+export function Bubble({
+  side,
+  avatar,
+  label,
+  talk,
+  more,
+  tint,
+  children,
+}: {
+  side: "left" | "right";
+  avatar: React.ReactNode;
+  label: string;
+  talk: Talk;
+  more: string;
+  /** Who's talking, as a colour: the bubble takes a light wash of it (the team chat's bubbles are plain). */
+  tint?: string;
+  /** Something sent with the message (a picture of a page), under the bubble as in a messaging app. */
+  children?: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const right = side === "right";
+  return (
+    <div className={`flex items-end gap-2 ${right ? "flex-row-reverse" : ""}`}>
+      <span className="shrink-0" title={label}>
+        {avatar}
+      </span>
+      <div className={`flex min-w-0 max-w-[85%] flex-col gap-1 ${right ? "items-end" : "items-start"}`}>
+      <div
+        className={`min-w-0 max-w-full rounded-[18px] px-3.5 py-2 text-[12.5px] leading-relaxed text-ink ${tint ? "" : "bg-surface"} ${right ? "rounded-br-[6px]" : "rounded-bl-[6px]"}`}
+        style={tint ? { background: `${tint}1c` } : undefined}
+      >
+        <p className="whitespace-pre-wrap break-words">{talk.text}</p>
+        {talk.full && (
+          <>
+            <button
+              type="button"
+              onClick={() => setOpen(!open)}
+              aria-expanded={open}
+              className="mt-0.5 text-[11px] font-medium text-muted-foreground/80 underline-offset-2 transition hover:text-ink hover:underline"
+            >
+              {open ? "Hide" : more}
+            </button>
+            <AnimatePresence initial={false}>
+              {open && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden"
+                >
+                  <p className="mt-1.5 max-h-[300px] overflow-y-auto whitespace-pre-wrap border-t border-black/10 pt-1.5 text-[11.5px] text-muted-foreground">
+                    {talk.full}
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </>
+        )}
+      </div>
+      {children}
+      </div>
+    </div>
+  );
+}
+
+/** One step the browser took ("Opened https://…", "Clicked Search"), and a picture after it. */
+export type TrailStep = { at?: string; text: string };
+export type TrailFrame = { n: number; step: string; url: string; title: string };
+
+/** A step in a line of narration: addresses shortened to their site ("Opened pickle.com"). */
+function plain(text: string): string {
+  return text.replace(/https?:\/\/(?:www\.)?([^/\s]+)\S*/g, "$1").trim();
+}
+
+/**
+ * What the computer did, in one line, as an agent app narrates it: the step going on now while it works,
+ * or its first steps joined ("Opened pickle.com, read the page and took a screenshot") once it's done.
+ */
+function narrate(steps: TrailStep[], live: boolean): string {
+  if (live) return steps.length ? plain(steps[steps.length - 1].text) : "";
+  const said = steps.map((s) => plain(s.text)).filter((t, i, all) => t && all.indexOf(t) === i);
+  if (!said.length) return "";
+  const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+  const head = said.slice(0, 3).map((t, i) => (i ? lower(t) : t));
+  const rest = said.length - head.length;
+  const joined = head.length === 1 ? head[0] : `${head.slice(0, -1).join(", ")} and ${head[head.length - 1]}`;
+  return `${joined}${rest > 0 ? `, then ${rest} more step${rest === 1 ? "" : "s"}` : ""}.`;
+}
+
+type ComputerState = "working" | "needs" | "done";
+const COMPUTER_STATE: Record<ComputerState, { label: string; tone: string }> = {
+  working: { label: "Working", tone: "bg-blue-50 text-blue-700" },
+  needs: { label: "Needs you", tone: "bg-amber-50 text-amber-800" },
+  done: { label: "Done", tone: "bg-emerald-50 text-emerald-700" },
+};
+
+/**
+ * The bot's own computer, as an agent app shows it: who and what it's doing in one line, then its browser
+ * as a window on a soft desktop. Under it, whatever the view adds (its steps, the pictures, the buttons).
+ */
+function ComputerFrame({
+  name,
+  state,
+  headline,
+  site,
+  screen,
+  aside,
+  children,
+}: {
+  name: string;
+  state?: ComputerState;
+  headline: string;
+  site: string;
+  screen: React.ReactNode;
+  aside?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  const pill = state && state !== "done" ? COMPUTER_STATE[state] : null;
+  return (
+    <div className="w-full max-w-[460px] overflow-hidden rounded-[18px] border border-line bg-surface text-left">
+      <div className="flex items-start gap-3 px-3.5 pt-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[12.5px] font-semibold text-ink">{name}&apos;s computer</p>
+          {headline && <p className="mt-0.5 line-clamp-2 break-words text-[12.5px] leading-snug text-muted-foreground">{headline}</p>}
+        </div>
+        {pill ? (
+          <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${pill.tone}`}>
+            {state === "working" && <CircleNotch size={10} className="animate-spin" />}
+            {state === "needs" && <HandPointing size={10} weight="fill" />}
+            {pill.label}
+          </span>
+        ) : (
+          aside
+        )}
+      </div>
+      {/* The desktop, and its browser window */}
+      <div className="mx-3 mt-2.5 rounded-[14px] bg-[linear-gradient(135deg,#dbe4ff_0%,#efe3ff_48%,#ffe4d1_100%)] p-2.5 sm:p-3">
+        <div className="overflow-hidden rounded-[10px] bg-surface shadow-[0_14px_30px_-14px_rgba(15,23,42,0.5)] ring-1 ring-black/5">
+          <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-2.5 py-1.5">
+            <span className="flex shrink-0 gap-1" aria-hidden>
+              <span className="size-2 rounded-full bg-[#ff5f57]" />
+              <span className="size-2 rounded-full bg-[#febc2e]" />
+              <span className="size-2 rounded-full bg-[#28c840]" />
+            </span>
+            <span className="mx-auto flex min-w-0 max-w-[75%] items-center gap-1 rounded-md bg-surface px-2 py-0.5 text-[10.5px] text-muted-foreground">
+              <Globe size={10} className="shrink-0" />
+              <span className="truncate">{site}</span>
+            </span>
+            <span className="w-[32px] shrink-0" aria-hidden />
+          </div>
+          {screen}
+        </div>
+      </div>
+      {children ?? <div className="h-3" />}
+    </div>
+  );
+}
+
+/**
+ * What a bot's (or the Chief's) computer did, kept in the chat like an agent's replay: one line on what it
+ * did, the page it ended on, the pictures it took after its steps (pick one, or step through them full size)
+ * and its steps in words. Sign-in, account and payment pages stay blurred. Older answers kept only the last
+ * page: that one picture shows.
+ */
+export function PageShot({
+  src,
+  url,
+  title,
+  name,
+  steps = [],
+  frames = [],
+  frameSrc,
+}: {
+  src: string;
+  url: string;
+  title: string;
+  name: string;
+  steps?: TrailStep[];
+  frames?: TrailFrame[];
+  frameSrc?: (n: number) => string;
+}) {
+  const shots = frameSrc && frames.length ? frames.map((f) => ({ ...f, src: frameSrc(f.n) })) : [{ n: 0, step: "", url, title, src }];
+  const [at, setAt] = useState(shots.length - 1);
+  const [full, setFull] = useState(false);
+  const [gone, setGone] = useState(false);
+  const [list, setList] = useState(false);
+  const [open, setOpen] = useState(false);
+  const pick = shots[Math.min(at, shots.length - 1)];
+  useEffect(() => {
+    if (!full) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFull(false);
+      if (e.key === "ArrowLeft") setAt((v) => Math.max(0, v - 1));
+      if (e.key === "ArrowRight") setAt((v) => Math.min(shots.length - 1, v + 1));
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [full, shots.length]);
+  if (gone) return null;
+  const hidden = PRIVATE.test(pick.url);
+  const site = domain(pick.url) ?? (pick.title || "a page");
+  const headline = narrate(steps, false) || `Looked at ${domain(url) ?? (title || "a page")}.`;
+  const count = steps.length || shots.length;
+  const unit = steps.length ? "step" : "picture";
+  if (!open) {
+    const last = shots[shots.length - 1];
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-expanded={false}
+        className="group flex w-full max-w-[460px] items-center gap-3 rounded-[14px] border border-line bg-surface p-1.5 pr-3 text-left transition hover:border-line-strong hover:bg-surface-2"
+      >
+        <span className="relative h-10 w-16 shrink-0 overflow-hidden rounded-[9px] bg-surface-2 ring-1 ring-black/5">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a picture the backend kept */}
+          <img
+            src={last.src}
+            alt=""
+            draggable={false}
+            onError={() => shots.length === 1 && setGone(true)}
+            className={`size-full object-cover object-top ${PRIVATE.test(last.url) ? "blur-sm" : ""}`}
+          />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[12.5px] font-semibold leading-tight text-ink">{name}&apos;s computer</span>
+          <span className="mt-0.5 block truncate text-[12px] leading-tight text-muted-foreground">{headline}</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition group-hover:text-ink">
+          {count} {unit}
+          {count === 1 ? "" : "s"}
+          <CaretDown size={10} weight="bold" />
+        </span>
+      </button>
+    );
+  }
+  return (
+    <ComputerFrame
+      name={name}
+      headline={headline}
+      site={site}
+      aside={
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          aria-expanded
+          aria-label="Hide the computer"
+          title="Hide"
+          className="-mr-1 shrink-0 rounded-md p-1 text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+        >
+          <CaretUp size={12} weight="bold" />
+        </button>
+      }
+      screen={
+        <button
+          type="button"
+          disabled={hidden}
+          onClick={() => setFull(true)}
+          title={hidden ? "Hidden here: a sign-in or account page" : pick.step ? `${pick.step}: see it full size` : "See it full size"}
+          className="group relative block w-full overflow-hidden bg-surface-2"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- a picture the backend kept */}
+          <img
+            key={pick.src}
+            src={pick.src}
+            alt={`${name}'s computer: ${pick.title || site}`}
+            onError={() => shots.length === 1 && setGone(true)}
+            draggable={false}
+            className={`block aspect-[16/10] w-full select-none object-cover object-top transition duration-500 group-enabled:group-hover:scale-[1.02] ${hidden ? "scale-105 blur-md" : ""}`}
+          />
+          {hidden && (
+            <span className="absolute inset-0 grid place-items-center">
+              <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-[10.5px] font-medium text-ink shadow-xs">
+                <LockSimple size={11} weight="bold" /> Sign-in page, hidden
+              </span>
+            </span>
+          )}
+        </button>
+      }
+    >
+      <div className="px-3.5 pb-3 pt-2.5">
+        {/* The pictures in order: one after each step (or burst of steps). */}
+        {shots.length > 1 && (
+          <div className="mb-2 flex gap-1.5 overflow-x-auto" role="tablist" aria-label="Pictures, in order">
+            {shots.map((s, i) => (
+              <button
+                key={s.src}
+                type="button"
+                role="tab"
+                aria-selected={i === at}
+                title={s.step || s.title}
+                onClick={() => setAt(i)}
+                className={`relative h-10 w-16 shrink-0 overflow-hidden rounded-md border transition ${
+                  i === at ? "border-ink ring-1 ring-ink" : "border-line opacity-70 hover:opacity-100"
+                }`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- a picture the backend kept */}
+                <img src={s.src} alt="" draggable={false} className={`size-full object-cover object-top ${PRIVATE.test(s.url) ? "blur-sm" : ""}`} />
+                <span className="absolute bottom-0.5 left-0.5 rounded bg-black/60 px-1 text-[9px] font-semibold text-white">{i + 1}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {steps.length > 0 ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setList(!list)}
+              aria-expanded={list}
+              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition hover:text-ink"
+            >
+              <CaretRight size={10} weight="bold" className={`transition ${list ? "rotate-90" : ""}`} />
+              {list ? "Hide the steps" : `${steps.length} step${steps.length === 1 ? "" : "s"}`}
+            </button>
+            {list && (
+              <ol className="mt-1.5 space-y-1">
+                {steps.map((s, i) => {
+                  const shown = shots.findIndex((f) => f.step && f.step === s.text);
+                  return (
+                    <li key={i} className="flex min-w-0 items-start gap-2 text-[11.5px] leading-snug">
+                      <span className="mt-[5px] size-1.5 shrink-0 rounded-full bg-line-strong" aria-hidden />
+                      {shown >= 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setAt(shown)}
+                          className={`min-w-0 break-words text-left transition hover:text-ink ${shown === at ? "font-medium text-ink" : "text-muted-foreground"}`}
+                        >
+                          {plain(s.text)}
+                        </button>
+                      ) : (
+                        <span className="min-w-0 break-words text-muted-foreground">{plain(s.text)}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </>
+        ) : null}
+      </div>
+      {full &&
+        createPortal(
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3 sm:p-8" onClick={() => setFull(false)}>
+            <div role="dialog" aria-label={`${name}'s computer`} className="w-full max-w-5xl overflow-hidden rounded-2xl bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+                <Globe size={15} className="shrink-0 text-muted-foreground" />
+                <p className="min-w-0 flex-1 truncate text-[12.5px]">
+                  <span className="font-semibold text-ink">{site}</span>
+                  {(pick.step || pick.title) && <span className="text-muted-foreground"> · {plain(pick.step) || pick.title}</span>}
+                </p>
+                {shots.length > 1 && (
+                  <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground">
+                    <button type="button" aria-label="Previous picture" disabled={at === 0} onClick={() => setAt(at - 1)} className="rounded-md p-1 hover:bg-surface-2 hover:text-ink disabled:opacity-40">
+                      <CaretLeft size={14} weight="bold" />
+                    </button>
+                    {at + 1} of {shots.length}
+                    <button type="button" aria-label="Next picture" disabled={at === shots.length - 1} onClick={() => setAt(at + 1)} className="rounded-md p-1 hover:bg-surface-2 hover:text-ink disabled:opacity-40">
+                      <CaretRight size={14} weight="bold" />
+                    </button>
+                  </span>
+                )}
+                <button type="button" aria-label="Close" onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
+                  <X size={16} />
+                </button>
+              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a picture the backend kept */}
+              <img src={pick.src} alt={`${name}'s computer: ${pick.title || site}`} className="block max-h-[80dvh] w-full object-contain object-top" />
+            </div>
+          </div>,
+          document.body,
+        )}
+    </ComputerFrame>
+  );
+}
+
+/** What the bot looked up: its searches in words, then the sites it read. */
+function WebRow({ searches, sites, live }: { searches: string[]; sites: string[]; live: boolean }) {
+  const [all, setAll] = useState(false);
+  const shownSites = all ? sites : sites.slice(0, 4);
+  return (
+    <div className="mt-2.5 space-y-1.5 px-0.5">
+      {searches.length > 0 && (
+        <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+          <MagnifyingGlass size={12} className="shrink-0" />
+          <span className="shrink-0">{live ? "Searching" : `Searched ${searches.length} time${searches.length === 1 ? "" : "s"}`}</span>
+          <span className="min-w-0 truncate text-ink" title={searches.join("\n")}>
+            &ldquo;{searches[searches.length - 1]}&rdquo;
+          </span>
+        </p>
+      )}
+      {sites.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+          <Globe size={12} className="shrink-0" />
+          <span className="mr-0.5">{live ? "Reading" : `Read ${sites.length} site${sites.length === 1 ? "" : "s"}`}</span>
+          {shownSites.map((s) => (
+            <span key={s} className="inline-flex max-w-[220px] items-center rounded-full border border-line bg-surface-2 px-2 py-px text-[10.5px] text-muted-foreground">
+              <span className="truncate">{s}</span>
+            </span>
+          ))}
+          {sites.length > shownSites.length && (
+            <button type="button" onClick={() => setAll(true)} className="rounded-full px-1.5 text-[10.5px] font-medium text-faint hover:text-primary">
+              +{sites.length - shownSites.length} more
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The bot's computer, live, while it works: what it's doing now in one line, its browser playing smoothly
+ * (Chrome's own screencast; pictures every few seconds if the stream can't start), and its latest steps.
+ * Sign-in, account and payment pages stay blurred here: the full view, where the owner takes over, opens
+ * over the chat.
+ */
+export function BrowserPeek({
+  projectId,
+  botKey,
+  name,
+  fresh = false,
+}: {
+  projectId: string;
+  botKey: string;
+  name: string;
+  /** Only once it takes a step in this piece of work (its browser may still be open on an older page). */
+  fresh?: boolean;
+}) {
+  const { status, reload } = useBotBrowser(projectId, botKey, true);
+  // Its steps from this piece of work on (the browser's log keeps earlier ones too).
+  const [since] = useState(() => Date.now() - 10_000);
+  const did = (status?.steps ?? []).filter((s) => Date.parse(s.at) >= since);
+  const [n, setN] = useState(0);
+  const [poll, setPoll] = useState(false); // the stream didn't start: a picture every few seconds instead
+  const [full, setFull] = useState(false);
+  const timer = useRef<number | null>(null);
+  const open = Boolean(status?.open);
+  useEffect(() => () => {
+    if (timer.current) window.clearTimeout(timer.current);
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [full]);
+  if (!open || !status || (fresh && did.length === 0 && !status.ask)) return null;
+  const ask = status.ask;
+  const hidden = ask?.kind === "take_over" || PRIVATE.test(status.url ?? "");
+  const site = domain(status.url ?? "") ?? status.title ?? "a page";
+  const headline = ask
+    ? ask.kind === "approve"
+      ? `Waiting for your OK: ${ask.message}`
+      : `Your turn: ${ask.message}`
+    : narrate(did, true) || "Opening its browser";
+  return (
+    <div className="mt-2.5">
+      <ComputerFrame
+        name={name}
+        state={ask ? "needs" : "working"}
+        headline={headline}
+        site={site}
+        screen={
+          <div className="relative bg-surface-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a live picture from the backend */}
+            <img
+              key={poll ? `p${n}` : `s${n}`}
+              src={poll ? api.botBrowserFrameUrl(projectId, botKey, n) : api.botBrowserStreamUrl(projectId, botKey, n)}
+              alt={`${name}'s computer: ${status.title ?? site}`}
+              draggable={false}
+              onLoad={() => {
+                if (poll) timer.current = window.setTimeout(() => setN((v) => v + 1), 2500);
+              }}
+              onError={() => {
+                if (!poll) setPoll(true);
+                else timer.current = window.setTimeout(() => setN((v) => v + 1), 4000);
+              }}
+              className={`block aspect-[16/10] w-full select-none object-cover object-top ${hidden ? "scale-105 blur-md" : ""}`}
+            />
+            {hidden && (
+              <p className="absolute inset-0 grid place-items-center bg-surface/40 px-4 text-center text-[11px] font-medium text-ink">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 shadow-xs">
+                  <LockSimple size={12} weight="bold" />
+                  {ask?.kind === "take_over" ? `${name} handed you the browser` : "Hidden here: a sign-in or account page"}
+                </span>
+              </p>
+            )}
+          </div>
+        }
+      >
+        <div className="px-3.5 pb-3 pt-2.5">
+          {/* What it's doing, step by step, as it happens */}
+          {did.length > 0 && (
+            <ol className="mb-2.5 space-y-1" aria-live="polite">
+              {did.slice(-4).map((s, i, shown) => {
+                const now = i === shown.length - 1 && !ask;
+                return (
+                  <li key={`${s.at}-${i}`} className={`flex min-w-0 items-start gap-2 text-[11.5px] leading-snug ${now ? "text-ink" : "text-muted-foreground"}`}>
+                    {now ? (
+                      <CircleNotch size={11} className="mt-[3px] shrink-0 animate-spin" />
+                    ) : (
+                      <span className="mt-[5px] size-1.5 shrink-0 rounded-full bg-line-strong" aria-hidden />
+                    )}
+                    <span className="min-w-0 break-words">{plain(s.text)}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <button
+            type="button"
+            onClick={() => setFull(true)}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold transition active:scale-[0.98] ${
+              ask ? "bg-ink text-white hover:bg-ink/85" : "border border-line bg-surface text-ink hover:bg-surface-2"
+            }`}
+          >
+            <Browser size={13} weight="bold" />
+            {ask ? (ask.kind === "approve" ? "Review the step" : "Take over") : "Watch full size"}
+          </button>
+        </div>
+      </ComputerFrame>
+      {full &&
+        createPortal(
+          // Over the whole page (the card's own animation would otherwise hold a fixed panel inside it).
+          <div
+            className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6"
+            onClick={(e) => e.target === e.currentTarget && setFull(false)}
+          >
+            <div role="dialog" aria-label={`${name}'s computer`} className="max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-surface p-4 shadow-xl">
+              <div className="flex items-center gap-2">
+                <Browser size={16} className="text-muted-foreground" />
+                <p className="flex-1 text-[13px] font-semibold">{name}&apos;s computer</p>
+                <button type="button" aria-label="Close" onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
+                  <X size={16} />
+                </button>
+              </div>
+              <LiveBrowser projectId={projectId} botKey={botKey} name={name} status={status} reload={reload} />
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}

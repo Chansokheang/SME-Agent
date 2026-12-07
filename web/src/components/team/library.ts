@@ -1,3 +1,4 @@
+import { api } from "@/lib/api";
 import { type AgentView, CUSTOM_TOOLS, type CustomAgent, type Prefs, type Skill, STAGE_ICON, TOOLS } from "./agents";
 
 /* The agent library: agents saved from any project, to add to other projects. Kept in this browser
@@ -13,6 +14,7 @@ export interface SavedAgent {
   does: string;
   color: string;
   icon: string;
+  character?: string;
   /** Its instructions, added to every run in any project it joins. */
   notes?: string;
   /** Which of CUSTOM_TOOLS it may use (id -> on). */
@@ -35,6 +37,7 @@ function trim(a: SavedAgent): SavedAgent {
     does: a.does,
     color: a.color,
     icon: a.icon,
+    character: a.character,
     notes: a.notes?.trim() ? a.notes : undefined,
     tools: tools && Object.keys(tools).length ? tools : undefined,
     skills: a.skills?.length ? a.skills : undefined,
@@ -63,6 +66,14 @@ function store(list: SavedAgent[]) {
     /* not saved: storage blocked */
   }
   window.dispatchEvent(new Event(LIBRARY_EVENT));
+  syncLibrary(list);
+}
+
+/** Tells the server who the saved bots are (name, job, images), for the lead to suggest one: nothing else goes. */
+export function syncLibrary(list: SavedAgent[] = loadLibrary()) {
+  api
+    .saveLibraryBots(list.map((s) => ({ id: s.id, name: s.name, does: s.does, images: Boolean(s.tools?.images) })))
+    .catch(() => undefined);
 }
 
 /** The tools a bot uses now, as a saved bot's tools: each of CUSTOM_TOOLS, on or off. */
@@ -86,6 +97,7 @@ export function saveToLibrary(agent: AgentView, prefs: Prefs, projectName: strin
     does: agent.look.does,
     color: agent.look.color,
     icon: agent.custom?.icon ?? STAGE_ICON[key] ?? "sparkle",
+    character: agent.custom?.character,
     notes: prefs.notes[key],
     tools: toolsNow(key, prefs),
     skills: prefs.skills?.[key],
@@ -117,7 +129,7 @@ export function fromLibrary(
   after: string,
 ): { agent: Omit<CustomAgent, "id">; settings: Pick<SavedAgent, "notes" | "tools" | "skills"> } {
   return {
-    agent: { name: saved.name, does: saved.does, color: saved.color, icon: saved.icon, after, libraryId: saved.id },
+    agent: { name: saved.name, does: saved.does, color: saved.color, icon: saved.icon, character: saved.character, after, libraryId: saved.id },
     // The project gets its own copy of each skill (new ids), so editing one never touches the other.
     settings: {
       notes: saved.notes,

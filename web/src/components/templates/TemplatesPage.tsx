@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, type Template } from "@/lib/api";
 
 /** A template's bots as they look on the canvas: the built-in ones in run order, then the owner's own. */
-function membersOf(t: Template): { key: string; name: string; look: AgentLook; asks: boolean }[] {
+export function membersOf(t: Template): { key: string; name: string; look: AgentLook; asks: boolean }[] {
   const built = t.bots.map((b) => {
     const look = AGENTS[b.key] ?? AGENTS["01-scope"];
     return { key: b.key, name: b.name || look.name, look, asks: b.approval === "ask" };
@@ -62,15 +62,15 @@ export default function TemplatesPage() {
       <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
         <PageHeader
           title="Templates"
-          description="A project's pipeline, saved: start a new project with the same team, already set up."
+          description="A team's pipeline, saved: start a new team with the same bots, already set up."
           actions={
             <Button onClick={() => setSaving(true)}>
-              <Plus weight="bold" /> Save a project
+              <Plus weight="bold" /> Save a team
             </Button>
           }
         />
 
-        {error && <p className="mt-6 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+        {error && <p className="mt-6 rounded-md bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
 
         {templates && templates.length > 1 && (
           <div className="mt-6 max-w-sm">
@@ -94,11 +94,11 @@ export default function TemplatesPage() {
                   <div className="flex -space-x-2">
                     {members.slice(0, 6).map((m) => (
                       <span key={m.key} title={m.name} className="rounded-full ring-2 ring-card">
-                        <OrbFace color={m.look.color} icon={m.look.icon} state="idle" size={34} />
+                        <OrbFace color={m.look.color} character={m.look.character} icon={m.look.icon} state="idle" size={34} />
                       </span>
                     ))}
                     {members.length > 6 && (
-                      <span className="grid size-[34px] place-items-center rounded-full bg-muted text-[11px] font-medium ring-2 ring-card">
+                      <span className="grid size-[34px] place-items-center rounded-full bg-muted text-[10px] font-medium ring-2 ring-card">
                         +{members.length - 6}
                       </span>
                     )}
@@ -117,22 +117,22 @@ export default function TemplatesPage() {
                 </div>
 
                 <h2 className="mt-4 truncate font-semibold tracking-tight">{t.name}</h2>
-                <p className="mt-0.5 truncate text-[12px] text-faint">
+                <p className="mt-0.5 truncate text-[10.5px] text-faint">
                   {t.builtin ? (
                     "Comes with Stackee"
                   ) : (
                     <>
-                      From {t.source_name ?? "a project"} ·{" "}
+                      From {t.source_name ?? "a team"} ·{" "}
                       {new Date(t.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
                     </>
                   )}
                 </p>
-                <p className="mt-2 line-clamp-2 min-h-10 text-[13px] text-muted-foreground">
+                <p className="mt-2 line-clamp-2 min-h-10 text-[11.5px] text-muted-foreground">
                   {t.description || "No description yet."}
                 </p>
 
                 {/* The pipeline, in the order the bots run. */}
-                <ol className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[12px]">
+                <ol className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1.5 text-[10.5px]">
                   {members.map((m, i) => (
                     <li key={m.key} className="flex items-center gap-1">
                       {i > 0 && <CaretRight size={10} className="text-faint" />}
@@ -146,7 +146,7 @@ export default function TemplatesPage() {
                 </ol>
 
                 <div className="mt-auto flex items-center justify-between gap-3 pt-5">
-                  <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[12px] text-muted-foreground">
+                  <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[10.5px] text-muted-foreground">
                     {!t.builtin && (
                       <Badge tone={t.kind === "landing" ? "blue" : "gray"}>{t.kind === "landing" ? "Landing page" : "Website"}</Badge>
                     )}
@@ -172,11 +172,11 @@ export default function TemplatesPage() {
             </span>
             <h2 className="mt-4 font-semibold">None of your own yet</h2>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Wired a team you like? Save it here, or from the project&apos;s menu on Projects, and start your next
-              project with the same bots, wiring and settings.
+              Wired a team you like? Save it here, or from the team&apos;s menu on Teams, and start your next
+              team with the same bots, wiring and settings.
             </p>
             <Button className="mt-5" onClick={() => setSaving(true)}>
-              <Plus weight="bold" /> Save a project as a template
+              <Plus weight="bold" /> Save a team as a template
             </Button>
           </div>
         )}
@@ -207,7 +207,7 @@ export default function TemplatesPage() {
       {removing && (
         <ConfirmDialog
           title={`Delete “${removing.name}”?`}
-          description="Only the template goes. Projects already made from it keep their teams."
+          description="Only the template goes. Teams already made from it keep their bots."
           confirmLabel="Delete template"
           busyLabel="Deleting…"
           danger
@@ -224,7 +224,7 @@ export default function TemplatesPage() {
   );
 }
 
-function EditTemplateDialog({
+export function EditTemplateDialog({
   template,
   onClose,
   onSaved,
@@ -274,7 +274,7 @@ function EditTemplateDialog({
               rows={3}
             />
           </div>
-          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               Cancel

@@ -53,15 +53,15 @@ export default function ChatsPage() {
             <BrandMark />
             <Link
               href="/projects?new=1"
-              aria-label="New project"
+              aria-label="New team"
               className="grid size-9 place-items-center rounded-full bg-surface-2 text-ink transition-transform duration-150 active:scale-90"
             >
               <NotePencil size={18} />
             </Link>
           </div>
-          <h1 className="mt-1 font-display text-[28px] font-bold leading-tight tracking-tight">Chats</h1>
+          <h1 className="mt-1 font-display text-[24.5px] font-bold leading-tight tracking-tight">Chats</h1>
           {waiting > 0 && (
-            <p className="anim-in text-[13px] font-medium text-amber-700">
+            <p className="anim-in text-[11.5px] font-medium text-amber-700">
               {waiting} chat{waiting === 1 ? "" : "s"} need{waiting === 1 ? "s" : ""} you
             </p>
           )}
@@ -72,7 +72,7 @@ export default function ChatsPage() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search chats"
               aria-label="Search chats"
-              className="h-10 w-full rounded-full bg-surface-2 pl-9 pr-9 text-[15px] outline-none transition-shadow placeholder:text-faint focus:ring-2 focus:ring-primary/15"
+              className="h-10 w-full rounded-full bg-surface-2 pl-9 pr-9 text-[13px] outline-none transition-shadow placeholder:text-faint focus:ring-2 focus:ring-primary/15"
             />
             {query && (
               <button
@@ -119,9 +119,9 @@ function Empty() {
   return (
     <div>
       <h1 className="text-base font-semibold">No chats yet</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Start a project, and its lead chat shows up here.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Start a team, and its lead chat shows up here.</p>
       <Link href="/projects?new=1" className="mt-4 inline-flex h-9 items-center rounded-full bg-ink px-4 text-sm font-medium text-white transition-transform active:scale-95">
-        Start a project
+        Start a team
       </Link>
     </div>
   );

@@ -22,8 +22,8 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from . import automations, bot_mcp, bot_skills, connectors, custom_bots, local_access, memory, references, skill_library, source_repo
-from . import access, api_server, build_team, bughunter, chat_files, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
+from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
+from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
 from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
@@ -109,8 +109,11 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Stackee API", lifespan=lifespan)
 app.include_router(access.router)
 app.include_router(custom_bots.router)  # bots the owner made: their saved output
+app.include_router(bot_catalog.router)  # the owner's saved bots, by name, for the lead to suggest
 app.include_router(skill_library.router)
-app.include_router(connectors.router)  # skills installed once for every bot, and suggested playbooks
+app.include_router(connectors.router)
+app.include_router(connector_tools.router)  # a connector's tools, listed on the Connectors page
+app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
 app.include_router(automations.router)  # bots on a schedule
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
@@ -128,7 +131,7 @@ app.add_middleware(
 def get_project(session: Session, project_id: str) -> Project:
     project = session.get(Project, project_id)
     if not project:
-        raise HTTPException(404, "Project not found")
+        raise HTTPException(404, "Team not found")
     return project
 
 
@@ -782,21 +785,79 @@ class ChooseBotAccount(BaseModel):
 def get_bot_accounts(project_id: str, session: Session = Depends(get_session)):
     project = session.get(Project, project_id)
     if not project:
-        raise HTTPException(404, "Project not found")
-    return {"accounts": claude_accounts.bot_accounts(project)}
+        raise HTTPException(404, "Team not found")
+    return {"accounts": claude_accounts.bot_accounts(project), "limited": _limited_accounts(session)}
+
+
+def _limited_accounts(session: Session) -> dict[str, str]:
+    """Accounts at their usage limit right now: account id -> when it lifts ("" unknown)."""
+    by_name = claude_accounts.limited()
+    if not by_name:
+        return {}
+    ids = ["computer", openai_accounts.COMPUTER_ID]
+    ids += [a.id for a in session.exec(select(ClaudeAccount)).all()]
+    ids += [openai_accounts.PREFIX + a.id for a in session.exec(select(OpenAIAccount)).all()]
+    out = {}
+    for account_id in ids:
+        name = claude_accounts.label_of(account_id)
+        if name in by_name:
+            out[account_id] = by_name[name]
+    return out
+
+
+def _check_account(session: Session, account_id: str | None) -> None:
+    if openai_accounts.is_openai(account_id):
+        if account_id != openai_accounts.COMPUTER_ID and not session.get(OpenAIAccount, account_id[len(openai_accounts.PREFIX):]):
+            raise HTTPException(404, "That account no longer exists")
+    elif account_id not in (None, "computer") and not session.get(ClaudeAccount, account_id):
+        raise HTTPException(404, "That account no longer exists")
+
+
+class SwitchBotAccount(BaseModel):
+    bot: str = PydanticField(min_length=1, max_length=64)
+    to: str = PydanticField(min_length=1, max_length=80)
+
+
+@app.post("/api/projects/{project_id}/bot-accounts/switch")
+def switch_bot_account(project_id: str, body: SwitchBotAccount, session: Session = Depends(get_session)):
+    """Move a bot off the account it runs on (one at its limit, say) to `to`, and with it every bot of
+    the project on that same account: the lead when the bot follows it (and so the whole team that
+    follows the lead), and the bots set to that account themselves."""
+    project = session.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Team not found")
+    _check_account(session, body.to)
+    default = claude_accounts.default_id()
+    accounts = claude_accounts.bot_accounts(project)
+    lead_now = accounts.get(claude_accounts.LEAD) or default
+    stuck = claude_accounts.effective(project, body.bot) or default
+    if stuck == body.to:
+        return {"accounts": accounts, "moved": []}
+    moved = []
+    if lead_now == stuck:
+        accounts[claude_accounts.LEAD] = body.to
+        moved.append(claude_accounts.LEAD)
+    lead_after = accounts.get(claude_accounts.LEAD) or default
+    for key, account_id in list(accounts.items()):
+        if key != claude_accounts.LEAD and account_id == stuck:
+            if lead_after == body.to:
+                accounts.pop(key)  # back to following the lead, which is on the new account now
+            else:
+                accounts[key] = body.to
+            moved.append(key)
+    project.bot_accounts = json.dumps(accounts) if accounts else None
+    session.add(project)
+    session.commit()
+    return {"accounts": accounts, "moved": moved}
 
 
 @app.put("/api/projects/{project_id}/bot-accounts")
 def choose_bot_account(project_id: str, body: ChooseBotAccount, session: Session = Depends(get_session)):
     project = session.get(Project, project_id)
     if not project:
-        raise HTTPException(404, "Project not found")
+        raise HTTPException(404, "Team not found")
     account_id = body.account_id
-    if openai_accounts.is_openai(account_id):
-        if account_id != openai_accounts.COMPUTER_ID and not session.get(OpenAIAccount, account_id[len(openai_accounts.PREFIX):]):
-            raise HTTPException(404, "That account no longer exists")
-    elif account_id not in (None, "computer") and not session.get(ClaudeAccount, account_id):
-        raise HTTPException(404, "That account no longer exists")
+    _check_account(session, account_id)
     accounts = claude_accounts.bot_accounts(project)
     if body.account_id:
         accounts[body.bot] = body.account_id
@@ -821,8 +882,8 @@ async def enhance_instructions(project_id: str, body: EnhanceInstructions, sessi
     keeps, edits or discards it)."""
     project = session.get(Project, project_id)
     if not project:
-        raise HTTPException(404, "Project not found")
-    account = claude_accounts.bot_accounts(project).get(body.bot) if body.bot else None
+        raise HTTPException(404, "Team not found")
+    account = claude_accounts.effective(project, body.bot) if body.bot else None
     try:
         text = await asyncio.to_thread(instruction_helper.enhance, body.name, body.does, body.brief,
                                        project.name, account)
@@ -909,6 +970,33 @@ class EditTemplate(BaseModel):
     description: str | None = PydanticField(default=None, max_length=500)
 
 
+class WorkflowSkill(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=120)
+    description: str = PydanticField(default="", max_length=1000)
+    body: str = PydanticField(min_length=1, max_length=100_000)
+
+
+class WorkflowBot(BaseModel):
+    """One bot of a workflow made on the Workflows page: its look, instructions, tools and skills."""
+    # Kept when the bot comes from a developer team (agent-github hangs off the lead there too).
+    id: str = PydanticField(default="", max_length=60, pattern=r"^(agent-[a-z0-9-]+)?$")
+    name: str = PydanticField(min_length=1, max_length=80)
+    does: str = PydanticField(default="", max_length=300)
+    color: str = PydanticField(default="#7c5cf0", max_length=16, pattern=r"^#[0-9a-fA-F]{3,8}$")
+    icon: str = PydanticField(default="sparkle", max_length=32)
+    character: str = PydanticField(default="", max_length=24)
+    notes: str = PydanticField(default="", max_length=20_000)
+    tools: dict[str, bool] = PydanticField(default_factory=dict)
+    skills: list[WorkflowSkill] = PydanticField(default_factory=list, max_length=20)
+    approval: Literal["ask", "auto"] = "ask"
+
+
+class NewWorkflow(BaseModel):
+    name: str = PydanticField(min_length=1, max_length=120)
+    description: str = PydanticField(default="", max_length=500)
+    bots: list[WorkflowBot] = PydanticField(min_length=1, max_length=12)
+
+
 # Stackee's own pipeline, always listed first: the five built-in bots, one after another, each
 # waiting for the owner's approval. It isn't stored, so it can't be renamed or deleted.
 BUILT_IN_TEMPLATE = "gagesite"
@@ -938,11 +1026,11 @@ def built_in_template() -> Template:
 
 
 # Built-in pipelines of bots the owner could make themselves (custom bots), ready to use.
-_GITHUB = {"id": "agent-github", "name": "GitHub bot", "color": "#0f766e", "icon": "github",
+_GITHUB = {"id": "agent-github", "name": "GitHub bot", "color": "#0f766e", "icon": "github", "character": "pebble",
            "does": "copies your repository in, and saves changes back to GitHub with your OK"}
-_REVIEWER = {"id": "agent-reviewer", "name": "Code reviewer", "color": "#e2533c", "icon": "bug",
+_REVIEWER = {"id": "agent-reviewer", "name": "Code reviewer", "color": "#e2533c", "icon": "bug", "character": "bolt",
              "does": "analyses the features and reports the bugs"}
-_FIXER = {"id": "agent-fixer", "name": "Bug fixer", "color": "#5b6cff", "icon": "code",
+_FIXER = {"id": "agent-fixer", "name": "Bug fixer", "color": "#5b6cff", "icon": "code", "character": "sprout",
           "does": "fixes the bugs on the reviewer's task board"}
 GITHUB_NOTES = 'You look after the owner\'s GitHub repository. Stackee copies it into repo/ and does all git work; the note in your message says what it just did.\n\nOn a task to bring the code in or update it: read repo/ and write your report: what the project is, its languages and frameworks, how it\'s organised (the main folders and what they hold), how to run and test it (from its README and config files), and its state (branch, latest commit). Your task board lists the project\'s main parts, one item each (kind "area", status "done", with the folder in file).\n\nOn a task to save changes to GitHub: describe the changes listed in your message in your report, and write push.json with a clear one-line commit message and a short summary for the owner. The owner\'s approval of your work saves them the way the owner set for the repository: a pull request from a new branch by default, a push straight to the branch, or not at all (clone only: then don\'t write push.json). Never save changes your task didn\'t ask for, and never change the code yourself.'
 REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first when it has written one (its report.md under docs/bots/).\n\n1. Feature analysis: what the project does, feature by feature: what each one is for, how it works, where its code lives, and how complete it is. Each feature is an item on your board, kind "feature" (status "done" when it works, "open" when it\'s unfinished or broken).\n2. Bug report: read the code carefully for bugs and risks: wrong logic, crashes and unhandled errors, security problems (secrets in the code, injection, missing permission checks), data loss, broken edge cases. Each one is an item, kind "bug" or "risk", with a priority (high: breaks something or is unsafe; medium; low), the file and line, what\'s wrong, how to see it happen, and the fix you suggest.\n\nReport only what you can point to in the code, and say how sure you are when you can\'t be certain. Never change the code. Your report starts with a short summary: the project in two lines, how many features, and the bugs by priority.'
@@ -958,6 +1046,10 @@ def _skill(name: str) -> dict:
     found = re.search(r"^description:\s*(.+)$", body, re.MULTILINE)
     return {"id": f"skill-{name}", "name": name, "description": found.group(1).strip() if found else "",
             "body": body, "enabled": True}
+
+
+def _makes_images(tools: dict) -> bool:
+    return bool(tools.get("images")) and not tools.get("code")
 
 
 def _custom_template(template_id: str, name: str, description: str, chain: list[tuple],
@@ -992,9 +1084,14 @@ def _custom_template(template_id: str, name: str, description: str, chain: list[
         "tools": {look["id"]: tools for look, _n, tools, *_ in chain},
         "approval": {look["id"]: approval for look, _n, _t, approval, *_ in chain},
         "skills": skills,
-        # Reading and fixing code takes the careful model and room to work; the GitHub bot only describes.
-        "models": {look["id"]: "sonnet" if look["id"] == "agent-github" else "opus" for look, *_ in chain},
-        "turns": {look["id"]: 30 if look["id"] == "agent-github" else 150 for look, *_ in chain},
+        # Reading and fixing code takes the careful model and room to work; the GitHub bot only describes,
+        # and an image bot mostly writes prompts.
+        "models": {look["id"]: "sonnet" if look["id"] == "agent-github" or _makes_images(tools) else "opus"
+                   for look, _n, tools, *_ in chain},
+        "turns": {look["id"]: 30 if look["id"] == "agent-github" else 60 if _makes_images(tools) else 150
+                  for look, _n, tools, *_ in chain},
+        # An image bot always makes its images with OpenAI's newest image model, through the API.
+        "imageModels": {look["id"]: image_tool.MODELS[0] for look, _n, tools, *_ in chain if _makes_images(tools)},
         "canvas": {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": (i - (len(keys) - 1) / 2) * 290, "y": 260}
                                                           for i, key in enumerate(keys)}},
                    "edges": [{"from": (before(key) or ["lead"])[0], "to": key} for key in keys]},
@@ -1023,13 +1120,13 @@ def github_fix_template() -> Template:
 
 
 # The engineering team: map the system, reproduce, change, verify. Each step proves its work.
-_MAPPER = {"id": "agent-mapper", "name": "System mapper", "color": "#0c8a8a", "icon": "map",
+_MAPPER = {"id": "agent-mapper", "name": "System mapper", "color": "#0c8a8a", "icon": "map", "character": "wisp",
            "does": "maps the code, its data, APIs, screens and the contracts between them"}
-_REPRODUCER = {"id": "agent-reproducer", "name": "Bug reproducer", "color": "#e2533c", "icon": "bug",
+_REPRODUCER = {"id": "agent-reproducer", "name": "Bug reproducer", "color": "#e2533c", "icon": "bug", "character": "fuzz",
                "does": "turns a bug report into a failing test and finds the likely cause"}
-_ENGINEER = {"id": "agent-engineer", "name": "Change engineer", "color": "#5b6cff", "icon": "wrench",
+_ENGINEER = {"id": "agent-engineer", "name": "Change engineer", "color": "#5b6cff", "icon": "wrench", "character": "sprout",
              "does": "fixes the root cause or makes changes across database, API and screens"}
-_VERIFIER = {"id": "agent-verifier", "name": "Change verifier", "color": "#7c5cf0", "icon": "verified",
+_VERIFIER = {"id": "agent-verifier", "name": "Change verifier", "color": "#7c5cf0", "icon": "verified", "character": "bolt",
              "does": "re-runs the checks and says Verified or Not verified, with proof"}
 _CHECKS_NOTE = ('Your "Run checks" switch only runs the commands the owner lists under it. When none are listed, '
                 'say in your report which ones the owner should add (from the "How to run and check it" part of '
@@ -1058,14 +1155,27 @@ VERIFIER_NOTES = ('Check the changes the bots before you made, following your ve
                   'Not verified and the evidence. ' + _CHECKS_NOTE)
 
 
-_DOCKER = {"id": "agent-docker", "name": "Docker builder", "color": "#2563eb", "icon": "package",
-           "does": "reads the project and prepares its Dockerfiles, compose file and .gitignore"}
+_DOCKER = {"id": "agent-docker", "name": "Docker builder", "color": "#2563eb", "icon": "package", "character": "mochi",
+           "does": "reads the code and prepares its Dockerfiles, compose file and .gitignore"}
 DOCKER_NOTES = ('Prepare the project in repo/ to run in Docker, following your containerize skill: read it as it is '
                 '(the system map first when there is one), then write or improve a Dockerfile for each service, '
                 'docker-compose.yml with the services it depends on, .dockerignore, .env.example (names only) and the '
                 '.gitignore. Base every choice on the project\'s own files and name them in your report. Never change '
                 'the application code, never open or copy a .env file\'s values, and never save to GitHub yourself: '
                 'the GitHub bot does it with the owner\'s OK. ' + _CHECKS_NOTE)
+
+_IMAGER = {"id": "agent-imager", "name": "Image maker", "color": "#d9468f", "icon": "image", "character": "mochi",
+           "does": "makes pictures with OpenAI's image model: illustrations, product shots, banners, icons"}
+IMAGER_NOTES = ('Make the images the owner or the lead asks for with your generate_images tool, which uses OpenAI\'s '
+                'image model. Before you make anything, read what the project already has (docs/, the design or '
+                'brand notes, the pages the images are for) so the images fit its style, colours and audience. Write '
+                'each prompt in full: the subject, the setting, the style, the composition, the light and the mood, '
+                'and any text that must appear, spelled exactly. Pick the size for where it goes (1536x1024 for '
+                'banners and heroes, 1024x1536 for tall posters, 1024x1024 otherwise) and make one image first; make '
+                'more only when asked for choices. Look at each image you make and make it again when it is wrong. '
+                'Never copy a real brand\'s logo or a living artist\'s style, and never make pictures of real people. '
+                'Facts only the owner knows (the brand, the product, who it is for) come from the owner: ask. In '
+                'report.md, list every image with its prompt and where it is meant to go.')
 
 _CHECKS = {"github": True, "checks": True}
 # Each engineering bot as a link in a chain (look, instructions, switches, approval, skills).
@@ -1080,6 +1190,7 @@ _LINKS = {
                  ["verify-with-evidence"]),
     "reviewer": (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask"),
     "docker": (_DOCKER, DOCKER_NOTES, {**_CHECKS, "code": True}, "ask", ["containerize", "system-map"]),
+    "imager": (_IMAGER, IMAGER_NOTES, {"files": True, "links": True, "web": True, "code": False, "images": True}, "ask"),
 }
 
 
@@ -1120,9 +1231,15 @@ HARNESSES = {
         "Connect a repository and get a system map: how to run and test it, its data, APIs, screens, the "
         "contracts between them and the risky areas. A good first step before any other team.",
         "github", "mapper"),
+    "image-studio": _harness(
+        "image-studio", "Image studio",
+        "Pictures for your team: the Image maker reads what the team is building and makes illustrations, "
+        "product shots, banners and icons with OpenAI's image model, then lists each one with its prompt. It "
+        "needs an OpenAI API key in Settings.",
+        "imager"),
     "docker-setup": _harness(
         "docker-setup", "Docker setup",
-        "Get a project ready to run in Docker: the System mapper reads it, the Docker builder writes a Dockerfile "
+        "Get your code ready to run in Docker: the System mapper reads it, the Docker builder writes a Dockerfile "
         "for each service, the compose file with the database and other services it needs, .dockerignore, "
         ".env.example and a tidy .gitignore, and the Change verifier checks they build.",
         "github", "mapper", "docker", "verifier"),
@@ -1135,15 +1252,15 @@ engineering_template = HARNESSES["engineering-team"]
 # and reads the ones its task needs. The whole team works under one frame (bughunter.FRAME): testing
 # is authorized and scope-bounded, and the deliverable is a reproducible finding for the owner to fix.
 
-_BH_SCOPE = {"id": "bh-scope", "name": "Scope analyst", "color": "#0f766e", "icon": "shield",
+_BH_SCOPE = {"id": "bh-scope", "name": "Scope analyst", "color": "#0f766e", "icon": "shield", "character": "pebble",
              "does": "confirms authorization and scope, and sets the engagement up"}
-_BH_RECON = {"id": "bh-recon", "name": "Recon scout", "color": "#0c8a8a", "icon": "search",
+_BH_RECON = {"id": "bh-recon", "name": "Recon scout", "color": "#0c8a8a", "icon": "search", "character": "wisp",
              "does": "maps the in-scope attack surface: assets, endpoints, tech and exposures"}
-_BH_HUNTER = {"id": "bh-hunter", "name": "Web hunter", "color": "#e2533c", "icon": "bug",
+_BH_HUNTER = {"id": "bh-hunter", "name": "Web hunter", "color": "#e2533c", "icon": "bug", "character": "fuzz",
               "does": "tests the surface for vulnerabilities, class by class, and proves impact"}
-_BH_VALIDATE = {"id": "bh-validate", "name": "Finding validator", "color": "#7c5cf0", "icon": "verified",
+_BH_VALIDATE = {"id": "bh-validate", "name": "Finding validator", "color": "#7c5cf0", "icon": "verified", "character": "bolt",
                 "does": "puts each finding through the gate and captures clean evidence"}
-_BH_REPORT = {"id": "bh-report", "name": "Report writer", "color": "#5b6cff", "icon": "pencil",
+_BH_REPORT = {"id": "bh-report", "name": "Report writer", "color": "#5b6cff", "icon": "pencil", "character": "sprout",
               "does": "writes the submission-ready report for each confirmed finding"}
 
 _BH_FRAME = (
@@ -1227,7 +1344,7 @@ def template_out(t: Template) -> dict:
         "bots": [{"key": b["key"], "name": b.get("name") or b["key"], "does": b.get("does") or "",
                   "connected": bool(b.get("connected")), "approval": b.get("approval", "ask")} for b in bots],
         # The owner's own bots on the canvas, with their look (they sit on the team, outside the runs).
-        "custom": [{k: str(c.get(k) or "") for k in ("id", "name", "does", "color", "icon", "after")}
+        "custom": [{k: str(c.get(k) or "") for k in ("id", "name", "does", "color", "icon", "character", "after")}
                    for c in view.get("custom") or [] if isinstance(c, dict) and c.get("id")],
         "accounts": len(json.loads(t.bot_accounts)) if t.bot_accounts else 0,
     }
@@ -1259,13 +1376,44 @@ def save_template(body: SaveTemplate, session: Session = Depends(get_session)):
     """Saves a project's team as it is now: later changes to the project don't change the template."""
     project = get_project(session, body.project_id)
     if not lead.config(project)["bots"]:
-        raise HTTPException(409, "Set up this project's team first: a template saves its bots and their wiring.")
+        raise HTTPException(409, "Add bots to this team first: a template saves its bots and their wiring.")
     start = read_start(project.id)
     template = Template(
         name=body.name.strip(), description=body.description.strip(), source_name=project.name,
         team_config=project.team_config or "{}", bot_accounts=project.bot_accounts,
         start=json.dumps({k: start[k] for k in ("kind", "setup", "api_language") if k in start}),
     )
+    session.add(template)
+    session.commit()
+    session.refresh(template)
+    return template_out(template)
+
+
+@app.post("/api/templates/new")
+def create_template(body: NewWorkflow, session: Session = Depends(get_session)):
+    """A workflow made on the Workflows page, from no project: the bots picked, one after another, each
+    with its instructions, tools and skills. Laid out and wired as the developer teams are."""
+    chain, used = [], set()
+    for i, b in enumerate(body.bots):
+        key = b.id if b.id and b.id not in used else f"agent-{i + 1}-{uuid.uuid4().hex[:6]}"
+        used.add(key)
+        look = {"id": key, "name": b.name.strip(), "does": b.does.strip(), "color": b.color, "icon": b.icon}
+        if b.character:
+            look["character"] = b.character
+        chain.append((look, b.notes, {k: bool(v) for k, v in b.tools.items()}, b.approval))
+    config = json.loads(_custom_template("new", body.name, body.description, chain).team_config)
+    # Each bot's own skills, as a project's team keeps them.
+    for (look, *_), b in zip(chain, body.bots):
+        if not b.skills:
+            continue
+        config["view"]["skills"][look["id"]] = [
+            {"id": f"skill-{uuid.uuid4().hex[:8]}", "name": s.name, "description": s.description, "body": s.body, "enabled": True}
+            for s in b.skills]
+        for bot in config["bots"]:
+            if bot["key"] == look["id"]:
+                bot["skills"] = [{"name": s.name, "body": s.body} for s in b.skills]
+    template = Template(name=body.name.strip(), description=body.description.strip(), source_name=None,
+                        team_config=json.dumps(config), start="{}")
     session.add(template)
     session.commit()
     session.refresh(template)
@@ -1371,6 +1519,114 @@ def lead_chats(session: Session = Depends(get_session)):
     return chats
 
 
+# ---------- the Chief: one bot over every project (chief.py) ----------
+
+class ChiefSay(BaseModel):
+    content: str = PydanticField(min_length=1, max_length=6000)
+
+
+class ChiefCard(BaseModel):
+    go: bool = True
+    # A handover card: which team takes the project, the one the Chief designed or the ready-made one.
+    choice: Literal["designed", "ready"] | None = None
+    # An ask_bot card for a saved bot that hadn't run yet: the workspace the page just opened for it.
+    project: str | None = PydanticField(default=None, max_length=64)
+
+
+class ChiefHanded(BaseModel):
+    ok: bool = True
+    problem: str = PydanticField(default="", max_length=400)
+
+
+@app.get("/api/chief")
+async def chief_chat():
+    """The Chief's chat (its welcome on a first visit), and whether it's answering."""
+    chief.watch()  # bots it asked before a restart: their answers still reach the owner
+    return await asyncio.to_thread(chief.chat)
+
+
+@app.post("/api/chief/messages")
+async def tell_chief(body: ChiefSay):
+    if project_keys.looks_secret(body.content):
+        raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent or saved. "
+                                 "Add keys in Settings instead: Stackee keeps them encrypted.")
+    chief.start(body.content.strip())
+    return chief.chat()
+
+
+@app.post("/api/chief/messages/{message_id}/cards/{index}")
+async def chief_card(message_id: int, index: int, body: ChiefCard):
+    """The owner's OK (or not) on one of the Chief's cards."""
+    return await chief.act(message_id, index, body.go, body.choice, body.project)
+
+
+@app.post("/api/chief/messages/{message_id}/cards/{index}/handed")
+def chief_handed(message_id: int, index: int, body: ChiefHanded):
+    """The project's screen put a handover's designed team together and gave its lead the brief (or not)."""
+    return chief.handed(message_id, index, body.ok, body.problem)
+
+
+@app.delete("/api/chief/messages")
+def clear_chief():
+    chief.clear()
+    return chief.chat()
+
+
+@app.get("/api/chief/notes")
+def chief_notes():
+    return {"notes": chief.notes()}
+
+
+class ChiefSkill(BaseModel):
+    id: str = ""
+    name: str = ""
+    description: str = ""
+    body: str = ""
+    enabled: bool = True
+
+
+class ChiefSettingsBody(BaseModel):
+    name: str | None = PydanticField(default=None, max_length=40)
+    instructions: str | None = PydanticField(default=None, max_length=4000)
+    skills: list[ChiefSkill] | None = None
+    library_off: list[str] | None = None
+    tools: dict | None = None  # {"web": bool, "browser": bool, "connectors": [ids]}
+
+
+@app.get("/api/chief/settings")
+def chief_settings():
+    """The Chief's name, the owner's instructions for it, and its skills."""
+    return chief.settings()
+
+
+@app.put("/api/chief/settings")
+def save_chief_settings(body: ChiefSettingsBody):
+    try:
+        return chief.save_settings(
+            name=body.name, instructions=body.instructions,
+            skills=[s.model_dump() for s in body.skills] if body.skills is not None else None,
+            library_off=body.library_off, tools=body.tools)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/chief/compact")
+async def compact_chief():
+    """Compact the Chief's conversation: it keeps a short summary and later answers send fewer tokens."""
+    if chief._busy:
+        raise HTTPException(409, "The Chief is answering: compact it once it's done.")
+    try:
+        return await asyncio.to_thread(chief.compact)
+    except RuntimeError as exc:
+        raise HTTPException(502, "Couldn't compact: " + claude_accounts.scrub(str(exc))[:200])
+
+
+@app.delete("/api/chief/notes/{note_id}")
+def forget_chief_note(note_id: int):
+    chief.forget(note_id)
+    return {"notes": chief.notes()}
+
+
 @app.delete("/api/projects/{project_id}/lead/tasks/{task_id}")
 def cancel_lead_task(project_id: str, task_id: int, session: Session = Depends(get_session)):
     """Takes a task the lead hasn't started off the board."""
@@ -1397,6 +1653,29 @@ async def tell_lead(project_id: str, body: LeadMessage, session: Session = Depen
     attached = chat_files.describe(project_id, body.attachments)
     lead.start(project_id, body.content.strip(), [a["file"] for a in attached], chat_files.dumps(attached))
     return lead.info(project_id)
+
+
+def _quiet(session: Session, project_id: str, what: str) -> None:
+    """Refuse while the lead or a bot is working: their conversations are in use."""
+    if lead.busy(project_id) or active_runs(session, project_id):
+        raise HTTPException(409, f"The team is working right now. {what} once it has finished.")
+
+
+@app.post("/api/projects/{project_id}/compact")
+async def compact_context(project_id: str, session: Session = Depends(get_session)):
+    """Compact context: each bot keeps a short summary of its conversation and later runs use fewer tokens."""
+    get_project(session, project_id)
+    _quiet(session, project_id, "Compact it")
+    return await asyncio.to_thread(chat_tools.compact, project_id)
+
+
+@app.delete("/api/projects/{project_id}/lead/messages")
+async def delete_team_history(project_id: str, session: Session = Depends(get_session)):
+    """Delete history: the team chat's messages go and the lead forgets them. The team's setup stays."""
+    get_project(session, project_id)
+    _quiet(session, project_id, "Delete the history")
+    deleted = chat_tools.clear_team_chat(project_id)
+    return {"deleted": deleted, **lead.info(project_id)}
 
 
 @app.post("/api/projects/{project_id}/lead/decide")
@@ -1568,6 +1847,45 @@ def list_stages():
     ]
 
 
+def _instruction_files(stage) -> list[dict]:
+    """A stage's prompt files (skills aside: they show as skills), each with its title and text."""
+    stages_root = (settings.pipeline_dir / "stages").resolve()
+    folder = stages_root / (stage.prompt_dir or stage.key)
+    out = []
+    for name in stage.prompt_files:
+        if name.startswith("skills/") or "/skills/" in name:
+            continue
+        path = (folder / name).resolve()
+        if stages_root not in path.parents or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.stem)
+        out.append({"file": name, "title": title, "text": text})
+    return out
+
+
+@app.get("/api/stages/{key}/instructions")
+def stage_instructions(key: str):
+    """What a website bot is told on every run (pipeline/stages/<key>/), and the helpers that run
+    for it with their own instructions (e.g. UI Design's researchers, which search the web)."""
+    from . import stages as stage_defs
+
+    stage = STAGES_BY_KEY.get(key)
+    if not stage:
+        raise HTTPException(404, "No such bot")
+    helpers = [v for v in vars(stage_defs).values() if isinstance(v, stage_defs.Stage) and v.key == key and v.role]
+    helpers += [v for v in stage_defs.BUILD_ROLES.values() if v.key == key]
+    seen: set[str] = set()
+    out_helpers = []
+    for h in helpers:
+        if h.title in seen:
+            continue
+        seen.add(h.title)
+        web = "WebSearch" not in h.disallowed_tools and ("WebSearch" in h.allowed_tools or "WebFetch" in h.allowed_tools)
+        out_helpers.append({"title": h.title, "description": h.description, "web": web, "files": _instruction_files(h)})
+    return {"files": _instruction_files(stage), "helpers": out_helpers}
+
+
 class CreateProject(BaseModel):
     name: str
     # What the owner is making: a full website (the five stages) or one landing page (a short
@@ -1696,7 +2014,7 @@ def submit_landing_brief(project_id: str, body: LandingBrief, session: Session =
     opens Implementation with the landing page setup. The Motion Director takes it from there."""
     get_project(session, project_id)
     if read_start(project_id).get("kind") != "landing":
-        raise HTTPException(409, "This project is a website: it starts with the plan interview.")
+        raise HTTPException(409, "This team builds a website: it starts with the plan interview.")
     if active_run(session, project_id):
         raise HTTPException(409, "Wait for Stackee to finish first")
     if (workspace.workspace_path(project_id) / site_runner.BUILD_JSON).exists():
@@ -1787,7 +2105,7 @@ def rename_project(project_id: str, body: RenameProject, session: Session = Depe
     project = get_project(session, project_id)
     name = " ".join(body.name.split())
     if not name:
-        raise HTTPException(400, "Give the project a name")
+        raise HTTPException(400, "Give the team a name")
     project.name = name
     session.add(project)
     session.commit()
@@ -1806,7 +2124,7 @@ def delete_project(project_id: str, session: Session = Depends(get_session)):
     """
     get_project(session, project_id)
     if active_run(session, project_id):
-        raise HTTPException(409, "Stackee is still working on this project. Stop it first, then remove the project.")
+        raise HTTPException(409, "Stackee is still working on this team. Stop it first, then remove the team.")
     require_not_deploying(session, project_id)
     job = data_import.jobs.get(project_id)
     if job and job.status == "running":
@@ -1824,8 +2142,12 @@ def delete_project(project_id: str, session: Session = Depends(get_session)):
                 folder.rename(trash)
                 break
             except OSError:
+                if attempt == 0:
+                    # Often a preview server a backend started before it restarted: end what runs from the folder.
+                    site_runner.stop_strays(project_id)
                 if attempt == 4:
-                    raise HTTPException(409, "A file of this project is still open. Close the website preview and try again.")
+                    raise HTTPException(409, "A file of this team is still open in another program, such as a file "
+                                             "window or an editor. Close it and try again.")
                 time.sleep(0.5)
 
     for table in PROJECT_TABLES:
@@ -1872,7 +2194,7 @@ def pick_folder():
         root.withdraw()
         root.attributes("-topmost", True)
         start = settings.projects_root if settings.projects_root.exists() else Path.home()
-        chosen = filedialog.askdirectory(parent=root, initialdir=str(start), title="Pick the project's folder",
+        chosen = filedialog.askdirectory(parent=root, initialdir=str(start), title="Pick the team's folder",
                                          mustexist=False)
     except tkinter.TclError:
         raise HTTPException(501, "This computer's folder picker couldn't open. Type the folder's path instead.")
@@ -1891,14 +2213,14 @@ def open_folder(project_id: str, session: Session = Depends(get_session)):
     get_project(session, project_id)
     folder = workspace.workspace_path(project_id)
     if not folder.exists():
-        raise HTTPException(404, "The project's folder isn't there any more.")
+        raise HTTPException(404, "The team's folder isn't there any more.")
     try:
         if sys.platform == "win32":
             os.startfile(folder)  # noqa: S606
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
     except OSError:
-        raise HTTPException(500, f"Couldn't open the file explorer. The project is in {folder}")
+        raise HTTPException(500, f"Couldn't open the file explorer. The team's files are in {folder}")
     return {"ok": True, "folder": str(folder)}
 
 
@@ -1906,7 +2228,7 @@ def open_folder(project_id: str, session: Session = Depends(get_session)):
 def create_project(body: CreateProject, session: Session = Depends(get_session)):
     name = body.name.strip()
     if not name:
-        raise HTTPException(400, "Project name is required")
+        raise HTTPException(400, "Team name is required")
     template = None
     if body.template:
         make = BUILT_IN_TEMPLATES.get(body.template)
@@ -2018,6 +2340,34 @@ def _solo_project(body: SoloBot, session: Session) -> dict:
     return {"project_id": project.id, "bot": SOLO_KEY}
 
 
+@app.get("/api/solo-bots/chats")
+def solo_chats(session: Session = Depends(get_session)):
+    """Every bot run on its own (its own hidden project, see open_solo_bot), for the chat list's Bots section,
+    latest first: who it is, its last line, and whether it's working or waits for the owner."""
+    chats = []
+    for project in session.exec(select(Project).where(Project.solo_bot != None)).all():  # noqa: E711
+        try:
+            view = (json.loads(project.team_config or "{}") or {}).get("view") or {}
+        except ValueError:
+            view = {}
+        look = next((c for c in view.get("custom") or [] if isinstance(c, dict) and c.get("id") == SOLO_KEY), None)
+        if not look:
+            continue
+        last = session.exec(select(Message).where(Message.project_id == project.id, Message.stage_key == SOLO_KEY)
+                            .order_by(Message.id.desc())).first()
+        chats.append({
+            "bot_id": project.solo_bot, "project_id": project.id, "created_at": project.created_at,
+            "name": look.get("name") or project.name, "does": look.get("does") or "",
+            "color": look.get("color") or "#5b6cff", "icon": look.get("icon") or "sparkle",
+            "character": look.get("character") or None,
+            "last": {"text": " ".join(last.content.split())[:160], "role": last.role, "at": last.created_at} if last else None,
+            "busy": active_run(session, project.id) is not None,
+            "needs_you": waiting_on_owner(session, project) is not None,
+        })
+    chats.sort(key=lambda c: c["last"]["at"] if c["last"] else c["created_at"], reverse=True)
+    return chats
+
+
 @app.get("/api/bots")
 def list_project_bots(session: Session = Depends(get_session)):
     """Every bot the owner made in a project, as a bot that can also run on its own (Bots in /v2).
@@ -2101,12 +2451,39 @@ def project_detail(project_id: str, session: Session = Depends(get_session)):
 
 @app.get("/api/projects/{project_id}/stages/{stage_key}/messages")
 def stage_messages(project_id: str, stage_key: str, session: Session = Depends(get_session)):
+    """A bot's chat. Each message the lead sent it (a task, a follow-up) is marked author "lead", so the
+    chat shows who is talking: the lead and the bot, with the owner's own messages apart."""
     get_project(session, project_id)
-    return session.exec(
+    rows = session.exec(
         select(Message)
         .where(Message.project_id == project_id, Message.stage_key == stage_key)
         .order_by(Message.id)
     ).all()
+    briefs = _lead_briefs(session, project_id, stage_key) if stage_key != lead.LEAD else []
+    return [
+        {**m.model_dump(), "author": "lead" if m.role == "user" and _from_lead(m.content, briefs) else None}
+        for m in rows
+    ]
+
+
+def _lead_briefs(session: Session, project_id: str, stage_key: str) -> list[str]:
+    """What the lead sent `stage_key`, as its team chat keeps it (the to_bot lines)."""
+    out = []
+    for m in session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == lead.LEAD,
+                                                Message.steps.contains('"to_bot"'))).all():
+        try:
+            step = (json.loads(m.steps or "[]") or [{}])[0]
+        except (ValueError, IndexError, TypeError):
+            continue
+        if isinstance(step, dict) and step.get("bot") == stage_key and m.content.strip():
+            out.append(m.content.strip())
+    return out
+
+
+def _from_lead(content: str, briefs: list[str]) -> bool:
+    # The bot's copy can carry more after the brief (the owner's instructions for it, added once).
+    text = content.strip()
+    return any(text.startswith(b) for b in briefs)
 
 
 class SendMessage(BaseModel):
@@ -2129,6 +2506,10 @@ def friendly_run_error(error: str | None, stage_key: str) -> str:
             if stage_key == BUILD_STAGE
             else "Stackee paused after a long round of work. Send a message to continue."
         )
+    if claude_accounts.limit_hit(error):
+        when = claude_accounts.reset_phrase(error)
+        return ("This bot's account has reached its usage limit" + (f", which resets {when}" if when else "")
+                + ". Switch it to another account, or try again after the reset.")
     if "usage limit" in text or "rate limit" in text or "overloaded" in text:
         return "Stackee is busy right now. Please try again in a few minutes."
     if "server restarted" in text:
@@ -2169,7 +2550,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         # Google Stitch draws the style options too: its tools, and its key from Stackee's settings.
         stitch_key = stitch.key()
         if not stitch_key:
-            raise HTTPException(409, "This project uses Google Stitch, but Stitch isn't connected. Connect it under "
+            raise HTTPException(409, "This team uses Google Stitch, but Stitch isn't connected. Connect it under "
                                      "'Who designs' in the design kit, or switch back to Stackee's designer.")
         stage, extra_env = stitch.design_stage(stage), {stitch.ENV: stitch_key}
     # A landing page is storyboarded first: until the owner approves the storyboard, messages go to
@@ -2187,6 +2568,8 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     stage = lead.with_models(session.get(Project, project_id), stage_key, stage)
     # The bot's permissions from its settings: read only, and a folder outside the project it may read.
     stage, access_note = local_access.apply(stage, project_id, stage_key)
+    # Its own browser ("Use a browser"): the design bot looks at real sites in the owner's field.
+    stage = lead.with_browser(project_id, stage_key, stage)
     # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).
     stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, project_id), project_id, stage_key)
     extra_env.update(mcp_env)
@@ -2213,9 +2596,13 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
             project_keys.write_manifest(project_id)
             build_team.start(project_id, team_after_dev, retry_blocked=info.get("state") == "blocked")
         return {"run_id": None, "queued": True}
-    # The bots can't run a browser: links in a message (the owner's, or the lead's task) are opened here
-    # first, in a real browser, so pages built with JavaScript show too: their text and screenshots.
-    prompt = content + await read_links_for(project_id, content) + files_note
+    # Bots without a browser: links in a message (the owner's, or the lead's task) are opened here first,
+    # in a real browser, so pages built with JavaScript show too: their text and screenshots. A bot with
+    # its own browser opens them itself, where the owner can watch.
+    if stage_key not in STAGES_BY_KEY and custom_bots.has_browser(project_id, stage_key) and link_reader.find_urls(content):
+        prompt = content + "\n\n[Open the links in this message with your own browser (the `browser_*` tools).]" + files_note
+    else:
+        prompt = content + await read_links_for(project_id, content) + files_note
     if stage_key not in STAGES_BY_KEY:
         prompt += await custom_bots.prepare(project_id, stage_key)
     prompt += mcp_note + access_note
@@ -2297,6 +2684,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
 
     read_artifact, _ = artifact_reader(project_id, stage_key)
     run_id, started_session, state_id = run.id, run_session, state.id
+    began = time.time()  # images the bot saves from now on show under its reply
 
     def recap() -> str:
         """The conversation so far in plain text, for when it has to continue in a fresh Claude
@@ -2332,9 +2720,14 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
                     s.add(stage_state)
             s.add(finished)
             if result.assistant_text:
+                steps = list(result.steps or [])
+                # The images it made (or replaced) in this run: shown under its answer, here and in the team chat.
+                made = image_tool.made_since(workspace.workspace_path(project_id), stage_key, began)
+                if made:
+                    steps.append({"t": "images", "bot": stage_key, "files": made})
                 s.add(Message(project_id=project_id, stage_key=stage_key, role="assistant",
                               content=result.assistant_text, run_id=run.id,
-                              steps=json.dumps(result.steps) if result.steps else None))
+                              steps=json.dumps(steps) if steps else None))
             if result.is_error:
                 # The run keeps the technical detail; the owner gets plain words.
                 s.add(Message(project_id=project_id, stage_key=stage_key, role="error",
@@ -2437,7 +2830,7 @@ def approve_design_plan(project_id: str, session: Session = Depends(get_session)
     if get_stage_state(session, project_id, DESIGN_STAGE).status != "active":
         raise HTTPException(409, "Open UI Design to change its plan")
     if active_run(session, project_id):
-        raise HTTPException(409, "Stackee is still working on this project")
+        raise HTTPException(409, "Stackee is still working on this team")
     return {"plan": _set_plan_status(project_id, "approved")}
 
 
@@ -2448,7 +2841,7 @@ def reopen_design_plan(project_id: str, session: Session = Depends(get_session))
     if (workspace.workspace_path(project_id) / "docs" / "03-design" / "directions.json").exists():
         raise HTTPException(409, "The styles are already drawn on this plan. Ask for changes in the chat instead.")
     if active_run(session, project_id):
-        raise HTTPException(409, "Stackee is still working on this project")
+        raise HTTPException(409, "Stackee is still working on this team")
     return {"plan": _set_plan_status(project_id, "draft")}
 
 
@@ -2882,7 +3275,7 @@ async def team_start(project_id: str, body: TeamStart | None = None, session: Se
     if read_setup(project_id)["setup"] == "landing" and build_team.load_board(project_id) is None:
         raise HTTPException(409, "A landing page is built by one builder, not a team. Use 'Build my landing page'.")
     if active_run(session, project_id):
-        raise HTTPException(409, "Stackee is still working on this project")
+        raise HTTPException(409, "Stackee is still working on this team")
     require_not_deploying(session, project_id)
     site_runner.ensure_site(project_id)
     patterns.sync(project_id)
@@ -2918,6 +3311,24 @@ async def run_events(run_id: str):
             yield {"event": "message", "data": json.dumps(event)}
 
     return EventSourceResponse(stream())
+
+
+@app.get("/api/runs/{run_id}/file/{path:path}")
+def run_file(run_id: str, path: str):
+    """An image or PDF a running bot opened, for the live view of its work. Only from its own folder,
+    only images and PDFs, never a file that looks like it holds secrets."""
+    handle = runs.get(run_id)
+    media = work_view.media_type(path)
+    if not handle or not handle.root or not media or work_view.secret(path):
+        raise HTTPException(404, "Not found")
+    root = Path(handle.root).resolve()
+    target = (root / path).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        raise HTTPException(404, "Not found")
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if media == "image/svg+xml":
+        headers["Content-Security-Policy"] = "sandbox"  # an SVG could carry script: only ever a picture
+    return FileResponse(target, media_type=media, headers=headers)
 
 
 @app.get("/api/projects/{project_id}/stages/{stage_key}/artifact")
@@ -2976,7 +3387,7 @@ def flowchart_info(session: Session, project_id: str) -> dict:
     ready = artifact["ready"] or state.status == "approved"
     busy = active_run(session, project_id)
     if busy and busy.stage_key != FLOWCHART_RUN:
-        reason = "Stackee is working on this project. Try again when it finishes."
+        reason = "Stackee is working on this team. Try again when it finishes."
     elif not ready:
         reason = (f"Stackee is still gathering your requirements ({open_questions} open "
                   f"{'question' if open_questions == 1 else 'questions'}). The flowchart can be made once the plan is ready."
@@ -4585,9 +4996,9 @@ def set_shared_key(name: str, body: SharedKeyValue, session: Session = Depends(g
     have = _projects_with(session, name)
     targets = body.projects if body.projects is not None else have
     if not targets:
-        raise HTTPException(404, f"No project has a key called {name}.")
+        raise HTTPException(404, f"No team has a key called {name}.")
     if any(project_id not in have for project_id in targets):
-        raise HTTPException(400, f"{name} isn't one of that project's keys. Add it there first.")
+        raise HTTPException(400, f"{name} isn't one of that team's keys. Add it there first.")
     for project_id in targets:
         project_keys.save_values(project_id, {name: body.value or None})
         _after_key_change(project_id)

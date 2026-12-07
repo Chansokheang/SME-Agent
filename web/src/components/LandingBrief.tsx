@@ -255,7 +255,7 @@ export default function LandingBrief({
                     <span className="block text-sm font-semibold">
                       {s.title}
                     </span>
-                    <span className="block text-[11px] leading-snug text-muted-foreground">
+                    <span className="block text-[10px] leading-snug text-muted-foreground">
                       {s.text}
                     </span>
                   </span>
@@ -500,7 +500,7 @@ export default function LandingBrief({
 }
 
 const SMALL =
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]";
+  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[11.5px] font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]";
 
 function Field({
   label,

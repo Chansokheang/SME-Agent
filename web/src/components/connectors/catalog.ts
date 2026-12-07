@@ -15,18 +15,29 @@ export interface CatalogItem {
   command?: string;
   /** The key names its token travels in. */
   keys?: string[];
+  /** Signs in on the service's own page instead of a token (OAuth). */
+  signin?: boolean;
+  /** A folder on this computer the command works in (added to its end), and what to call it. Asked for when connecting. */
+  folder?: string;
 }
+
+/** The command a folder-taking service runs, with the folder picked (quoted, so spaces are fine). */
+export const withFolder = (command: string, folder: string) => `${command} "${folder.trim().replace(/"/g, "")}"`;
 
 export const CATALOG: CatalogItem[] = [
   { brand: "github", name: "GitHub", does: "Issues, pull requests and code", category: "Developer", transport: "http", url: "https://api.githubcopilot.com/mcp/", keys: ["GITHUB_TOKEN"] },
-  { brand: "vercel", name: "Vercel", does: "Projects, deployments and logs", category: "Developer", transport: "http", url: "https://mcp.vercel.com" },
-  { brand: "sentry", name: "Sentry", does: "Errors and slow pages", category: "Developer", transport: "http", url: "https://mcp.sentry.dev/mcp" },
+  { brand: "vercel", name: "Vercel", does: "Projects, deployments and logs", category: "Developer", transport: "http", url: "https://mcp.vercel.com", signin: true },
+  { brand: "sentry", name: "Sentry", does: "Errors and slow pages", category: "Developer", transport: "http", url: "https://mcp.sentry.dev/mcp", signin: true },
   { brand: "playwright", name: "Playwright", does: "A browser it drives on this computer", category: "Developer", transport: "stdio", command: "npx @playwright/mcp@latest --headless --isolated" },
   { brand: "supabase", name: "Supabase", does: "Tables, queries and projects", category: "Data", transport: "http", url: "https://mcp.supabase.com/mcp", keys: ["SUPABASE_ACCESS_TOKEN"] },
   { brand: "neon", name: "Neon", does: "Postgres databases and branches", category: "Data", transport: "http", url: "https://mcp.neon.tech/mcp", keys: ["NEON_API_KEY"] },
-  { brand: "notion", name: "Notion", does: "Pages, docs and databases", category: "Work", transport: "http", url: "https://mcp.notion.com/mcp" },
+  { brand: "notion", name: "Notion", does: "Pages, docs and databases", category: "Work", transport: "http", url: "https://mcp.notion.com/mcp", signin: true },
   { brand: "slack", name: "Slack", does: "Channels, messages and threads", category: "Work", transport: "http", url: "https://mcp.slack.com/mcp" },
-  { brand: "linear", name: "Linear", does: "Issues, projects and cycles", category: "Work", transport: "http", url: "https://mcp.linear.app/mcp" },
+  { brand: "kakao", name: "Kakao (PlayMCP)", does: "KakaoTalk messages to yourself, and Kakao's other tools", category: "Work", transport: "http", url: "https://playmcp.kakao.com/mcp", signin: true },
+  { brand: "resend", name: "Resend", does: "Send emails, and manage contacts and domains", category: "Work", transport: "http", url: "https://mcp.resend.com/mcp", signin: true },
+  // No official Obsidian server: MCPVault (MIT) reads and writes the vault's files; Obsidian needn't be open.
+  { brand: "obsidian", name: "Obsidian", does: "Notes in your Obsidian vault", category: "Work", transport: "stdio", command: "npx -y @bitbonsai/mcpvault@latest", folder: "Your Obsidian vault" },
+  { brand: "linear", name: "Linear", does: "Issues, projects and cycles", category: "Work", transport: "http", url: "https://mcp.linear.app/mcp", signin: true },
   { brand: "stripe", name: "Stripe", does: "Payments, customers and products", category: "Payments", transport: "http", url: "https://mcp.stripe.com", keys: ["STRIPE_SECRET_KEY"] },
   { brand: "figma", name: "Figma", does: "Designs, from the Figma desktop app", category: "Design", transport: "http", url: "http://127.0.0.1:3845/mcp" },
 ];

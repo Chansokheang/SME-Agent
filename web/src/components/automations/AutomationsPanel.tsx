@@ -10,8 +10,8 @@ import { Toggle } from "@/components/ui/motion";
 import { api, type Automation, type AutomationDetails, type AutomationRepeat, type AutomationRun, type Automations, type AutomationTarget } from "@/lib/api";
 
 const input =
-  "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
-const label = "mb-1 block text-[12px] font-medium text-muted-foreground";
+  "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[11.5px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
+const label = "mb-1 block text-[10.5px] font-medium text-muted-foreground";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const REPEATS: { value: AutomationRepeat; label: string }[] = [
@@ -34,7 +34,7 @@ const IDEAS: { name: string; instruction: string; repeat: AutomationRepeat; at_t
   },
   {
     name: "Weekly summary",
-    instruction: "Summarise what changed in the project this week and list what is still open, most important first.",
+    instruction: "Summarise what changed in the team's work this week and list what is still open, most important first.",
     repeat: "weekly",
     at_time: "17:00",
     days: [4],
@@ -153,7 +153,7 @@ export default function AutomationsPanel() {
     <div className="space-y-6">
       <PageHeader
         title="Automations"
-        description="Put bots on a schedule. At each time the bot gets its instruction in the project's chat, and its reply waits for you there."
+        description="Put bots on a schedule. At each time the bot gets its instruction in the team's chat, and its reply waits for you there."
         actions={
           data && targets.length > 0 ? (
             <button type="button" className={btn.primary} onClick={() => setEditing({ draft: blank(targets) })}>
@@ -172,9 +172,9 @@ export default function AutomationsPanel() {
       ) : !targets.length && !data.automations.length ? (
         <div className="rounded-xl border border-dashed border-line-strong px-5 py-8 text-center">
           <p className="text-sm font-medium">No bots to schedule yet</p>
-          <p className="mx-auto mt-1 max-w-md text-[13px] text-muted-foreground">Make a project and wire a bot to the lead on its canvas. Then any of its bots can work on a schedule.</p>
+          <p className="mx-auto mt-1 max-w-md text-[11.5px] text-muted-foreground">Make a team and wire a bot to the lead on its canvas. Then any of its bots can work on a schedule.</p>
           <Link href="/projects" className={`${btn.secondary} mt-4`}>
-            Go to projects
+            Go to teams
           </Link>
         </div>
       ) : !data.automations.length ? (
@@ -209,7 +209,7 @@ function Ideas({ onPick }: { onPick: (idea: (typeof IDEAS)[number]) => void }) {
   return (
     <div className="rounded-xl border border-line px-5 py-5">
       <p className="text-sm font-medium">No automations yet</p>
-      <p className="mt-0.5 text-[13px] text-muted-foreground">Start from an idea, or press New automation.</p>
+      <p className="mt-0.5 text-[11.5px] text-muted-foreground">Start from an idea, or press New automation.</p>
       <ul className="mt-4 grid gap-2 md:grid-cols-3">
         {IDEAS.map((idea) => (
           <li key={idea.name}>
@@ -218,7 +218,7 @@ function Ideas({ onPick }: { onPick: (idea: (typeof IDEAS)[number]) => void }) {
               onClick={() => onPick(idea)}
               className="row-hover flex h-full w-full flex-col items-start gap-1 rounded-lg border border-line px-3 py-3 text-left transition active:scale-[0.99]"
             >
-              <span className="text-[13px] font-medium">{idea.name}</span>
+              <span className="text-[11.5px] font-medium">{idea.name}</span>
               <span className="text-xs text-muted-foreground">{scheduleText({ every_hours: 1, month_day: 1, on_date: "", days: [], ...idea })}</span>
               <span className="line-clamp-2 text-xs text-faint">{idea.instruction}</span>
             </button>
@@ -375,8 +375,8 @@ export function Editor({
       }}
     >
       <DialogTitle>{editing.id ? "Edit automation" : "New automation"}</DialogTitle>
-      <DialogDescription className="mt-0.5 text-[13px]">
-        {fixed && botName ? `${botName} gets this instruction at each time.` : "A bot gets this instruction at each time, in its project's chat."}
+      <DialogDescription className="mt-0.5 text-[11.5px]">
+        {fixed && botName ? `${botName} gets this instruction at each time.` : "A bot gets this instruction at each time, in its team's chat."}
       </DialogDescription>
       <div className="mt-5 space-y-4">
         <div>
@@ -423,9 +423,9 @@ export function Editor({
             value={d.instruction}
             placeholder="Check the live website and report anything broken."
             onChange={(e) => set({ instruction: e.target.value })}
-            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[13px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
+            className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[11.5px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
           />
-          <p className="mt-1 text-[11px] text-faint">Written as you would to the bot in chat. It uses its own connectors, skills and switches.</p>
+          <p className="mt-1 text-[10px] text-faint">Written as you would to the bot in chat. It uses its own connectors, skills and switches.</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -473,7 +473,7 @@ export function Editor({
                     type="button"
                     aria-pressed={on}
                     onClick={() => set({ days: on ? d.days.filter((x) => x !== i) : [...d.days, i].sort() })}
-                    className={`h-8 w-11 rounded-full border text-[12px] font-medium transition active:scale-[0.96] ${
+                    className={`h-8 w-11 rounded-full border text-[10.5px] font-medium transition active:scale-[0.96] ${
                       on ? "border-ink bg-ink text-white" : "border-line text-muted-foreground hover:bg-surface-2 hover:text-ink"
                     }`}
                   >
@@ -506,7 +506,7 @@ export function Editor({
             <input id="auto-date" type="date" className={input} value={d.on_date} onChange={(e) => set({ on_date: e.target.value })} />
           </div>
         )}
-        <p className="text-[11px] text-faint">
+        <p className="text-[10px] text-faint">
           {scheduleText(d)}, {d.tz.replace(/_/g, " ")} time. Stackee must be running at that time; a time missed while it was off is skipped. If the bot is
           still busy with earlier work, that time is skipped too.
         </p>
@@ -541,7 +541,7 @@ export function BotAutomations({ projectId, bot }: { projectId: string; bot: str
       {mine.length > 0 ? (
         <AutomationList list={mine} showBot={false} onChange={setData} onError={setError} onEdit={(a) => setEditing({ id: a.id, draft: detailsOf(a) })} />
       ) : (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-[11.5px] text-muted-foreground">
           {known ? "This bot works only when asked. Give it work on a schedule, like a check every morning." : "Wire this bot to the lead to put it on a schedule."}
         </p>
       )}

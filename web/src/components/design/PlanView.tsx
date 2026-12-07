@@ -68,7 +68,7 @@ export default function PlanView({
           {running && !isApproved ? "Stackee is drawing the styles on this plan..." : "What every style follows"}
         </p>
         <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">Layout plan</h2>
-        <p className="text-[15px] leading-relaxed text-ink">{plan.summary}</p>
+        <p className="text-[13px] leading-relaxed text-ink">{plan.summary}</p>
         {products.length > 0 && (
           <p className="text-sm text-muted-foreground">
             <span className="font-medium text-ink">Based on </span>
@@ -116,7 +116,7 @@ export default function PlanView({
               <p className="text-sm font-medium">{c.part}</p>
               <div className="min-w-0">
                 <p className="text-sm">{c.products.join(", ")}</p>
-                <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{c.why}</p>
+                <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{c.why}</p>
               </div>
             </li>
           ))}
@@ -202,7 +202,7 @@ export default function PlanView({
                       </a>
                     )}
                   </p>
-                  <p className="text-[13px] text-muted-foreground">{c.note}</p>
+                  <p className="text-[11.5px] text-muted-foreground">{c.note}</p>
                 </li>
               ))}
             </ul>

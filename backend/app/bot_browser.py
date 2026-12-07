@@ -37,6 +37,7 @@ SERVER = "browser"  # the bot's tools are mcp__browser__*
 ASK_TOOL = "hand_to_owner"
 ROOT = settings.data_dir / "bot-browsers"
 LAUNCHER = Path(__file__).resolve().parents[1] / "browser_mcp.py"
+POINTER = Path(__file__).resolve().parents[1] / "browser_pointer.js"  # the pointer drawn in its pages
 PLAYWRIGHT_MCP = "0.0.86"  # the version Stackee is tested with (Dockerfile installs the same)
 LOCAL_MCP = settings.data_dir / "tools" / "playwright-mcp" / "node_modules" / "@playwright" / "mcp" / "cli.js"
 # Tools of Playwright's MCP server a bot never gets: code run on this computer or in the page, and
@@ -337,6 +338,140 @@ async def frame(project_id: str, key: str) -> bytes | None:
     return base64.b64decode(data) if data else None
 
 
+STREAM_FOR = 15 * 60  # seconds one live stream lasts; the page asks again if it's still open
+BOUNDARY = "stackeeframe"
+
+
+async def stream(project_id: str, key: str):
+    """The bot's screen, live: Chrome's own screencast (a picture each time the page changes), as a
+    motion-JPEG stream an <img> plays by itself. Follows the bot to a new tab; ends when the browser closes."""
+    import asyncio
+    import base64
+
+    import websockets
+
+    ends = time.time() + STREAM_FOR
+    while time.time() < ends:
+        found = state(project_id, key)
+        if not found:
+            return
+        try:
+            pages = await asyncio.to_thread(_targets, found["port"])
+        except OSError:
+            return
+        if not pages:
+            await asyncio.sleep(1)
+            continue
+        page = pages[0]
+        try:
+            async with websockets.connect(page["webSocketDebuggerUrl"], max_size=None, open_timeout=5) as ws:
+                await ws.send(json.dumps({"id": 1, "method": "Page.startScreencast", "params": {
+                    "format": "jpeg", "quality": 60, "maxWidth": WIDTH, "maxHeight": HEIGHT, "everyNthFrame": 1}}))
+                checked = time.time()
+                while time.time() < ends:
+                    try:
+                        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=3))
+                    except asyncio.TimeoutError:
+                        msg = {}
+                    if msg.get("method") == "Page.screencastFrame":
+                        params = msg.get("params") or {}
+                        await ws.send(json.dumps({"id": 2, "method": "Page.screencastFrameAck",
+                                                  "params": {"sessionId": params.get("sessionId")}}))
+                        data = base64.b64decode(params.get("data") or "")
+                        if data:
+                            yield (f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(data)}\r\n\r\n"
+                                   .encode() + data + b"\r\n")
+                    if time.time() - checked > 3:  # someone is watching: keep it open; and follow a new tab
+                        checked = time.time()
+                        touch(project_id, key)
+                        if not state(project_id, key):
+                            return
+                        now = await asyncio.to_thread(_targets, found["port"])
+                        if not now or now[0].get("id") != page.get("id"):
+                            break
+        except (OSError, websockets.WebSocketException, ValueError):
+            await asyncio.sleep(1)
+
+
+SHOT = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+TRAIL = 40  # pictures kept per browser, newest last
+
+
+def snap(project_id: str, key: str) -> None:
+    """A picture of the bot's page after a step (last.jpg, with its address in last.json): a task done in
+    seconds still leaves what the bot saw. Never while the owner has the browser (they may be signing in)."""
+    import asyncio
+    import base64
+
+    here = home(project_id, key)
+    found = state(project_id, key)
+    if not found or (here / "ask.json").exists():
+        return
+    try:
+        result = asyncio.run(_cdp(found["port"], [("Page.captureScreenshot", {"format": "jpeg", "quality": 70})]))
+        data = result[0].get("data") if result else None
+        if not data:
+            return
+        info = page_info(project_id, key)
+        picture = base64.b64decode(data)
+        tmp = here / f"last.{uuid.uuid4().hex[:6]}.tmp"
+        tmp.write_bytes(picture)
+        os.replace(tmp, here / "last.jpg")
+        now = time.time()
+        _write(here / "last.json", {"at": now, "url": info.get("url", ""), "title": info.get("title", "")})
+        # The trail: a picture after each step (or each burst of steps), for the replay in the chat.
+        trail_dir = here / "trail"
+        trail_dir.mkdir(exist_ok=True)
+        file = f"{int(now * 1000)}.jpg"
+        (trail_dir / file).write_bytes(picture)
+        done = steps(project_id, key)
+        entries = [*(_read(here / "trail.json") or {}).get("frames", []),
+                   {"at": now, "file": file, "url": info.get("url", ""), "title": info.get("title", ""),
+                    "step": done[-1]["text"] if done else ""}]
+        for old in entries[:-TRAIL]:
+            (trail_dir / str(old.get("file") or "x")).unlink(missing_ok=True)
+        _write(here / "trail.json", {"frames": entries[-TRAIL:]})
+    except Exception:  # noqa: BLE001 - a page mid-load: the next step takes another
+        pass
+
+
+def _since(at: str, since: float) -> bool:
+    try:
+        return datetime.fromisoformat(at).timestamp() >= since
+    except (TypeError, ValueError):
+        return False
+
+
+def keep_shot(project_id: str, key: str, since: float, name: str) -> dict | None:
+    """Keeps the bot's last page picture as shots/<name>.jpg if it was taken after `since` (a run's
+    start): {url, title} of that page, or None when the bot didn't use its browser."""
+    here = home(project_id, key)
+    meta = _read(here / "last.json")
+    if not SHOT.match(name) or not meta or float(meta.get("at") or 0) < since or not (here / "last.jpg").exists():
+        return None
+    (here / "shots").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(here / "last.jpg", here / "shots" / f"{name}.jpg")
+    # What it did, in order, and a picture after each step (shots/<name>-<n>.jpg): the replay.
+    did = [{"at": x.get("at"), "text": str(x.get("text") or "")[:200]} for x in steps(project_id, key)
+           if _since(str(x.get("at") or ""), since)]
+    frames = []
+    for n, f in enumerate(f for f in (_read(here / "trail.json") or {}).get("frames", []) if float(f.get("at") or 0) >= since):
+        source = here / "trail" / str(f.get("file") or "x")
+        if source.is_file():
+            shutil.copyfile(source, here / "shots" / f"{name}-{n}.jpg")
+            frames.append({"n": n, "step": str(f.get("step") or "")[:200], "url": str(f.get("url") or "")[:500],
+                           "title": str(f.get("title") or "")[:200]})
+    return {"url": str(meta.get("url") or "")[:500], "title": str(meta.get("title") or "")[:200],
+            "steps": did[-30:], "frames": frames[-TRAIL:]}
+
+
+def shot(project_id: str, key: str, name: str) -> bytes | None:
+    path = home(project_id, key) / "shots" / f"{name}.jpg"
+    if not SHOT.match(name) or not path.is_file():
+        return None
+    return path.read_bytes()
+
+
 def page_info(project_id: str, key: str) -> dict:
     found = state(project_id, key)
     if not found:
@@ -477,7 +612,9 @@ def serve(argv: list[str]) -> None:
         if not command:
             raise RuntimeError(problem() or "No browser tools")
         port = ensure(project_id, key)
-        args = [*command, "--cdp-endpoint", f"http://127.0.0.1:{port}", "--no-webmcp",
+        # The orange pointer the live view shows (headless Chrome draws none), in every page it opens.
+        pointer = ["--init-script", str(POINTER)] if POINTER.is_file() else []
+        args = [*command, "--cdp-endpoint", f"http://127.0.0.1:{port}", "--no-webmcp", *pointer,
                 "--output-dir", str(workspace / out_dir(key)), "--output-max-size", str(50 * 1024 * 1024)]
         # The owner's list of sites is kept below, on the pages the bot opens (not on what those pages
         # load: sites load their scripts and images from other places).
@@ -487,6 +624,15 @@ def serve(argv: list[str]) -> None:
         failure = str(exc) or "The browser didn't start."
 
     lists: set = set()  # ids of the bot's tools/list requests, whose answers get filtered
+    calls: set = set()  # ids of its browser steps: a picture of the page follows each (the last one wins)
+    later: list = [None]
+
+    def snap_soon() -> None:
+        if later[0]:
+            later[0].cancel()
+        later[0] = threading.Timer(0.8, snap, args=(project_id, key))
+        later[0].daemon = True
+        later[0].start()
 
     def from_child() -> None:
         assert child and child.stdout
@@ -495,6 +641,9 @@ def serve(argv: list[str]) -> None:
                 msg = json.loads(line)
             except ValueError:
                 continue
+            if msg.get("id") in calls:
+                calls.discard(msg["id"])
+                snap_soon()
             if msg.get("id") in lists and isinstance(msg.get("result"), dict):
                 lists.discard(msg["id"])
                 tools = [t for t in msg["result"].get("tools", []) if t.get("name") not in BLOCKED]
@@ -569,6 +718,7 @@ def serve(argv: list[str]) -> None:
                 reply_text(msg_id, "The owner only lets you use these sites: " + ", ".join(sites)
                            + ". Don't open others; say in your report if the task needs one.", error=True)
                 continue
+            calls.add(msg_id)
             try:
                 _log_step(project_id, key, step_text(name, args if isinstance(args, dict) else {}))
                 touch(project_id, key)

@@ -206,7 +206,7 @@ PATTERN_RESEARCH = Stage(
 # Every project, before its design plan: studies THIS project's mix of products (beyond the library
 # guides, which stay the baseline). Web access, its own folder; the results are copied into the project.
 PROJECT_RESEARCH = Stage(
-    key="03-design", order=3, title="Project research", description="Studies products like this website.",
+    key="03-design", order=3, title="Website research", description="Studies products like this website.",
     implemented=True, model="opus", max_turns=80, role="project-research",
     allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"],
     disallowed_tools=["Bash", "PowerShell", "Task"],

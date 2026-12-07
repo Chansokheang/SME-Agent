@@ -51,7 +51,7 @@ export default function RemoveProjectDialog({
       <AlertDialogContent className="sm:max-w-md">
         <form onSubmit={remove} className="grid gap-4">
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove project</AlertDialogTitle>
+            <AlertDialogTitle>Remove team</AlertDialogTitle>
             <AlertDialogDescription className="leading-relaxed">
               <span className="font-medium text-foreground">{project.name}</span> and everything Stackee made for it will
               be permanently removed. This can&rsquo;t be undone.
@@ -76,7 +76,7 @@ export default function RemoveProjectDialog({
               <Globe size={18} className="mt-0.5 shrink-0 text-amber-600" />
               <p>
                 <span className="font-medium">{site}</span> stays online. To take it down, use Take offline in Deployment
-                before removing this project.
+                before removing this team.
               </p>
             </div>
           )}
@@ -119,7 +119,7 @@ export default function RemoveProjectDialog({
             </AlertDialogCancel>
             <Button type="submit" variant="destructive" disabled={!matches || removing}>
               {removing && <span className="size-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden />}
-              {removing ? "Removing..." : "Remove project"}
+              {removing ? "Removing..." : "Remove team"}
             </Button>
           </AlertDialogFooter>
         </form>

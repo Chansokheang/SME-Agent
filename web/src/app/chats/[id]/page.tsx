@@ -8,7 +8,7 @@ export default function ChatPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   useEffect(() => {
-    router.replace(`/v2/${id}`);
+    router.replace(`/${id}`);
   }, [id, router]);
   return <div className="h-[100dvh] bg-sidebar" aria-label="Opening the chat" />;
 }

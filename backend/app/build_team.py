@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 from sqlmodel import Session
 
-from . import api_server, bot_mcp, bot_skills, site_runner, workspace
+from . import api_server, bot_mcp, bot_skills, claude_accounts, site_runner, workspace
 from .db import Message, Project, Run, engine, utcnow
 from .runner import RunHandle, RunResult, runs
 from .stages import BUILD_ROLES, landing_stage
@@ -262,6 +262,8 @@ def label(role: str, task: dict | None, lane: str = "") -> str:
 
 async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, task_id: str = "",
                    bug_ids: list[str] | None = None, resume_session: str | None = None, lane: str = "") -> RunResult:
+    from . import lead  # here, not at the top: lead imports this module
+
     stage = BUILD_ROLES[role]
     if site_runner.read_setup(job.project_id).get("setup") == "landing":
         stage = landing_stage(stage)
@@ -301,11 +303,11 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
         if not done.done():
             done.set_result(result)
 
-    from . import lead
-
     runs.start(
         run_id=run_id,
-        stage=lead.with_web(job.project_id, STAGE, stage),  # the Build team's web search switch
+        # Its web search switch, and a browser per developer working side by side (its lane's own).
+        stage=lead.with_browser(job.project_id, STAGE, lead.with_web(job.project_id, STAGE, stage),
+                                f"{STAGE}-{lane}" if lane else STAGE),
         workspace=workspace.workspace_path(job.project_id),
         prompt=prompt,
         session_id=session_id,
@@ -480,6 +482,10 @@ def friendly(error: str) -> str:
         return "Stopped. Press Resume to carry on with the task it was on."
     if "max_turns" in text or "maximum number of turns" in text:
         return "A step took longer than allowed. Press Resume to carry on."
+    if claude_accounts.limit_hit(error):
+        when = claude_accounts.reset_phrase(error)
+        return ("This account has reached its usage limit" + (f", which resets {when}" if when else "")
+                + ". Switch the build team to another account, or press Resume after the reset.")
     if "usage limit" in text or "rate limit" in text or "overloaded" in text:
         return "Stackee is busy right now. Press Resume in a few minutes."
     return "A step stopped before finishing. Press Resume to carry on."

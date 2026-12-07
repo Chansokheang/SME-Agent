@@ -97,7 +97,7 @@ export default function ScopeCard({ projectId }: { projectId: string }) {
     return (
       <li key={f.id || f.name} className="flex items-center gap-3 px-3.5 py-2" title={f.description || undefined}>
         <Mark size={18} className="shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate text-[14.5px] text-ink">{f.name}</span>
+        <span className="min-w-0 truncate text-[12.5px] text-ink">{f.name}</span>
       </li>
     );
   };
@@ -105,11 +105,11 @@ export default function ScopeCard({ projectId }: { projectId: string }) {
   return (
     <div ref={card} className="mt-3 max-w-[420px] overflow-hidden rounded-xl border border-line bg-surface text-left shadow-[0_6px_20px_-14px_rgba(15,23,42,0.35)]">
       <span className="flex items-center gap-2.5 border-b border-line px-3.5 py-2.5">
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#ec7a2f] text-[11px] font-bold uppercase text-white">
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#ec7a2f] text-[10px] font-bold uppercase text-white">
           {title.slice(0, 1)}
         </span>
-        <span className="min-w-0 truncate text-[14.5px] font-semibold capitalize text-ink">{title}</span>
-        <span className="shrink-0 text-[13px] text-muted-foreground">{scope.status === "ready" ? "plan" : "draft plan"}</span>
+        <span className="min-w-0 truncate text-[12.5px] font-semibold capitalize text-ink">{title}</span>
+        <span className="shrink-0 text-[11.5px] text-muted-foreground">{scope.status === "ready" ? "plan" : "draft plan"}</span>
       </span>
       <ul className="py-1">{first.map(row)}</ul>
       {more.length > 0 && (
@@ -118,7 +118,7 @@ export default function ScopeCard({ projectId }: { projectId: string }) {
             type="button"
             onClick={() => setLater(!later)}
             aria-expanded={later}
-            className="flex w-full items-center gap-1.5 border-t border-line px-3.5 py-2 text-[13px] font-medium text-muted-foreground transition hover:text-ink"
+            className="flex w-full items-center gap-1.5 border-t border-line px-3.5 py-2 text-[11.5px] font-medium text-muted-foreground transition hover:text-ink"
           >
             <CaretDown size={12} weight="bold" className={`transition-transform ${later ? "rotate-180" : ""}`} />
             {later ? "Hide" : `${more.length} more for later`}
@@ -130,7 +130,7 @@ export default function ScopeCard({ projectId }: { projectId: string }) {
         <span className="flex flex-wrap items-center gap-1.5 border-t border-line px-3.5 py-2.5">
           <PlugsConnected size={15} className="mr-0.5 text-muted-foreground" />
           {scope.integrations.map((i) => (
-            <span key={i} className="max-w-full truncate rounded-full bg-surface-2 px-2.5 py-0.5 text-[12.5px] text-ink" title={i}>
+            <span key={i} className="max-w-full truncate rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] text-ink" title={i}>
               {i.replace(/\s*\(.*\)\s*$/, "")}
             </span>
           ))}

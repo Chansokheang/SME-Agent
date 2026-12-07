@@ -105,7 +105,7 @@ export default function DataStart({
         <h2 className="mx-auto max-w-3xl font-display text-[clamp(1.6rem,2.4vw,2.1rem)] font-bold leading-tight tracking-tight">
           Where should your database design start?
         </h2>
-        <p className="mx-auto mt-2 max-w-xl text-[15px] leading-relaxed text-muted-foreground">
+        <p className="mx-auto mt-2 max-w-xl text-[13px] leading-relaxed text-muted-foreground">
           Your plan is enough on its own. If you already keep records somewhere, Stackee can design around them.
         </p>
       </div>

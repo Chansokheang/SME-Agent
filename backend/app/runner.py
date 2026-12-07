@@ -18,7 +18,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import bot_browser, child_env, codex_runner, openai_accounts
+from . import bot_browser, child_env, codex_runner, openai_accounts, work_view
 from .config import settings
 from .stages import Stage
 
@@ -57,11 +57,15 @@ class RunResult:
     is_error: bool = False
     error: str | None = None
     cost_usd: float | None = None
+    # The folder the run works in, and the live view of each tool call by its id (work_view).
+    root: str = ""
+    views: dict = field(default_factory=dict)
 
 
 @dataclass
 class RunHandle:
     run_id: str
+    root: str = ""  # the folder it works in: the owner's live view shows its images and PDFs
     events: list[dict] = field(default_factory=list)
     subscribers: set[asyncio.Queue] = field(default_factory=set)
     finished: bool = False
@@ -142,7 +146,7 @@ def tool_summary(name: str, tool_input: dict) -> str:
         return bot_browser.step_text(name.split("__", 2)[2], tool_input if isinstance(tool_input, dict) else {})
     target = (tool_input.get("file_path") or tool_input.get("pattern") or tool_input.get("command")
               or tool_input.get("query") or tool_input.get("url") or "")
-    return f"{name} {Path(target).name if 'file_path' in tool_input else target}".strip()
+    return work_view.mask(f"{name} {Path(target).name if 'file_path' in tool_input else target}".strip())
 
 
 def normalize(raw: dict, result: RunResult) -> list[dict]:
@@ -168,7 +172,23 @@ def normalize(raw: dict, result: RunResult) -> list[dict]:
             elif block.get("type") == "tool_use":
                 summary = tool_summary(block.get("name", ""), block.get("input", {}))
                 result.steps.append({"t": "tool", "name": block.get("name"), "summary": summary})
-                events.append({"type": "tool_use", "name": block.get("name"), "summary": summary})
+                event = {"type": "tool_use", "name": block.get("name"), "summary": summary}
+                view = work_view.for_tool(block.get("name", ""), block.get("input", {}), result.root)
+                if view and block.get("id"):
+                    result.views[block["id"]] = view
+                    event.update(id=block["id"], view=view)
+                events.append(event)
+        return events
+    if kind == "user":
+        # What a tool gave back (a command's output, a file's text), for the live view of the work.
+        events = []
+        content = raw.get("message", {}).get("content", [])
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") in result.views:
+                text = work_view.result_text(result.views.pop(block["tool_use_id"]), block.get("content"))
+                if text is not None:
+                    events.append({"type": "tool_result", "id": block["tool_use_id"], "text": text,
+                                   "is_error": bool(block.get("is_error"))})
         return events
     if kind == "result":
         result.is_error = bool(raw.get("is_error"))
@@ -357,6 +377,7 @@ class RunManager:
                  choice=None, recap_for=None) -> None:
         from . import claude_accounts
 
+        result.root = handle.root = str(workspace)
         env = child_env.without_gagesite({k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS})
         env["PIPELINE_STAGE"] = stage.key
         env.pop("GAGESITE_ROLE", None)

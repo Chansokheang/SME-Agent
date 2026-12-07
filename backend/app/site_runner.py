@@ -357,6 +357,44 @@ class PreviewManager:
 previews = PreviewManager()
 
 
+def _command_lines() -> list[tuple[int, str]]:
+    """Every process on this computer with its command line ([] when they can't be listed)."""
+    try:
+        if os.name == "nt":
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout
+            pairs = (line.partition("	") for line in out.splitlines())
+        else:
+            out = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=30).stdout
+            pairs = (line.strip().partition(" ") for line in out.splitlines())
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [(int(pid), cmd) for pid, _, cmd in pairs if pid.strip().isdigit()]
+
+
+def stop_strays(project_id: str) -> int:
+    """End what still runs from a team's own folder that Stackee lost track of, such as a website preview
+    a backend started before it restarted: it keeps the folder's files open, so the team can't be removed.
+    Only for the folder Stackee made, never one the owner picked (their own servers may run there)."""
+    if workspace.has_own_folder(project_id):
+        return 0
+    folder = str(workspace.workspace_path(project_id).resolve())
+    norm = (lambda text: text.replace("/", "\\").lower()) if os.name == "nt" else (lambda text: text)
+    needle = norm(folder)
+    found = [pid for pid, cmd in _command_lines() if pid != os.getpid() and needle in norm(cmd)]
+    for pid in found:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, timeout=15)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return len(found)
+
+
 def read_check(project_id: str) -> dict | None:
     raw = workspace.read_text(project_id, CHECK_JSON)
     try:

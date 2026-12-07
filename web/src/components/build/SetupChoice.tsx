@@ -39,7 +39,7 @@ const OPTIONS: {
     key: "all_in_one",
     icon: Browser,
     title: "UI + API together",
-    text: "Pages and API in one project (Next.js + Prisma), with your own database.",
+    text: "Pages and API in one repository (Next.js + Prisma), with your own database.",
     when: "Best for most websites.",
     tag: "Recommended",
   },
@@ -118,7 +118,7 @@ export default function SetupChoice({
     : OPTIONS;
   return (
     <section className="rounded-3xl border border-line bg-surface p-5">
-      <h3 className="font-display text-[17px] font-bold tracking-tight">
+      <h3 className="font-display text-[15px] font-bold tracking-tight">
         How should it be built?
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -288,7 +288,7 @@ export default function SetupChoice({
                             >
                               {style.title}
                             </span>
-                            <span className="block text-[11px] leading-snug text-muted-foreground">
+                            <span className="block text-[10px] leading-snug text-muted-foreground">
                               {style.text}
                             </span>
                           </span>
@@ -316,7 +316,7 @@ export default function SetupChoice({
 }
 
 const SMALL_BUTTON =
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[13px] font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50";
+  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-[11.5px] font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50";
 
 /**
  * The landing page's hero video. Stackee makes it with Google Flow in the background (the
@@ -443,7 +443,7 @@ export function LandingVideo({
                 </span>
               )}
             </span>
-            <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-muted-foreground">
+            <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
               {open
                 ? "Hide"
                 : prompts.length
@@ -458,7 +458,7 @@ export function LandingVideo({
           </button>
           {open && (
             <>
-              <p className="text-[11px] leading-snug text-muted-foreground">
+              <p className="text-[10px] leading-snug text-muted-foreground">
                 {video
                   ? "The page plays it at the top. Make or upload another to replace it."
                   : prompts.length
@@ -468,7 +468,7 @@ export function LandingVideo({
 
               {/* Google Flow: Stackee's own sign-in, made once. */}
               {flow && !flow.signed_in && (
-                <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[10px] leading-relaxed text-muted-foreground">
                   {!flow.chrome_found ? (
                     "Making videos with Google Flow needs Google Chrome on this computer."
                   ) : flow.signing_in ? (
@@ -520,7 +520,7 @@ export function LandingVideo({
           )}
 
           {running && (
-            <p className="mt-2 flex items-center gap-2 rounded-xl bg-accent/60 px-3 py-2 text-[11px] font-medium text-accent-foreground">
+            <p className="mt-2 flex items-center gap-2 rounded-xl bg-accent/60 px-3 py-2 text-[10px] font-medium text-accent-foreground">
               <CircleNotch size={14} className="shrink-0 animate-spin" />
               {running.step.replace(/\(usually [^)]*\)/, "").trim()}
               <span className="ml-auto shrink-0 font-normal text-muted-foreground">
@@ -529,7 +529,7 @@ export function LandingVideo({
             </p>
           )}
           {lastFailed && (
-            <p className="mt-2 text-[11px] leading-relaxed text-danger">
+            <p className="mt-2 text-[10px] leading-relaxed text-danger">
               {lastFailed.error}
             </p>
           )}
@@ -546,7 +546,7 @@ export function LandingVideo({
                     </span>
                   </div>
                   <p
-                    className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground"
+                    className="mt-1 line-clamp-2 text-[10px] leading-snug text-muted-foreground"
                     title={p.prompt}
                   >
                     {p.prompt}

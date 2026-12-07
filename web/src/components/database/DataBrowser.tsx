@@ -188,7 +188,7 @@ function TableData({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-display text-lg font-bold leading-tight tracking-tight">{table.label}</h3>
-          {table.description && <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{table.description}</p>}
+          {table.description && <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{table.description}</p>}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
         {options.length > 1 && (
@@ -243,7 +243,7 @@ function TableData({
       ) : (
         <>
           <div className={`mt-3 overflow-auto rounded-xl ring-1 ring-line transition-opacity ${loading ? "opacity-60" : ""}`} style={{ maxHeight: "62vh" }}>
-            <table className="w-max min-w-full border-collapse text-[13px]">
+            <table className="w-max min-w-full border-collapse text-[11.5px]">
               <thead className="sticky top-0 z-10 bg-surface-2">
                 <tr>
                   <th className="sticky left-0 z-10 bg-surface-2 px-3 py-2 text-right text-xs font-medium text-faint">#</th>
@@ -270,7 +270,7 @@ function TableData({
                           title={hidden || cell === null ? "" : String(cell)}
                         >
                           {hidden ? (
-                            <span className="rounded bg-surface-2 px-1.5 py-px text-[11px] text-faint">Hidden</span>
+                            <span className="rounded bg-surface-2 px-1.5 py-px text-[10px] text-faint">Hidden</span>
                           ) : cell === null || cell === "" ? (
                             <span className="text-line-strong">&ndash;</span>
                           ) : (

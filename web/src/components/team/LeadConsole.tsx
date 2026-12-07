@@ -23,11 +23,13 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMem
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { QUICK } from "@/components/ui/motion";
+import { ReplyImages } from "@/components/stage/ReplySteps";
 import StageLayout from "@/components/stage/StageLayout";
 import {
   api,
   isReference,
   messageFiles,
+  messageSteps,
   type ChatFile,
   type DeployQuick,
   type DesignArtifact,
@@ -40,7 +42,9 @@ import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
 import ChatCards, { ACCOUNTS_CHANGED, AccountsCard, type CardContext, type ChatCard, readCards } from "./ChatCards";
 import ScopeCard from "./ScopeCard";
+import WorkCard, { type Talk, type WorkContext } from "./WorkCard";
 import { useDictation } from "./useDictation";
+import { chatTime, GROUP_GAP, MINE, THEIRS } from "@/components/chat/messaging";
 
 /** Something the lead said in this browser: where it passed a message, or why it couldn't. */
 export interface LeadNote {
@@ -89,6 +93,10 @@ interface Item {
   botName?: string;
   /** For a task or a report shown in brief: the whole text, opened on request. */
   full?: string;
+  /** A task to a bot: the bot's answer, shown with it in one card. */
+  reply?: Talk;
+  /** When the lead gave the task (`at` moves to the answer once there is one). */
+  taskAt?: number;
   /** A task's reference documents: the earlier bots' finished work the lead attached. */
   refs?: ChatFile[];
   /** Replies the owner can tap (a question's quick answers; a request for OK: yes first, then no). */
@@ -169,6 +177,8 @@ interface LeadProps {
   onApprove: (key: string) => Promise<void>;
   onOpenChat: (key: string) => void;
   onAddToTeam: (key: string) => void;
+  /** Adds a bot the lead suggested (an "add_bot" card's id); false when it can't be found. */
+  onAddBot?: (id: string) => boolean;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   onClose: () => void;
   /** On its own page (the Chats view): the page's header names the chat, so no title here. */
@@ -202,12 +212,12 @@ export default function LeadConsole(props: LeadProps) {
       title="Stackee lead"
       chip={
         needsYou.length ? (
-          <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2 text-[11px] font-semibold text-amber-700">
+          <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2 text-[10px] font-semibold text-amber-700">
             <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />{" "}
             {needsYou.length} need{needsYou.length === 1 ? "s" : ""} you
           </span>
         ) : working.length ? (
-          <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full bg-accent px-2 text-[11px] font-semibold text-accent-foreground">
+          <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full bg-accent px-2 text-[10px] font-semibold text-accent-foreground">
             <span className="size-1.5 animate-pulse rounded-full bg-primary" />{" "}
             Working
           </span>
@@ -245,6 +255,7 @@ export function LeadChat({
   onDecide,
   onApprove,
   onAddToTeam,
+  onAddBot,
   inputRef,
   bare = false,
   onOpenBot,
@@ -363,7 +374,14 @@ export function LeadChat({
         // An older task, stored without its brief: its title line, without the "from the lead" preamble.
         const short = brief || gist(m.content.replace(/^Your task from the Stackee lead:\s*/, ""));
         const full = short.length < m.content.trim().length - 2 ? m.content : undefined;
-        if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind, text: short, full });
+        // A bot's answer joins the lead's task to it (the newest one it hasn't answered): one card for both,
+        // placed at the answer, the latest news.
+        const task = kind === "from_bot" && bot ? [...list].reverse().find((i) => i.kind === "to_bot" && i.bot === bot && !i.reply) : undefined;
+        if (task) {
+          task.reply = { at, text: short, full };
+          task.taskAt = task.at;
+          task.at = at;
+        } else if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind, text: short, full });
         else list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: short, full, refs: messageFiles(m).filter(isReference) });
       }
       else {
@@ -430,6 +448,24 @@ export function LeadChat({
   }, [agents, messages, notes, detail, byKey, lead]);
 
   const shown = all ? items : items.slice(-30);
+  // Each bot's newest task in the chat: the one its run going on now belongs to.
+  const latestTask = useMemo(() => {
+    const ids = new Set<string>();
+    const seen = new Set<string>();
+    for (const i of [...items].reverse())
+      if (i.kind === "to_bot" && i.bot && !seen.has(i.bot.stage.key)) {
+        seen.add(i.bot.stage.key);
+        ids.add(i.id);
+      }
+    return ids;
+  }, [items]);
+  const work: WorkContext = {
+    projectId,
+    tasks: lead?.tasks ?? [],
+    messages,
+    activeRuns: detail.active_runs ?? (detail.active_run ? [detail.active_run] : []),
+    openBot,
+  };
   // The lead's latest question or request to the owner about each bot: it gets a button to the bot's work.
   const latestAsk = useMemo(() => {
     const seen = new Set<string>();
@@ -450,6 +486,8 @@ export function LeadChat({
     tasks: lead?.tasks ?? [],
     openWork,
     openBot,
+    send: (words: string) => onSend(words, []),
+    addBot: onAddBot,
   };
   const team = agents.filter((a) => onTeam.has(a.stage.key));
   const people = team.filter((a) => a.connected);
@@ -561,8 +599,11 @@ export function LeadChat({
     const el = inputRef.current;
     if (!pill || !el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
-    if (!tall && (text.includes("\n") || el.scrollHeight > 46)) setTallAt(text.length);
+    if (text) el.style.height = `${Math.min(el.scrollHeight, 260)}px`; // empty: one line, its placeholder cut short
+    // Only what's written counts: an empty box measures its placeholder, which wraps on a narrow screen.
+    if (!text) {
+      if (tall) setTallAt(null);
+    } else if (!tall && (text.includes("\n") || el.scrollHeight > 46)) setTallAt(text.length);
     else if (tall && !text.includes("\n") && text.length < (tallAt ?? 0)) setTallAt(null);
   }, [text, pill, tall, tallAt, inputRef]);
 
@@ -595,7 +636,7 @@ export function LeadChat({
         <div className={`flex flex-wrap items-end gap-3 ${bare ? "justify-end" : "justify-between"}`}>
           <div className={bare ? "hidden" : "min-w-0"}>
             <h1 className="font-display text-xl font-bold tracking-tight">Team chat</h1>
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-[11.5px] text-muted-foreground">
               You, the lead and your bots. The lead decides the small things and asks you before anything that matters. Type @ to give a bot work directly.
             </p>
           </div>
@@ -611,7 +652,7 @@ export function LeadChat({
         className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-8 lg:px-6"
         aria-live="polite"
       >
-        <div className="mx-auto max-w-[820px] space-y-5 pt-3">
+        <div className="mx-auto max-w-[820px] space-y-1 pt-3 [&>*+*:not(.feed-item)]:!mt-5">
           {items.length > shown.length && (
             <button
               type="button"
@@ -621,9 +662,20 @@ export function LeadChat({
               Show {items.length - shown.length} earlier
             </button>
           )}
-          {shown.map((item) => (
+          {/* As in a messaging app: messages in a row from one sender group together (one avatar, at the
+              group's foot; the name over its first), and a time sits between messages far apart. */}
+          {shown.map((item, n) => {
+            const prev = shown[n - 1];
+            const next = shown[n + 1];
+            const gap = !prev || item.at - prev.at > GROUP_GAP;
+            const first = gap || sender(prev, work) !== sender(item, work);
+            const last = !next || sender(next, work) !== sender(item, work) || next.at - item.at > GROUP_GAP;
+            return (
+            <div key={item.id} className={`feed-item ${first && n > 0 ? "pt-3" : ""}`}>
+            {gap && item.who !== "approved" && <p className="pb-3 pt-1 text-center text-[11px] font-medium text-faint">{chatTime(item.at)}</p>}
             <FeedItem
-              key={item.id}
+              first={first}
+              last={last}
               item={item}
               people={people}
               onReview={openWork}
@@ -633,27 +685,41 @@ export function LeadChat({
               deciding={deciding}
               showWork={latestAsk.has(item.id)}
               cardCtx={cardCtx}
+              work={work}
+              latestTask={latestTask.has(item.id)}
               extra={
                 // On /v2, the Scope analyst's latest plan in brief: what the site will do.
                 pill && latestAsk.has(item.id) && item.bot?.stage.key === "01-scope" ? <ScopeCard projectId={projectId} /> : undefined
               }
             />
-          ))}
+            </div>
+            );
+          })}
 
           {thinking && (
-            <div className="flex items-center gap-3 text-[15px] text-muted-foreground" style={{ animation: "rise-in 260ms ease-out" }}>
+            // Typing, as in a messaging app, with what the lead is doing.
+            <div className="flex items-end gap-2 pt-3" style={{ animation: "rise-in 260ms ease-out" }}>
               <LeadAvatar working />
-              <span className="flex items-center gap-2">
+              <p role="status" className="flex min-h-9 items-center gap-2.5 rounded-[20px] rounded-bl-[6px] bg-surface-2 px-4 py-2 text-[12.5px] text-muted-foreground">
+                <span className="flex shrink-0 gap-1" aria-hidden>
+                  {[0, 1, 2].map((d) => (
+                    <span
+                      key={d}
+                      className="size-1.5 rounded-full bg-muted-foreground/70"
+                      style={{ animation: "typing-dot 1.2s ease-in-out infinite", animationDelay: `${d * 0.16}s` }}
+                    />
+                  ))}
+                </span>
                 {lead?.state.detail === "Planning the tasks"
                   ? "The lead is reading your message and breaking it into tasks"
                   : lead?.state.detail?.startsWith("Reviewing ")
                     ? `The lead is ${lead.state.detail.charAt(0).toLowerCase()}${lead.state.detail.slice(1)}`
                     : "The lead is deciding what to do next"}
-                <CircleNotch size={13} className="animate-spin" />
-              </span>
+              </p>
             </div>
           )}
-          {working.map((a) => (
+          {/* Bots whose task card is up already show their work there. */}
+          {working.filter((a) => !shown.some((i) => i.kind === "to_bot" && i.bot === a && !i.reply && latestTask.has(i.id))).map((a) => (
             <button
               type="button"
               key={`w-${a.stage.key}`}
@@ -664,11 +730,12 @@ export function LeadChat({
             >
               <OrbFace
                 color={a.look.color}
+                character={a.look.character}
                 icon={a.look.icon}
                 state="working"
                 size={28}
               />
-              <span className="flex items-center gap-2 text-[15px]">
+              <span className="flex items-center gap-2 text-[13px]">
                 <span className="font-semibold group-hover:underline group-hover:underline-offset-2">{a.look.name}</span>
                 <span className="text-muted-foreground">is working</span>
                 <span className="flex gap-0.5" aria-hidden>
@@ -721,7 +788,7 @@ export function LeadChat({
               >
                 <LeadAvatar />
                 <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-                  <p className="text-[15px] leading-relaxed">
+                  <p className="text-[13px] leading-relaxed">
                     <span className="font-semibold">{a.look.name}</span>{" "}
                     {off
                       ? "has work waiting, but it isn't on your team. Add it and connect it so I can hand it work."
@@ -737,6 +804,16 @@ export function LeadChat({
                           : "finished and reported. Its work is ready for your approval."
                         : "is waiting for your reply. Answer here and I'll pass it on."}
                   </p>
+                  {isReady &&
+                    (() => {
+                      // The pictures its last reply made, so they're seen before approving.
+                      const last = [...(messages[key] ?? [])].reverse().find((m) => m.role === "assistant");
+                      return last ? (
+                        <div className="mt-2.5">
+                          <ReplyImages steps={messageSteps(last)} projectId={projectId} small />
+                        </div>
+                      ) : null;
+                    })()}
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     {off ? (
                       <button
@@ -970,7 +1047,7 @@ export function LeadChat({
                         setPlusOpen(false);
                         fileInput.current?.click();
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[14px] transition hover:bg-surface-2 disabled:opacity-40"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition hover:bg-surface-2 disabled:opacity-40"
                     >
                       <Paperclip size={17} className="text-muted-foreground" /> Attach files
                     </button>
@@ -982,7 +1059,7 @@ export function LeadChat({
                         setPlusOpen(false);
                         startMention();
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[14px] transition hover:bg-surface-2 disabled:opacity-40"
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition hover:bg-surface-2 disabled:opacity-40"
                     >
                       <At size={17} className="text-muted-foreground" /> Mention a bot
                     </button>
@@ -1057,10 +1134,10 @@ export function LeadChat({
               }
               className={
                 pill
-                  ? `block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[15px] leading-6 text-ink outline-none [grid-area:text] placeholder:text-faint ${
+                  ? `block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[13px] leading-6 text-ink outline-none [grid-area:text] placeholder:truncate placeholder:text-faint ${
                       tall ? "px-2.5 pb-1" : "px-2"
                     }`
-                  : "block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[15px] leading-[1.6] text-ink outline-none placeholder:text-faint"
+                  : "block max-h-[min(40vh,320px)] min-h-[3.5rem] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2 text-[13px] leading-[1.6] text-ink outline-none placeholder:text-faint"
               }
             />
             {pill ? (
@@ -1227,7 +1304,7 @@ function StylePickCard({
     <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
       <LeadAvatar />
       <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-        <p className="text-[15px] leading-relaxed">
+        <p className="text-[13px] leading-relaxed">
           <span className="font-semibold">{name}</span> drew {styles.length} styles. Pick one and it draws the rest of your
           pages in it.
         </p>
@@ -1241,14 +1318,14 @@ function StylePickCard({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
-                  <span className="truncate text-[14.5px] font-semibold text-ink">
+                  <span className="truncate text-[12.5px] font-semibold text-ink">
                     {s.id}. {s.name}
                   </span>
                   {s.recommended && (
-                    <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Its pick</span>
+                    <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Its pick</span>
                   )}
                 </span>
-                {s.summary && <span className="block truncate text-[13px] text-muted-foreground">{s.summary}</span>}
+                {s.summary && <span className="block truncate text-[11.5px] text-muted-foreground">{s.summary}</span>}
               </span>
               <button
                 type="button"
@@ -1346,7 +1423,7 @@ function GoOnlineCard({
     <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
       <LeadAvatar working={going} />
       <div className={`min-w-0 flex-1 rounded-2xl border px-4 py-3 ${going ? "border-line bg-surface" : "border-amber-200 bg-amber-50/70"}`}>
-        <p className="text-[15px] leading-relaxed">
+        <p className="text-[13px] leading-relaxed">
           {going ? (
             <>
               <span className="font-semibold">{name}</span> is putting your website online. It takes a few minutes;
@@ -1375,7 +1452,7 @@ function GoOnlineCard({
             </>
           )}
         </p>
-        {error && <p role="alert" className="mt-1.5 text-[13px] text-danger">{error}</p>}
+        {error && <p role="alert" className="mt-1.5 text-[11.5px] text-danger">{error}</p>}
         {here && !going && (
           <div className="mt-2.5">
             <AccountsCard ctx={cardCtx} bare />
@@ -1472,7 +1549,7 @@ function ReviewPanel({
         transition={{ type: "spring", stiffness: 360, damping: 38 }}
       >
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
-          <OrbFace color={agent.look.color} icon={agent.look.icon} state={agent.state} size={30} />
+          <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state={agent.state} size={30} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{agent.look.name}</p>
             <p className="truncate text-xs text-muted-foreground">
@@ -1566,6 +1643,7 @@ function TeamPanel({
       >
         <OrbFace
           color={a.look.color}
+          character={a.look.character}
           icon={a.look.icon}
           state={a.state}
           size={36}
@@ -1642,7 +1720,7 @@ function TeamPanel({
           <h2 className="font-display text-xl font-bold tracking-tight">
             Team
           </h2>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-[11.5px] text-muted-foreground">
             Every bot reports to the lead. Bots set to approve automatically
             don&apos;t wait for you.
           </p>
@@ -1718,14 +1796,14 @@ function Mention({ name, color, onClick }: { name: string; color: string; onClic
         type="button"
         onClick={onClick}
         title={`Open ${name}'s chat`}
-        className="mr-0.5 inline-flex cursor-pointer items-center rounded px-1 font-medium transition hover:brightness-90 hover:underline hover:underline-offset-2"
+        className="mention mr-0.5 inline-flex cursor-pointer items-center rounded px-1 font-medium transition hover:brightness-90 hover:underline hover:underline-offset-2"
         style={style}
       >
         @{name}
       </button>
     );
   return (
-    <span className="mr-0.5 inline-flex items-center rounded px-1 font-medium" style={style}>
+    <span className="mention mr-0.5 inline-flex items-center rounded px-1 font-medium" style={style}>
       @{name}
     </span>
   );
@@ -1794,7 +1872,7 @@ function LeadText({ text, people }: { text: string; people: AgentView[] }) {
       // Wide tables scroll sideways inside the message instead of stretching the chat (phones).
       table: ({ children }) => (
         <div className="my-2 max-w-full overflow-x-auto">
-          <table className="!my-0 min-w-full text-[13.5px]">{children}</table>
+          <table className="!my-0 min-w-full text-[11.5px]">{children}</table>
         </div>
       ),
     };
@@ -1806,7 +1884,7 @@ function LeadText({ text, people }: { text: string; people: AgentView[] }) {
   const pattern = new RegExp(`@(${names.map(escape).join("|")})(?![\\w])`, "g");
   const marked = text.replace(pattern, (_, name: string) => `[@${name}](#mention:${encodeURIComponent(name)})`);
   return (
-    <div className="prose-doc whitespace-normal text-[15px] [&_li]:my-0.5 [&_ol]:my-1.5 [&_ul]:my-1.5">
+    <div className="prose-doc whitespace-normal text-[13px] [&_li]:my-0.5 [&_ol]:my-1.5 [&_ul]:my-1.5">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {marked}
       </ReactMarkdown>
@@ -1867,7 +1945,7 @@ function MentionMenu({
           transition={QUICK}
           className="absolute bottom-full left-2 z-20 mb-2 w-72 origin-bottom-left overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_16px_40px_-18px_rgba(14,27,44,0.45)]"
         >
-          <li className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-faint">Give work to</li>
+          <li className="px-2 pb-1 pt-1.5 text-[10px] font-medium text-faint">Give work to</li>
           {options.map((a, i) => (
             <li key={a.stage.key} role="option" aria-selected={i === active}>
               <button
@@ -1879,10 +1957,10 @@ function MentionMenu({
                 onMouseEnter={() => onHover(i)}
                 className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors ${i === active ? "bg-surface-2" : ""}`}
               >
-                <OrbFace color={a.look.color} icon={a.look.icon} state="idle" size={24} />
+                <OrbFace color={a.look.color} character={a.look.character} icon={a.look.icon} state="idle" size={24} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium">{a.look.name}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">{a.look.does}</span>
+                  <span className="block truncate text-[11.5px] font-medium">{a.look.name}</span>
+                  <span className="block truncate text-[10px] text-muted-foreground">{a.look.does}</span>
                 </span>
                 {a.state === "working" && <span className="text-[10px] font-medium text-accent-foreground">Working</span>}
               </button>
@@ -1894,7 +1972,15 @@ function MentionMenu({
   );
 }
 
+/** Who a feed item is from, for grouping messages: a task card or a divider stands alone. */
+function sender(i: Item, work?: WorkContext): string {
+  if (i.who === "approved" || (i.who === "lead" && i.kind === "to_bot" && i.bot && work)) return `own-${i.id}`;
+  return typeof i.who === "string" ? i.who : i.who.stage.key;
+}
+
 function FeedItem({
+  first = true,
+  last = true,
   item,
   people,
   onReview,
@@ -1905,8 +1991,16 @@ function FeedItem({
   showWork = false,
   extra,
   cardCtx,
+  work,
+  latestTask = false,
 }: {
+  /** The first of its sender's messages in a row (its name shows) and the last (its avatar shows). */
+  first?: boolean;
+  last?: boolean;
   item: Item;
+  /** For a task to a bot: the team's work, shown as one card with the bot's answer. */
+  work?: WorkContext;
+  latestTask?: boolean;
   /** What the lead's cards need: the project, the team, the board, and the panels they open. */
   cardCtx?: CardContext;
   /** "Let the lead decide": on the lead's open questions about the bot it waits on. */
@@ -1949,7 +2043,7 @@ function FeedItem({
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="block overflow-hidden"
           >
-            <span className="mt-2 block max-h-[320px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-muted-foreground">
+            <span className="mt-2 block max-h-[320px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-surface px-3 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
               <Linked text={item.full} />
             </span>
           </motion.span>
@@ -1976,16 +2070,21 @@ function FeedItem({
   }
   if (who === "you") {
     return (
-      <div className="flex flex-col items-end gap-1" style={{ animation: "rise-in 260ms ease-out" }}>
-        <p className="text-[11px] text-faint">
-          You · {stamp(item.at)}
-        </p>
-        <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-[15px] leading-relaxed text-ink">
+      <div className="flex justify-end" style={{ animation: "rise-in 260ms ease-out" }}>
+        {/* On the dark bubble, @mentions are light chips. */}
+        <p
+          title={stamp(item.at)}
+          className={`${MINE} ${first ? "" : "rounded-tr-[6px]"} [&_.mention]:!bg-white/15 [&_.mention]:!text-white`}
+        >
           {item.to && <Mention name={item.to.look.name} color={item.to.look.color} />}
           <WithMentions text={item.text} people={people} />
         </p>
       </div>
     );
+  }
+  if (who === "lead" && item.kind === "to_bot" && item.bot && work) {
+    const task = { at: item.taskAt ?? item.at, text: item.text, full: item.full };
+    return <WorkCard bot={item.bot} task={task} reply={item.reply} latest={latestTask} ctx={work} />;
   }
   if (who === "lead") {
     const botTag = item.bot ? (
@@ -1994,160 +2093,165 @@ function FeedItem({
       <Mention name={item.botName} color="#64748b" />
     ) : null;
     const forOwner = item.kind === "ask" || item.kind === "approve" || item.kind === "permit";
+    // A bubble like a messaging app's: grey, amber when it waits on the owner, red for a problem.
+    const tone =
+      item.tone === "error" ? "bg-danger-soft text-danger" : forOwner ? "border border-amber-200 bg-amber-50 text-ink" : "bg-surface-2 text-ink";
     return (
-      <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
-        <LeadAvatar />
-        <div className="min-w-0 flex-1 pt-0.5">
-          <p className="mb-0.5 text-[11px] text-faint">
-            <span className="font-semibold text-ink">Stackee lead</span> · {stamp(item.at)}
-          </p>
-          <div
-            className={`text-[15px] leading-relaxed ${
-              item.tone === "error"
-                ? "rounded-xl bg-danger-soft px-3 py-2 text-danger"
-                : forOwner
-                  ? "rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-ink"
-                  : "text-ink"
-            }`}
-          >
+      <div className="flex items-end gap-2" style={{ animation: "rise-in 260ms ease-out" }}>
+        <span className="w-7 shrink-0">{last && <LeadAvatar />}</span>
+        <div className="min-w-0 max-w-[min(680px,calc(100%-2.25rem))] flex-1">
+          {first && <p className="mb-1 pl-3 text-[11px] font-medium text-muted-foreground">Stackee lead</p>}
+          <div title={stamp(item.at)} className={`${THEIRS} ${tone} ${first ? "" : "rounded-tl-[6px]"}`}>
             {forOwner && <Mention name="Human" color={HUMAN} />}
             {item.kind === "to_bot" && botTag}
             <span className={`whitespace-pre-wrap ${item.kind === "to_bot" ? "text-muted-foreground" : ""}`}>
               <LeadText text={split ? item.text.slice(0, split) : item.text} people={people} />
             </span>
-            {item.cards && cardCtx && <ChatCards cards={item.cards} ctx={cardCtx} />}
-            {split > 0 && (
-              <>
-                {extra}
-                <span className="mt-3 block whitespace-pre-wrap">
+            {!split && full}
+          </div>
+          {item.cards && cardCtx && (
+            <div className="mt-1.5">
+              <ChatCards cards={item.cards} ctx={cardCtx} />
+            </div>
+          )}
+          {split > 0 && (
+            <>
+              <div className="mt-1.5">{extra}</div>
+              <div className={`mt-1.5 ${THEIRS} ${tone} rounded-tl-[6px]`}>
+                <span className="whitespace-pre-wrap">
                   <LeadText text={item.text.slice(split).trimStart()} people={people} />
                 </span>
-              </>
-            )}
-            {full}
-            {item.refs && item.refs.length > 0 && (
-              <span className="mt-2 flex flex-wrap gap-1.5">
-                {item.refs.map((r) => (
-                  <button
-                    key={r.file}
-                    type="button"
-                    onClick={() => r.stage && onReview(r.stage)}
-                    title={`${r.name}, from ${r.from} (${r.file})`}
-                    className="inline-flex max-w-[260px] items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-left text-xs shadow-xs transition hover:bg-accent"
-                  >
-                    <FileText size={15} className="shrink-0 text-muted-foreground" />
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium text-foreground">{r.name}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">Reference · from {r.from}</span>
-                    </span>
-                  </button>
-                ))}
-              </span>
-            )}
-            {!split && extra}
-            {((forOwner && item.bot && showWork && item.kind !== "permit") || onDecide) && (
-              <span className="mt-1.5 flex flex-wrap gap-2">
-                {onDecide && (
-                  // The lead answers what it can (choices, defaults); facts only the owner knows stay with them.
-                  <button
-                    type="button"
-                    onClick={onDecide}
-                    disabled={deciding}
-                    title="The lead answers what it can for you. Facts only you know, like your business's name, stay with you."
-                    className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ink px-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
-                  >
-                    {deciding ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="bold" />}
-                    {deciding ? "The lead is deciding" : "Let the lead decide"}
-                  </button>
-                )}
-                {forOwner && item.bot && showWork && item.kind !== "permit" && (
-                  // What the lead asks about, one click away: the bot's work (for the builder, the website).
-                  <button
-                    type="button"
-                    onClick={() => item.bot && onReview(item.bot.stage.key)}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-300 bg-surface px-2.5 text-xs font-semibold text-ink shadow-xs transition hover:bg-amber-100 active:scale-[0.97]"
-                  >
-                    <Eye size={13} weight="bold" />
-                    {item.bot.stage.key === "04-build" ? "View the website" : `See ${item.bot.look.name}'s work`}
-                  </button>
-                )}
-              </span>
-            )}
-            {onAnswer && item.kind === "permit" && (
-              <span className="anim-in mt-2 flex flex-wrap gap-2">
+                {full}
+              </div>
+            </>
+          )}
+          {item.refs && item.refs.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {item.refs.map((r) => (
+                <button
+                  key={r.file}
+                  type="button"
+                  onClick={() => r.stage && onReview(r.stage)}
+                  title={`${r.name}, from ${r.from} (${r.file})`}
+                  className="inline-flex max-w-[260px] items-center gap-2 rounded-[14px] border bg-card px-2.5 py-1.5 text-left text-xs shadow-xs transition hover:bg-accent"
+                >
+                  <FileText size={15} className="shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-foreground">{r.name}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">Reference · from {r.from}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {!split && extra && <div className="mt-1.5">{extra}</div>}
+          {((forOwner && item.bot && showWork && item.kind !== "permit") || onDecide) && (
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {onDecide && (
+                // The lead answers what it can (choices, defaults); facts only the owner knows stay with them.
                 <button
                   type="button"
-                  onClick={() => onAnswer(item.options?.[0] ?? "Allowed: go ahead.")}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ink px-3 text-xs font-medium text-white transition hover:bg-ink/85 active:scale-[0.97]"
+                  onClick={onDecide}
+                  disabled={deciding}
+                  title="The lead answers what it can for you. Facts only you know, like your business's name, stay with you."
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
                 >
-                  <Check size={12} weight="bold" /> {item.options?.[0] ?? "Allow"}
+                  {deciding ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="bold" />}
+                  {deciding ? "The lead is deciding" : "Let the lead decide"}
                 </button>
+              )}
+              {forOwner && item.bot && showWork && item.kind !== "permit" && (
+                // What the lead asks about, one click away: the bot's work (for the builder, the website).
                 <button
                   type="button"
-                  onClick={() => onAnswer(item.options?.[1] ?? "Not allowed: don't do it.")}
-                  className="inline-flex h-7 items-center rounded-md border border-line bg-surface px-3 text-xs font-medium text-muted-foreground transition hover:text-ink active:scale-[0.97]"
+                  onClick={() => item.bot && onReview(item.bot.stage.key)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink shadow-xs transition hover:bg-amber-100 active:scale-[0.97]"
                 >
-                  {item.options?.[1] ?? "Don't allow"}
+                  <Eye size={13} weight="bold" />
+                  {item.bot.stage.key === "04-build" ? "View the website" : `See ${item.bot.look.name}'s work`}
                 </button>
-              </span>
-            )}
-            {/* The lead's question: tap a reply, or write your own below. */}
-            {onAnswer && item.kind === "ask" && item.options && (
-              <span className="anim-in mt-2 flex flex-wrap gap-2">
-                {item.options.map((o) => (
-                  <button
-                    key={o}
-                    type="button"
-                    onClick={() => onAnswer(o)}
-                    className="inline-flex h-7 items-center rounded-full border border-amber-300 bg-surface px-3 text-xs font-medium text-ink transition hover:bg-amber-100 active:scale-[0.97]"
-                  >
-                    {o}
-                  </button>
-                ))}
-              </span>
-            )}
-          </div>
+              )}
+            </div>
+          )}
+          {onAnswer && item.kind === "permit" && (
+            <div className="anim-in mt-1.5 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onAnswer(item.options?.[0] ?? "Allowed: go ahead.")}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-xs font-medium text-white transition hover:bg-ink/85 active:scale-[0.97]"
+              >
+                <Check size={12} weight="bold" /> {item.options?.[0] ?? "Allow"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onAnswer(item.options?.[1] ?? "Not allowed: don't do it.")}
+                className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3.5 text-xs font-medium text-muted-foreground transition hover:text-ink active:scale-[0.97]"
+              >
+                {item.options?.[1] ?? "Don't allow"}
+              </button>
+            </div>
+          )}
+          {/* The lead's question: tap a reply (like a messaging app's quick replies), or write your own below. */}
+          {onAnswer && item.kind === "ask" && item.options && (
+            <div className="anim-in mt-1.5 flex flex-wrap gap-2">
+              {item.options.map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  onClick={() => onAnswer(o)}
+                  className="inline-flex h-8 items-center rounded-full border border-amber-300 bg-surface px-3.5 text-xs font-medium text-ink transition hover:bg-amber-100 active:scale-[0.97]"
+                >
+                  {o}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
   }
-  // A bot in the chat: its answer to the lead.
+  // A bot in the chat: its answer to the lead, in a bubble washed with its colour (a group chat).
   return (
-    <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
-      <button
-        type="button"
-        onClick={() => onOpenBot(who.stage.key)}
-        aria-label={`Open ${who.look.name}'s chat`}
-        title={`Open ${who.look.name}'s chat`}
-        className="h-fit shrink-0 cursor-pointer rounded-full transition hover:opacity-85"
-      >
-        <OrbFace color={who.look.color} icon={who.look.icon} state="idle" size={28} />
-      </button>
-      <div className="min-w-0 flex-1 pt-0.5">
-        <p className="mb-0.5 flex items-center gap-1 text-[11px] text-faint">
+    <div className="flex items-end gap-2" style={{ animation: "rise-in 260ms ease-out" }}>
+      <span className="w-7 shrink-0">
+        {last && (
           <button
             type="button"
             onClick={() => onOpenBot(who.stage.key)}
+            aria-label={`Open ${who.look.name}'s chat`}
             title={`Open ${who.look.name}'s chat`}
-            className="cursor-pointer font-semibold hover:underline hover:underline-offset-2"
-            style={{ color: who.look.color }}
+            className="block cursor-pointer rounded-full transition hover:opacity-85"
           >
-            {who.look.name}
+            <OrbFace color={who.look.color} character={who.look.character} icon={who.look.icon} state="idle" size={28} />
           </button>
-          · {stamp(item.at)}
-          <button
-            type="button"
-            onClick={() => onReview(who.stage.key)}
-            className="ml-1 cursor-pointer font-medium text-faint hover:text-primary"
-          >
-            See its work
-          </button>
-        </p>
-        <p className={`text-[15px] leading-relaxed ${item.tone === "error" ? "rounded-xl bg-danger-soft px-3 py-2 text-danger" : "text-ink"}`}>
+        )}
+      </span>
+      <div className="min-w-0 max-w-[min(680px,calc(100%-2.25rem))] flex-1">
+        {first && (
+          <p className="mb-1 flex items-center gap-2 pl-3 text-[11px]">
+            <button
+              type="button"
+              onClick={() => onOpenBot(who.stage.key)}
+              title={`Open ${who.look.name}'s chat`}
+              className="cursor-pointer font-semibold hover:underline hover:underline-offset-2"
+              style={{ color: who.look.color }}
+            >
+              {who.look.name}
+            </button>
+            <button type="button" onClick={() => onReview(who.stage.key)} className="cursor-pointer font-medium text-faint hover:text-ink">
+              See its work
+            </button>
+          </p>
+        )}
+        <div
+          title={stamp(item.at)}
+          className={`${THEIRS} ${item.tone === "error" ? "bg-danger-soft text-danger" : "text-ink"} ${first ? "" : "rounded-tl-[6px]"}`}
+          style={item.tone === "error" ? undefined : { background: `color-mix(in srgb, ${who.look.color} 11%, transparent)` }}
+        >
           {item.kind === "from_bot" && <Mention name="Lead" color={leadTint} />}
           <WithMentions text={item.text} people={people} />
           {full}
-        </p>
+        </div>
       </div>
     </div>
   );

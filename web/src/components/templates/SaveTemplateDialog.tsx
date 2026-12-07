@@ -67,16 +67,16 @@ export default function SaveTemplateDialog({
             <DialogTitle>Save as template</DialogTitle>
             <DialogDescription>
               Keeps this team as it is now: its bots, how they&apos;re wired, their settings, skills and accounts. New
-              projects made from it start ready to run. Key values and the project&apos;s files stay behind.
+              teams made from it start ready to run. Key values and the team&apos;s files stay behind.
             </DialogDescription>
           </DialogHeader>
 
           {!project && (
             <div className="grid gap-1.5">
-              <Label htmlFor="template-project">Project</Label>
+              <Label htmlFor="template-project">Team</Label>
               {projects && projects.length === 0 ? (
-                <p className="rounded-md border border-dashed px-3 py-2 text-[13px] text-muted-foreground">
-                  No project has a team yet. Open a project, wire its bots on the team view, then save it here.
+                <p className="rounded-md border border-dashed px-3 py-2 text-[11.5px] text-muted-foreground">
+                  No team has its bots wired yet. Open a team, wire its bots on the team view, then save it here.
                 </p>
               ) : (
                 <Select
@@ -88,7 +88,7 @@ export default function SaveTemplateDialog({
                   }}
                 >
                   <SelectTrigger id="template-project" className="w-full">
-                    <SelectValue placeholder={projects ? "Pick a project" : "Loading projects…"} />
+                    <SelectValue placeholder={projects ? "Pick a team" : "Loading teams…"} />
                   </SelectTrigger>
                   <SelectContent>
                     {projects?.map((p) => (
@@ -128,7 +128,7 @@ export default function SaveTemplateDialog({
             />
           </div>
 
-          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+          {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>

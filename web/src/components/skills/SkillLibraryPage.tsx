@@ -20,7 +20,7 @@ description: Use when writing any text for a website, so it sounds like the busi
 `;
 
 const area =
-  "w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[12px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
+  "w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10.5px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 
 /** What's wrong with a SKILL.md, in words; null when it's fine. */
 function problem(text: string, taken: (name: string) => boolean): string | null {
@@ -72,9 +72,9 @@ export default function SkillLibraryPage() {
       <div>
         <PageHeader
           title="Skills"
-          description="Know-how you install once for every bot, in every project. Bots read a skill when their work matches what it's for. To keep one from a bot, turn it off in that bot's settings."
+          description="Know-how you install once for every bot, in every team. Bots read a skill when their work matches what it's for. To keep one from a bot, turn it off in that bot's settings."
         />
-        {error && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
+        {error && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
 
         {!data ? (
           <div className="mt-6 space-y-3" aria-hidden>
@@ -125,8 +125,8 @@ function Heading({ title, description, actions }: { title: string; description: 
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        <p className="mt-0.5 max-w-[640px] text-[13px] text-muted-foreground">{description}</p>
+        <h2 className="text-[13px] font-semibold">{title}</h2>
+        <p className="mt-0.5 max-w-[640px] text-[11.5px] text-muted-foreground">{description}</p>
       </div>
       {actions}
     </div>
@@ -166,7 +166,7 @@ function Playbooks({
       />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-line px-3 py-2.5">
         <Toggle on={data.watch.on} label="Watch my runs for playbooks" onClick={() => onWatch(!data.watch.on)} />
-        <span className="min-w-0 flex-1 text-[13px]">
+        <span className="min-w-0 flex-1 text-[11.5px]">
           Watch my runs
           <span className="block text-xs text-muted-foreground">
             About once a day, after at least 8 new runs. Each look is one short call on your default Claude account.
@@ -178,7 +178,7 @@ function Playbooks({
       {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
 
       {data.suggestions.length === 0 ? (
-        <p className="mt-3 text-[13px] text-muted-foreground">No suggestions right now.</p>
+        <p className="mt-3 text-[11.5px] text-muted-foreground">No suggestions right now.</p>
       ) : (
         <ul className="mt-3 space-y-3">
           {data.suggestions.map((s) => (
@@ -213,8 +213,8 @@ function Suggestion({
           <Lightbulb size={15} weight="fill" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[13px] font-medium">{readSkill(body).name || s.name}</p>
-          <p className="text-[13px] text-muted-foreground">{readSkill(body).description || s.description}</p>
+          <p className="font-mono text-[11.5px] font-medium">{readSkill(body).name || s.name}</p>
+          <p className="text-[11.5px] text-muted-foreground">{readSkill(body).description || s.description}</p>
           {s.why && <p className="mt-1 text-xs text-amber-900">Seen: {s.why}</p>}
         </div>
       </div>
@@ -294,7 +294,7 @@ function Library({
                     className="min-w-0 flex-1 text-left"
                   >
                     <span className="flex items-center gap-1.5">
-                      <span className={`truncate font-mono text-[13px] font-medium ${s.enabled ? "" : "text-muted-foreground"}`}>{s.name}</span>
+                      <span className={`truncate font-mono text-[11.5px] font-medium ${s.enabled ? "" : "text-muted-foreground"}`}>{s.name}</span>
                       {s.source === "playbook" && <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Playbook</span>}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">{s.description}</span>
@@ -345,7 +345,7 @@ function Library({
               <span className="font-mono">{readSkill(text).name}</span>: {readSkill(text).description}
             </p>
           ) : (
-            <p className="text-[11px] text-faint">Paste a SKILL.md, or upload one. Its front matter needs a name and a description.</p>
+            <p className="text-[10px] text-faint">Paste a SKILL.md, or upload one. Its front matter needs a name and a description.</p>
           )}
           <div className="flex items-center justify-between gap-2">
             <button type="button" onClick={() => file.current?.click()} className={btn.ghost}>

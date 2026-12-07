@@ -542,7 +542,7 @@ function BuildStart({
 
         <aside className="flex min-w-0 flex-col">
           <section className="flex flex-1 flex-col rounded-3xl border border-primary/40 bg-accent/40 p-5">
-            <h3 className="font-display text-[17px] font-bold tracking-tight">Your build</h3>
+            <h3 className="font-display text-[15px] font-bold tracking-tight">Your build</h3>
             <dl className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface text-sm">
               {facts.map((fact) => (
                 <div key={fact.label} className="flex items-start gap-3 px-3.5 py-2.5">
@@ -576,7 +576,7 @@ function BuildStart({
                 <button
                   onClick={onStart}
                   disabled={starting}
-                  className="inline-flex h-9 w-36 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface text-[13px] font-semibold transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50"
+                  className="inline-flex h-9 w-36 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface text-[11.5px] font-semibold transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50"
                 >
                   <Lightning size={15} weight="duotone" />
                   Quick build

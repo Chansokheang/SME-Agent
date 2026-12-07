@@ -26,7 +26,7 @@ export default function SettingsShell({ children, wide = false }: { children: Re
       <main className={`mx-auto w-full px-4 py-6 md:px-8 ${wide ? "max-w-[1280px]" : "max-w-[1120px]"}`}>
         <div className="lg:grid lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-8">
           <nav aria-label="Settings" className="-mx-4 mb-5 flex gap-1.5 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:mb-0 lg:block lg:space-y-0.5 lg:self-start lg:px-0">
-            <p className="hidden px-2.5 pb-2 text-[12px] font-medium text-faint lg:block">Settings</p>
+            <p className="hidden px-2.5 pb-2 text-[10.5px] font-medium text-faint lg:block">Settings</p>
             {SETTINGS_SECTIONS.map((s) => {
               const active = pathname === s.href;
               return (
@@ -34,7 +34,7 @@ export default function SettingsShell({ children, wide = false }: { children: Re
                   key={s.href}
                   href={s.href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex h-9 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-[14px] font-medium transition max-lg:rounded-full max-lg:border max-lg:border-line ${
+                  className={`flex h-9 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-[12px] font-medium transition max-lg:rounded-full max-lg:border max-lg:border-line ${
                     active ? "bg-[#f0f0f0] text-ink" : "text-[#525252] hover:bg-[#f0f0f0] hover:text-ink"
                   }`}
                 >

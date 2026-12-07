@@ -102,7 +102,7 @@ export default function RepoConnect({
 
   if (!info.connected && statusOnly)
     return (
-      <div className={`${card} flex items-center gap-3 text-[13px] text-muted-foreground`}>
+      <div className={`${card} flex items-center gap-3 text-[11.5px] text-muted-foreground`}>
         <GithubLogo size={18} weight="fill" className="shrink-0 text-ink" />
         No GitHub repository connected yet. Connect one in this bot&apos;s Settings, under GitHub repository.
       </div>
@@ -121,12 +121,12 @@ export default function RepoConnect({
           <GithubLogo size={18} weight="fill" />
           <p className="text-sm font-semibold">{changing ? "Change the repository" : "Connect a GitHub repository"}</p>
         </div>
-        <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+        <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
           Stackee copies it in for the bots with their GitHub switch on. They read it and report; changes
           are saved back to GitHub when their work is approved, by you or by the lead on auto-approve.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <label className="block text-[13px] font-medium">
+          <label className="block text-[11.5px] font-medium">
             Repository
             <input
               value={repo}
@@ -134,10 +134,10 @@ export default function RepoConnect({
               placeholder="owner/name or its GitHub link"
               autoComplete="off"
               spellCheck={false}
-              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[13px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[11.5px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
             />
           </label>
-          <label className="block text-[13px] font-medium">
+          <label className="block text-[11.5px] font-medium">
             Branch <span className="font-normal text-faint">(optional)</span>
             <input
               value={branch}
@@ -145,11 +145,11 @@ export default function RepoConnect({
               placeholder="its default branch"
               autoComplete="off"
               spellCheck={false}
-              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[13px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[11.5px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
             />
           </label>
         </div>
-        <label className="mt-3 block text-[13px] font-medium">
+        <label className="mt-3 block text-[11.5px] font-medium">
           Access token {changing && <span className="font-normal text-faint">(leave empty to keep the saved one)</span>}
           <input
             type="password"
@@ -158,7 +158,7 @@ export default function RepoConnect({
             placeholder="github_pat_..."
             autoComplete="off"
             spellCheck={false}
-            className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 font-mono text-[12.5px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
+            className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 font-mono text-[11px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
           />
         </label>
         <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-faint">
@@ -167,7 +167,7 @@ export default function RepoConnect({
           save fixes. It&apos;s kept encrypted on the server and never shown again.
         </p>
         {error && (
-          <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
+          <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">
             <WarningCircle size={15} weight="fill" className="mt-px shrink-0" />
             {error}
           </p>
@@ -260,6 +260,7 @@ export default function RepoConnect({
             <p className="text-xs text-muted-foreground">{(MODES.find((m) => m.mode === info.save_mode) ?? MODES[0]).hint(info.branch ?? "the branch")}</p>
           ) : (
             <>
+              <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">When you approve its work, save it to GitHub as</p>
               <div role="radiogroup" aria-label="How changes go back to GitHub" className="flex w-full rounded-lg bg-surface-2 p-0.5">
                 {MODES.map((m) => (
                   <button
@@ -283,7 +284,7 @@ export default function RepoConnect({
         </div>
       )}
       {info.pushed_at && (
-        <p className="mt-1.5 text-[11px] text-faint">
+        <p className="mt-1.5 text-[10px] text-faint">
           Last saved to GitHub {when(info.pushed_at)}
           {info.last_pr_url && (
             <>
@@ -296,7 +297,7 @@ export default function RepoConnect({
         </p>
       )}
       {!compact && info.change_count > 0 && (
-        <ul className="mt-2 max-h-36 overflow-y-auto rounded-lg bg-surface-2/70 px-3 py-2 font-mono text-[11.5px] leading-5 text-muted-foreground">
+        <ul className="mt-2 max-h-36 overflow-y-auto rounded-lg bg-surface-2/70 px-3 py-2 font-mono text-[10px] leading-5 text-muted-foreground">
           {info.changes.map((line) => (
             <li key={line} className="truncate">
               {line}
@@ -305,7 +306,7 @@ export default function RepoConnect({
         </ul>
       )}
       {(error || info.last_error) && (
-        <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
+        <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">
           <WarningCircle size={15} weight="fill" className="mt-px shrink-0" />
           {error || info.last_error}
         </p>

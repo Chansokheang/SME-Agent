@@ -125,10 +125,10 @@ def _run(session: Session, a: Automation) -> tuple[str, str]:
     from . import lead
     project = session.get(Project, a.project_id)
     if not project:
-        return "failed", "The project was removed"
+        return "failed", "The team was removed"
     bot = next((b for b in _team(project) if b["key"] == a.bot), None)
     if not bot:
-        return "failed", "This bot isn't on the project's team, or isn't wired to the lead"
+        return "failed", "This bot isn't on the team, or isn't wired to the lead"
     open_task = session.exec(select(LeadTask).where(LeadTask.project_id == a.project_id, LeadTask.bot == a.bot,
                                                     LeadTask.status.in_(OPEN))).first()
     if open_task:
@@ -243,9 +243,9 @@ class AutomationBody(BaseModel):
 def _check(session: Session, body: AutomationBody) -> None:
     project = session.get(Project, body.project_id)
     if not project:
-        raise HTTPException(404, "Project not found")
+        raise HTTPException(404, "Team not found")
     if body.bot not in {b["key"] for b in _team(project)}:
-        raise HTTPException(400, "Pick a bot on that project's team (wired to the lead)")
+        raise HTTPException(400, "Pick a bot on that team (wired to the lead)")
     if body.repeat not in REPEATS:
         raise HTTPException(400, "Pick how often it runs")
     if not TIME.match(body.at_time):

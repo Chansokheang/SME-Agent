@@ -39,7 +39,7 @@ export default function CheckCommands({ value, onChange }: { value: string[]; on
           {value.map((c) => (
             <li key={c} className="flex items-center gap-2 rounded-md bg-muted px-2 py-1">
               <Terminal size={13} className="shrink-0 text-muted-foreground" />
-              <code className="min-w-0 flex-1 truncate font-mono text-[12px]" title={c}>
+              <code className="min-w-0 flex-1 truncate font-mono text-[10.5px]" title={c}>
                 {c}
               </code>
               <button
@@ -67,14 +67,14 @@ export default function CheckCommands({ value, onChange }: { value: string[]; on
           onBlur={add}
           placeholder={value.length ? "Add a command" : "e.g. npm test, npx tsc --noEmit, pytest -q"}
           aria-label="Commands the bot may run"
-          className="h-6 min-w-0 flex-1 bg-transparent font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-faint"
+          className="h-6 min-w-0 flex-1 bg-transparent font-mono text-[11px] outline-none placeholder:font-sans placeholder:text-faint"
         />
       </div>
-      <p className={`text-[11px] leading-snug ${problem ? "text-amber-700" : "text-faint"}`}>
+      <p className={`text-[10px] leading-snug ${problem ? "text-amber-700" : "text-faint"}`}>
         {problem ??
           (value.length
-            ? "Only these, with any arguments, from the project folder or after cd repo. They run on this computer with the project's own scripts, so list ones you trust."
-            : "None listed: it can't run anything yet. Add the project's test, type check, lint and build commands.")}
+            ? "Only these, with any arguments, from the team's folder or after cd repo. They run on this computer with the code's own scripts, so list ones you trust."
+            : "None listed: it can't run anything yet. Add the code's test, type check, lint and build commands.")}
       </p>
     </div>
   );

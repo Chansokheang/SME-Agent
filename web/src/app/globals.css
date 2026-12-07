@@ -37,6 +37,17 @@
   --font-mono: var(--font-geist-mono);
   --font-display: var(--font-geist-sans), sans-serif;
   --font-heading: var(--font-sans);
+
+  /* Type scale, two steps under Tailwind's default (about x0.87). The px sizes in the
+     components were scaled the same way; keep the two in step if this changes. */
+  --text-xs: 0.65625rem;   /* 10.5px */
+  --text-sm: 0.75rem;      /* 12px */
+  --text-base: 0.875rem;   /* 14px */
+  --text-lg: 0.96875rem;   /* 15.5px */
+  --text-xl: 1.09375rem;   /* 17.5px */
+  --text-2xl: 1.3125rem;   /* 21px */
+  --text-3xl: 1.625rem;    /* 26px */
+  --text-4xl: 1.96875rem;  /* 31.5px */
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -123,8 +134,8 @@
 }
 
 /* Markdown rendered from stage outputs (docs/*.md) and chat replies. */
-.prose-doc h1 { font-size: 1.3rem; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 0.75rem; }
-.prose-doc h2 { font-size: 1.02rem; font-weight: 600; margin: 1.25rem 0 0.5rem; }
+.prose-doc h1 { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 0.75rem; }
+.prose-doc h2 { font-size: 0.89rem; font-weight: 600; margin: 1.25rem 0 0.5rem; }
 .prose-doc h3 { font-weight: 600; margin: 1rem 0 0.4rem; }
 .prose-doc p { margin: 0.5rem 0; line-height: 1.65; }
 .prose-doc p:first-child { margin-top: 0; }
@@ -134,7 +145,7 @@
 .prose-doc li { margin: 0.25rem 0; line-height: 1.6; }
 .prose-doc li::marker { color: var(--color-faint); }
 .prose-doc strong { font-weight: 600; }
-.prose-doc table { border-collapse: collapse; margin: 0.75rem 0; font-size: 0.875rem; }
+.prose-doc table { border-collapse: collapse; margin: 0.75rem 0; font-size: var(--text-sm); }
 .prose-doc th, .prose-doc td { border: 1px solid var(--color-line); padding: 0.4rem 0.65rem; text-align: left; }
 .prose-doc th { background: var(--color-surface-2); font-weight: 600; }
 .prose-doc code { background: var(--color-surface-2); padding: 0.1rem 0.35rem; border-radius: 6px; font-size: 0.85em; }
@@ -173,6 +184,10 @@
 @keyframes chat-push {
   from { transform: translateX(24px); opacity: 0; }
   to { transform: none; opacity: 1; }
+}
+@keyframes typing-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
 }
 @keyframes bot-blink {
   0%, 90%, 100% { transform: scaleY(1); }
@@ -347,4 +362,50 @@
   html {
     @apply font-sans;
   }
+  /* Everything you can click shows the hand (Tailwind leaves buttons on the arrow); disabled ones don't. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="radio"],
+  [role="tab"],
+  [role="option"],
+  [role="menuitem"],
+  [role="switch"],
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    cursor: pointer;
+  }
 }
+/* LogoLoader: the bricks slide in and stack (top, middle, bottom), hold, then lift away. */
+@keyframes logo-brick {
+  0% { transform: translateX(var(--from)); opacity: 0; }
+  18%, 68% { transform: none; opacity: 1; }
+  84%, 100% { transform: translateY(-14px); opacity: 0; }
+}
+@keyframes logo-tile {
+  0%, 100% { transform: scale(1); }
+  22% { transform: scale(0.96); }
+  34% { transform: scale(1); }
+}
+.logo-loader-brick {
+  animation: logo-brick 1.8s cubic-bezier(0.2, 0, 0, 1) infinite both;
+}
+.logo-loader-tile {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: logo-tile 1.8s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo-loader-brick, .logo-loader-tile { animation: none !important; }
+}
+/* LogoLoader with `once`: the stack builds a single time and stays (a welcome, not a wait). */
+@keyframes logo-brick-in {
+  from { transform: translateX(var(--from)); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.logo-loader-once .logo-loader-brick {
+  animation: logo-brick-in 560ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+.logo-loader-once .logo-loader-tile { animation: none; }

@@ -79,11 +79,11 @@ def check_folder(raw: str) -> Path:
 
     text = (raw or "").strip().strip('"')
     if not text:
-        raise FolderError("Pick a folder for the project.")
+        raise FolderError("Pick a folder for the team.")
     if _host_root():  # in Docker: only folders inside the mounted projects folder exist here
         path = inside(text)
         if not (path == settings.projects_root or settings.projects_root in path.parents):
-            raise FolderError(f"Stackee runs in Docker, so a project's folder goes inside {host_root_display()}.")
+            raise FolderError(f"Stackee runs in Docker, so a team's folder goes inside {host_root_display()}.")
     path = inside(text).expanduser()
     if not path.is_absolute():
         raise FolderError(r"Use a full path, like D:\Projects\my-shop.")
@@ -100,12 +100,12 @@ def check_folder(raw: str) -> Path:
             raise FolderError("That folder belongs to Stackee or to the system. Pick another one.")
     if any(path == other.resolve() or other.resolve() in path.parents or path in other.resolve().parents
            for other in _folders.values()):
-        raise FolderError("Another project already uses that folder, or one inside or around it.")
+        raise FolderError("Another team already uses that folder, or one inside or around it.")
     if path.exists():
         if not path.is_dir():
             raise FolderError("That's a file, not a folder.")
         if any(child.name.lower() not in ("desktop.ini", ".ds_store") for child in path.iterdir()):
-            raise FolderError("That folder isn't empty. Pick an empty folder or a new one: the project's files go in it.")
+            raise FolderError("That folder isn't empty. Pick an empty folder or a new one: the team's files go in it.")
     return path
 
 

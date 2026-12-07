@@ -58,7 +58,7 @@ export default function BrowserSites({
       ) : null}
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 focus-within:border-primary">
         {value.map((site) => (
-          <span key={site} className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+          <span key={site} className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px]">
             {site}
             <button
               type="button"
@@ -82,10 +82,10 @@ export default function BrowserSites({
           onBlur={add}
           placeholder={value.length ? "Add a site" : "Any site. Add one to limit it, e.g. shop.com"}
           aria-label="Sites the bot may open"
-          className="h-6 min-w-[10rem] flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+          className="h-6 min-w-[10rem] flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-faint"
         />
       </div>
-      <p className={`text-[11px] ${bad ? "text-amber-700" : "text-faint"}`}>
+      <p className={`text-[10px] ${bad ? "text-amber-700" : "text-faint"}`}>
         {bad
           ? "That isn't a site address. Type one like shop.com or *.shop.com."
           : "It runs its own Chrome, which you can watch and take over in its work. It asks you before anything it can't undo, and hands you the browser to sign in."}

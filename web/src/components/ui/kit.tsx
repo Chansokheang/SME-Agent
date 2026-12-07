@@ -24,7 +24,7 @@ export const btn = {
   secondary: buttonVariants({ variant: "outline" }),
   ghost: buttonVariants({ variant: "ghost" }) + " text-muted-foreground",
   /** A quiet button with a visible edge, for "Add ..." actions that sit under a list. */
-  line: "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-[13px] font-medium text-ink transition-[background-color,transform] duration-150 hover:bg-surface-2 active:scale-[0.97]",
+  line: "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-[11.5px] font-medium text-ink transition-[background-color,transform] duration-150 hover:bg-surface-2 active:scale-[0.97]",
 };
 
 export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
@@ -63,7 +63,7 @@ export function FilterTabs<T extends string>({
         {options.map((o) => (
           <TabsTrigger key={o.id} value={o.id} className="gap-1.5 px-2.5">
             {o.label}
-            {o.count !== undefined && <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{o.count}</span>}
+            {o.count !== undefined && <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{o.count}</span>}
           </TabsTrigger>
         ))}
       </TabsList>
@@ -106,7 +106,7 @@ export function SortHeader<K extends string>({
 }
 
 export const tableWrap = "overflow-hidden rounded-lg border border-line bg-surface";
-export const tableClass = "w-full border-collapse text-[13px]";
+export const tableClass = "w-full border-collapse text-[11.5px]";
 export const thClass = "h-9 whitespace-nowrap border-b border-line bg-surface-2/60 px-4 text-left text-xs font-medium text-muted-foreground";
 export const tdClass = "h-12 border-b border-line px-4 align-middle";
 

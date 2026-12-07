@@ -81,7 +81,9 @@ each has its own concept (say "journal reading room", "quiet lab", "night shift"
 pairing, colour approach, density, shape and imagery. The LAYOUT of each page is not what
 differs: in every style a page keeps the layout its kind calls for (a chat page stays a
 chat page, a listing stays a listing). Mark the one you would pick with
-`"recommended": true`. Exception: when the owner wants THEIR site rebuilt
+`"recommended": true`. Draw three even when your task says to pick or choose a style
+yourself, or the owner left the decisions to the team: you recommend, and the pick comes after
+the owner (or the lead for them) has seen all three. Exception: when the owner wants THEIR site rebuilt
 (`existing_site.owned` is true), propose only ONE style, "Your site, refined".
 One of the three is the boldest of them (their colours, logo and hard "avoid" items
 still apply): the most confident type, colour and imagery the business can carry. The

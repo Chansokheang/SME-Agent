@@ -128,7 +128,7 @@ export default function StageLayout({
                 </span>
               )}
             </span>
-            <span className="text-[11px] font-medium tracking-wide text-faint [writing-mode:vertical-rl] group-hover:text-accent-foreground">
+            <span className="text-[10px] font-medium tracking-wide text-faint [writing-mode:vertical-rl] group-hover:text-accent-foreground">
               {chatBusy ? "Stackee is working" : "Chat"}
             </span>
           </button>
@@ -184,7 +184,7 @@ export default function StageLayout({
               )}
             </span>
             <span
-              className={`text-[11px] font-medium tracking-wide [writing-mode:vertical-rl] group-hover:text-accent-foreground ${
+              className={`text-[10px] font-medium tracking-wide [writing-mode:vertical-rl] group-hover:text-accent-foreground ${
                 startOnPanel ? "text-accent-foreground" : "text-faint"
               }`}
             >
