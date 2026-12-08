@@ -28,6 +28,7 @@ import {
   type ImportSource,
   type ImportSources,
 } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 type Step = "source" | "match" | "check" | "adding" | "done";
 const STEPS: { key: Step; label: string }[] = [
@@ -61,6 +62,8 @@ export default function ImportDialog({
   onClose: () => void;
   onImported: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [step, setStep] = useState<Step>("source");
   const [sources, setSources] = useState<ImportSources | null>(null);
   const [uploaded, setUploaded] = useState<ImportFile | null>(null);
@@ -159,9 +162,9 @@ export default function ImportDialog({
       >
         <header className="flex items-start justify-between gap-4 border-b px-6 pb-4 pt-5 pr-12">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">Import data</p>
-            <DialogTitle className="mt-0.5 text-lg font-semibold tracking-tight">Add rows to {table.label}</DialogTitle>
-            <DialogDescription className="sr-only">Pick a file or source, match its columns, check the rows, then add them.</DialogDescription>
+            <p className="text-xs font-medium text-muted-foreground">{t("Import data")}</p>
+            <DialogTitle className="mt-0.5 text-lg font-semibold tracking-tight">{t("Add rows to {table}", { table: table.label })}</DialogTitle>
+            <DialogDescription className="sr-only">{t("Pick a file or source, match its columns, check the rows, then add them.")}</DialogDescription>
             <ol className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               {STEPS.map((s, i) => (
                 <li key={s.key} className="flex items-center gap-2">
@@ -181,7 +184,7 @@ export default function ImportDialog({
                     >
                       {i < stepIndex ? <CheckCircle size={12} weight="fill" /> : i + 1}
                     </span>
-                    {s.label}
+                    {t(s.label)}
                   </span>
                   {i < STEPS.length - 1 && <span className="h-px w-4 bg-line-strong" />}
                 </li>
@@ -194,7 +197,7 @@ export default function ImportDialog({
           {error && (
             <p className="mb-4 flex items-start gap-2 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger motion-safe:animate-[fade-in_160ms_ease-out]">
               <Warning size={16} weight="fill" className="mt-0.5 shrink-0" />
-              {error}
+              {tText(error)}
             </p>
           )}
           {step === "source" && (
@@ -220,29 +223,29 @@ export default function ImportDialog({
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/50 px-6 py-3">
           <p className="flex items-center gap-1.5 text-xs text-faint">
             <LockSimple size={13} />
-            Only you see your rows. Rows are only added: nothing is changed or deleted.
+            {t("Only you see your rows. Rows are only added: nothing is changed or deleted.")}
           </p>
           <div className="flex items-center gap-2">
             {(step === "match" || step === "check") && (
               <Button variant="outline" onClick={() => setStep(step === "check" ? "match" : "source")} disabled={busy}>
                 <ArrowLeft size={14} weight="bold" />
-                Back
+                {t("Back")}
               </Button>
             )}
             {step === "match" && (
               <PrimaryButton onClick={runCheck} busy={busy}>
-                Check {plan?.rows.toLocaleString()} rows
+                {t("Check {n} rows", { n: plan?.rows.toLocaleString() ?? "" })}
                 <ArrowRight size={15} weight="bold" />
               </PrimaryButton>
             )}
             {step === "check" && check && (
               <PrimaryButton onClick={add} busy={busy} disabled={check.ready === 0}>
-                {check.ready === 0 ? "Nothing new to add" : `Add ${check.ready.toLocaleString()} row${check.ready === 1 ? "" : "s"}`}
+                {check.ready === 0 ? t("Nothing new to add") : check.ready === 1 ? t("Add 1 row") : t("Add {n} rows", { n: check.ready.toLocaleString() })}
               </PrimaryButton>
             )}
             {step === "done" && (
               <PrimaryButton onClick={close} busy={false}>
-                Done
+                {t("Done")}
               </PrimaryButton>
             )}
           </div>
@@ -290,6 +293,8 @@ function SourceStep({
   onError: (message: string | null) => void;
   onChoose: (source: ImportSource) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -330,8 +335,8 @@ function SourceStep({
         <span className="grid size-12 place-items-center rounded-2xl bg-accent text-primary transition-transform duration-200 group-hover:-translate-y-0.5">
           {uploading || busy ? <CircleNotch size={24} className="animate-spin" /> : <FileArrowUp size={24} weight="duotone" />}
         </span>
-        <span className="font-semibold">{uploading ? "Reading your file..." : "Upload a spreadsheet"}</span>
-        <span className="text-sm text-muted-foreground">Drop a CSV or Excel file here, or click to choose one. Up to 50 MB.</span>
+        <span className="font-semibold">{uploading ? t("Reading your file...") : t("Upload a spreadsheet")}</span>
+        <span className="text-sm text-muted-foreground">{t("Drop a CSV or Excel file here, or click to choose one. Up to 50 MB.")}</span>
       </button>
       <input
         ref={input}
@@ -345,13 +350,13 @@ function SourceStep({
       />
 
       {uploaded && uploaded.sheets.length > 1 && (
-        <OptionGroup title={`Which sheet of ${uploaded.name}?`}>
+        <OptionGroup title={t("Which sheet of {file}?", { file: uploaded.name })}>
           {uploaded.sheets.map((sheet) => (
             <Option
               key={sheet.name}
               icon={FileXls}
               title={sheet.name}
-              detail={`${sheet.rows.toLocaleString()} rows, ${sheet.columns.length} columns`}
+              detail={t("{rows} rows, {columns} columns", { rows: sheet.rows.toLocaleString(), columns: sheet.columns.length })}
               disabled={busy}
               onClick={() => onChoose({ kind: "file", file: uploaded.id, sheet: sheet.name })}
             />
@@ -364,14 +369,14 @@ function SourceStep({
       ) : (
         <>
           {sources.uploads.length > 0 && (
-            <OptionGroup title="Files you uploaded for the design">
+            <OptionGroup title={t("Files you uploaded for the design")}>
               {sources.uploads.flatMap((file) =>
                 file.sheets.map((sheet) => (
                   <Option
                     key={`${file.id}>${sheet.name}`}
                     icon={FileXls}
                     title={sheet.name ? `${file.name} > ${sheet.name}` : file.name}
-                    detail={`${sheet.rows.toLocaleString()} rows`}
+                    detail={t("{n} rows", { n: sheet.rows.toLocaleString() })}
                     disabled={busy}
                     onClick={() => onChoose({ kind: "upload", file: file.id, sheet: sheet.name })}
                   />
@@ -380,18 +385,18 @@ function SourceStep({
             </OptionGroup>
           )}
           {existing && (
-            <OptionGroup title={`From your ${existing.label.toLowerCase()} (read only)`}>
+            <OptionGroup title={t("From your {source} (read only)", { source: tText(existing.label).toLowerCase() })}>
               {existing.tables === null ? (
-                <p className="px-1 text-sm text-muted-foreground">Couldn&apos;t reach that database right now.</p>
+                <p className="px-1 text-sm text-muted-foreground">{t("Couldn't reach that database right now.")}</p>
               ) : (
-                existing.tables.map((t) => (
+                existing.tables.map((tb) => (
                   <Option
-                    key={t.name}
+                    key={tb.name}
                     icon={Database}
-                    title={t.name}
-                    detail={`${t.rows.toLocaleString()} rows`}
+                    title={tb.name}
+                    detail={t("{n} rows", { n: tb.rows.toLocaleString() })}
                     disabled={busy}
-                    onClick={() => onChoose({ kind: "db", file: "", sheet: t.name })}
+                    onClick={() => onChoose({ kind: "db", file: "", sheet: tb.name })}
                   />
                 ))
               )}
@@ -451,6 +456,7 @@ function MatchStep({
   mapping: ImportMapping[];
   onChange: (mapping: ImportMapping[]) => void;
 }) {
+  const t = useT();
   const byColumn = useMemo(() => new Map(mapping.map((m) => [m.column, m])), [mapping]);
   // Fields the owner fills: not secrets, not ids or timestamps the database makes itself.
   const fields = plan.columns.filter((c) => !c.secret && !(c.primary && c.has_default));
@@ -472,8 +478,10 @@ function MatchStep({
     <div className="space-y-4">
       <p className="flex items-start gap-2 rounded-xl bg-accent/50 px-3.5 py-2.5 text-sm text-accent-foreground">
         <Sparkle size={16} weight="fill" className="mt-0.5 shrink-0" />
-        Stackee matched {matched} of {shown.length} fields by their names. Check each one: pick the column from your data that
-        fills it, or leave it empty.
+        {t(
+          "Stackee matched {matched} of {total} fields by their names. Check each one: pick the column from your data that fills it, or leave it empty.",
+          { matched, total: shown.length },
+        )}
       </p>
       <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
         {shown.map((column) => (
@@ -491,8 +499,8 @@ function MatchStep({
         <p className="flex items-start gap-2 text-xs leading-relaxed text-faint">
           <Info size={14} className="mt-px shrink-0" />
           <span>
-            {automatic.length > 0 && <>Filled in automatically: {automatic.map((c) => c.label).join(", ")}. </>}
-            {secrets.length > 0 && <>Made by the website itself, never imported: {secrets.map((c) => c.label).join(", ")}.</>}
+            {automatic.length > 0 && <>{t("Filled in automatically: {fields}.", { fields: automatic.map((c) => c.label).join(", ") })} </>}
+            {secrets.length > 0 && <>{t("Made by the website itself, never imported: {fields}.", { fields: secrets.map((c) => c.label).join(", ") })}</>}
           </span>
         </p>
       )}
@@ -513,6 +521,8 @@ function FieldRow({
   samples: ImportPlan["samples"];
   onChange: (change: Partial<ImportMapping>) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const choice = mapping?.from ?? (mapping?.value !== null && mapping?.value !== undefined ? SAME_VALUE : "");
   const filled = !!(mapping?.from || mapping?.value);
   const sample = mapping?.from ? samples[mapping.from] ?? [] : [];
@@ -522,8 +532,8 @@ function FieldRow({
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
           {column.label}
-          {column.required && <span className="rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase text-amber-800">Required</span>}
-          {column.unique && <span className="rounded-full bg-surface-2 px-1.5 py-px text-[10px] font-semibold text-muted-foreground">No repeats</span>}
+          {column.required && <span className="rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase text-amber-800">{t("Required")}</span>}
+          {column.unique && <span className="rounded-full bg-surface-2 px-1.5 py-px text-[10px] font-semibold text-muted-foreground">{t("No repeats")}</span>}
           {link && (
             <span className="inline-flex items-center gap-1 rounded-full bg-accent px-1.5 py-px text-[10px] font-semibold text-accent-foreground">
               <LinkSimple size={10} weight="bold" />
@@ -532,10 +542,10 @@ function FieldRow({
           )}
         </p>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-          {column.hint || column.kind}
-          {column.choices.length > 0 && <> One of: {column.choices.join(", ")}.</>}
-          {column.auto === "id" && " Left empty, Stackee makes a new one."}
-          {column.auto === "now" && " Left empty, the time of the import."}
+          {column.hint || tText(column.kind)}
+          {column.choices.length > 0 && <> {t("One of: {choices}.", { choices: column.choices.join(", ") })}</>}
+          {column.auto === "id" && ` ${t("Left empty, Stackee makes a new one.")}`}
+          {column.auto === "now" && ` ${t("Left empty, the time of the import.")}`}
         </p>
       </div>
       <div className="min-w-0 space-y-1.5">
@@ -546,28 +556,28 @@ function FieldRow({
               ? onChange({ from: null, value: "" })
               : onChange({ from: e.target.value || null, value: null })
           }
-          aria-label={`Column for ${column.label}`}
+          aria-label={t("Column for {field}", { field: column.label })}
           className={`w-full rounded-xl border bg-surface px-3 py-2 text-sm transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 ${
             column.required && !filled ? "border-amber-300" : "border-line-strong"
           }`}
         >
-          <option value="">Leave empty</option>
+          <option value="">{t("Leave empty")}</option>
           {sourceColumns.map((name) => (
             <option key={name} value={name}>
               {name}
             </option>
           ))}
-          <option value={SAME_VALUE}>Same value for every row...</option>
+          <option value={SAME_VALUE}>{t("Same value for every row...")}</option>
         </select>
         {choice === SAME_VALUE &&
           (column.choices.length > 0 ? (
             <select
               value={mapping?.value ?? ""}
               onChange={(e) => onChange({ value: e.target.value })}
-              aria-label={`Value for ${column.label}`}
+              aria-label={t("Value for {field}", { field: column.label })}
               className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
-              <option value="">Choose...</option>
+              <option value="">{t("Choose...")}</option>
               {column.choices.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -578,14 +588,14 @@ function FieldRow({
             <input
               value={mapping?.value ?? ""}
               onChange={(e) => onChange({ value: e.target.value })}
-              placeholder="The value for every row"
-              aria-label={`Value for ${column.label}`}
+              placeholder={t("The value for every row")}
+              aria-label={t("Value for {field}", { field: column.label })}
               className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
             />
           ))}
         {link && mapping?.from && (link.match_options?.length ?? 0) > 1 && (
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            Find the {link.table.toLowerCase()} by its
+            {t("Find the {table} by its", { table: link.table.toLowerCase() })}
             <select
               value={mapping.match ?? link.column}
               onChange={(e) => onChange({ match: e.target.value === link.column ? null : e.target.value })}
@@ -601,7 +611,7 @@ function FieldRow({
         )}
         {sample.length > 0 && (
           <p className="truncate text-xs text-faint" title={sample.join(", ")}>
-            e.g. {sample.map((v) => String(v)).join(" · ")}
+            {t("e.g. {examples}", { examples: sample.map((v) => String(v)).join(" · ") })}
           </p>
         )}
       </div>
@@ -612,17 +622,19 @@ function FieldRow({
 /* ------------------------------------------------------------------ 3. check */
 
 function CheckStep({ check, plan, provider }: { check: ImportCheck; plan: ImportPlan; provider: string | null }) {
+  const t = useT();
+  const tText = useTText();
   const label = (name: string) => plan.columns.find((c) => c.name === name)?.label ?? name;
   const skipped = check.invalid + check.duplicates_file + check.duplicates_db;
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat tone="good" value={check.ready} label="new rows to add" />
-        <Stat tone={check.invalid ? "warn" : "quiet"} value={check.invalid} label="rows with problems, skipped" />
+        <Stat tone="good" value={check.ready} label={t("new rows to add")} />
+        <Stat tone={check.invalid ? "warn" : "quiet"} value={check.invalid} label={t("rows with problems, skipped")} />
         <Stat
           tone="quiet"
           value={check.duplicates_file + check.duplicates_db}
-          label={check.duplicates_db ? "already in your database, skipped" : "repeated rows, skipped"}
+          label={check.duplicates_db ? t("already in your database, skipped") : t("repeated rows, skipped")}
         />
       </div>
 
@@ -630,23 +642,25 @@ function CheckStep({ check, plan, provider }: { check: ImportCheck; plan: Import
         <section className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-950">
             <Warning size={16} weight="fill" className="text-amber-500" />
-            What to fix in your data (or skip)
+            {t("What to fix in your data (or skip)")}
           </h3>
           <ul className="mt-2 space-y-1.5 text-sm text-amber-950">
             {check.problems.map((p) => (
               <li key={`${p.column}-${p.reason}`} className="leading-relaxed">
-                <span className="font-semibold">{p.label}</span> {p.reason}:{" "}
-                {p.count.toLocaleString()} row{p.count === 1 ? "" : "s"}
+                <span className="font-semibold">{p.label}</span>{" "}
+                {t("{reason}: {count}", {
+                  reason: tText(p.reason),
+                  count: p.count === 1 ? t("1 row") : t("{n} rows", { n: p.count.toLocaleString() }),
+                })}
                 <span className="text-amber-900/70">
                   {" "}
-                  (row{p.rows.length === 1 ? "" : "s"} {p.rows.join(", ")}
-                  {p.count > p.rows.length ? ", ..." : ""})
+                  ({t(p.rows.length === 1 ? "row {list}" : "rows {list}", { list: p.rows.join(", ") + (p.count > p.rows.length ? ", ..." : "") })})
                 </span>
               </li>
             ))}
           </ul>
           <p className="mt-2 text-xs text-amber-900/70">
-            Row numbers are as in your file. Fix them there and import again later: rows already added are skipped then.
+            {t("Row numbers are as in your file. Fix them there and import again later: rows already added are skipped then.")}
           </p>
         </section>
       )}
@@ -654,7 +668,7 @@ function CheckStep({ check, plan, provider }: { check: ImportCheck; plan: Import
       {check.sample.length > 0 && (
         <section>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-faint">
-            The first {check.sample.length} rows, as they will be saved
+            {t("The first {n} rows, as they will be saved", { n: check.sample.length })}
           </h3>
           <div className="overflow-x-auto rounded-xl ring-1 ring-line">
             <table className="w-max min-w-full text-[11.5px]">
@@ -687,10 +701,10 @@ function CheckStep({ check, plan, provider }: { check: ImportCheck; plan: Import
         <Database size={16} className="mt-0.5 shrink-0 text-primary" />
         <span>
           {check.ready > 0
-            ? `${check.ready.toLocaleString()} rows go into your ${providerName(provider)} database, the one your website uses. `
-            : "There is nothing new to add. "}
-          {skipped > 0 && `${skipped.toLocaleString()} are skipped. `}
-          They are added all in one go: if anything goes wrong, nothing is added.
+            ? `${t("{n} rows go into your {provider} database, the one your website uses.", { n: check.ready.toLocaleString(), provider: providerName(provider) })} `
+            : `${t("There is nothing new to add.")} `}
+          {skipped > 0 && `${t("{n} are skipped.", { n: skipped.toLocaleString() })} `}
+          {t("They are added all in one go: if anything goes wrong, nothing is added.")}
         </span>
       </p>
     </div>
@@ -715,17 +729,19 @@ function Stat({ tone, value, label }: { tone: "good" | "warn" | "quiet"; value: 
 /* ------------------------------------------------------------------ 4. result */
 
 function ResultStep({ job, table }: { job: ImportJob; table: string }) {
+  const t = useT();
+  const tText = useTText();
   const percent = job.total ? Math.round((job.added / job.total) * 100) : 0;
   if (job.status === "running") {
     return (
       <div className="py-8 text-center">
         <CircleNotch size={32} className="mx-auto animate-spin text-primary" />
-        <p className="mt-3 font-semibold">Adding rows to {table}...</p>
+        <p className="mt-3 font-semibold">{t("Adding rows to {table}...", { table })}</p>
         <div className="mx-auto mt-4 h-2 max-w-sm overflow-hidden rounded-full bg-surface-2">
           <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${percent}%` }} />
         </div>
         <p className="mt-2 text-sm tabular-nums text-muted-foreground">
-          {job.added.toLocaleString()} of {job.total.toLocaleString()}
+          {t("{done} of {total}", { done: job.added.toLocaleString(), total: job.total.toLocaleString() })}
         </p>
       </div>
     );
@@ -734,8 +750,8 @@ function ResultStep({ job, table }: { job: ImportJob; table: string }) {
     return (
       <div className="rounded-2xl bg-danger-soft px-5 py-6 text-center text-danger motion-safe:animate-[rise-in_220ms_ease-out]">
         <Warning size={30} weight="fill" className="mx-auto" />
-        <p className="mt-2 font-semibold">Nothing was added</p>
-        <p className="mt-1 text-sm">{job.error}</p>
+        <p className="mt-2 font-semibold">{t("Nothing was added")}</p>
+        <p className="mt-1 text-sm">{tText(job.error ?? "")}</p>
       </div>
     );
   }
@@ -745,11 +761,11 @@ function ResultStep({ job, table }: { job: ImportJob; table: string }) {
         <CheckCircle size={32} weight="fill" />
       </span>
       <p className="mt-3 font-display text-xl font-bold">
-        Added {job.added.toLocaleString()} row{job.added === 1 ? "" : "s"} to {table}
+        {job.added === 1 ? t("Added 1 row to {table}", { table }) : t("Added {n} rows to {table}", { n: job.added.toLocaleString(), table })}
       </p>
       <p className="mt-1 text-sm text-muted-foreground">
-        {job.skipped > 0 ? `${job.skipped.toLocaleString()} were already there and skipped. ` : ""}
-        They&apos;re in your database now, and your website shows them.
+        {job.skipped > 0 ? `${t("{n} were already there and skipped.", { n: job.skipped.toLocaleString() })} ` : ""}
+        {t("They're in your database now, and your website shows them.")}
       </p>
     </div>
   );

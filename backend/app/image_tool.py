@@ -94,6 +94,8 @@ def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, 
             return None, (f'"{account.name}" is a ChatGPT sign-in, and ChatGPT sign-ins can\'t make images through '
                           "OpenAI's API. Pick an OpenAI API key under Generate images in this bot's settings.")
         return public(account), None
+    if openai_accounts.problem(bot_account):  # set to ChatGPT, but it can't run now: the run goes on Claude
+        bot_account = None
     own = by_id.get(bot_account or "")
     if openai_accounts.is_openai(bot_account) and not model:  # runs on Codex: its own image tool, on that account
         return {"id": CODEX, "name": own.name if own else openai_accounts.COMPUTER, "hint": ""}, None
@@ -105,9 +107,13 @@ def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, 
         return None, (f"This bot's image model is set to {model}, which works through OpenAI's API, and no OpenAI "
                       "API key is saved. Add an OpenAI API key (from platform.openai.com) in Stackee's Settings, "
                       "under OpenAI, or set its image model back to Automatic.")
-    return None, ("This bot runs on Claude, which can't make images itself, and no OpenAI API key is saved. "
-                  "Either run this bot on your ChatGPT/Codex sign-in (its Account setting) to use your ChatGPT "
-                  "plan, or add an OpenAI API key (from platform.openai.com) in Stackee's Settings, under OpenAI.")
+    if bot_account and not openai_accounts.is_openai(bot_account):
+        return None, ("This bot is set to run on a Claude account, which can't make images, and no OpenAI API key "
+                      "is saved. Set its Account to your ChatGPT sign-in in its settings, or add an OpenAI API key "
+                      "in Settings, under AI accounts.")
+    return None, ("Making images needs a ChatGPT plan or an OpenAI API key, and neither is set up in Stackee. "
+                  "Sign in with ChatGPT in Settings, under AI accounts (it uses your ChatGPT plan's images), or add "
+                  "an OpenAI API key there (paid per image, from platform.openai.com).")
 
 
 def mcp_entry(workspace: Path, key: str, account_id: str, model: str = "") -> dict:

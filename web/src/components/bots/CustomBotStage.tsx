@@ -27,10 +27,12 @@ import { useSearchParams } from "next/navigation";
 import { Badge, btn } from "@/components/ui/kit";
 import { api, type BotArtifact, type BotImage, type BotItem, type StageInfo } from "@/lib/api";
 import { useStageRun } from "@/lib/useStageRun";
+import { useT, useTText } from "@/lib/i18n";
 import LiveBrowser, { useBotBrowser } from "./LiveBrowser";
 import RepoConnect from "./RepoConnect";
 
-const STATUS_LABEL: Record<BotItem["status"], string> = { open: "Open", doing: "In progress", done: "Done", wont_do: "Won't do" };
+// "Open{status}" (filled with nothing) shows as "Open": its own key, apart from the verb "Open" elsewhere.
+const STATUS_LABEL: Record<BotItem["status"], string> = { open: "Open{status}", doing: "In progress", done: "Done", wont_do: "Won't do" };
 const STATUS_TONE: Record<BotItem["status"], "amber" | "blue" | "green" | "gray"> = {
   open: "amber",
   doing: "blue",
@@ -56,6 +58,7 @@ export default function CustomBotStage({
   activeRunId: string | null;
   onStageChange: () => void;
 }) {
+  const t = useT();
   const key = stage.key;
   const [artifact, setArtifact] = useState<BotArtifact | null>(null);
   const [me, setMe] = useState<CustomAgent | null>(null);
@@ -79,7 +82,7 @@ export default function CustomBotStage({
 
   const run = useStageRun({ projectId, stageKey: key, activeRunId, onArtifactChange: loadArtifact, onDone: onStageChange });
   const approved = stage.status === "approved";
-  const name = me?.name || stage.title || "Your bot";
+  const name = me?.name || stage.title || t("Your bot");
   // On /v2 (box=pill) its chat shows its own face, as the screen around it does.
   const pill = useSearchParams().get("box") === "pill";
   const face = pill && me ? customLook(me) : null;
@@ -102,7 +105,7 @@ export default function CustomBotStage({
   return (
     <StageLayout
       chatBusy={run.running}
-      panelLabel="Work"
+      panelLabel={t("Work")}
       panelIcon={Kanban}
       wide
       chat={
@@ -110,20 +113,20 @@ export default function CustomBotStage({
         <ChatColumn
           projectId={projectId}
           title={name}
-          subtitle={me?.does ? `Your bot: ${me.does}` : "A bot you made. The lead hands it work; you can talk to it here too."}
+          subtitle={me?.does ? t("Your bot: {does}", { does: me.does }) : t("A bot you made. The lead hands it work; you can talk to it here too.")}
           messages={run.messages}
           live={run.live}
           error={run.error}
           approved={approved}
-          placeholder={`Tell ${name} what to do, or answer its questions...`}
+          placeholder={t("Tell {name} what to do, or answer its questions...", { name })}
           onSend={(text, files) => run.send(text, files)}
           onStop={run.stop}
           stopping={run.stopping}
           emptyState={
-            <ChatGreeting title={`${name} is ready`}>
+            <ChatGreeting title={t("{name} is ready", { name })}>
               {key === "agent-solo"
-                ? "It runs on its own, without a team: tell it what to do here. It keeps a report and a task board, which you can download."
-                : "The Stackee lead hands it work along the lines you drew on the team. You can also write to it here. It keeps a report and a task board on the right, which you can download."}
+                ? t("It runs on its own, without a team: tell it what to do here. It keeps a report and a task board, which you can download.")
+                : t("The Stackee lead hands it work along the lines you drew on the team. You can also write to it here. It keeps a report and a task board on the right, which you can download.")}
             </ChatGreeting>
           }
         />
@@ -179,6 +182,8 @@ function WorkPanel({
   onReopen: () => void;
   onRepo: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [tab, setTab] = useState<"board" | "report" | "images" | "browser">("board");
   const images = artifact?.images ?? [];
   // Its browser ("Use a browser"): watched live, and opened by itself when the bot hands it over.
@@ -195,7 +200,7 @@ function WorkPanel({
   const newest = images[0]?.file;
   useEffect(() => {
     if (!artifact) return;
-    if (newest) setTab((t) => (t === "board" && !artifact.items.length ? "images" : t));
+    if (newest) setTab((current) => (current === "board" && !artifact.items.length ? "images" : current));
     else if (!artifact.items.length && artifact.report) setTab("report");
   }, [artifact, newest]);
 
@@ -210,14 +215,14 @@ function WorkPanel({
   const canApprove = artifact.approvable ?? artifact.ready;
   const pushCommits = artifact.push?.grouped ? (artifact.push.commits ?? []) : [];
   const state = approved
-    ? { label: "Approved", tone: "green" as const }
+    ? { label: t("Approved"), tone: "green" as const }
     : running
-      ? { label: "Working", tone: "blue" as const }
+      ? { label: t("Working"), tone: "blue" as const }
       : canApprove
-        ? { label: "Ready for review", tone: "amber" as const }
+        ? { label: t("Ready for review"), tone: "amber" as const }
         : has
-          ? { label: "Draft", tone: "gray" as const }
-          : { label: "No work yet", tone: "gray" as const };
+          ? { label: t("Draft"), tone: "gray" as const }
+          : { label: t("No work yet"), tone: "gray" as const };
 
   return (
     <div className="h-full overflow-y-auto border-l border-line bg-surface">
@@ -229,29 +234,29 @@ function WorkPanel({
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[13px] font-semibold">{name}&apos;s work</h2>
+              <h2 className="text-[13px] font-semibold">{t("{name}'s work", { name })}</h2>
               <Badge tone={state.tone} pulse={state.tone === "blue"}>
                 {state.label}
               </Badge>
             </div>
             <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
               {artifact.summary ||
-                (has ? "Its report and task board are below." : `When ${name} finishes a task, its report and task board show here.`)}
+                (has ? t("Its report and task board are below.") : t("When {name} finishes a task, its report and task board show here.", { name }))}
             </p>
             {approved && approvedAt && (
-              <p className="mt-1 text-xs text-faint">Approved {new Date(approvedAt.endsWith("Z") ? approvedAt : `${approvedAt}Z`).toLocaleString()}</p>
+              <p className="mt-1 text-xs text-faint">{t("Approved {when}", { when: new Date(/(Z|[+-]\d\d:?\d\d)$/.test(approvedAt) ? approvedAt : `${approvedAt}Z`).toLocaleString() })}</p>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {approved ? (
               <button type="button" onClick={onReopen} disabled={busy || running} className={btn.secondary}>
-                <ArrowCounterClockwise size={14} /> Reopen
+                <ArrowCounterClockwise size={14} /> {t("Reopen")}
               </button>
             ) : (
               <button type="button" onClick={onApprove} disabled={!canApprove || busy || running} className={btn.primary}
-                title={canApprove ? undefined : "It hasn't finished a task yet"}>
+                title={canApprove ? undefined : t("It hasn't finished a task yet")}>
                 {busy ? <CircleNotch size={14} className="animate-spin" /> : <SealCheck size={14} weight="bold" />}
-                {artifact.push ? "Approve and save to GitHub" : "Approve"}
+                {artifact.push ? t("Approve and save to GitHub") : t("Approve")}
               </button>
             )}
           </div>
@@ -262,8 +267,8 @@ function WorkPanel({
             <p className="flex items-center gap-1.5 font-semibold">
               <GithubLogo size={15} weight="fill" />
               {pushCommits.length > 1
-                ? `Ready to save to GitHub as ${pushCommits.length} commits`
-                : <>Ready to save to GitHub: &ldquo;{artifact.push.message}&rdquo;</>}
+                ? t("Ready to save to GitHub as {n} commits", { n: pushCommits.length })
+                : t("Ready to save to GitHub: “{message}”", { message: artifact.push.message })}
             </p>
             {pushCommits.length > 1 && (
               <ol className="mt-2 space-y-1.5">
@@ -282,7 +287,9 @@ function WorkPanel({
             )}
             {artifact.push.summary && <p className="mt-2 whitespace-pre-line leading-relaxed">{artifact.push.summary}</p>}
             <p className="mt-1.5 text-xs text-amber-800">
-              Nothing is saved until you approve. Approving {pushCommits.length > 1 ? "makes these commits in this order and pushes them" : "commits and pushes these changes"}.
+              {pushCommits.length > 1
+                ? t("Nothing is saved until you approve. Approving makes these commits in this order and pushes them.")
+                : t("Nothing is saved until you approve. Approving commits and pushes these changes.")}
             </p>
           </div>
         )}
@@ -290,11 +297,11 @@ function WorkPanel({
         {artifact.errors.length > 0 && (
           <div className="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-[11.5px] text-danger">
             <p className="flex items-center gap-1.5 font-semibold">
-              <WarningCircle size={15} weight="fill" /> Its output has problems to fix before it can be approved
+              <WarningCircle size={15} weight="fill" /> {t("Its output has problems to fix before it can be approved")}
             </p>
             <ul className="mt-1 list-disc pl-5">
               {artifact.errors.map((e) => (
-                <li key={e}>{e}</li>
+                <li key={e}>{tText(e)}</li>
               ))}
             </ul>
           </div>
@@ -304,8 +311,8 @@ function WorkPanel({
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[11.5px] text-amber-950">
             <ImageSquare size={16} weight="fill" className="mt-0.5 shrink-0" />
             <p>
-              <span className="font-semibold">It can&apos;t make images yet. </span>
-              {artifact.image_problem}
+              <span className="font-semibold">{t("It can't make images yet.")} </span>
+              {tText(artifact.image_problem)}
             </p>
           </div>
         )}
@@ -314,8 +321,8 @@ function WorkPanel({
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-[11.5px] text-amber-950">
             <Browser size={16} weight="fill" className="mt-0.5 shrink-0" />
             <p>
-              <span className="font-semibold">It can&apos;t use a browser yet. </span>
-              {artifact.browser_problem}
+              <span className="font-semibold">{t("It can't use a browser yet.")} </span>
+              {tText(artifact.browser_problem)}
             </p>
           </div>
         )}
@@ -356,11 +363,11 @@ function WorkPanel({
                 ) : (
                   <FileText size={15} />
                 )}
-                {label}
+                {t(label)}
                 {id === "browser" && browser.status?.ask ? (
-                  <span className="size-2 rounded-full bg-amber-500" aria-label="Waiting for you" />
+                  <span className="size-2 rounded-full bg-amber-500" aria-label={t("Waiting for you")} />
                 ) : id === "browser" && running && browser.status?.open ? (
-                  <span className="size-2 animate-pulse rounded-full bg-blue-500" aria-label="In use" />
+                  <span className="size-2 animate-pulse rounded-full bg-blue-500" aria-label={t("In use")} />
                 ) : null}
                 {count ? <span className="rounded-full bg-surface-2 px-1.5 text-[10px] text-muted-foreground">{count}</span> : null}
               </button>
@@ -373,7 +380,7 @@ function WorkPanel({
               aria-disabled={!artifact.report}
               download
             >
-              <DownloadSimple size={14} /> Report (.md)
+              <DownloadSimple size={14} /> {t("Report (.md)")}
             </a>
             <a
               href={api.botDownloadUrl(projectId, botKey, "board")}
@@ -381,7 +388,7 @@ function WorkPanel({
               aria-disabled={!artifact.items.length}
               download
             >
-              <DownloadSimple size={14} /> Task board (.json)
+              <DownloadSimple size={14} /> {t("Task board (.json)")}
             </a>
           </div>
         </div>
@@ -416,7 +423,7 @@ function WorkPanel({
             </ReactMarkdown>
           </article>
         ) : (
-          <Empty text={`${name} hasn't written a report yet.`} />
+          <Empty text={t("{name} hasn't written a report yet.", { name })} />
         )}
       </div>
     </div>
@@ -424,6 +431,7 @@ function WorkPanel({
 }
 
 function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["counts"] }) {
+  const t = useT();
   const [filter, setFilter] = useState<"all" | BotItem["status"]>("all");
   const [open, setOpen] = useState<string | null>(null);
   const shown = useMemo(
@@ -433,7 +441,7 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
         .sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]),
     [items, filter],
   );
-  if (!items.length) return <Empty text="Nothing on its task board yet." />;
+  if (!items.length) return <Empty text={t("Nothing on its task board yet.")} />;
   return (
     <div className="mt-4">
       <div className="flex flex-wrap gap-1.5">
@@ -450,7 +458,7 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
                 filter === f ? "border-ink bg-ink text-white" : "border-line bg-surface text-muted-foreground hover:text-ink"
               }`}
             >
-              {f === "all" ? "All" : STATUS_LABEL[f]} · {n}
+              {f === "all" ? t("All") : t(STATUS_LABEL[f], { status: "" })} · {n}
             </button>
           );
         })}
@@ -468,7 +476,7 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
                 disabled={!more}
                 className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-surface-2/50 disabled:cursor-default disabled:hover:bg-transparent"
               >
-                <span className={`mt-1.5 size-2 shrink-0 rounded-full ${PRIORITY_DOT[item.priority]}`} title={`${item.priority} priority`} />
+                <span className={`mt-1.5 size-2 shrink-0 rounded-full ${PRIORITY_DOT[item.priority]}`} title={t(`${item.priority} priority`)} />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-mono text-[10px] text-faint">{item.id}</span>
@@ -487,10 +495,10 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
                 <span className="flex shrink-0 items-center gap-2">
                   {item.status === "done" ? (
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                      <CheckCircle size={14} weight="fill" /> Done
+                      <CheckCircle size={14} weight="fill" /> {t("Done")}
                     </span>
                   ) : (
-                    <Badge tone={STATUS_TONE[item.status]}>{STATUS_LABEL[item.status]}</Badge>
+                    <Badge tone={STATUS_TONE[item.status]}>{t(STATUS_LABEL[item.status], { status: "" })}</Badge>
                   )}
                   {more && <CaretDown size={13} className={`text-faint transition ${expanded ? "rotate-180" : ""}`} />}
                 </span>
@@ -500,17 +508,17 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
                   {item.details && <p className="whitespace-pre-line">{item.details}</p>}
                   {item.steps && (
                     <p className="whitespace-pre-line">
-                      <span className="font-medium">How to see it: </span>
+                      <span className="font-medium">{t("How to see it:")} </span>
                       {item.steps}
                     </p>
                   )}
                   {item.note && (
                     <p className="whitespace-pre-line">
-                      <span className="font-medium">Note: </span>
+                      <span className="font-medium">{t("Note:")} </span>
                       {item.note}
                     </p>
                   )}
-                  {item.source && <p className="text-xs text-faint">Follows up {item.source}</p>}
+                  {item.source && <p className="text-xs text-faint">{t("Follows up {source}", { source: item.source })}</p>}
                 </div>
               )}
             </li>
@@ -523,7 +531,8 @@ function Board({ items, counts }: { items: BotItem[]; counts: BotArtifact["count
 
 /** The images it made, newest first: each with its prompt, to open full size or download. */
 function Gallery({ projectId, botKey, images, name }: { projectId: string; botKey: string; images: BotImage[]; name: string }) {
-  if (!images.length) return <Empty text={`${name} hasn't made any images yet.`} />;
+  const t = useT();
+  if (!images.length) return <Empty text={t("{name} hasn't made any images yet.", { name })} />;
   return (
     <ul className="mt-4 grid gap-4 sm:grid-cols-2">
       {images.map((img) => {
@@ -531,7 +540,7 @@ function Gallery({ projectId, botKey, images, name }: { projectId: string; botKe
         const when = img.created_at ? new Date(img.created_at) : null;
         return (
           <li key={img.file} className="overflow-hidden rounded-xl border border-line bg-surface">
-            <a href={src} target="_blank" rel="noreferrer" className="block bg-surface-2" title="Open full size">
+            <a href={src} target="_blank" rel="noreferrer" className="block bg-surface-2" title={t("Open full size")}>
               {/* eslint-disable-next-line @next/next/no-img-element -- served by the backend, any size */}
               <img src={src} alt={img.prompt.slice(0, 120)} loading="lazy" className="aspect-square w-full object-contain" />
             </a>
@@ -541,7 +550,7 @@ function Gallery({ projectId, botKey, images, name }: { projectId: string; botKe
               </p>
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-[10px] text-faint">
-                  {[img.size, img.quality && `${img.quality} quality`, img.model, when && when.toLocaleString()].filter(Boolean).join(" · ")}
+                  {[img.size, img.quality && t("{quality} quality", { quality: img.quality }), img.model, when && when.toLocaleString()].filter(Boolean).join(" · ")}
                 </span>
                 <a href={api.botImageUrl(projectId, botKey, img.file, true, img.version)} download={img.file} className={`${btn.ghost} shrink-0`}>
                   <DownloadSimple size={14} /> PNG

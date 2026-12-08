@@ -26,6 +26,7 @@ import { changeKey, changesMessage, describeChange, queueChange, type TableChang
 import ApprovalBar from "@/components/stage/ApprovalBar";
 import EmptyCard from "@/components/stage/EmptyCard";
 import type { DatabaseArtifact, DbConnection } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 type Tab = "diagram" | "tables" | "data" | "summary" | "code";
 
@@ -58,6 +59,7 @@ export default function DataModelPanel({
   /** Sends a message to Stackee (used to apply the owner's queued table edits). */
   onAsk?: (message: string) => Promise<boolean>;
 }) {
+  const t = useT();
   const [tab, setTab] = useState<Tab>("diagram");
   // Small edits the owner queued on the drafted tables; Stackee applies them together.
   const [changes, setChanges] = useState<TableChange[]>([]);
@@ -99,47 +101,47 @@ export default function DataModelPanel({
     <section className="flex h-full min-h-0 w-full flex-col border-line bg-surface lg:border-l">
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
         <div className="flex items-center gap-2.5">
-          <h2 className="font-display text-lg font-bold tracking-tight">{simple ? "Your content" : "Data model"}</h2>
-          {running && <span className="text-xs text-accent-foreground">Stackee is working...</span>}
+          <h2 className="font-display text-lg font-bold tracking-tight">{simple ? t("Your content") : t("Data model")}</h2>
+          {running && <span className="text-xs text-accent-foreground">{t("Stackee is working...")}</span>}
         </div>
         {!simple && (
           <div className="flex overflow-x-auto rounded-xl bg-surface-2 p-1" role="tablist">
-            {tabs.map((t) => (
+            {tabs.map((tb) => (
               <button
-                key={t.key}
+                key={tb.key}
                 role="tab"
-                aria-selected={tab === t.key}
-                onClick={() => setTab(t.key)}
+                aria-selected={tab === tb.key}
+                onClick={() => setTab(tb.key)}
                 className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
+                  tab === tb.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
                 }`}
               >
-                {t.label}
-                {t.badge ? (
+                {t(tb.label)}
+                {tb.badge ? (
                   <span
                     className={`rounded-full px-1.5 text-[10px] ${
-                      t.key === "data" ? "bg-amber-100 text-amber-800" : "bg-accent text-accent-foreground"
+                      tb.key === "data" ? "bg-amber-100 text-amber-800" : "bg-accent text-accent-foreground"
                     }`}
                   >
-                    {t.badge}
+                    {tb.badge}
                   </span>
                 ) : null}
               </button>
             ))}
             <span className="mx-1 my-1 w-px bg-line-strong" aria-hidden />
-            {extras.map((t) => (
+            {extras.map((tb) => (
               <button
-                key={t.key}
+                key={tb.key}
                 role="tab"
-                aria-selected={tab === t.key}
-                aria-label={t.label}
-                title={t.label}
-                onClick={() => setTab(t.key)}
+                aria-selected={tab === tb.key}
+                aria-label={t(tb.label)}
+                title={t(tb.label)}
+                onClick={() => setTab(tb.key)}
                 className={`grid size-7 shrink-0 place-items-center rounded-lg transition ${
-                  tab === t.key ? "bg-surface text-ink shadow-sm" : "text-faint hover:text-ink"
+                  tab === tb.key ? "bg-surface text-ink shadow-sm" : "text-faint hover:text-ink"
                 }`}
               >
-                <t.icon size={15} />
+                <tb.icon size={15} />
               </button>
             ))}
           </div>
@@ -151,7 +153,7 @@ export default function DataModelPanel({
       >
         {artifact && artifact.errors.length > 0 && (
           <div className="mb-4 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">
-            <p className="font-medium">The design file has problems Stackee still needs to fix:</p>
+            <p className="font-medium">{t("The design file has problems Stackee still needs to fix:")}</p>
             <ul className="mt-1 list-disc pl-5">
               {artifact.errors.map((e) => (
                 <li key={e}>{e}</li>
@@ -161,7 +163,7 @@ export default function DataModelPanel({
         )}
 
         {artifact === null ? (
-          <div className="h-full min-h-[420px] animate-pulse rounded-3xl bg-surface-2" aria-label="Loading design" />
+          <div className="h-full min-h-[420px] animate-pulse rounded-3xl bg-surface-2" aria-label={t("Loading design")} />
         ) : simple && schema ? (
           <SimpleSite schema={schema} />
         ) : tab === "data" ? (
@@ -178,8 +180,8 @@ export default function DataModelPanel({
           ) : (
             <EmptyCard
               icon={Database}
-              title={running ? "Stackee is drawing your design..." : "No data yet"}
-              text="Your rows show here once the design has tables, from your uploaded files or your connected database."
+              title={running ? t("Stackee is drawing your design...") : t("No data yet")}
+              text={t("Your rows show here once the design has tables, from your uploaded files or your connected database.")}
             />
           )
         ) : !hasTables || !schema ? (
@@ -193,8 +195,9 @@ export default function DataModelPanel({
             {canEdit && changes.length === 0 && (
               <p className="mb-4 flex items-center gap-1.5 text-xs text-faint">
                 <PencilSimple size={13} className="text-primary" />
-                Hover a field (on a phone, use the buttons under it) to rename it, remove it or make it optional, or add a new
-                one. Changes are applied together.
+                {t(
+                  "Hover a field (on a phone, use the buttons under it) to rename it, remove it or make it optional, or add a new one. Changes are applied together.",
+                )}
               </p>
             )}
             <TablesView
@@ -210,7 +213,7 @@ export default function DataModelPanel({
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">Stackee writes a plain-language summary once the design is ready.</p>
+            <p className="text-sm text-muted-foreground">{t("Stackee writes a plain-language summary once the design is ready.")}</p>
           )
         ) : (
           <CodeView prisma={artifact.prisma} />
@@ -226,14 +229,18 @@ export default function DataModelPanel({
             <>
               <CheckCircle size={18} weight="fill" className="shrink-0 text-primary" />
               <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                Data will live in your <span className="font-medium capitalize text-ink">{connection.provider}</span> database
+                {t("Data will live in your {provider} database")
+                  .split("{provider}")
+                  .flatMap((part, i) =>
+                    i === 0 ? [part] : [<span key={i} className="font-medium capitalize text-ink">{connection.provider}</span>, part],
+                  )}
               </span>
             </>
           ) : (
             <>
               <Database size={18} weight="duotone" className="shrink-0 text-primary" />
               <span className="min-w-0 flex-1 text-muted-foreground">
-                <span className="font-semibold text-ink">Next:</span> choose where your website&apos;s data will live
+                <span className="font-semibold text-ink">{t("Next:")}</span> {t("choose where your website's data will live")}
               </span>
             </>
           )}
@@ -245,7 +252,7 @@ export default function DataModelPanel({
         <div className="border-t border-line bg-surface px-6 py-3">
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm font-semibold">
-              {changes.length} change{changes.length === 1 ? "" : "s"} to apply
+              {changes.length === 1 ? t("1 change to apply") : t("{n} changes to apply", { n: changes.length })}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -253,7 +260,7 @@ export default function DataModelPanel({
                 disabled={applying}
                 className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
               >
-                Discard
+                {t("Discard")}
               </button>
               <button
                 onClick={async () => {
@@ -265,7 +272,7 @@ export default function DataModelPanel({
                 disabled={applying || running || !onAsk}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
               >
-                Apply {changes.length === 1 ? "change" : `${changes.length} changes`}
+                {changes.length === 1 ? t("Apply change") : t("Apply {n} changes", { n: changes.length })}
                 <ArrowUp size={12} weight="bold" />
               </button>
             </div>
@@ -274,10 +281,10 @@ export default function DataModelPanel({
             {changes.map((c) => (
               <li key={changeKey(c)} className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
                 <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
-                <span className="min-w-0 flex-1">{describeChange(c, schema)}</span>
+                <span className="min-w-0 flex-1">{describeChange(c, schema, t)}</span>
                 <button
                   onClick={() => setChanges((all) => all.filter((x) => changeKey(x) !== changeKey(c)))}
-                  aria-label="Remove this change"
+                  aria-label={t("Remove this change")}
                   className="text-faint hover:text-danger"
                 >
                   <X size={12} weight="bold" />
@@ -296,15 +303,15 @@ export default function DataModelPanel({
         openCount={schema?.open_questions.length ?? 0}
         running={running}
         busy={busy}
-        approveLabel="Approve design"
-        approvedLabel="Design approved"
-        readyHint="Approving unlocks UI design."
-        draftHint="Stackee marks the design ready once you're happy with it."
+        approveLabel={t("Approve design")}
+        approvedLabel={t("Design approved")}
+        readyHint={t("Approving unlocks UI design.")}
+        draftHint={t("Stackee marks the design ready once you're happy with it.")}
         message={
           artifact?.approvable && !artifact.ready ? (
             <>
-              <span className="font-semibold text-ink">You can approve this design now.</span> If anything should change,
-              ask in the chat first.
+              <span className="font-semibold text-ink">{t("You can approve this design now.")}</span>{" "}
+              {t("If anything should change, ask in the chat first.")}
             </>
           ) : undefined
         }
@@ -325,36 +332,37 @@ export default function DataModelPanel({
 }
 
 /** "content/opening-hours.json" -> "Opening hours"; the site file is the business details. */
-function contentName(file: string) {
+function contentName(file: string, t: (text: string) => string) {
   const base =
     file
       .split("/")
       .pop()
       ?.replace(/\.[a-z]+$/i, "") ?? file;
-  if (base === "site") return "Business details";
+  if (base === "site") return t("Business details");
   const words = base.replace(/[-_]+/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** A site without a database, in the owner's terms: what the site carries, what arrives by email, what the plan loses. */
 function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> }) {
+  const t = useT();
   const files = schema.content_files ?? [];
   const forms = schema.email_forms ?? [];
   const leftOut = schema.left_out ?? [];
   return (
     <div className="space-y-8 pt-1 text-sm">
       <div className="rounded-2xl bg-accent px-4 py-3 leading-relaxed text-accent-foreground">
-        <span className="font-semibold">No database: a simple site.</span> Your content is part of the website, forms arrive by
-        email, and there is no admin page. To add a database later, reopen this step and start over.
+        <span className="font-semibold">{t("No database: a simple site.")}</span>{" "}
+        {t("Your content is part of the website, forms arrive by email, and there is no admin page. To add a database later, reopen this step and start over.")}
       </div>
 
       {files.length > 0 && (
         <section>
-          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">What&apos;s on your website</h3>
+          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">{t("What's on your website")}</h3>
           <ul className="divide-y divide-line border-y border-line">
             {files.map((f) => (
               <li key={f.file} className="grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
-                <span className="font-medium">{contentName(f.file)}</span>
+                <span className="font-medium">{contentName(f.file, t)}</span>
                 <span className="leading-relaxed text-muted-foreground">{f.holds}</span>
               </li>
             ))}
@@ -364,13 +372,13 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
 
       {forms.length > 0 && (
         <section>
-          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">What arrives by email</h3>
+          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">{t("What arrives by email")}</h3>
           <ul className="divide-y divide-line border-y border-line">
             {forms.map((f) => (
               <li key={f.form} className="py-2.5">
                 <p className="font-medium">
                   {f.form}
-                  {f.to && <span className="font-normal text-muted-foreground">, sent to {f.to}</span>}
+                  {f.to && <span className="font-normal text-muted-foreground">{t(", sent to {to}", { to: f.to })}</span>}
                 </p>
                 {f.note && <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{f.note}</p>}
               </li>
@@ -381,7 +389,7 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
 
       {leftOut.length > 0 && (
         <section>
-          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">Not included from your plan</h3>
+          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">{t("Not included from your plan")}</h3>
           <ul className="divide-y divide-line border-y border-line">
             {leftOut.map((item) => (
               <li key={item} className="py-2.5 leading-relaxed text-muted-foreground">
@@ -392,28 +400,30 @@ function SimpleSite({ schema }: { schema: NonNullable<DatabaseArtifact["data"]> 
         </section>
       )}
 
-      {!files.length && <p className="text-muted-foreground">Stackee is working out what your website carries.</p>}
+      {!files.length && <p className="text-muted-foreground">{t("Stackee is working out what your website carries.")}</p>}
     </div>
   );
 }
 
 function EmptyModel({ running }: { running: boolean }) {
+  const t = useT();
   return (
     <EmptyCard
       icon={TreeStructure}
-      title={running ? "Stackee is drawing your design..." : "Your diagram appears here"}
-      text="Each box is a list the site keeps, like customers or bookings. Lines show how they connect."
+      title={running ? t("Stackee is drawing your design...") : t("Your diagram appears here")}
+      text={t("Each box is a list the site keeps, like customers or bookings. Lines show how they connect.")}
     />
   );
 }
 
 function CodeView({ prisma }: { prisma: string | null }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
-  if (!prisma) return <p className="text-sm text-muted-foreground">The code version appears once the design has tables.</p>;
+  if (!prisma) return <p className="text-sm text-muted-foreground">{t("The code version appears once the design has tables.")}</p>;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">The same design as a Prisma schema. The build step uses this file.</p>
+        <p className="text-sm text-muted-foreground">{t("The same design as a Prisma schema. The build step uses this file.")}</p>
         <button
           onClick={() => {
             navigator.clipboard.writeText(prisma);
@@ -423,7 +433,7 @@ function CodeView({ prisma }: { prisma: string | null }) {
           className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium transition hover:border-primary hover:text-accent-foreground"
         >
           {copied ? <Check size={14} weight="bold" /> : <Copy size={14} />}
-          {copied ? "Copied" : "Copy"}
+          {copied ? t("Copied") : t("Copy")}
         </button>
       </div>
       <pre className="overflow-x-auto rounded-2xl bg-[#0e1b2c] p-5 font-mono text-xs leading-relaxed text-sky-100">{prisma}</pre>

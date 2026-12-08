@@ -7,6 +7,7 @@ import { type Brand, BrandTile } from "@/components/ui/brands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { btn, SearchBox } from "@/components/ui/kit";
 import { api, type Connector, type ConnectorDetails } from "@/lib/api";
+import { tr, useT } from "@/lib/i18n";
 import { CONNECTORS_CHANGED } from "./AttachConnectors";
 import ConnectorTools from "./ConnectorTools";
 import TokenSetup, { GitHubAccounts } from "./TokenSetup";
@@ -33,8 +34,8 @@ export const missingKeys = (c: Connector) => c.keys.filter((k) => !c.set.include
  */
 export const stillNeeds = (c: Connector, projectKeys?: Set<string> | null) => [
   ...missingKeys(c).filter((k) => !projectKeys?.has(k)),
-  ...(needsSignIn(c) ? ["a sign-in"] : []),
-  ...(c.token_only && !c.keys.length ? ["a token"] : []),
+  ...(needsSignIn(c) ? [tr("a sign-in")] : []),
+  ...(c.token_only && !c.keys.length ? [tr("a token")] : []),
 ];
 
 /**
@@ -54,6 +55,7 @@ export function SignInButton({
   onDone?: (ok: boolean) => void;
   onError?: (message: string | null) => void;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const go = async () => {
@@ -74,7 +76,7 @@ export function SignInButton({
   return (
     <button type="button" onClick={go} disabled={busy} title={failed ?? undefined} className={className}>
       {busy ? <CircleNotch size={12} className="animate-spin" /> : <SignIn size={12} weight="bold" />}
-      {busy ? "Signing in" : label}
+      {busy ? t("Signing in") : t(label)}
     </button>
   );
 }
@@ -96,6 +98,7 @@ export function ConnectorTile({ brand, transport, size = 36 }: { brand?: string 
  * search, categories, what's connected, and well-known services to connect in one click.
  */
 export default function ConnectorsPanel() {
+  const t = useT();
   const [list, setList] = useState<Connector[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -130,15 +133,15 @@ export default function ConnectorsPanel() {
   return (
     <>
       <PageHeader
-        title="Connectors"
-        description="Services your bots can reach. Connect one here once, then attach it to a bot in that bot's settings."
-        actions={list && <span className="text-[11.5px] text-muted-foreground">{list.length} connected</span>}
+        title={t("Connectors")}
+        description={t("Services your bots can reach. Connect one here once, then attach it to a bot in that bot's settings.")}
+        actions={list && <span className="text-[11.5px] text-muted-foreground">{t("{n} connected", { n: list.length })}</span>}
       />
       {error && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
 
       <div className="mt-5 space-y-3">
-        <SearchBox value={query} onChange={setQuery} placeholder="Search services" />
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categories">
+        <SearchBox value={query} onChange={setQuery} placeholder={t("Search services")} />
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Categories")}>
           {(["All", ...CATEGORIES] as const).map((c) => (
             <button
               key={c}
@@ -149,7 +152,7 @@ export default function ConnectorsPanel() {
                 category === c ? "bg-ink text-white" : "bg-surface-2 text-[#404040] hover:bg-[#e8e8e8]"
               }`}
             >
-              {c}
+              {t(c)}
             </button>
           ))}
         </div>
@@ -164,7 +167,7 @@ export default function ConnectorsPanel() {
       ) : (
         <div className="mt-7 space-y-8">
           {connected.length > 0 && (
-            <Group title="Connected">
+            <Group title={t("Connected")}>
               {connected.map((c) => {
                 const need = missingKeys(c);
                 const bots = c.used_by.length;
@@ -176,23 +179,23 @@ export default function ConnectorsPanel() {
                     line={
                       need.length ? (
                         <span className="inline-flex items-center gap-1 text-[#94570f]">
-                          <Warning size={11} weight="bold" /> Needs {need.join(", ")}
+                          <Warning size={11} weight="bold" /> {t("Needs {keys}", { keys: need.join(", ") })}
                         </span>
                       ) : needsSignIn(c) ? (
                         <span className="inline-flex items-center gap-1 text-[#94570f]">
-                          <Warning size={11} weight="bold" /> Needs a sign-in
+                          <Warning size={11} weight="bold" /> {t("Needs a sign-in")}
                         </span>
                       ) : bots ? (
-                        `On ${bots} bot${bots === 1 ? "" : "s"}`
+                        bots === 1 ? t("On 1 bot") : t("On {n} bots", { n: bots })
                       ) : (
-                        "Ready, not on a bot yet"
+                        t("Ready, not on a bot yet")
                       )
                     }
                     action={
                       <span className="flex shrink-0 items-center gap-1.5">
                         {needsSignIn(c) && <SignInButton id={c.id} className={pillDark} />}
                         <button type="button" onClick={() => setOpen({ kind: "manage", id: c.id })} className={pill}>
-                          Manage
+                          {t("Manage")}
                         </button>
                       </span>
                     }
@@ -203,7 +206,7 @@ export default function ConnectorsPanel() {
           )}
 
           {groups.map((g) => (
-            <Group key={g.cat} title={g.cat}>
+            <Group key={g.cat} title={t(g.cat)}>
               {g.items.map((item) => {
                 const have = connectedFor(item);
                 return (
@@ -211,15 +214,15 @@ export default function ConnectorsPanel() {
                     key={item.name}
                     tile={<BrandTile brand={item.brand} size={36} />}
                     name={item.name}
-                    line={item.does}
+                    line={t(item.does)}
                     action={
                       have ? (
                         <button type="button" onClick={() => setOpen({ kind: "manage", id: have.id })} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11.5px] font-medium text-[#16714a] hover:bg-surface-2">
-                          <Check size={13} weight="bold" /> Connected
+                          <Check size={13} weight="bold" /> {t("Connected")}
                         </button>
                       ) : (
                         <button type="button" onClick={() => setOpen({ kind: "catalog", item })} className={pill}>
-                          Connect
+                          {t("Connect")}
                         </button>
                       )
                     }
@@ -230,24 +233,24 @@ export default function ConnectorsPanel() {
           ))}
 
           {category === "All" && matches("other custom mcp server") && (
-            <Group title="Other">
+            <Group title={t("Other")}>
               <Row
                 tile={
                   <span className="grid size-9 shrink-0 place-items-center rounded-[9px] border border-dashed border-line-strong text-muted-foreground">
                     <Plus size={15} weight="bold" />
                   </span>
                 }
-                name="Any MCP server"
-                line="By its address or command, or paste a config"
+                name={t("Any MCP server")}
+                line={t("By its address or command, or paste a config")}
                 action={
                   <button type="button" onClick={() => setOpen({ kind: "custom" })} className={pill}>
-                    Add
+                    {t("Add")}
                   </button>
                 }
               />
             </Group>
           )}
-          {q && !connected.length && !groups.length && <p className="text-[11.5px] text-muted-foreground">No services match &ldquo;{query}&rdquo;.</p>}
+          {q && !connected.length && !groups.length && <p className="text-[11.5px] text-muted-foreground">{t("No services match “{query}”.", { query })}</p>}
         </div>
       )}
 
@@ -312,7 +315,8 @@ function Row({ tile, name, line, action }: { tile: React.ReactNode; name: string
 const added = (before: Connector[] | undefined, after: Connector[]) => after.find((c) => !before?.some((b) => b.id === c.id))?.id;
 
 /** Connect a well-known service: its address is known; its token, if it needs one, goes in here. */
-function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Connector[], id?: string) => void }) {
+export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Connector[], id?: string) => void }) {
+  const t = useT();
   const keys = item.keys ?? [];
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -333,7 +337,10 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
     }
   };
   const connect = async () => {
-    if (item.folder && !folder.trim()) return setError(`Pick ${item.folder.toLowerCase()} first.`);
+    if (item.folder && !folder.trim()) {
+      const named = t(item.folder);
+      return setError(t("Pick {folder} first.", { folder: named === item.folder ? item.folder.toLowerCase() : named }));
+    }
     // The sign-in window opens on the click itself, or the browser blocks it.
     const win = item.signin ? openSignInWindow() : null;
     setBusy(true);
@@ -368,8 +375,8 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
       <div className="flex items-center gap-3">
         <BrandTile brand={item.brand} size={44} />
         <div className="min-w-0">
-          <DialogTitle>Connect {item.name}</DialogTitle>
-          <DialogDescription className="mt-0.5 text-[11.5px]">{item.does}</DialogDescription>
+          <DialogTitle>{t("Connect {name}", { name: item.name })}</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[11.5px]">{t(item.does)}</DialogDescription>
         </div>
       </div>
       <p className="mt-4 truncate rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground" title={item.url ?? command}>
@@ -377,7 +384,7 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
       </p>
       {item.folder && (
         <div className="mt-4">
-          <span className="mb-1 block text-[11.5px] font-medium">{item.folder}</span>
+          <span className="mb-1 block text-[11.5px] font-medium">{t(item.folder)}</span>
           <div className="flex gap-2">
             <input
               value={folder}
@@ -386,7 +393,7 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
                 setError(null);
               }}
               placeholder="D:\Notes\My vault"
-              aria-label={item.folder}
+              aria-label={t(item.folder)}
               spellCheck={false}
               className={`${input} font-mono`}
             />
@@ -396,13 +403,13 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
               disabled={picking}
               className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-[11.5px] font-medium transition hover:bg-surface-2 disabled:opacity-60"
             >
-              {picking ? <CircleNotch size={14} className="animate-spin" /> : <FolderOpen size={15} />} Browse
+              {picking ? <CircleNotch size={14} className="animate-spin" /> : <FolderOpen size={15} />} {t("Browse")}
             </button>
           </div>
           <p className="mt-1.5 text-[10px] leading-relaxed text-faint">
             {picking
-              ? "The folder picker is open on this PC. It may be behind this window."
-              : `The folder with your notes, the one ${item.name} opens. Bots that use it can read and change the notes in it.`}
+              ? t("The folder picker is open on this PC. It may be behind this window.")
+              : t("The folder with your notes, the one {name} opens. Bots that use it can read and change the notes in it.", { name: item.name })}
           </p>
         </div>
       )}
@@ -415,27 +422,26 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
                 type="password"
                 value={values[k] ?? ""}
                 onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
-                placeholder={`Paste your ${item.name} token`}
+                placeholder={t("Paste your {name} token", { name: item.name })}
                 autoComplete="off"
                 spellCheck={false}
                 className={`${input} font-mono`}
               />
             </label>
           ))}
-          <p className="text-[10px] leading-relaxed text-faint">Kept encrypted on this computer. A bot gets it only while it runs, never in its instructions. You can add it later too.</p>
+          <p className="text-[10px] leading-relaxed text-faint">{t("Kept encrypted on this computer. A bot gets it only while it runs, never in its instructions. You can add it later too.")}</p>
         </div>
       ) : item.signin ? (
         <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
-          You sign in on {item.name}&apos;s own page, in a small window, and choose what to allow. Stackee never sees your password: it keeps only the access {item.name} gives it,
-          encrypted on this computer.
+          {t("You sign in on {name}'s own page, in a small window, and choose what to allow. Stackee never sees your password: it keeps only the access {name} gives it, encrypted on this computer.", { name: item.name })}
         </p>
       ) : (
-        <p className="mt-4 text-[11.5px] text-muted-foreground">No token to paste here. Once it&apos;s connected, attach it to a bot in that bot&apos;s settings.</p>
+        <p className="mt-4 text-[11.5px] text-muted-foreground">{t("No token to paste here. Once it's connected, attach it to a bot in that bot's settings.")}</p>
       )}
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
         <button type="button" onClick={connect} disabled={busy} className={btn.primary}>
-          {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? "Waiting for the sign-in" : "Connect and sign in") : "Connect"}
+          {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? t("Waiting for the sign-in") : t("Connect and sign in")) : t("Connect")}
         </button>
       </div>
     </div>
@@ -445,36 +451,37 @@ function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Co
 type Draft = { name: string; transport: Connector["transport"]; url: string; command: string; keys: string };
 
 function DetailsForm({ draft, set }: { draft: Draft; set: (change: Partial<Draft>) => void }) {
+  const t = useT();
   const secret = looksLikeSecret(draft.keys);
   return (
     <div className="space-y-2.5">
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px]">
-        <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Name, e.g. My CRM" aria-label="Name" className={input} />
-        <select value={draft.transport} onChange={(e) => set({ transport: e.target.value as Draft["transport"] })} aria-label="Connection" className={input}>
-          <option value="http">Remote (HTTP)</option>
-          <option value="sse">Remote (SSE)</option>
-          <option value="stdio">Local command</option>
+        <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={t("Name, e.g. My CRM")} aria-label={t("Name")} className={input} />
+        <select value={draft.transport} onChange={(e) => set({ transport: e.target.value as Draft["transport"] })} aria-label={t("Connection")} className={input}>
+          <option value="http">{t("Remote (HTTP)")}</option>
+          <option value="sse">{t("Remote (SSE)")}</option>
+          <option value="stdio">{t("Local command")}</option>
         </select>
       </div>
       {draft.transport === "stdio" ? (
-        <input value={draft.command} onChange={(e) => set({ command: e.target.value })} placeholder="npx -y some-mcp-server --flag" aria-label="Command" className={`${input} font-mono`} />
+        <input value={draft.command} onChange={(e) => set({ command: e.target.value })} placeholder="npx -y some-mcp-server --flag" aria-label={t("Command")} className={`${input} font-mono`} />
       ) : (
-        <input value={draft.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://example.com/mcp" aria-label="Address" className={`${input} font-mono`} />
+        <input value={draft.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://example.com/mcp" aria-label={t("Address")} className={`${input} font-mono`} />
       )}
       <input
         value={draft.keys}
         onChange={(e) => set({ keys: e.target.value })}
-        placeholder="Names of the keys it needs (optional), e.g. CRM_TOKEN"
-        aria-label="Names of the keys that hold its tokens"
+        placeholder={t("Names of the keys it needs (optional), e.g. CRM_TOKEN")}
+        aria-label={t("Names of the keys that hold its tokens")}
         aria-invalid={secret}
         className={`${input} font-mono ${secret ? "border-danger focus:border-danger" : ""}`}
       />
       {secret ? (
         <p className="rounded-md bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-          That looks like a token itself. Write only a name here (e.g. CRM_TOKEN); the token goes in the field that appears once it&apos;s added. If you pasted a real token, revoke it and make a new one.
+          {t("That looks like a token itself. Write only a name here (e.g. CRM_TOKEN); the token goes in the field that appears once it's added. If you pasted a real token, revoke it and make a new one.")}
         </p>
       ) : (
-        <p className="text-[10px] leading-relaxed text-faint">Only the key&apos;s name here. Its value goes in a field you get once the connector is added.</p>
+        <p className="text-[10px] leading-relaxed text-faint">{t("Only the key's name here. Its value goes in a field you get once the connector is added.")}</p>
       )}
     </div>
   );
@@ -492,6 +499,7 @@ const detailsOf = (d: Draft, brand?: string | null): ConnectorDetails => ({
 
 /** Any other MCP server: by its details, or from a config pasted from its docs. */
 function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => void }) {
+  const t = useT();
   const [mode, setMode] = useState<"form" | "paste">("form");
   const [draft, setDraft] = useState<Draft>({ name: "", transport: "http", url: "", command: "", keys: "" });
   const [pasted, setPasted] = useState("");
@@ -517,8 +525,8 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
 
   return (
     <div className="p-6">
-      <DialogTitle>Add an MCP server</DialogTitle>
-      <DialogDescription className="mt-0.5 text-[11.5px]">Any service with an MCP server, remote or on this computer.</DialogDescription>
+      <DialogTitle>{t("Add an MCP server")}</DialogTitle>
+      <DialogDescription className="mt-0.5 text-[11.5px]">{t("Any service with an MCP server, remote or on this computer.")}</DialogDescription>
       <div className="mt-4 flex gap-4 border-b border-line" role="tablist">
         {(["form", "paste"] as const).map((m) => (
           <button
@@ -530,7 +538,7 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
             className={`-mb-px inline-flex items-center gap-1.5 border-b-2 pb-2 text-[11.5px] font-medium ${mode === m ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink"}`}
           >
             {m === "paste" && <Code size={12} />}
-            {m === "form" ? "Enter details" : "Paste a config"}
+            {m === "form" ? t("Enter details") : t("Paste a config")}
           </button>
         ))}
       </div>
@@ -544,19 +552,19 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
               onChange={(e) => setPasted(e.target.value)}
               rows={8}
               spellCheck={false}
-              aria-label="MCP config JSON"
+              aria-label={t("MCP config JSON")}
               placeholder={'{\n  "mcpServers": {\n    "my-service": { "command": "npx", "args": ["-y", "my-mcp-server"], "env": { "MY_TOKEN": "..." } }\n  }\n}'}
               className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10.5px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
             />
             {parsed?.error ? (
-              <p className="text-xs text-danger">{parsed.error}</p>
+              <p className="text-xs text-danger">{t(parsed.error)}</p>
             ) : parsed ? (
               <p className="text-xs text-muted-foreground">
-                Found {parsed.servers.map((s) => s.name).join(", ")}.
-                {parsed.dropped > 0 && " Token values in it are left out: you set them on the connector afterwards."}
+                {t("Found {names}.", { names: parsed.servers.map((s) => s.name).join(", ") })}
+                {parsed.dropped > 0 && ` ${t("Token values in it are left out: you set them on the connector afterwards.")}`}
               </p>
             ) : (
-              <p className="text-[10px] leading-relaxed text-faint">Paste the JSON from the service&apos;s docs (Claude, Cursor or VS Code format). Token values are left out; you set them on the connector.</p>
+              <p className="text-[10px] leading-relaxed text-faint">{t("Paste the JSON from the service's docs (Claude, Cursor or VS Code format). Token values are left out; you set them on the connector.")}</p>
             )}
           </div>
         )}
@@ -564,7 +572,7 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
         <button type="button" onClick={add} disabled={!ready || busy} className={btn.primary}>
-          {busy && <CircleNotch size={14} className="animate-spin" />} Add
+          {busy && <CircleNotch size={14} className="animate-spin" />} {t("Add")}
         </button>
       </div>
     </div>
@@ -573,6 +581,7 @@ function AddCustom({ onDone }: { onDone: (list: Connector[], id?: string) => voi
 
 /** One connector: its tokens, which bots have it, its details, and removing it. */
 function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Connector[]) => void; onRemoved: (list: Connector[]) => void }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>({ name: c.name, transport: c.transport, url: c.url, command: c.command, keys: c.keys.join(", ") });
   const [confirm, setConfirm] = useState(false);
@@ -602,29 +611,29 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
         <div className="min-w-0 flex-1">
           <DialogTitle className="truncate">{c.name}</DialogTitle>
           <DialogDescription className="mt-0.5 truncate font-mono text-[10px]" title={c.url || c.command}>
-            {TRANSPORT[c.transport]} · {c.url || c.command}
+            {t(TRANSPORT[c.transport])} · {c.url || c.command}
           </DialogDescription>
         </div>
       </div>
 
       {c.signin && (
         <section className="mt-5">
-          <h3 className="text-[11.5px] font-semibold">Sign-in</h3>
+          <h3 className="text-[11.5px] font-semibold">{t("Sign-in")}</h3>
           <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2">
             <span className="min-w-0 flex-1 text-[11.5px]">
               {c.signed_in ? (
                 <span className="inline-flex items-center gap-1.5 text-[#16714a]">
-                  <Check size={12} weight="bold" /> Signed in{c.since ? ` since ${new Date(c.since).toLocaleDateString()}` : ""}
+                  <Check size={12} weight="bold" /> {c.since ? t("Signed in since {date}", { date: new Date(c.since).toLocaleDateString() }) : t("Signed in")}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-[#94570f]">
-                  <Warning size={12} weight="bold" /> Not signed in: bots can&apos;t use it yet
+                  <Warning size={12} weight="bold" /> {t("Not signed in: bots can't use it yet")}
                 </span>
               )}
             </span>
             <SignInButton
               id={c.id}
-              label={c.signed_in ? "Sign in again" : "Sign in"}
+              label={c.signed_in ? t("Sign in again") : t("Sign in")}
               className={c.signed_in ? pill : pillDark}
               onError={setError}
             />
@@ -635,13 +644,12 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
                 onClick={() => run(async () => (await api.signOutService(c.id), api.getServices()))}
                 className="text-xs font-medium text-muted-foreground hover:text-danger"
               >
-                Sign out
+                {t("Sign out")}
               </button>
             )}
           </div>
           <p className="mt-1.5 text-[10px] leading-relaxed text-faint">
-            You sign in on the service&apos;s own page; Stackee never sees your password. It keeps only the access you allowed, encrypted on this computer, and a bot gets it
-            only while it runs.
+            {t("You sign in on the service's own page; Stackee never sees your password. It keeps only the access you allowed, encrypted on this computer, and a bot gets it only while it runs.")}
           </p>
         </section>
       )}
@@ -652,7 +660,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
 
       {c.keys.length > 0 && (
         <section className="mt-5">
-          <h3 className="text-[11.5px] font-semibold">Tokens</h3>
+          <h3 className="text-[11.5px] font-semibold">{t("Tokens")}</h3>
           <ul className="mt-2 space-y-2">
             {c.keys.map((k) => (
               <TokenRow
@@ -666,37 +674,37 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
             ))}
           </ul>
           {brand === "github" && !c.set.includes(c.keys[0]) && <GitHubAccounts c={c} keyName={c.keys[0]} onChange={onChange} />}
-          <p className="mt-1.5 text-[10px] text-faint">Kept encrypted on this computer. A bot gets them only while it runs.</p>
+          <p className="mt-1.5 text-[10px] text-faint">{t("Kept encrypted on this computer. A bot gets them only while it runs.")}</p>
         </section>
       )}
 
       <ConnectorTools c={c} />
 
       <section className="mt-5">
-        <h3 className="text-[11.5px] font-semibold">On these bots</h3>
+        <h3 className="text-[11.5px] font-semibold">{t("On these bots")}</h3>
         {c.used_by.length ? (
           <ul className="mt-1.5 space-y-1 text-[11.5px]">
             {c.used_by.map((u) => (
               <li key={`${u.project_id}-${u.bot}`} className="flex items-center gap-1.5">
                 <span className="size-1.5 rounded-full bg-[#1c9b62]" />
                 <span className="font-medium">{u.bot_name}</span>
-                <span className="text-muted-foreground">in {u.project}</span>
+                <span className="text-muted-foreground">{t("in {project}", { project: u.project })}</span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="mt-1 text-[11.5px] text-muted-foreground">None yet. Open a bot&apos;s settings and switch it on under Connectors.</p>
+          <p className="mt-1 text-[11.5px] text-muted-foreground">{t("None yet. Open a bot's settings and switch it on under Connectors.")}</p>
         )}
       </section>
 
       <section className="mt-5">
         {editing ? (
           <div className="space-y-2.5">
-            <h3 className="text-[11.5px] font-semibold">Details</h3>
+            <h3 className="text-[11.5px] font-semibold">{t("Details")}</h3>
             <DetailsForm draft={draft} set={(change) => setDraft((d) => ({ ...d, ...change }))} />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditing(false)} className={btn.ghost}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -704,13 +712,13 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
                 onClick={async () => (await run(() => api.changeService(c.id, detailsOf(draft, c.brand)))) && setEditing(false)}
                 className={btn.primary}
               >
-                Save
+                {t("Save")}
               </button>
             </div>
           </div>
         ) : (
           <button type="button" onClick={() => setEditing(true)} className={btn.ghost}>
-            Edit details
+            {t("Edit details")}
           </button>
         )}
       </section>
@@ -721,11 +729,11 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
         {confirm ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11.5px] text-danger">
-              {c.used_by.length ? `It comes off ${c.used_by.length} bot${c.used_by.length === 1 ? "" : "s"}, and its tokens are deleted.` : "Its tokens are deleted."}
+              {c.used_by.length ? (c.used_by.length === 1 ? t("It comes off 1 bot, and its tokens are deleted.") : t("It comes off {n} bots, and its tokens are deleted.", { n: c.used_by.length })) : t("Its tokens are deleted.")}
             </p>
             <span className="flex gap-2">
               <button type="button" onClick={() => setConfirm(false)} className={btn.ghost}>
-                Keep it
+                {t("Keep it")}
               </button>
               <button
                 type="button"
@@ -733,13 +741,13 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
                 onClick={() => run(() => api.removeService(c.id), onRemoved)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md bg-danger px-3 text-[11.5px] font-semibold text-white disabled:opacity-50"
               >
-                Remove
+                {t("Remove")}
               </button>
             </span>
           </div>
         ) : (
           <button type="button" onClick={() => setConfirm(true)} className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-danger hover:underline">
-            <Trash size={13} /> Remove connector
+            <Trash size={13} /> {t("Remove connector")}
           </button>
         )}
       </div>
@@ -748,6 +756,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
 }
 
 export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; set: boolean; busy: boolean; onSave: (value: string) => Promise<boolean>; onClear: () => void }) {
+  const t = useT();
   const [replacing, setReplacing] = useState(!set);
   const [value, setValue] = useState("");
   useEffect(() => setReplacing(!set), [set]);
@@ -756,17 +765,17 @@ export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; s
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] font-medium">{name}</span>
         {set ? (
-          <span className="rounded bg-[#e6f5ee] px-1.5 text-[10px] font-medium text-[#16714a]">Set</span>
+          <span className="rounded bg-[#e6f5ee] px-1.5 text-[10px] font-medium text-[#16714a]">{t("Set")}</span>
         ) : (
-          <span className="rounded bg-[#fdf3e4] px-1.5 text-[10px] font-medium text-[#94570f]">Not set</span>
+          <span className="rounded bg-[#fdf3e4] px-1.5 text-[10px] font-medium text-[#94570f]">{t("Not set")}</span>
         )}
         {set && !replacing && (
           <>
             <button type="button" onClick={() => setReplacing(true)} className="text-xs font-medium text-muted-foreground hover:text-ink">
-              Replace
+              {t("Replace")}
             </button>
             <button type="button" onClick={onClear} disabled={busy} className="text-xs font-medium text-muted-foreground hover:text-danger">
-              Remove
+              {t("Remove")}
             </button>
           </>
         )}
@@ -783,7 +792,7 @@ export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; s
                 if (await onSave(value.trim())) setValue("");
               }
             }}
-            placeholder={`Paste ${name}`}
+            placeholder={t("Paste {key}", { key: name })}
             aria-label={name}
             autoComplete="off"
             spellCheck={false}
@@ -795,7 +804,7 @@ export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; s
             onClick={async () => (await onSave(value.trim())) && setValue("")}
             className="h-8 shrink-0 rounded-md bg-ink px-3 text-[10.5px] font-semibold text-white disabled:opacity-40"
           >
-            Save
+            {t("Save")}
           </button>
         </div>
       )}

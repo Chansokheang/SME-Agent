@@ -23,6 +23,7 @@ import {
   type Tone,
 } from "@/components/ui/kit";
 import { api, type Project, type ProjectDetail, type Template } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import FolderField, { useProjectFolder } from "./FolderField";
@@ -120,6 +121,7 @@ const host = (url: string) => {
 
 /** Every project in one table: where each stands, who is on it, and what needs you. */
 export default function Dashboard() {
+  const t = useT();
   const router = useRouter();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [details, setDetails] = useState<Record<string, ProjectDetail>>({});
@@ -248,20 +250,20 @@ export default function Dashboard() {
     <AppShell>
       <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
         <PageHeader
-          title="Teams"
-          description="Each team has its own bots, run by the Stackee lead."
+          title={t("Teams")}
+          description={t("Each team has its own bots, run by the Stackee lead.")}
           actions={
             <button type="button" onClick={() => setCreating(true)} className={btn.primary}>
-              <Plus size={14} weight="bold" /> New team
+              <Plus size={14} weight="bold" /> {t("New team")}
             </button>
           }
         />
 
         <dl className="mt-5 grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-surface md:grid-cols-4">
-          <Metric label="Teams" value={counts.all} />
-          <Metric label="Needs your input" value={counts.needs_you} accent={counts.needs_you > 0 ? "#b4690e" : undefined} />
-          <Metric label="Bots working" value={counts.working} />
-          <Metric label="Live sites" value={counts.live} />
+          <Metric label={t("Teams")} value={counts.all} />
+          <Metric label={t("Needs your input")} value={counts.needs_you} accent={counts.needs_you > 0 ? "#b4690e" : undefined} />
+          <Metric label={t("Bots working")} value={counts.working} />
+          <Metric label={t("Live sites")} value={counts.live} />
         </dl>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
@@ -269,13 +271,13 @@ export default function Dashboard() {
             value={filter}
             onChange={setFilter}
             options={[
-              { id: "all", label: "All", count: counts.all },
-              { id: "needs_you", label: "Needs you", count: counts.needs_you },
-              { id: "working", label: "Working", count: counts.working },
-              { id: "complete", label: "Complete", count: counts.complete },
+              { id: "all", label: t("All"), count: counts.all },
+              { id: "needs_you", label: t("Needs you"), count: counts.needs_you },
+              { id: "working", label: t("Working"), count: counts.working },
+              { id: "complete", label: t("Complete"), count: counts.complete },
             ]}
           />
-          <SearchBox value={query} onChange={setQuery} placeholder="Search by name or ID" />
+          <SearchBox value={query} onChange={setQuery} placeholder={t("Search by name or ID")} />
         </div>
 
         {error && <p className="mt-3 rounded-md border border-danger/20 bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
@@ -295,20 +297,20 @@ export default function Dashboard() {
               </colgroup>
               <thead>
                 <tr>
-                  <SortHeader label="Team" column="name" sort={sort} onSort={onSort} />
+                  <SortHeader label={t("Team")} column="name" sort={sort} onSort={onSort} />
                   <th scope="col" className={thClass}>
-                    Status
+                    {t("Status")}
                   </th>
-                  <SortHeader label="Progress" column="progress" sort={sort} onSort={onSort} className="hidden @2xl:table-cell" />
+                  <SortHeader label={t("Progress")} column="progress" sort={sort} onSort={onSort} className="hidden @2xl:table-cell" />
                   <th scope="col" className={`${thClass} hidden @5xl:table-cell`}>
-                    Team
+                    {t("Team")}
                   </th>
                   <th scope="col" className={`${thClass} hidden @5xl:table-cell`}>
-                    Live site
+                    {t("Live site")}
                   </th>
-                  <SortHeader label="Created" column="created" sort={sort} onSort={onSort} align="right" className="hidden @lg:table-cell" />
+                  <SortHeader label={t("Created")} column="created" sort={sort} onSort={onSort} align="right" className="hidden @lg:table-cell" />
                   <th scope="col" className={thClass}>
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t("Actions")}</span>
                   </th>
                 </tr>
               </thead>
@@ -341,14 +343,14 @@ export default function Dashboard() {
                     </td>
                     <td className={tdClass}>
                       <Badge tone={STATUS[status].tone} pulse={status === "working"}>
-                        {STATUS[status].label}
+                        {t(STATUS[status].label)}
                       </Badge>
                     </td>
                     <td className={`${tdClass} hidden @2xl:table-cell`}>
                       {team ? (
                         <div className="min-w-0">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="truncate text-muted-foreground">{now ? now.name : status === "complete" ? "All approved" : "—"}</span>
+                            <span className="truncate text-muted-foreground">{now ? t(now.name) : status === "complete" ? t("All approved") : "—"}</span>
                             <span className="font-mono tabular-nums text-faint">
                               {done}/{team.length}
                             </span>
@@ -371,7 +373,7 @@ export default function Dashboard() {
                       {team && (
                         <div className="flex -space-x-1.5">
                           {team.slice(0, 6).map((m) => (
-                            <span key={m.key} title={`${m.name}: ${m.state.replace("_", " ")}`} className="rounded-full ring-2 ring-surface">
+                            <span key={m.key} title={`${t(m.name)}: ${t(m.state.replace("_", " "))}`} className="rounded-full ring-2 ring-surface">
                               <OrbFace color={m.color} icon={m.icon} state={m.state === "new" ? "new" : "idle"} size={24} />
                             </span>
                           ))}
@@ -404,11 +406,11 @@ export default function Dashboard() {
                     </td>
                     <td className={`${tdClass} px-2 text-right`} onClick={(e) => e.stopPropagation()}>
                       <RowMenu
-                        label={`Actions for ${project.name}`}
+                        label={t("Actions for {name}", { name: project.name })}
                         items={[
-                          { label: "Open", icon: FolderOpen, onClick: () => router.push(`/projects/${project.id}`) },
+                          { label: t("Open"), icon: FolderOpen, onClick: () => router.push(`/projects/${project.id}`) },
                           {
-                            label: "Open stage view",
+                            label: t("Open stage view"),
                             icon: Rows,
                             onClick: () => {
                               const d = details[project.id];
@@ -416,11 +418,11 @@ export default function Dashboard() {
                               router.push(`/projects/${project.id}/${stage?.key ?? "01-scope"}`);
                             },
                           },
-                          { label: copied === project.id ? "Copied" : "Copy team ID", icon: Copy, onClick: () => copy(project.id) },
+                          { label: copied === project.id ? t("Copied") : t("Copy team ID"), icon: Copy, onClick: () => copy(project.id) },
                           ...(project.team?.length
-                            ? [{ label: "Save as template", icon: Stack, onClick: () => setSavingTemplate(project) }]
+                            ? [{ label: t("Save as template"), icon: Stack, onClick: () => setSavingTemplate(project) }]
                             : []),
-                          { label: "Delete team", icon: Trash, danger: true, onClick: () => setRemoving(project) },
+                          { label: t("Delete team"), icon: Trash, danger: true, onClick: () => setRemoving(project) },
                         ]}
                       />
                     </td>
@@ -432,23 +434,23 @@ export default function Dashboard() {
                     <td colSpan={7} className="px-4 py-14 text-center">
                       {rows.length === 0 && error ? (
                         <>
-                          <p className="text-sm font-medium">Your teams couldn&apos;t load</p>
-                          <p className="mt-1 text-[11.5px] text-muted-foreground">Trying again every few seconds.</p>
+                          <p className="text-sm font-medium">{t("Your teams couldn't load")}</p>
+                          <p className="mt-1 text-[11.5px] text-muted-foreground">{t("Trying again every few seconds.")}</p>
                           <button type="button" onClick={load} className={`mt-4 ${btn.secondary}`}>
-                            Try now
+                            {t("Try now")}
                           </button>
                         </>
                       ) : rows.length === 0 ? (
                         <>
-                          <p className="text-sm font-medium">No teams yet</p>
-                          <p className="mt-1 text-[11.5px] text-muted-foreground">Create one and the Stackee lead puts a team of bots on it.</p>
+                          <p className="text-sm font-medium">{t("No teams yet")}</p>
+                          <p className="mt-1 text-[11.5px] text-muted-foreground">{t("Create one and the Stackee lead puts a team of bots on it.")}</p>
                           <button type="button" onClick={() => setCreating(true)} className={`mt-4 ${btn.primary}`}>
-                            <Plus size={14} weight="bold" /> New team
+                            <Plus size={14} weight="bold" /> {t("New team")}
                           </button>
                         </>
                       ) : (
                         <>
-                          <p className="text-sm font-medium">No matching teams</p>
+                          <p className="text-sm font-medium">{t("No matching teams")}</p>
                           <button
                             type="button"
                             onClick={() => {
@@ -457,7 +459,7 @@ export default function Dashboard() {
                             }}
                             className={`mt-3 ${btn.secondary}`}
                           >
-                            Clear filters
+                            {t("Clear filters")}
                           </button>
                         </>
                       )}
@@ -468,7 +470,7 @@ export default function Dashboard() {
             </table>
           </div>
           {visible.length > 0 && (
-            <Pagination page={page} pageSize={pageSize} total={visible.length} onPage={setPage} onPageSize={setPageSize} noun="teams" />
+            <Pagination page={page} pageSize={pageSize} total={visible.length} onPage={setPage} onPageSize={setPageSize} noun={t("teams")} />
           )}
         </div>
       </main>
@@ -534,10 +536,11 @@ function NewProjectDialog({
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
+  const t = useT();
   const [name, setName] = useState("");
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [template, setTemplate] = useState(initialTemplate || NO_TEMPLATE);
-  const picked = templates?.find((t) => t.id === template);
+  const picked = templates?.find((tpl) => tpl.id === template);
   useEffect(() => {
     api
       .listTemplates()
@@ -556,7 +559,7 @@ function NewProjectDialog({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby="new-project-title">
-      <button type="button" className="absolute inset-0 bg-ink/30" style={{ animation: "overlay-in 140ms ease-out" }} onClick={onClose} aria-label="Close" />
+      <button type="button" className="absolute inset-0 bg-ink/30" style={{ animation: "overlay-in 140ms ease-out" }} onClick={onClose} aria-label={t("Close")} />
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -583,28 +586,28 @@ function NewProjectDialog({
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
             <h2 id="new-project-title" className="text-base font-semibold">
-              New team
+              {t("New team")}
             </h2>
             <p className="mt-0.5 text-[11.5px] text-muted-foreground">
               {picked
-                ? `It starts with the team from “${picked.name}”, already wired and set up.`
-                : "It starts with Stackee’s five built-in bots. You can change the team afterwards."}
+                ? t("It starts with the team from “{name}”, already wired and set up.", { name: picked.name })
+                : t("It starts with Stackee’s five built-in bots. You can change the team afterwards.")}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface-2" aria-label="Close">
+          <button type="button" onClick={onClose} className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface-2" aria-label={t("Close")}>
             <X size={14} />
           </button>
         </div>
         <div className="space-y-4 px-5 py-4">
           <div>
             <label htmlFor="new-project-name" className="text-[11.5px] font-medium">
-              Business or team name
+              {t("Business or team name")}
             </label>
             <input
               id="new-project-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Bean There Café"
+              placeholder={t("e.g. Bean There Café")}
               autoFocus
               className="mt-1.5 h-9 w-full rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
             />
@@ -612,20 +615,20 @@ function NewProjectDialog({
           {templates && templates.length > 0 && (
             <div>
               <label htmlFor="new-project-template" className="text-[11.5px] font-medium">
-                Start from
+                {t("Start from")}
               </label>
               <Select value={template} onValueChange={setTemplate}>
                 <SelectTrigger id="new-project-template" className="mt-1.5 w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_TEMPLATE}>No team yet: set it up later</SelectItem>
-                  {templates.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name}
+                  <SelectItem value={NO_TEMPLATE}>{t("No team yet: set it up later")}</SelectItem>
+                  {templates.map((tpl) => (
+                    <SelectItem key={tpl.id} value={tpl.id}>
+                      {tpl.name}
                       <span className="text-muted-foreground">
                         {" "}
-                        · {t.bots.length + t.custom.length} bots{t.kind === "landing" ? " · landing page" : ""}
+                        · {t("{n} bots", { n: tpl.bots.length + tpl.custom.length })}{tpl.kind === "landing" ? ` · ${t("landing page")}` : ""}
                       </span>
                     </SelectItem>
                   ))}
@@ -633,7 +636,7 @@ function NewProjectDialog({
               </Select>
               {picked && (
                 <p className="mt-1.5 text-[10.5px] text-muted-foreground">
-                  {[...picked.bots.map((b) => b.name), ...picked.custom.map((c) => c.name)].join(" → ")}
+                  {[...picked.bots.map((b) => t(b.name)), ...picked.custom.map((c) => c.name)].join(" → ")}
                 </p>
               )}
             </div>
@@ -643,10 +646,10 @@ function NewProjectDialog({
         </div>
         <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
           <button type="button" onClick={onClose} className={btn.secondary}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button disabled={busy || !name.trim()} className={btn.primary}>
-            {busy ? "Creating…" : "Create team"} <ArrowRight size={13} weight="bold" />
+            {busy ? t("Creating…") : t("Create team")} <ArrowRight size={13} weight="bold" />
           </button>
         </div>
       </form>

@@ -3,6 +3,7 @@
 import { ArrowSquareOut, CircleNotch } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { api, type ConnectedAccounts, type Connector } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const input =
   "h-8 w-full rounded-md border border-line bg-surface px-2.5 font-mono text-[11.5px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
@@ -17,6 +18,7 @@ const MAKE_TOKEN: Record<string, { label: string; url: string }> = {
  * token itself stays on the server and is copied there.
  */
 export function GitHubAccounts({ c, keyName, onChange }: { c: Connector; keyName: string; onChange: (list: Connector[]) => void }) {
+  const t = useT();
   const [accounts, setAccounts] = useState<ConnectedAccounts["github"]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export function GitHubAccounts({ c, keyName, onChange }: { c: Connector; keyName
   };
   return (
     <div className="mt-2">
-      <p className="text-[10.5px] text-muted-foreground">Or use a GitHub account you already connected:</p>
+      <p className="text-[10.5px] text-muted-foreground">{t("Or use a GitHub account you already connected:")}</p>
       <ul className="mt-1.5 flex flex-wrap gap-1.5">
         {accounts.map((a) => (
           <li key={a.project_id}>
@@ -45,12 +47,12 @@ export function GitHubAccounts({ c, keyName, onChange }: { c: Connector; keyName
               type="button"
               disabled={!!busy}
               onClick={() => use(a.project_id)}
-              title={`The token connected to ${a.project_name}`}
+              title={t("The token connected to {project}", { project: a.project_name })}
               className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[11.5px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
             >
               {busy === a.project_id && <CircleNotch size={12} className="animate-spin" />}
               {a.login}
-              <span className="font-normal text-muted-foreground">from {a.project_name}</span>
+              <span className="font-normal text-muted-foreground">{t("from {project}", { project: a.project_name })}</span>
             </button>
           </li>
         ))}
@@ -65,6 +67,7 @@ export function GitHubAccounts({ c, keyName, onChange }: { c: Connector; keyName
  * one) takes a token instead: pasting it adds the key it travels in and keeps it encrypted.
  */
 export default function TokenSetup({ c, keyName, brand, onChange }: { c: Connector; keyName: string; brand?: string | null; onChange: (list: Connector[]) => void }) {
+  const t = useT();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +90,7 @@ export default function TokenSetup({ c, keyName, brand, onChange }: { c: Connect
   return (
     <section className="mt-5">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[11.5px] font-semibold">Token</h3>
+        <h3 className="text-[11.5px] font-semibold">{t("Token")}</h3>
         {make && (
           <a
             href={make.url}
@@ -95,13 +98,13 @@ export default function TokenSetup({ c, keyName, brand, onChange }: { c: Connect
             rel="noreferrer"
             className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-ink"
           >
-            {make.label} <ArrowSquareOut size={12} weight="bold" />
+            {t(make.label)} <ArrowSquareOut size={12} weight="bold" />
           </a>
         )}
       </div>
       <div className="mt-2 rounded-lg border border-line px-3 py-2.5">
         <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-          {c.name} doesn&apos;t let other apps sign in to it, so it takes a token instead.
+          {t("{name} doesn't let other apps sign in to it, so it takes a token instead.", { name: c.name })}
         </p>
         <div className="mt-2 flex gap-1.5">
           <input
@@ -114,7 +117,7 @@ export default function TokenSetup({ c, keyName, brand, onChange }: { c: Connect
                 save();
               }
             }}
-            placeholder={`Paste ${keyName}`}
+            placeholder={t("Paste {key}", { key: keyName })}
             aria-label={keyName}
             autoComplete="off"
             spellCheck={false}
@@ -126,13 +129,13 @@ export default function TokenSetup({ c, keyName, brand, onChange }: { c: Connect
             onClick={save}
             className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ink px-3 text-[10.5px] font-semibold text-white disabled:opacity-40"
           >
-            {busy && <CircleNotch size={11} className="animate-spin" />} Save
+            {busy && <CircleNotch size={11} className="animate-spin" />} {t("Save")}
           </button>
         </div>
         {brand === "github" && <GitHubAccounts c={c} keyName={keyName} onChange={onChange} />}
         {error && <p className="mt-1.5 text-[11.5px] text-danger">{error}</p>}
       </div>
-      <p className="mt-1.5 text-[10px] text-faint">Kept encrypted on this computer. A bot gets it only while it runs.</p>
+      <p className="mt-1.5 text-[10px] text-faint">{t("Kept encrypted on this computer. A bot gets it only while it runs.")}</p>
     </section>
   );
 }

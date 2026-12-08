@@ -4,6 +4,7 @@ import { ArrowsOut, CaretLeft, CaretRight, Code, FilePdf, Files, ImageSquare, Lo
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type WorkView } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /** One step of a bot's work as the live view shows it: what it did, and what came back. */
 export interface WorkStep {
@@ -26,6 +27,7 @@ const MAX_LINES = 400;
  * own live view, so browser steps aren't repeated here.
  */
 export default function WorkScreen({ runId, steps, name }: { runId: string; steps: WorkStep[]; name: string }) {
+  const t = useT();
   const shown = steps.filter((s): s is WorkStep & { view: Shown } => s.view.kind !== "browser");
   const [pick, setPick] = useState<string | null>(null); // a step looked back at; null follows the newest
   const [full, setFull] = useState(false);
@@ -46,33 +48,33 @@ export default function WorkScreen({ runId, steps, name }: { runId: string; step
     <div className={`flex items-center gap-2 border-b px-2.5 py-1.5 ${step.view.kind === "terminal" ? "border-white/10 bg-[#16181b] text-[#d6d9de]" : "border-line bg-surface text-ink"}`}>
       <Icon view={step.view} />
       <p className="min-w-0 flex-1 truncate text-[11px]">
-        <span className="font-medium">{label(step.view)}</span>
+        <span className="font-medium">{label(step.view, t)}</span>
         {where(step.view) && <span className={`font-mono text-[10.5px] ${step.view.kind === "terminal" ? "text-[#8b929b]" : "text-muted-foreground"}`}> {where(step.view)}</span>}
       </p>
       {!following && (
         <button type="button" onClick={() => setPick(null)} className="shrink-0 rounded-full bg-blue-500/15 px-2 py-px text-[10px] font-medium text-blue-500 transition hover:bg-blue-500/25">
-          Back to now
+          {t("Back to now")}
         </button>
       )}
       {shown.length > 1 && (
         <span className={`flex shrink-0 items-center ${big ? "" : "max-sm:hidden"}`}>
-          <NavButton label="Earlier step" disabled={index === 0} onClick={() => go(index - 1)}>
+          <NavButton label={t("Earlier step")} disabled={index === 0} onClick={() => go(index - 1)}>
             <CaretLeft size={11} weight="bold" />
           </NavButton>
           <span className="w-12 text-center text-[10px] tabular-nums opacity-70">
-            {index + 1} of {shown.length}
+            {t("{n} of {total}", { n: index + 1, total: shown.length })}
           </span>
-          <NavButton label="Later step" disabled={following} onClick={() => go(index + 1)}>
+          <NavButton label={t("Later step")} disabled={following} onClick={() => go(index + 1)}>
             <CaretRight size={11} weight="bold" />
           </NavButton>
         </span>
       )}
       {big ? (
-        <NavButton label="Close" onClick={() => setFull(false)}>
+        <NavButton label={t("Close")} onClick={() => setFull(false)}>
           <X size={13} weight="bold" />
         </NavButton>
       ) : (
-        <NavButton label={`Open ${name}'s screen bigger`} onClick={() => setFull(true)}>
+        <NavButton label={t("Open {name}'s screen bigger", { name: t(name) })} onClick={() => setFull(true)}>
           <ArrowsOut size={12} weight="bold" />
         </NavButton>
       )}
@@ -86,7 +88,7 @@ export default function WorkScreen({ runId, steps, name }: { runId: string; step
       {full &&
         createPortal(
           <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6" onClick={(e) => e.target === e.currentTarget && setFull(false)}>
-            <div role="dialog" aria-label={`${name}'s screen`} className="w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
+            <div role="dialog" aria-label={t("{name}'s screen", { name: t(name) })} className="w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
               {bar(true)}
               <Body key={step.id} runId={runId} step={step} live={following} big />
             </div>
@@ -120,11 +122,11 @@ function Icon({ view }: { view: Shown }) {
   return view.op === "read" ? <Code size={13} className={cls} /> : <PencilSimple size={13} className={cls} />;
 }
 
-function label(view: Shown): string {
-  if (view.kind === "terminal") return "Terminal";
-  if (view.kind === "files") return `Changed ${view.paths.length + view.more} file${view.paths.length + view.more === 1 ? "" : "s"}`;
-  if (view.kind === "file") return "Viewing";
-  return view.op === "read" ? "Reading" : view.op === "edit" ? "Editing" : "Writing";
+function label(view: Shown, t: (text: string, vars?: Record<string, number>) => string): string {
+  if (view.kind === "terminal") return t("Terminal");
+  if (view.kind === "files") return view.paths.length + view.more === 1 ? t("Changed 1 file") : t("Changed {n} files", { n: view.paths.length + view.more });
+  if (view.kind === "file") return t("Viewing");
+  return view.op === "read" ? t("Reading") : view.op === "edit" ? t("Editing") : t("Writing");
 }
 
 function where(view: Shown): string {
@@ -132,6 +134,7 @@ function where(view: Shown): string {
 }
 
 function Body({ runId, step, live, big }: { runId: string; step: WorkStep & { view: Shown }; live: boolean; big: boolean }) {
+  const t = useT();
   const { view } = step;
   const height = big ? "max-h-[72dvh]" : "max-h-[200px]";
   const end = useRef<HTMLDivElement>(null);
@@ -148,9 +151,9 @@ function Body({ runId, step, live, big }: { runId: string; step: WorkStep & { vi
           {view.command}
         </pre>
         {step.output !== undefined ? (
-          <pre className={`mt-1 whitespace-pre-wrap break-words ${step.failed ? "text-[#f3a3a3]" : "text-[#9aa1aa]"}`}>{step.output.trimEnd() || "(no output)"}</pre>
+          <pre className={`mt-1 whitespace-pre-wrap break-words ${step.failed ? "text-[#f3a3a3]" : "text-[#9aa1aa]"}`}>{step.output.trimEnd() || t("(no output)")}</pre>
         ) : live ? (
-          <span className="mt-1 inline-block h-3 w-1.5 animate-pulse bg-[#d6d9de]/70 align-middle" aria-label="Running" />
+          <span className="mt-1 inline-block h-3 w-1.5 animate-pulse bg-[#d6d9de]/70 align-middle" aria-label={t("Running")} />
         ) : null}
         <div ref={end} />
       </div>
@@ -166,7 +169,7 @@ function Body({ runId, step, live, big }: { runId: string; step: WorkStep & { vi
             {p}
           </li>
         ))}
-        {view.more > 0 && <li className="text-muted-foreground">and {view.more} more</li>}
+        {view.more > 0 && <li className="text-muted-foreground">{t("and {n} more", { n: view.more })}</li>}
       </ul>
     );
   }
@@ -187,7 +190,7 @@ function Body({ runId, step, live, big }: { runId: string; step: WorkStep & { vi
   if (view.hidden) {
     return (
       <p className="anim-in flex items-center gap-1.5 bg-surface-2 px-3 py-3 text-[11px] text-muted-foreground">
-        <LockSimple size={12} weight="bold" className="shrink-0" /> Not shown here: this file may hold keys or passwords.
+        <LockSimple size={12} weight="bold" className="shrink-0" /> {t("Not shown here: this file may hold keys or passwords.")}
       </p>
     );
   }
@@ -205,7 +208,7 @@ function Body({ runId, step, live, big }: { runId: string; step: WorkStep & { vi
       ) : step.output !== undefined ? (
         <Lines text={step.output} numbered />
       ) : (
-        <p className="px-3 text-muted-foreground">Opening…</p>
+        <p className="px-3 text-muted-foreground">{t("Opening…")}</p>
       )}
     </div>
   );
@@ -213,6 +216,7 @@ function Body({ runId, step, live, big }: { runId: string; step: WorkStep & { vi
 
 /** Code, line by line: numbered, or marked as taken out (-) or put in (+). */
 function Lines({ text, mark, numbered = false }: { text: string; mark?: "-" | "+"; numbered?: boolean }) {
+  const t = useT();
   if (!text && mark) return null;
   const lines = text.replace(/\n$/, "").split("\n");
   const cut = lines.length > MAX_LINES;
@@ -227,7 +231,7 @@ function Lines({ text, mark, numbered = false }: { text: string; mark?: "-" | "+
           <span className="whitespace-pre pr-3">{line || " "}</span>
         </div>
       ))}
-      {cut && <p className="px-3 pt-1 text-faint">… {lines.length - MAX_LINES} more lines</p>}
+      {cut && <p className="px-3 pt-1 text-faint">… {t("{n} more lines", { n: lines.length - MAX_LINES })}</p>}
     </div>
   );
 }

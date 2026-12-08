@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { AGENT_ICONS, type AgentView, customLook } from "./agents";
 import type { SavedAgent } from "./library";
 import { OrbFace } from "./Orb";
@@ -40,12 +41,14 @@ export default function BotPicker({
   onDelete: (key: string) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const [q, setQ] = useState("");
-  const match = (text: string) => text.toLowerCase().includes(q.trim().toLowerCase());
-  const builtIn = bots.filter((b) => !b.custom && match(`${b.look.name} ${b.look.does}`));
-  const own = bots.filter((b) => b.custom && match(`${b.look.name} ${b.look.does}`));
-  const library = saved.filter((s) => match(`${s.name} ${s.does}`));
-  const ready = useReadyBots().filter((r) => !bots.some((b) => b.stage.key === r.id) && match(`${r.name} ${r.does}`));
+  // The words as shown (in either language) are searched too.
+  const match = (text: string) => `${text} ${text.split("\n").map((w) => t(w)).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase());
+  const builtIn = bots.filter((b) => !b.custom && match(`${b.look.name}\n${b.look.does}`));
+  const own = bots.filter((b) => b.custom && match(`${b.look.name}\n${b.look.does}`));
+  const library = saved.filter((s) => match(`${s.name}\n${s.does}`));
+  const ready = useReadyBots().filter((r) => !bots.some((b) => b.stage.key === r.id) && match(`${r.name}\n${r.does}`));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -57,34 +60,34 @@ export default function BotPicker({
     <aside
       className="absolute inset-y-0 right-0 z-30 flex w-[340px] max-w-full flex-col border-l bg-background shadow-lg"
       style={{ animation: "panel-in 220ms cubic-bezier(.2,.8,.2,1)" }}
-      aria-label="Add bots"
+      aria-label={t("Add bots")}
     >
       <header className="flex h-12 shrink-0 items-center justify-between border-b pl-4 pr-2">
-        <p className="text-sm font-medium">Add bots</p>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
+        <p className="text-sm font-medium">{t("Add bots")}</p>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("Close")}>
           <X size={14} />
         </Button>
       </header>
       <div className="space-y-2 border-b p-3">
         <label className="relative flex items-center">
           <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search bots" aria-label="Search bots" className="pl-8" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search bots")} aria-label={t("Search bots")} className="pl-8" />
         </label>
         <Button variant="outline" onClick={onCreate} className="w-full border-dashed text-muted-foreground">
-          <Plus size={13} weight="bold" /> Create a new bot
+          <Plus size={13} weight="bold" /> {t("Create a new bot")}
         </Button>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
       <div className="space-y-5 p-3">
         {/* The website bots and the developer teams' bots, together: every bot that comes ready to use. */}
-        <Group title="Ready-made bots" count={builtIn.length + ready.length}>
+        <Group title={t("Ready-made bots")} count={builtIn.length + ready.length}>
           {builtIn.map((b) => (
             <Row
               key={b.stage.key}
               item={{ kind: "bot", key: b.stage.key }}
-              name={b.look.name}
-              does={b.look.does}
+              name={t(b.look.name)}
+              does={t(b.look.does)}
               face={<OrbFace color={b.look.color} character={b.look.character} icon={b.look.icon} state="idle" size={34} />}
               added={onTeam.has(b.stage.key)}
               onAdd={onAdd}
@@ -96,8 +99,8 @@ export default function BotPicker({
               <Row
                 key={r.id}
                 item={{ kind: "template", template: r.template, id: r.id }}
-                name={r.name}
-                does={r.does}
+                name={t(r.name)}
+                does={t(r.does)}
                 face={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={34} />}
                 onAdd={onAdd}
               />
@@ -105,13 +108,13 @@ export default function BotPicker({
           })}
         </Group>
         {own.length > 0 && (
-          <Group title="Made for this team" count={own.length}>
+          <Group title={t("Made for this team")} count={own.length}>
             {own.map((b) => (
               <Row
                 key={b.stage.key}
                 item={{ kind: "bot", key: b.stage.key }}
-                name={b.look.name}
-                does={b.look.does}
+                name={t(b.look.name)}
+                does={t(b.look.does)}
                 face={<OrbFace color={b.look.color} character={b.look.character} icon={b.look.icon} state="idle" size={34} />}
                 added={onTeam.has(b.stage.key)}
                 onAdd={onAdd}
@@ -121,11 +124,11 @@ export default function BotPicker({
           </Group>
         )}
         <Group
-          title="Your saved bots"
+          title={t("Your saved bots")}
           count={library.length}
           action={
             <Link href="/bots" className="text-xs font-medium text-primary hover:underline">
-              Manage
+              {t("Manage")}
             </Link>
           }
         >
@@ -134,22 +137,22 @@ export default function BotPicker({
               <Row
                 key={s.id}
                 item={{ kind: "saved", id: s.id }}
-                name={s.name}
-                does={s.does}
+                name={t(s.name)}
+                does={t(s.does)}
                 face={<OrbFace color={s.color} character={s.character} icon={AGENT_ICONS[s.icon] ?? AGENT_ICONS.sparkle} state="idle" size={34} />}
                 onAdd={onAdd}
               />
             ))
           ) : (
             <p className="rounded-lg bg-muted px-3 py-2.5 text-xs text-muted-foreground">
-              None yet. Open a bot&apos;s settings and press Save to Bots to reuse it in any team.
+              {t("None yet. Open a bot's settings and press Save to Bots to reuse it in any team.")}
             </p>
           )}
         </Group>
       </div>
       </ScrollArea>
       <p className="border-t px-4 py-2.5 text-[10px] leading-snug text-muted-foreground">
-        {hint ?? "Drag a bot onto the canvas, then drag from the lead's dot (or another bot's) to it to hand it work."}
+        {hint ?? t("Drag a bot onto the canvas, then drag from the lead's dot (or another bot's) to it to hand it work.")}
       </p>
     </aside>
   );
@@ -211,6 +214,7 @@ function Row({
   onAdd: (item: DropItem) => void;
   onDelete?: () => void;
 }) {
+  const t = useT();
   return (
     <li
       draggable={!added}
@@ -231,16 +235,16 @@ function Row({
       </span>
       {added ? (
         <Badge variant="outline" className="gap-1 text-muted-foreground">
-          <Check size={11} weight="bold" /> On the team
+          <Check size={11} weight="bold" /> {t("On the team")}
         </Badge>
       ) : (
         <span className="flex items-center gap-0.5">
           {onDelete && (
-            <Button variant="ghost" size="icon-sm" onClick={onDelete} aria-label={`Delete ${name}`} className="text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100">
+            <Button variant="ghost" size="icon-sm" onClick={onDelete} aria-label={t("Delete {name}", { name })} className="text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100">
               <Trash size={13} />
             </Button>
           )}
-          <Button variant="ghost" size="icon-sm" onClick={() => onAdd(item)} aria-label={`Add ${name} to the team`} className="text-muted-foreground">
+          <Button variant="ghost" size="icon-sm" onClick={() => onAdd(item)} aria-label={t("Add {name} to the team", { name })} className="text-muted-foreground">
             <Plus size={14} weight="bold" />
           </Button>
         </span>

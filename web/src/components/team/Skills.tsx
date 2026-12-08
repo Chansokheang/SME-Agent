@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
 import { btn } from "@/components/ui/kit";
 import { api, type LibrarySkill } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import type { BuiltInSkill, Skill } from "./agents";
 
 /** The front matter of a SKILL.md: its name and when to use it. */
@@ -76,6 +77,7 @@ export default function Skills({
   libraryOff?: string[];
   onLibraryOffChange?: (off: string[]) => void;
 }) {
+  const t = useT();
   const showLibrary = Boolean(onLibraryOffChange);
   const skipped = libraryOff ?? [];
   const [adding, setAdding] = useState(false);
@@ -99,10 +101,10 @@ export default function Skills({
       {builtIn.length > 0 && (
         <div>
           <div className="mb-1.5 flex h-5 items-center justify-between">
-            <p className="text-xs font-medium text-muted-foreground">Default skills</p>
+            <p className="text-xs font-medium text-muted-foreground">{t("Default skills")}</p>
             {anyOff && onOffChange && (
               <button type="button" onClick={() => onOffChange([])} className="anim-in text-xs font-medium text-accent-foreground hover:underline">
-                Use defaults
+                {t("Use defaults")}
               </button>
             )}
           </div>
@@ -117,13 +119,13 @@ export default function Skills({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className={`truncate font-mono text-[11.5px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{b.name}</span>
-                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Default</span>
+                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">{t("Default")}</span>
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground" title={`${b.description} Source: ${b.source}.`}>
-                      {b.description}
+                    <span className="block truncate text-xs text-muted-foreground" title={t("{description} Source: {source}.", { description: t(b.description), source: b.source })}>
+                      {t(b.description)}
                     </span>
                   </span>
-                  <Toggle on={on} label={`Use ${b.name}`} onClick={() => onOffChange?.(on ? [...off, b.id] : off.filter((x) => x !== b.id))} />
+                  <Toggle on={on} label={t("Use {name}", { name: b.name })} onClick={() => onOffChange?.(on ? [...off, b.id] : off.filter((x) => x !== b.id))} />
                   {/* Same width as a skill's remove button, so the switches line up. */}
                   <span className="size-7 shrink-0" aria-hidden />
                 </li>
@@ -135,9 +137,9 @@ export default function Skills({
       {showLibrary && library.length > 0 && (
         <div>
           <div className="mb-1.5 flex h-5 items-center justify-between">
-            <p className="text-xs font-medium text-muted-foreground">From your library</p>
+            <p className="text-xs font-medium text-muted-foreground">{t("From your library")}</p>
             <Link href="/skills" className="text-xs font-medium text-accent-foreground hover:underline">
-              Edit library
+              {t("Edit library")}
             </Link>
           </div>
           <ul className="divide-y divide-line rounded-lg border border-line">
@@ -151,7 +153,7 @@ export default function Skills({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className={`truncate font-mono text-[11.5px] font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{s.name}</span>
-                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Library</span>
+                      <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">{t("Library")}</span>
                     </span>
                     <span className="block truncate text-xs text-muted-foreground" title={s.description}>
                       {s.description}
@@ -159,7 +161,7 @@ export default function Skills({
                   </span>
                   <Toggle
                     on={on}
-                    label={`Use ${s.name}`}
+                    label={t("Use {name}", { name: s.name })}
                     onClick={() => onLibraryOffChange?.(on ? [...skipped, s.id] : skipped.filter((x) => x !== s.id))}
                   />
                   <span className="size-7 shrink-0" aria-hidden />
@@ -170,7 +172,7 @@ export default function Skills({
         </div>
       )}
       {(builtIn.length > 0 || (showLibrary && library.length > 0)) && value.length > 0 && (
-        <p className="-mb-1.5 text-xs font-medium text-muted-foreground">Your skills</p>
+        <p className="-mb-1.5 text-xs font-medium text-muted-foreground">{t("Your skills")}</p>
       )}
       {value.length > 0 ? (
         <ul className="divide-y divide-line rounded-lg border border-line">
@@ -184,11 +186,11 @@ export default function Skills({
                   <span className="block truncate font-mono text-[11.5px] font-medium">{s.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{s.description}</span>
                 </button>
-                <Toggle on={s.enabled} label={`Use ${s.name}`} onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
+                <Toggle on={s.enabled} label={t("Use {name}", { name: s.name })} onClick={() => onChange(value.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
                 <button
                   type="button"
                   onClick={() => onChange(value.filter((x) => x.id !== s.id))}
-                  aria-label={`Remove ${s.name}`}
+                  aria-label={t("Remove {site}", { site: s.name })}
                   className="grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-danger-soft hover:text-danger"
                 >
                   <Trash size={13} />
@@ -201,7 +203,7 @@ export default function Skills({
           ))}
         </ul>
       ) : (
-        !adding && builtIn.length === 0 && !(showLibrary && library.length > 0) && <p className="text-[11.5px] text-muted-foreground">None yet.</p>
+        !adding && builtIn.length === 0 && !(showLibrary && library.length > 0) && <p className="text-[11.5px] text-muted-foreground">{t("None yet.")}</p>
       )}
 
       {adding ? (
@@ -216,19 +218,19 @@ export default function Skills({
             className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10.5px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15"
           />
           {info?.error ? (
-            <p className="text-xs text-danger">{info.error}</p>
+            <p className="text-xs text-danger">{t(info.error)}</p>
           ) : taken ? (
-            <p className="text-xs text-danger">This bot already has a skill named {info?.name}.</p>
+            <p className="text-xs text-danger">{t("This bot already has a skill named {name}.", { name: info?.name ?? "" })}</p>
           ) : info ? (
             <p className="text-xs text-muted-foreground">
               <span className="font-mono">{info.name}</span>: {info.description}
             </p>
           ) : (
-            <p className="text-[10px] text-faint">Paste a SKILL.md, or upload one. Its front matter needs a name and a description.</p>
+            <p className="text-[10px] text-faint">{t("Paste a SKILL.md, or upload one. Its front matter needs a name and a description.")}</p>
           )}
           <div className="flex items-center justify-between gap-2">
             <button type="button" onClick={() => file.current?.click()} className={btn.ghost}>
-              <UploadSimple size={13} /> Upload SKILL.md
+              <UploadSimple size={13} /> {t("Upload SKILL.md")}
             </button>
             <input
               ref={file}
@@ -250,17 +252,17 @@ export default function Skills({
                 }}
                 className={btn.ghost}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button type="button" onClick={add} disabled={!info || Boolean(info.error) || Boolean(taken)} className={btn.primary}>
-                Add skill
+                {t("Add skill")}
               </button>
             </span>
           </div>
         </div>
       ) : (
         <button type="button" onClick={() => setAdding(true)} className={btn.line}>
-          <Plus size={13} weight="bold" /> Add skill
+          <Plus size={13} weight="bold" /> {t("Add skill")}
         </button>
       )}
     </div>

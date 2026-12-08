@@ -244,7 +244,9 @@ Field notes:
   the names as a list, so the details go in `description`, never in the name.
 - `entities`: the kinds of information the site stores (Booking, Product,
   Customer...), with plain field names ("date", "time", "number of guests").
-- `integrations`: outside services, e.g. "Stripe payments", "Google Maps".
+- `integrations`: outside services, in words the owner uses, with what each is for: "Online
+  payments (Stripe)", "Map on the contact page", "Email sending for the contact form". Never
+  a technical name alone ("Transactional email service", "SMTP", "OAuth", "CDN").
 - `keys`: SUGGESTIONS for the keys and settings the website will need to reach those
   services, by NAME only, in capitals (`MODEL_API_URL`, `MODEL_API_KEY`), each with a
   plain `purpose` ("The address of your own AI model"), `secret` (`false` only for

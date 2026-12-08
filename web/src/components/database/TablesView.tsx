@@ -6,6 +6,7 @@ import { useState } from "react";
 import { FIELD_KINDS, type FieldKind, type TableChange } from "@/components/database/tableChanges";
 import type { DatabaseSchema, DbTable } from "@/lib/api";
 import { typeLabel } from "@/lib/dbTypes";
+import { useT, useTText } from "@/lib/i18n";
 
 const INPUT =
   "min-w-0 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent";
@@ -13,16 +14,24 @@ const INPUT =
 type Connection = { table: string; text: string };
 
 /** How one table relates to the others, phrased from that table's point of view. */
-function connectionsOf(table: DbTable, schema: DatabaseSchema, labelOf: (name: string) => string): Connection[] {
+function connectionsOf(
+  table: DbTable,
+  schema: DatabaseSchema,
+  labelOf: (name: string) => string,
+  t: (text: string, vars?: Record<string, string>) => string,
+): Connection[] {
   const result: Connection[] = [];
   for (const r of schema.relations) {
     if (r.type === "many-to-many" && (r.from_table === table.name || r.to_table === table.name)) {
       const other = r.from_table === table.name ? r.to_table : r.from_table;
-      result.push({ table: other, text: `Linked with ${labelOf(other)}` });
+      result.push({ table: other, text: t("Linked with {table}", { table: labelOf(other) }) });
     } else if (r.from_table === table.name) {
-      result.push({ table: r.to_table, text: `${r.type === "one-to-one" ? "Has one" : "Has many"} ${labelOf(r.to_table)}` });
+      result.push({
+        table: r.to_table,
+        text: t(r.type === "one-to-one" ? "Has one {table}" : "Has many {table}", { table: labelOf(r.to_table) }),
+      });
     } else if (r.to_table === table.name) {
-      result.push({ table: r.from_table, text: `Belongs to ${labelOf(r.from_table)}` });
+      result.push({ table: r.from_table, text: t("Belongs to {table}", { table: labelOf(r.from_table) }) });
     }
   }
   return result;
@@ -43,6 +52,8 @@ export default function TablesView({
   onQueue?: (change: TableChange) => void;
   onUndo?: (change: TableChange) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [selected, setSelected] = useState(schema.tables[0]?.name);
   const [renaming, setRenaming] = useState<string | null>(null); // field name, or "" for the table
   const [draft, setDraft] = useState("");
@@ -52,7 +63,7 @@ export default function TablesView({
   const table = schema.tables.find((t) => t.name === selected) ?? schema.tables[0];
   if (!table) return null;
 
-  const connections = connectionsOf(table, schema, labelOf);
+  const connections = connectionsOf(table, schema, labelOf, t);
   const imported = table.columns.filter((c) => c.source).length;
   const mine = changes.filter((c) => c.table === table.name);
   const pendingFor = (field: string) => mine.filter((c) => "field" in c && c.field === field);
@@ -74,23 +85,23 @@ export default function TablesView({
     <div className="@container">
       <div className="grid gap-5 @2xl:grid-cols-[200px_minmax(0,1fr)] @2xl:gap-6">
         {/* Table list: a column on desktop, scrollable pills on small screens. */}
-        <nav aria-label="Tables" className="-mx-1 overflow-x-auto @2xl:mx-0 @2xl:overflow-visible @2xl:border-r @2xl:border-line @2xl:pr-4">
+        <nav aria-label={t("Tables")} className="-mx-1 overflow-x-auto @2xl:mx-0 @2xl:overflow-visible @2xl:border-r @2xl:border-line @2xl:pr-4">
           <ul className="flex gap-1 px-1 @2xl:flex-col @2xl:px-0">
-            {schema.tables.map((t) => {
-              const active = t.name === table.name;
+            {schema.tables.map((tb) => {
+              const active = tb.name === table.name;
               return (
-                <li key={t.name} className="shrink-0">
+                <li key={tb.name} className="shrink-0">
                   <button
-                    onClick={() => setSelected(t.name)}
+                    onClick={() => setSelected(tb.name)}
                     aria-current={active ? "true" : undefined}
                     className={`w-full rounded-xl px-3 py-2.5 text-left transition ${
                       active ? "bg-accent" : "hover:bg-surface-2"
                     }`}
                   >
                     <span className={`block whitespace-nowrap text-sm font-medium leading-snug @2xl:whitespace-normal ${active ? "text-accent-foreground" : ""}`}>
-                      {t.label || t.name}
+                      {tb.label || tb.name}
                     </span>
-                    <span className="block text-xs text-faint">{t.columns.length} fields</span>
+                    <span className="block text-xs text-faint">{t("{n} fields", { n: tb.columns.length })}</span>
                   </button>
                 </li>
               );
@@ -119,7 +130,7 @@ export default function TablesView({
                       if (e.key === "Enter") finishRename();
                       if (e.key === "Escape") setRenaming(null);
                     }}
-                    aria-label="New name for this list"
+                    aria-label={t("New name for this list")}
                     className={`${INPUT} font-display text-lg font-bold`}
                   />
                 ) : (
@@ -138,8 +149,8 @@ export default function TablesView({
                 {onQueue && renaming !== "" && (
                   <button
                     onClick={() => startRename("", tableLabel ?? (table.label || table.name))}
-                    aria-label="Rename this list"
-                    title="Rename this list"
+                    aria-label={t("Rename this list")}
+                    title={t("Rename this list")}
                     className="grid size-6 place-items-center rounded-md text-faint transition hover:bg-surface-2 hover:text-accent-foreground"
                   >
                     <PencilSimple size={13} />
@@ -168,9 +179,9 @@ export default function TablesView({
             {/* Columns size from this area, not the whole panel. */}
             <div className="@container mt-5">
               <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-b border-line pb-2 text-xs font-medium text-faint @md:grid-cols-[minmax(7.5rem,11rem)_7rem_minmax(0,1fr)]">
-                <span>Field</span>
-                <span>Type</span>
-                <span className="hidden @md:block">Notes</span>
+                <span>{t("Field")}</span>
+                <span>{t("Type")}</span>
+                <span className="hidden @md:block">{t("Notes")}</span>
               </div>
               <ul>
                 {table.columns.map((column) => {
@@ -194,9 +205,9 @@ export default function TablesView({
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
                         {column.primary ? (
-                          <Key size={13} weight="fill" className="shrink-0 text-primary" aria-label="Identifier" />
+                          <Key size={13} weight="fill" className="shrink-0 text-primary" aria-label={t("Identifier")} />
                         ) : column.references ? (
-                          <LinkSimple size={13} weight="bold" className="shrink-0 text-primary" aria-label="Link" />
+                          <LinkSimple size={13} weight="bold" className="shrink-0 text-primary" aria-label={t("Link")} />
                         ) : (
                           <span className="w-[13px] shrink-0" />
                         )}
@@ -210,7 +221,7 @@ export default function TablesView({
                               if (e.key === "Enter") finishRename();
                               if (e.key === "Escape") setRenaming(null);
                             }}
-                            aria-label={`New name for ${column.name}`}
+                            aria-label={t("New name for {field}", { field: column.name })}
                             className={`${INPUT} w-36`}
                           />
                         ) : (
@@ -230,19 +241,19 @@ export default function TablesView({
                             size={13}
                             weight="fill"
                             className="shrink-0 text-primary/70"
-                            aria-label={`Filled from ${column.source}`}
+                            aria-label={t("Filled from {source}", { source: column.source })}
                           >
-                            <title>{`Filled from ${column.source}`}</title>
+                            <title>{t("Filled from {source}", { source: column.source })}</title>
                           </FileXls>
                         )}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {typeLabel(column, schema)}
-                        {!required && <span className={requiredChange ? "text-accent-foreground" : "text-faint"}>, optional</span>}
-                        {required && requiredChange && <span className="text-accent-foreground">, required</span>}
+                        {tText(typeLabel(column, schema))}
+                        {!required && <span className={requiredChange ? "text-accent-foreground" : "text-faint"}>{t(", optional")}</span>}
+                        {required && requiredChange && <span className="text-accent-foreground">{t(", required")}</span>}
                       </span>
                       <span className="col-span-2 pl-[19px] text-xs leading-relaxed text-muted-foreground @md:col-span-1 @md:pl-0">
-                        {column.references ? `Links to ${labelOf(column.references.table)}. ` : ""}
+                        {column.references ? `${t("Links to {table}.", { table: labelOf(column.references.table) })} ` : ""}
                         {column.description}
                       </span>
                       {onQueue && !locked && renaming !== column.name && (
@@ -252,7 +263,7 @@ export default function TablesView({
                               onClick={() => pending.filter((c) => c.kind === "remove-field").forEach((c) => onUndo?.(c))}
                               className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-ink"
                             >
-                              Keep it
+                              {t("Keep it")}
                             </button>
                           ) : (
                             <>
@@ -260,7 +271,7 @@ export default function TablesView({
                                 onClick={() => startRename(column.name, renamedTo ?? column.name)}
                                 className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-ink"
                               >
-                                Rename
+                                {t("Rename")}
                               </button>
                               <button
                                 onClick={() =>
@@ -271,11 +282,11 @@ export default function TablesView({
                                 }
                                 className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-ink"
                               >
-                                {required ? "Make optional" : "Make required"}
+                                {required ? t("Make optional") : t("Make required")}
                               </button>
                               <button
                                 onClick={() => onQueue({ kind: "remove-field", table: table.name, field: column.name })}
-                                aria-label={`Remove ${column.name}`}
+                                aria-label={t("Remove {name}", { name: column.name })}
                                 className="grid size-6 place-items-center rounded-md text-faint hover:bg-danger-soft hover:text-danger"
                               >
                                 <Trash size={13} />
@@ -294,11 +305,11 @@ export default function TablesView({
                   >
                     <span className="flex min-w-0 items-center gap-1.5 pl-[19px]">
                       <span className="break-all font-medium text-accent-foreground">{c.name}</span>
-                      <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-white">new</span>
+                      <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-white">{t("new")}</span>
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {FIELD_KINDS.find((k) => k.key === c.type)?.label}
-                      {!c.required && <span className="text-faint">, optional</span>}
+                      {t(FIELD_KINDS.find((k) => k.key === c.type)?.label ?? "")}
+                      {!c.required && <span className="text-faint">{t(", optional")}</span>}
                     </span>
                     <span className="col-span-2 pl-[19px] text-xs leading-relaxed text-muted-foreground @md:col-span-1 @md:pl-0">
                       {c.note}
@@ -321,7 +332,7 @@ export default function TablesView({
                     className="mt-2 inline-flex items-center gap-1 rounded-md px-1 py-1 text-xs font-semibold text-accent-foreground hover:underline"
                   >
                     <Plus size={12} weight="bold" />
-                    Add a field
+                    {t("Add a field")}
                   </button>
                 ))}
             </div>
@@ -329,7 +340,10 @@ export default function TablesView({
             {imported > 0 && (
               <p className="mt-4 flex items-center gap-1.5 text-xs text-faint">
                 <FileXls size={13} weight="fill" className="text-primary/70" />
-                {imported} of {table.columns.length} fields are filled from your spreadsheet. Hover the icon to see which column.
+                {t("{imported} of {total} fields are filled from your spreadsheet. Hover the icon to see which column.", {
+                  imported,
+                  total: table.columns.length,
+                })}
               </p>
             )}
           </motion.section>
@@ -347,6 +361,7 @@ function AddField({
   onAdd: (field: { name: string; type: FieldKind; required: boolean; note: string }) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [name, setName] = useState("");
   const [type, setType] = useState<FieldKind>("text");
   const [required, setRequired] = useState(false);
@@ -364,14 +379,14 @@ function AddField({
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Field name, e.g. allergy notes"
-          aria-label="Field name"
+          placeholder={t("Field name, e.g. allergy notes")}
+          aria-label={t("Field name")}
           className={`${INPUT} flex-1`}
         />
-        <select value={type} onChange={(e) => setType(e.target.value as FieldKind)} aria-label="Kind of field" className={INPUT}>
+        <select value={type} onChange={(e) => setType(e.target.value as FieldKind)} aria-label={t("Kind of field")} className={INPUT}>
           {FIELD_KINDS.map((k) => (
             <option key={k.key} value={k.key}>
-              {k.label}
+              {t(k.label)}
             </option>
           ))}
         </select>
@@ -382,14 +397,14 @@ function AddField({
             onChange={(e) => setRequired(e.target.checked)}
             className="accent-[var(--color-primary)]"
           />
-          Required
+          {t("Required")}
         </label>
       </div>
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="What is it for? (optional)"
-        aria-label="What the field is for"
+        placeholder={t("What is it for? (optional)")}
+        aria-label={t("What the field is for")}
         className={`${INPUT} mt-2 w-full`}
       />
       <div className="mt-2.5 flex justify-end gap-2">
@@ -399,13 +414,13 @@ function AddField({
           className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-surface-2"
         >
           <X size={12} weight="bold" />
-          Cancel
+          {t("Cancel")}
         </button>
         <button
           disabled={!name.trim()}
           className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:bg-line-strong"
         >
-          Add to changes
+          {t("Add to changes")}
         </button>
       </div>
     </form>

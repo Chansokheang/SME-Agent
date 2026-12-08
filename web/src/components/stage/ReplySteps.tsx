@@ -15,6 +15,9 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type ReplyStep } from "@/lib/api";
+import { tr, useT, useTText } from "@/lib/i18n";
+
+type T = (text: string, vars?: Record<string, string | number>) => string;
 
 /**
  * Splits an AI reply the way Claude shows one: the work (notes it wrote along the way and the tools
@@ -72,17 +75,17 @@ const KIND: Record<string, "read" | "edit" | "run" | "search" | "web"> = {
 };
 
 /** "Read 14 files, edited 6 files, ran 5 commands": what a set of tool calls did, in plain words. */
-function summarise(tools: ToolStep[]) {
+function summarise(tools: ToolStep[], tt: T) {
   const n: Record<string, number> = {};
   for (const t of tools) n[KIND[t.name] ?? "other"] = (n[KIND[t.name] ?? "other"] ?? 0) + 1;
-  const s = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const s = (k: number, one: string, many: string) => (k === 1 ? tt(one) : tt(many, { n: k }));
   const parts = [
-    n.read && `read ${s(n.read, "file", "files")}`,
-    n.edit && `edited ${s(n.edit, "file", "files")}`,
-    n.run && `ran ${s(n.run, "command", "commands")}`,
-    n.search && `searched ${n.search === 1 ? "once" : `${n.search} times`}`,
-    n.web && `looked at ${s(n.web, "web page", "web pages")}`,
-    n.other && s(n.other, "other step", "other steps"),
+    n.read && s(n.read, "read 1 file", "read {n} files"),
+    n.edit && s(n.edit, "edited 1 file", "edited {n} files"),
+    n.run && s(n.run, "ran 1 command", "ran {n} commands"),
+    n.search && s(n.search, "searched once", "searched {n} times"),
+    n.web && s(n.web, "looked at 1 web page", "looked at {n} web pages"),
+    n.other && s(n.other, "1 other step", "{n} other steps"),
   ].filter(Boolean) as string[];
   const text = parts.join(", ");
   return text ? text[0].toUpperCase() + text.slice(1) : "";
@@ -102,12 +105,16 @@ function firstSentence(note: string) {
  * each of which opens again to show the exact files and commands.
  */
 export function StepsFold({ steps, live = false, status }: { steps: ReplyStep[]; live?: boolean; status?: string }) {
+  const t = useT();
+  const tText = useTText();
   const [open, setOpen] = useState(false);
   const tools = steps.filter((s): s is ToolStep => s.t === "tool");
   const rows = groupRows(steps);
   if (!steps.length && !live) return null;
-  const done = summarise(tools);
-  const title = live ? [status || "Working on it...", done.toLowerCase()].filter(Boolean).join(" · ") : done || "Worked it out";
+  const done = summarise(tools, t);
+  const title = live
+    ? [status ? tText(status) : t("Working on it..."), done.toLowerCase()].filter(Boolean).join(" · ")
+    : done || t("Worked it out");
   const current = live ? tools[tools.length - 1] : undefined;
 
   return (
@@ -134,7 +141,7 @@ export function StepsFold({ steps, live = false, status }: { steps: ReplyStep[];
       </button>
       {/* While working and folded: just the latest tool, so it's clear something is happening. */}
       {live && !open && current && (
-        <p className="mt-0.5 truncate pl-3.5 text-xs text-faint">{describeTool(current.name, current.summary).text}</p>
+        <p className="mt-0.5 truncate pl-3.5 text-xs text-faint">{describeTool(current.name, current.summary, t).text}</p>
       )}
       {open && (
         <ol className="mt-2 overflow-hidden rounded-xl border border-line bg-surface">
@@ -149,8 +156,9 @@ export function StepsFold({ steps, live = false, status }: { steps: ReplyStep[];
 
 /** One described step: its title; open it for the rest of the note and each file or command. */
 function StepRow({ row }: { row: Row }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
-  const title = row.note ? firstSentence(row.note) : summarise(row.tools);
+  const title = row.note ? firstSentence(row.note) : summarise(row.tools, t);
   const more = !!row.tools.length || (!!row.note && firstSentence(row.note).length < row.note.replace(/\s+/g, " ").length - 2);
   return (
     <li className="border-b border-line last:border-b-0">
@@ -171,8 +179,8 @@ function StepRow({ row }: { row: Row }) {
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{row.note}</ReactMarkdown>
             </div>
           )}
-          {row.tools.map((t, i) => (
-            <ToolLine key={i} name={t.name} summary={t.summary} />
+          {row.tools.map((tool, i) => (
+            <ToolLine key={i} name={tool.name} summary={tool.summary} />
           ))}
         </div>
       )}
@@ -181,7 +189,8 @@ function StepRow({ row }: { row: Row }) {
 }
 
 function ToolLine({ name, summary }: { name: string; summary: string }) {
-  const { Icon, text, detail } = describeTool(name, summary);
+  const t = useT();
+  const { Icon, text, detail } = describeTool(name, summary, t);
   return (
     <div className="flex items-center gap-2.5 text-[11.5px] text-muted-foreground" title={detail || undefined}>
       <Icon size={14} className="shrink-0 text-faint" />
@@ -191,38 +200,38 @@ function ToolLine({ name, summary }: { name: string; summary: string }) {
 }
 
 /** A tool call in plain words: "Edited page.tsx", "Searched the web for ...". */
-export function describeTool(name: string, summary: string) {
+export function describeTool(name: string, summary: string, t: T = tr) {
   const target = summary.startsWith(name) ? summary.slice(name.length).trim() : summary;
   const short = target.length > 80 ? `${target.slice(0, 77)}...` : target;
   switch (name) {
     case "Read":
-      return { Icon: FileText, text: `Read ${short}`, detail: target };
+      return { Icon: FileText, text: t("Read {target}", { target: short }), detail: target };
     case "Write":
-      return { Icon: PencilSimple, text: `Wrote ${short}`, detail: target };
+      return { Icon: PencilSimple, text: t("Wrote {target}", { target: short }), detail: target };
     case "Edit":
     case "MultiEdit":
     case "NotebookEdit":
-      return { Icon: PencilSimple, text: `Edited ${short}`, detail: target };
+      return { Icon: PencilSimple, text: t("Edited {target}", { target: short }), detail: target };
     case "Glob":
     case "Grep":
-      return { Icon: MagnifyingGlass, text: short ? `Searched the files for ${short}` : "Searched the files", detail: target };
+      return { Icon: MagnifyingGlass, text: short ? t("Searched the files for {target}", { target: short }) : t("Searched the files"), detail: target };
     case "WebSearch":
-      return { Icon: Globe, text: `Searched the web for "${short}"`, detail: target };
+      return { Icon: Globe, text: t("Searched the web for \"{target}\"", { target: short }), detail: target };
     case "WebFetch": {
       let host = target;
       try {
         host = new URL(target).host;
       } catch {}
-      return { Icon: Globe, text: `Opened ${host}`, detail: target };
+      return { Icon: Globe, text: t("Opened {target}", { target: host }), detail: target };
     }
     case "Bash":
     case "PowerShell":
-      return { Icon: TerminalWindow, text: short ? `Ran ${short}` : "Ran a command", detail: target };
+      return { Icon: TerminalWindow, text: short ? t("Ran {target}", { target: short }) : t("Ran a command"), detail: target };
     case "TodoWrite":
-      return { Icon: ListChecks, text: "Updated its to-do list", detail: "" };
+      return { Icon: ListChecks, text: t("Updated its to-do list"), detail: "" };
     case "Task":
     case "Agent":
-      return { Icon: UsersThree, text: "Asked a helper", detail: target };
+      return { Icon: UsersThree, text: t("Asked a helper"), detail: target };
     default:
       return { Icon: Wrench, text: summary || name, detail: target };
   }
@@ -244,6 +253,7 @@ export function ReplyImages({
   /** For a reply that just came in: the pictures pop up a beat after its words. */
   style?: React.CSSProperties;
 }) {
+  const t = useT();
   if (!projectId) return null;
   const seen = new Map<string, { bot: string; file: string; version?: number }>();
   for (const s of steps) if (s.t === "images") for (const f of s.files) seen.set(`${s.bot}/${f.file}`, { bot: s.bot, ...f });
@@ -259,7 +269,7 @@ export function ReplyImages({
             href={url}
             target="_blank"
             rel="noreferrer"
-            title={`${img.file}: open full size`}
+            title={t("{file}: open full size", { file: img.file })}
             className="group block overflow-hidden rounded-xl border border-line bg-surface-2"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}

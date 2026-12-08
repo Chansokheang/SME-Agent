@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
 
 /**
  * An in-app confirmation (instead of the browser's own pop-up), built on shadcn's AlertDialog.
@@ -21,7 +22,7 @@ export default function ConfirmDialog({
   description,
   rows,
   confirmLabel,
-  busyLabel = "Working...",
+  busyLabel,
   danger = false,
   onConfirm,
   onClose,
@@ -36,6 +37,7 @@ export default function ConfirmDialog({
   onConfirm: () => Promise<void> | void;
   onClose: () => void;
 }) {
+  const t = useT();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,10 +81,16 @@ export default function ConfirmDialog({
 
         <AlertDialogFooter>
           {/* Cancel takes the focus first: the safe choice. */}
-          <AlertDialogCancel disabled={working}>Cancel</AlertDialogCancel>
-          <Button variant={danger ? "destructive" : "default"} onClick={confirm} disabled={working}>
+          <AlertDialogCancel disabled={working}>{t("Cancel")}</AlertDialogCancel>
+          <Button
+            variant={danger ? "destructive" : "default"}
+            onClick={confirm}
+            disabled={working}
+            // Delete buttons are solid red across the app.
+            className={danger ? "bg-danger text-white hover:bg-danger/90 focus-visible:ring-danger/30" : undefined}
+          >
             {working && <span className="size-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden />}
-            {working ? busyLabel : confirmLabel}
+            {working ? (busyLabel ?? t("Working...")) : confirmLabel}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

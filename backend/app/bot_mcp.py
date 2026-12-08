@@ -14,6 +14,8 @@ ${NAME}, so no token is written to a file or shown in a prompt:
 import dataclasses
 import json
 import re
+import sys
+from pathlib import Path
 
 from sqlmodel import Session
 
@@ -62,9 +64,16 @@ def servers(project: Project | None, key: str) -> list[dict]:
     return out
 
 
+# Services Stackee runs itself: the command the owner sees, and the script it stands for.
+BUILT_IN = {"stackee-telegram": Path(__file__).with_name("telegram_mcp.py")}
+
+
 def _split(command: str) -> list[str]:
     parts = re.findall(r'"[^"]*"|\S+', command)
-    return [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in parts]
+    parts = [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in parts]
+    if parts and parts[0] in BUILT_IN:  # this Python, so it runs wherever Stackee does
+        parts = [sys.executable, str(BUILT_IN[parts[0]]), *parts[1:]]
+    return parts
 
 
 def apply(stage, project: Project | None, project_id: str, key: str):

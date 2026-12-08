@@ -69,12 +69,15 @@ def _with_owner(value: str, token: str) -> str:
     return f"{login}/{name}"
 
 
-def connect(repo: str, token: str) -> dict:
+def connect(repo: str, token: str, new: bool = False) -> dict:
     """Checks the token can write to the repository, creating it (private) when it doesn't exist yet.
-    `repo` is "owner/name", a GitHub address, or just a name for the token's own account."""
+    `repo` is "owner/name", a GitHub address, or just a name for the token's own account. `new`: the
+    owner asked for a new repository, so one that already exists is an error rather than reused."""
     repo = _with_owner(repo, token)
     try:
         info = _api("GET", f"/repos/{repo}", token)
+        if new:
+            raise GitHubError(f"{repo} already exists. Pick it under Existing repository, or choose another name.")
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
             raise GitHubError("GitHub didn't accept that token. Check it was copied completely and hasn't expired.") from None
@@ -86,6 +89,25 @@ def connect(repo: str, token: str) -> dict:
     if not (info.get("permissions") or {}).get("push"):
         raise GitHubError("That token can read the repository but not save to it. Give it write access (Contents: Read and write).")
     return {"repo": info["full_name"], "url": info["html_url"], "private": info.get("private", True)}
+
+
+def account(token: str) -> dict:
+    """The account a token belongs to and the repositories it can save to, newest first (never the token)."""
+    try:
+        me = _api("GET", "/user", token)
+        found = _api("GET", "/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member", token)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise GitHubError("GitHub didn't accept that token. Check it was copied completely and hasn't expired.") from None
+        raise GitHubError(f"GitHub answered with an error ({exc.code}). Try again in a moment.") from None
+    except urllib.error.URLError:
+        raise GitHubError("GitHub couldn't be reached. Check the internet connection.") from None
+    repos = [
+        {"repo": r["full_name"], "url": r["html_url"], "private": r.get("private", True),
+         "pushed_at": r.get("pushed_at") or r.get("updated_at")}
+        for r in found if isinstance(r, dict) and (r.get("permissions") or {}).get("push")
+    ]
+    return {"login": me.get("login", ""), "repos": repos}
 
 
 def _create(repo: str, token: str) -> dict:

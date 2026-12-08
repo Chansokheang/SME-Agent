@@ -7,6 +7,7 @@ import { AGENT_COLORS, type AgentView, type CustomAgent } from "./agents";
 import { loadLibrary, type SavedAgent } from "./library";
 import { AnyColour } from "./LookPicker";
 import { CHARACTERS, OrbFace } from "./Orb";
+import { useT } from "@/lib/i18n";
 
 /**
  * Adds a bot: pick its character and colour (a large preview shows it as it will look), then
@@ -29,6 +30,7 @@ export default function NewAgentDialog({
   /** Adds a saved agent from the library, with its settings, after the chosen agent. */
   onPick?: (saved: SavedAgent, after: string) => void;
 }) {
+  const t = useT();
   const [library, setLibrary] = useState<SavedAgent[]>([]);
   useEffect(() => setLibrary(loadLibrary()), []);
   const [draft, setDraft] = useState<Omit<CustomAgent, "id">>({
@@ -58,13 +60,13 @@ export default function NewAgentDialog({
           }}
         >
           <div className="px-5 pt-5 md:px-6 md:pt-6">
-            <DialogTitle className="text-lg font-semibold tracking-tight">{mode === "team" ? "Add a bot" : "New bot"}</DialogTitle>
+            <DialogTitle className="text-lg font-semibold tracking-tight">{mode === "team" ? t("Add a bot") : t("New bot")}</DialogTitle>
             <DialogDescription className="mt-1">
               {mode === "library"
-                ? "Define it once, then add it to any team."
+                ? t("Define it once, then add it to any team.")
                 : mode === "project"
-                  ? "It goes on this team's canvas. Save it to Bots later to reuse it."
-                  : "It joins the team at the place you choose."}
+                  ? t("It goes on this team's canvas. Save it to Bots later to reuse it.")
+                  : t("It joins the team at the place you choose.")}
             </DialogDescription>
           </div>
 
@@ -76,13 +78,13 @@ export default function NewAgentDialog({
             <span key={draft.character} className="anim-in">
               <OrbFace color={draft.color} character={draft.character} state="idle" size={112} />
             </span>
-            <p className="mt-3 max-w-full truncate text-[15px] font-semibold tracking-tight">{draft.name.trim() || "Your new bot"}</p>
-            <p className="max-w-full truncate text-[12px] text-muted-foreground">{draft.does.trim() || "Say what it does below"}</p>
+            <p className="mt-3 max-w-full truncate text-[15px] font-semibold tracking-tight">{draft.name.trim() || t("Your new bot")}</p>
+            <p className="max-w-full truncate text-[12px] text-muted-foreground">{draft.does.trim() || t("Say what it does below")}</p>
           </div>
 
           <div className="px-5 pb-5 md:px-6 md:pb-6">
-            <p className={`${label} mt-5`}>Character</p>
-            <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label="Character">
+            <p className={`${label} mt-5`}>{t("Character")}</p>
+            <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label={t("Character")}>
               {CHARACTERS.map((c) => {
                 const on = (draft.character ?? "fuzz") === c.id;
                 return (
@@ -101,22 +103,22 @@ export default function NewAgentDialog({
                   >
                     <OrbFace color={draft.color} character={c.id} state="idle" size={40} />
                     <span className="text-[11.5px] font-medium" style={on ? { color: draft.color } : undefined}>
-                      {c.name}
+                      {t(c.name)}
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            <p className={`${label} mt-5`}>Colour</p>
-            <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Colour">
+            <p className={`${label} mt-5`}>{t("Colour")}</p>
+            <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label={t("Colour")}>
               {AGENT_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
                   role="radio"
                   onClick={() => set({ color: c })}
-                  aria-label={`Colour ${c}`}
+                  aria-label={t("Colour {c}", { c })}
                   aria-checked={draft.color === c}
                   className="size-7 rounded-full transition-transform hover:scale-110"
                   style={{ background: c, boxShadow: draft.color === c ? `0 0 0 2px var(--color-surface), 0 0 0 4px ${c}` : undefined }}
@@ -127,21 +129,21 @@ export default function NewAgentDialog({
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className={label}>Name</span>
-                <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Content writer" autoFocus className={field} />
+                <span className={label}>{t("Name")}</span>
+                <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={t("e.g. Content writer")} autoFocus className={field} />
               </label>
               <label className="block">
-                <span className={label}>What it does</span>
-                <input value={draft.does} onChange={(e) => set({ does: e.target.value })} placeholder="e.g. writes every page's text" className={field} />
+                <span className={label}>{t("What it does")}</span>
+                <input value={draft.does} onChange={(e) => set({ does: e.target.value })} placeholder={t("e.g. writes every page's text")} className={field} />
               </label>
               {mode === "team" && (
                 <label className="block sm:col-span-2">
-                  <span className={label}>Runs after</span>
+                  <span className={label}>{t("Runs after")}</span>
                   <select value={draft.after} onChange={(e) => set({ after: e.target.value })} className={field}>
-                    <option value="">Your idea (first)</option>
+                    <option value="">{t("Your idea (first)")}</option>
                     {agents.map((a) => (
                       <option key={a.stage.key} value={a.stage.key}>
-                        {a.look.name}
+                        {t(a.look.name)}
                       </option>
                     ))}
                   </select>
@@ -150,22 +152,22 @@ export default function NewAgentDialog({
             </div>
 
             <label className="mt-5 block">
-              <span className={label}>Instructions</span>
+              <span className={label}>{t("Instructions")}</span>
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 rows={4}
                 maxLength={8000}
-                placeholder="How it should work, e.g. friendly tone, prices in won, always check the menu page first"
+                placeholder={t("How it should work, e.g. friendly tone, prices in won, always check the menu page first")}
                 className="block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2.5 text-[13px] leading-relaxed outline-none transition focus:border-transparent focus:ring-2 focus:ring-primary"
               />
-              <span className="mt-1.5 block text-[11.5px] text-faint">Added to every run. You can change them later in its settings.</span>
+              <span className="mt-1.5 block text-[11.5px] text-faint">{t("Added to every run. You can change them later in its settings.")}</span>
             </label>
 
             {picks && (
               <>
                 <p className={`${label} mt-5 inline-flex items-center gap-1.5`}>
-                  <BookmarkSimple size={14} /> Or add one of your bots
+                  <BookmarkSimple size={14} /> {t("Or add one of your bots")}
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {library.map((saved) => (
@@ -177,16 +179,16 @@ export default function NewAgentDialog({
                     >
                       <OrbFace color={saved.color} character={saved.character} state="idle" size={36} />
                       <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-medium">{saved.name}</span>
+                        <span className="block truncate text-[13px] font-medium">{t(saved.name)}</span>
                         <span className="block truncate text-[11.5px] text-muted-foreground">
-                          {saved.does}
-                          {saved.from ? ` · from ${saved.from}` : ""}
+                          {t(saved.does)}
+                          {saved.from ? t(" · from {project}", { project: saved.from }) : ""}
                         </span>
                       </span>
                     </button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-[11.5px] text-faint">Joins after the bot chosen in &ldquo;Runs after&rdquo;, with its saved settings.</p>
+                <p className="mt-1.5 text-[11.5px] text-faint">{t("Joins after the bot chosen in \u201cRuns after\u201d, with its saved settings.")}</p>
               </>
             )}
 
@@ -196,7 +198,7 @@ export default function NewAgentDialog({
                 onClick={onClose}
                 className="h-10 rounded-lg px-4 text-[13px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="submit"
@@ -204,7 +206,7 @@ export default function NewAgentDialog({
                 className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold text-white transition disabled:opacity-40"
                 style={{ background: draft.color }}
               >
-                <Plus size={15} weight="bold" /> {mode === "team" ? "Add to team" : "Create bot"}
+                <Plus size={15} weight="bold" /> {mode === "team" ? t("Add to team") : t("Create bot")}
               </button>
             </div>
           </div>

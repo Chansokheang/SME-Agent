@@ -4,6 +4,7 @@
 
 import { ChatCircleText, Cube, Image as ImageIcon, Images, Palette, Prohibit, Sparkle, type Icon } from "@phosphor-icons/react";
 import { api, type DesignKit, type PhotoTag } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const TAG_LABEL: Record<PhotoTag, string> = {
   hero: "Top of home page",
@@ -15,19 +16,20 @@ const TAG_LABEL: Record<PhotoTag, string> = {
 
 /** What the owner gave Stage 3 at the start, read-only, so they can check it while choosing. */
 export default function KitSummary({ projectId, kit }: { projectId: string; kit: DesignKit | null }) {
-  if (!kit) return <div className="h-80 animate-pulse rounded-2xl bg-surface-2" aria-label="Loading your input" />;
+  const t = useT();
+  if (!kit) return <div className="h-80 animate-pulse rounded-2xl bg-surface-2" aria-label={t("Loading your input")} />;
   const nothing =
     !kit.logo && !kit.colors.length && !kit.photos.length && !kit.references.length && !kit.style_notes && !kit.avoid && !kit.model;
 
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        What you gave Stackee before it designed. Every style follows it.
-        {nothing && " You left everything empty, so Stackee chose the look itself."}
+        {t("What you gave Stackee before it designed. Every style follows it.")}
+        {nothing && ` ${t("You left everything empty, so Stackee chose the look itself.")}`}
       </p>
 
       <div className="grid gap-3 @2xl:grid-cols-2">
-        <Row icon={Palette} title="Colours" empty="None: Stackee picked a palette">
+        <Row icon={Palette} title={t("Colours")} empty={t("None: Stackee picked a palette")}>
           {kit.colors.length > 0 && (
             <div className="flex flex-wrap gap-3">
               {kit.colors.map((color) => (
@@ -39,31 +41,31 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
             </div>
           )}
         </Row>
-        <Row icon={ImageIcon} title="Logo" empty="None: Stackee uses a wordmark of your name">
+        <Row icon={ImageIcon} title={t("Logo")} empty={t("None: Stackee uses a wordmark of your name")}>
           {kit.logo && (
             <img
               src={api.previewUrl(projectId, `brand/${kit.logo}`)}
-              alt="Your logo"
+              alt={t("Your logo")}
               className="h-12 max-w-[200px] rounded-md bg-white object-contain p-1 ring-1 ring-line"
             />
           )}
         </Row>
       </div>
 
-      <Row icon={Sparkle} title="Describe it" empty="Nothing written">
+      <Row icon={Sparkle} title={t("Describe it")} empty={t("Nothing written")}>
         {kit.style_notes && <p className="whitespace-pre-wrap text-sm leading-relaxed">{kit.style_notes}</p>}
       </Row>
-      <Row icon={Prohibit} title="Things to avoid" empty="Nothing listed">
+      <Row icon={Prohibit} title={t("Things to avoid")} empty={t("Nothing listed")}>
         {kit.avoid && <p className="whitespace-pre-wrap text-sm leading-relaxed">{kit.avoid}</p>}
       </Row>
 
-      <Row icon={Images} title="Photos" empty="None: Stackee uses openly licensed photos and labelled placeholders">
+      <Row icon={Images} title={t("Photos")} empty={t("None: Stackee uses openly licensed photos and labelled placeholders")}>
         {kit.photos.length > 0 && (
           <ul className="grid grid-cols-3 gap-2 @2xl:grid-cols-5">
             {kit.photos.map((photo) => (
               <li key={photo.file} className="overflow-hidden rounded-lg border border-line">
                 <img src={api.previewUrl(projectId, `brand/${photo.file}`)} alt="" className="aspect-[4/3] w-full object-cover" />
-                <p className="truncate px-2 py-1 text-[10px] text-muted-foreground">{TAG_LABEL[photo.tag] ?? photo.tag}</p>
+                <p className="truncate px-2 py-1 text-[10px] text-muted-foreground">{TAG_LABEL[photo.tag] ? t(TAG_LABEL[photo.tag]) : photo.tag}</p>
               </li>
             ))}
           </ul>
@@ -71,7 +73,7 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
       </Row>
 
       {kit.references.length > 0 && (
-        <Row icon={ImageIcon} title="Sites you like" empty="">
+        <Row icon={ImageIcon} title={t("Sites you like")} empty="">
           <ul className="flex flex-wrap gap-2">
             {kit.references.map((ref) => (
               <li key={ref}>
@@ -87,17 +89,16 @@ export default function KitSummary({ projectId, kit }: { projectId: string; kit:
       )}
 
       {kit.model && (
-        <Row icon={Cube} title="3D model" empty="">
+        <Row icon={Cube} title={t("3D model")} empty="">
           <p className="text-sm">
-            {kit.model} · 3D showcase on the home page: <span className="font-medium">{kit.showcase_3d ? "on" : "off"}</span>
+            {kit.model} · {t("3D showcase on the home page:")} <span className="font-medium">{kit.showcase_3d ? t("on") : t("off")}</span>
           </p>
         </Row>
       )}
 
       <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
         <ChatCircleText size={15} className="mt-px shrink-0 text-primary" />
-        To change any of this, tell Stackee in the chat, for example &ldquo;use #1f3a5f as the main colour&rdquo; or
-        &ldquo;avoid dark backgrounds&rdquo;.
+        {t("To change any of this, tell Stackee in the chat, for example “use #1f3a5f as the main colour” or “avoid dark backgrounds”.")}
       </p>
     </div>
   );

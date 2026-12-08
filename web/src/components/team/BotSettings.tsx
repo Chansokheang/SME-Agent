@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
 import { RowMenu } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import BotConnectors from "./BotConnectors";
 import BrowserSites from "./BrowserSites";
 import CheckCommands from "./CheckCommands";
@@ -76,6 +77,7 @@ export default function BotSettings({
   /** A token was set from these settings: read the project's keys again. */
   onKeysChanged?: () => void;
 }) {
+  const t = useT();
   const { look, stage } = agent;
   const key = stage.key;
   // A bot you made runs on Sonnet unless you pick another model (backend custom_bots.stage).
@@ -120,15 +122,15 @@ export default function BotSettings({
               <input
                 value={agent.custom.name}
                 onChange={(e) => onEdit({ name: e.target.value })}
-                aria-label="Name"
+                aria-label={t("Name")}
                 className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm font-semibold outline-none transition-shadow focus:ring-2"
                 style={{ ["--tw-ring-color" as string]: `${look.color}40` }}
               />
               <input
                 value={agent.custom.does}
                 onChange={(e) => onEdit({ does: e.target.value })}
-                aria-label="What it does"
-                placeholder="What it does"
+                aria-label={t("What it does")}
+                placeholder={t("What it does")}
                 className="h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm outline-none transition-shadow focus:ring-2"
                 style={{ ["--tw-ring-color" as string]: `${look.color}40` }}
               />
@@ -142,7 +144,7 @@ export default function BotSettings({
           value={notes}
           onChange={(e) => set("notes", e.target.value)}
           rows={notes.split("\n").length > 3 ? 7 : 3}
-          placeholder="e.g. friendly tone, prices in won, mention free parking"
+          placeholder={t("e.g. friendly tone, prices in won, mention free parking")}
           className="w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-transparent focus:ring-2"
           style={{ ["--tw-ring-color" as string]: look.color }}
         />
@@ -152,11 +154,12 @@ export default function BotSettings({
       <Section
         title="Skills"
         description="Know-how it follows on every run."
-        hint={`${
-          (BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length +
-          library.filter((s) => !(prefs.libraryOff?.[key] ?? []).includes(s.id)).length +
-          (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length
-        } on`}
+        hint={t("{n} on", {
+          n:
+            (BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length +
+            library.filter((s) => !(prefs.libraryOff?.[key] ?? []).includes(s.id)).length +
+            (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length,
+        })}
       >
         <Skills
           value={prefs.skills?.[key] ?? []}
@@ -180,7 +183,7 @@ export default function BotSettings({
         <Section
           title="GitHub repository"
           description="The repo it works on. Saved back on approval."
-          hint={(toolPrefs.github ?? false) ? "on" : "off"}
+          hint={(toolPrefs.github ?? false) ? t("on") : t("off")}
         >
           <RepoConnect
             projectId={projectId}
@@ -191,7 +194,7 @@ export default function BotSettings({
       )}
 
       <Section title="When its work is ready" description="It reports to the lead either way.">
-        <div role="radiogroup" aria-label="When its work is ready" className="grid grid-cols-2 gap-2">
+        <div role="radiogroup" aria-label={t("When its work is ready")} className="grid grid-cols-2 gap-2">
           {APPROVAL.map((a) => {
             const on = approval === a.id;
             return (
@@ -212,9 +215,9 @@ export default function BotSettings({
                 />
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold" style={{ color: on ? look.color : "var(--color-ink)" }}>
-                    {a.name}
+                    {t(a.name)}
                   </span>
-                  <span className="block text-[10px] leading-snug text-muted-foreground">{a.note}</span>
+                  <span className="block text-[10px] leading-snug text-muted-foreground">{t(a.note)}</span>
                 </span>
               </button>
             );
@@ -226,7 +229,7 @@ export default function BotSettings({
         <FileAccess projectId={projectId} bot={key} color={look.color} />
       </Section>
 
-      <Section title="Connectors" description="Services it may use. Set them up in Settings, Connectors." hint={`${onConnectors.length} on`}>
+      <Section title="Connectors" description="Services it may use. Set them up in Settings, Connectors." hint={t("{n} on", { n: onConnectors.length })}>
         <AttachConnectors
           connectors={connectors}
           value={onConnectors}
@@ -246,9 +249,11 @@ export default function BotSettings({
         className="group mt-2 flex w-full items-center gap-3 rounded-lg px-1 py-3 text-left"
       >
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-ink">Advanced</span>
+          <span className="block text-sm font-semibold text-ink">{t("Advanced")}</span>
           <span className="block truncate text-[11.5px] text-muted-foreground">
-            Tools, helpers, account, model{agent.custom ? ", look" : ""} and wiring. The defaults work.
+            {agent.custom
+              ? t("Tools, helpers, account, model, look and wiring. The defaults work.")
+              : t("Tools, helpers, account, model and wiring. The defaults work.")}
           </span>
         </span>
         <CaretDown size={14} weight="bold" className={`shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-ink ${advanced ? "rotate-180" : ""}`} />
@@ -265,18 +270,18 @@ export default function BotSettings({
               <li key={tool.id} className="row-hover flex flex-wrap items-center gap-3 px-3 py-2.5">
                 <Tile icon={tool.icon} on={on} color={look.color} soft={look.soft} />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{tool.name}</span>
-                  <span className="block text-xs text-muted-foreground">{tool.does}</span>
+                  <span className="block text-sm font-medium">{t(tool.name)}</span>
+                  <span className="block text-xs text-muted-foreground">{t(tool.does)}</span>
                 </span>
                 {tool.required && (
-                  <span className="inline-flex items-center gap-1 text-[10px] text-faint" title="Part of this bot's job, so it stays on">
-                    <Lock size={11} /> Required
+                  <span className="inline-flex items-center gap-1 text-[10px] text-faint" title={t("Part of this bot's job, so it stays on")}>
+                    <Lock size={11} /> {t("Required")}
                   </span>
                 )}
                 <Switch
                   on={on}
                   color={look.color}
-                  label={tool.required ? `${tool.name} (required)` : tool.name}
+                  label={tool.required ? t("{name} (required)", { name: t(tool.name) }) : t(tool.name)}
                   disabled={tool.required}
                   onClick={() => set("tools", { ...toolPrefs, [tool.id]: !on })}
                 />
@@ -313,17 +318,17 @@ export default function BotSettings({
 
 
 
-      <Section title="Helpers" description="Smaller bots working under it." hint={`${attached.length + builtIn.length} on this bot`}>
+      <Section title="Helpers" description="Smaller bots working under it." hint={t("{n} on this bot", { n: attached.length + builtIn.length })}>
         <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
           {builtIn.map((m) => (
             <li key={m.name} className="flex items-center gap-3 px-3 py-2.5">
               <Tile icon={m.icon} on color={look.color} soft={look.soft} />
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{m.name}</span>
-                <span className="block text-xs text-muted-foreground">Part of this bot</span>
+                <span className="block text-sm font-medium">{t(m.name)}</span>
+                <span className="block text-xs text-muted-foreground">{t("Part of this bot")}</span>
               </span>
               <span className="inline-flex w-[5.5rem] items-center justify-center gap-1 text-[10px] text-faint">
-                <Lock size={11} /> Built in
+                <Lock size={11} /> {t("Built in")}
               </span>
             </li>
           ))}
@@ -333,21 +338,21 @@ export default function BotSettings({
               <li key={h.id} className="row-hover flex items-center gap-3 px-3 py-2.5">
                 <Tile icon={h.icon} on={on} color={look.color} soft={look.soft} />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{h.name}</span>
-                  <span className="block text-xs text-muted-foreground">{h.does}</span>
+                  <span className="block text-sm font-medium">{t(h.name)}</span>
+                  <span className="block text-xs text-muted-foreground">{t(h.does)}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => (on ? detach(h.id) : attach(h.id))}
                   aria-pressed={on}
-                  title={on ? `Detach ${h.name}` : `Attach ${h.name}`}
+                  title={on ? t("Detach {name}", { name: t(h.name) }) : t("Attach {name}", { name: t(h.name) })}
                   className={`inline-flex h-7 w-[5.5rem] shrink-0 items-center justify-center gap-1 rounded-md text-xs font-semibold transition-[background-color,color,border-color,transform] duration-150 active:scale-95 ${
                     on ? "text-white" : "border border-line-strong bg-surface text-ink hover:bg-surface-2"
                   }`}
                   style={on ? { background: look.color } : undefined}
                 >
                   {on ? <Check size={12} weight="bold" /> : <Plus size={12} weight="bold" />}
-                  {on ? "Attached" : "Attach"}
+                  {on ? t("Attached") : t("Attach")}
                 </button>
               </li>
             );
@@ -389,7 +394,7 @@ export default function BotSettings({
               <span className="block text-sm font-semibold" style={{ color: model === m.id ? look.color : "var(--color-ink)" }}>
                 {m.name}
               </span>
-              <span className="block text-[10px] text-muted-foreground">{m.note}</span>
+              <span className="block text-[10px] text-muted-foreground">{t(m.note)}</span>
             </button>
           ))}
         </div>
@@ -407,11 +412,11 @@ export default function BotSettings({
           onChange={(e) => set("turns", Number(e.target.value))}
           className="w-full"
           style={{ accentColor: look.color }}
-          aria-label="Turns per run"
+          aria-label={t("Turns per run")}
         />
           <span className="w-10 shrink-0 text-right text-sm font-semibold tabular-nums">{turns}</span>
         </div>
-        <p className="mt-1 text-[10px] text-faint">Usually {look.turns}</p>
+        <p className="mt-1 text-[10px] text-faint">{t("Usually {n}", { n: look.turns })}</p>
       </Section>
 
       {agent.custom && onEdit && (
@@ -425,9 +430,9 @@ export default function BotSettings({
         </Section>
       )}
 
-      <Section title="Wiring" description="Who it gets work from and hands to." hint={agent.connected ? `step ${agent.wave}` : onTeam ? "not connected" : "not on the team"}>
+      <Section title="Wiring" description="Who it gets work from and hands to." hint={agent.connected ? t("step {n}", { n: agent.wave }) : onTeam ? t("not connected") : t("not on the team")}>
         {!onTeam ? (
-          <p className="text-xs text-muted-foreground">Add it to the team, then wire it on the canvas.</p>
+          <p className="text-xs text-muted-foreground">{t("Add it to the team, then wire it on the canvas.")}</p>
         ) : (
           <div className="space-y-2.5">
             <ConnRow label="Gets work from" keys={from.map((e) => e.from)} who={who} onCut={(k) => onDisconnect(k, key)} empty="Nobody yet: draw a line on the canvas." />
@@ -456,6 +461,7 @@ export function BotActions({
   onSave?: () => void;
   onRemove: () => void;
 }) {
+  const t = useT();
   const key = agent.stage.key;
   const [saved, setSaved] = useState(false);
   const reset = () =>
@@ -485,19 +491,19 @@ export function BotActions({
           setSaved(true);
           window.setTimeout(() => setSaved(false), 2400);
         }}
-        title="Saves its name, instructions and tools to Bots, to use in other teams"
+        title={t("Saves its name, instructions and tools to Bots, to use in other teams")}
         className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-[11.5px] font-medium transition hover:bg-surface-2"
         style={saved ? { color: agent.look.color, borderColor: `${agent.look.color}66` } : undefined}
       >
         {saved ? <Check size={14} weight="bold" /> : <BookmarkSimple size={14} />}
-        <span className="hidden sm:inline">{saved ? "Saved to Bots" : "Save to Bots"}</span>
+        <span className="hidden sm:inline">{saved ? t("Saved to Bots") : t("Save to Bots")}</span>
       </button>
       )}
       <RowMenu
-        label={`More for ${agent.look.name}`}
+        label={t("More for {name}", { name: t(agent.look.name) })}
         items={[
-          { label: "Reset settings", icon: ArrowCounterClockwise, onClick: reset },
-          ...(onTeam ? [{ label: "Take off the team", icon: LinkBreak, danger: true, onClick: onRemove }] : []),
+          { label: t("Reset settings"), icon: ArrowCounterClockwise, onClick: reset },
+          ...(onTeam ? [{ label: t("Take off the team"), icon: LinkBreak, danger: true, onClick: onRemove }] : []),
         ]}
       />
     </>
@@ -506,6 +512,7 @@ export function BotActions({
 
 /** Writes out the owner's brief idea as clear instructions; the owner keeps, edits or discards them. */
 function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectId: string; bot: string; name: string; does: string; brief: string; color: string; onUse: (text: string) => void }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [before, setBefore] = useState<string | null>(null);
@@ -531,11 +538,11 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
           type="button"
           onClick={run}
           disabled={!ready || busy}
-          title={ready ? "Write these out as clear instructions" : "Write a brief idea first"}
+          title={ready ? t("Write these out as clear instructions") : t("Write a brief idea first")}
           className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition hover:bg-surface-2 disabled:opacity-50"
         >
           {busy ? <CircleNotch size={13} className="animate-spin" /> : <MagicWand size={13} style={{ color }} />}
-          {busy ? "Writing..." : "Enhance"}
+          {busy ? t("Writing...") : t("Enhance")}
         </button>
         {before !== null && !draft && (
           <button
@@ -546,15 +553,15 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
             }}
             className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-ink"
           >
-            <ArrowCounterClockwise size={12} /> Back to my idea
+            <ArrowCounterClockwise size={12} /> {t("Back to my idea")}
           </button>
         )}
-        {!ready && !busy && <span className="text-[10px] text-faint">A few words is enough.</span>}
+        {!ready && !busy && <span className="text-[10px] text-faint">{t("A few words is enough.")}</span>}
       </div>
       {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
       {draft && (
         <div className="mt-2 rounded-lg border p-3" style={{ borderColor: `${color}55`, background: `${color}0d` }}>
-          <p className="text-[10px] font-medium text-muted-foreground">Suggested instructions</p>
+          <p className="text-[10px] font-medium text-muted-foreground">{t("Suggested instructions")}</p>
           <p className="mt-1.5 whitespace-pre-wrap text-[11.5px] leading-relaxed">{draft}</p>
           <div className="mt-2.5 flex gap-2">
             <button
@@ -567,13 +574,13 @@ function Enhance({ projectId, bot, name, does, brief, color, onUse }: { projectI
               className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium text-white"
               style={{ background: color }}
             >
-              <Check size={12} weight="bold" /> Use these
+              <Check size={12} weight="bold" /> {t("Use these")}
             </button>
             <button type="button" onClick={run} disabled={busy} className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-ink">
-              Try again
+              {t("Try again")}
             </button>
             <button type="button" onClick={() => setDraft(null)} className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-ink">
-              Discard
+              {t("Discard")}
             </button>
           </div>
         </div>
@@ -602,6 +609,7 @@ function tagline(note: string) {
  * ones in a list. Nothing picked: Codex's own default.
  */
 function OpenAIModels({ value, color, onChange }: { value: string; color: string; onChange: (id: string) => void }) {
+  const t = useT();
   const [models, setModels] = useState<OpenAIModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -616,12 +624,12 @@ function OpenAIModels({ value, color, onChange }: { value: string; color: string
     };
   }, []);
 
-  if (error) return <p className="text-xs text-danger">Couldn&apos;t load OpenAI&apos;s models. {error}</p>;
-  if (!models) return <p className="text-xs text-muted-foreground">Loading models…</p>;
+  if (error) return <p className="text-xs text-danger">{t("Couldn't load OpenAI's models. {error}", { error })}</p>;
+  if (!models) return <p className="text-xs text-muted-foreground">{t("Loading models…")}</p>;
   if (models.length === 0)
     return (
       <p className="text-xs leading-relaxed text-muted-foreground">
-        It uses Codex&apos;s default model. The list of models appears here after Codex has run once on this computer.
+        {t("It uses Codex's default model. The list of models appears here after Codex has run once on this computer.")}
       </p>
     );
 
@@ -656,11 +664,11 @@ function OpenAIModels({ value, color, onChange }: { value: string; color: string
         <select
           value={older.some((m) => m.id === value) || unknown ? value : ""}
           onChange={(e) => onChange(e.target.value)}
-          aria-label="Older OpenAI models"
+          aria-label={t("Older OpenAI models")}
           className="h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-sm outline-none focus:border-primary"
         >
-          <option value="">Older models…</option>
-          {unknown && <option value={unknown}>{unknown} (no longer listed)</option>}
+          <option value="">{t("Older models…")}</option>
+          {unknown && <option value={unknown}>{t("{model} (no longer listed)", { model: unknown })}</option>}
           {older.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}: {m.note}
@@ -669,7 +677,7 @@ function OpenAIModels({ value, color, onChange }: { value: string; color: string
         </select>
       )}
       <p className="text-[10px] text-faint">
-        {value ? "Click the chosen model again to go back to Codex's default." : "Nothing picked: it uses Codex's default model."}
+        {value ? t("Click the chosen model again to go back to Codex's default.") : t("Nothing picked: it uses Codex's default model.")}
       </p>
     </div>
   );
@@ -686,6 +694,7 @@ export function BotAccount({
   /** The account it runs on now ("" = the default; "openai:..." = OpenAI with Codex). */
   onChosen?: (account: string) => void;
 }) {
+  const t = useT();
   const [claude, setClaude] = useState<ClaudeAccounts | null>(null);
   const [openai, setOpenai] = useState<OpenAIAccounts | null>(null);
   const [chosen, setChosen] = useState<string>("");
@@ -738,14 +747,14 @@ export function BotAccount({
     }
   };
 
-  const settingsDefault = claude?.accounts.find((a) => a.active)?.name ?? "this computer's login";
+  const settingsDefault = claude?.accounts.find((a) => a.active)?.name ?? t("this computer's login");
   const nameOf = (id: string) =>
     !id
       ? settingsDefault
       : id === "computer"
-        ? "this computer's login"
+        ? t("this computer's login")
         : id === OPENAI_COMPUTER
-          ? "this computer's Codex login"
+          ? t("this computer's Codex login")
           : (claude?.accounts.find((a) => a.id === id)?.name ?? openai?.accounts.find((a) => `openai:${a.id}` === id)?.name ?? settingsDefault);
   const fallback = nameOf(leadAccount);
   return (
@@ -755,28 +764,36 @@ export function BotAccount({
           value={chosen}
           onChange={(e) => choose(e.target.value)}
           disabled={!claude || saving}
-          aria-label="Account"
+          aria-label={t("Account")}
           className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm outline-none focus:border-primary disabled:opacity-60"
         >
           <option value="">
-            {bot === "lead" ? "Default" : "Same as the lead"} ({claude ? fallback : "loading"})
+            {bot === "lead"
+              ? t("Default ({account})", { account: claude ? fallback : t("loading") })
+              : t("Same as the lead ({account})", { account: claude ? fallback : t("loading") })}
           </option>
           <optgroup label="Claude">
-            <option value="computer">This computer&apos;s login</option>
+            <option value="computer">{t("This computer's login")}</option>
             {claude?.accounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name} ({a.kind === "api_key" ? "API key" : "subscription"} …{a.hint})
+                {a.kind === "api_key"
+                  ? t("{name} (API key …{hint})", { name: a.name, hint: a.hint })
+                  : t("{name} (subscription …{hint})", { name: a.name, hint: a.hint })}
               </option>
             ))}
           </optgroup>
           {openai && (openai.accounts.length > 0 || openai.computer.logged_in || chosen.startsWith("openai:")) && (
-            <optgroup label="OpenAI (runs with Codex)">
+            <optgroup label={t("OpenAI (runs with Codex)")}>
               {(openai.computer.logged_in || chosen === OPENAI_COMPUTER) && (
-                <option value={OPENAI_COMPUTER}>This computer&apos;s Codex login</option>
+                <option value={OPENAI_COMPUTER}>{t("This computer's Codex login")}</option>
               )}
               {openai.accounts.map((a) => (
                 <option key={a.id} value={`openai:${a.id}`} disabled={a.kind === "chatgpt" && a.logged_in === false}>
-                  {a.name} ({a.kind === "api_key" ? `API key …${a.hint}` : a.logged_in === false ? "ChatGPT, signed out" : "ChatGPT"})
+                  {a.kind === "api_key"
+                    ? t("{name} (API key …{hint})", { name: a.name, hint: a.hint })
+                    : a.logged_in === false
+                      ? t("{name} (ChatGPT, signed out)", { name: a.name })
+                      : `${a.name} (ChatGPT)`}
                 </option>
               ))}
             </optgroup>
@@ -786,15 +803,15 @@ export function BotAccount({
       </div>
       {chosen.startsWith("openai:") && (
         <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
-          Runs on OpenAI with Codex. Its earlier Claude conversation carries on as a recap.
+          {t("Runs on OpenAI with Codex. Its earlier Claude conversation carries on as a recap.")}
         </p>
       )}
       <p className="mt-1.5 text-[10px] text-faint">
-        Add or remove accounts in{" "}
+        {t("Add or remove accounts in {settings}.").split("{settings}")[0]}
         <Link href="/settings" className="text-primary hover:underline">
-          Settings
+          {t("Settings")}
         </Link>
-        .
+        {t("Add or remove accounts in {settings}.").split("{settings}")[1]}
       </p>
       {error && <p className="mt-1 text-xs text-danger">{error}</p>}
     </div>
@@ -802,17 +819,18 @@ export function BotAccount({
 }
 
 function ConnRow({ label, keys, who, onCut, empty }: { label: string; keys: string[]; who: (key: string) => { name: string; color: string }; onCut: (key: string) => void; empty: string }) {
+  const t = useT();
   return (
     <div>
-      <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
+      <p className="mb-1 text-xs font-medium text-muted-foreground">{t(label)}</p>
       {keys.length ? (
         <div className="flex flex-wrap gap-1.5">
           {keys.map((k) => {
             const w = who(k);
             return (
               <span key={k} className="inline-flex h-7 items-center gap-1.5 rounded-md border pl-2 pr-1 text-xs font-medium" style={{ borderColor: `${w.color}55`, color: w.color, background: `${w.color}0f` }}>
-                {k === LEAD ? "Stackee lead" : w.name}
-                <button type="button" onClick={() => onCut(k)} aria-label={`Disconnect ${w.name}`} className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-surface hover:text-danger">
+                {k === LEAD ? t("Stackee lead") : t(w.name)}
+                <button type="button" onClick={() => onCut(k)} aria-label={t("Disconnect {name}", { name: t(w.name) })} className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-surface hover:text-danger">
                   <X size={11} weight="bold" />
                 </button>
               </span>
@@ -820,7 +838,7 @@ function ConnRow({ label, keys, who, onCut, empty }: { label: string; keys: stri
           })}
         </div>
       ) : (
-        <p className="text-xs text-faint">{empty}</p>
+        <p className="text-xs text-faint">{t(empty)}</p>
       )}
     </div>
   );
@@ -843,17 +861,18 @@ function Tile({ icon: Mark, on, color, soft }: { icon: Icon; on: boolean; color:
 }
 
 function Section({ title, description, hint, children }: { title: string; description?: string; hint?: string; children: React.ReactNode }) {
+  const t = useT();
   return (
     // Title above its control: the settings sit in a narrow right column beside the page.
     <section className="border-b border-line py-5">
       <div className="mb-3">
         <div className="flex min-h-5 flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold text-ink">{title}</h3>
+          <h3 className="text-sm font-semibold text-ink">{t(title)}</h3>
           {hint && (
             <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">{hint}</span>
           )}
         </div>
-        {description && <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{description}</p>}
+        {description && <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{t(description)}</p>}
       </div>
       <div className="min-w-0">{children}</div>
     </section>

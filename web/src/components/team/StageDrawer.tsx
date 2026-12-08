@@ -4,6 +4,7 @@ import { ChatCircleDots, GearSix, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { OrbFace, StateChip } from "./Orb";
 import type { AgentView } from "./agents";
+import { useT, useTText } from "@/lib/i18n";
 
 export type DrawerTab = "chat" | "settings";
 
@@ -39,6 +40,7 @@ export function DrawerShell({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const t = useT();
   const [width, setWidth] = useState<number | null>(null);
   const drag = useRef<{ x: number; w: number } | null>(null);
   const panel = useRef<HTMLElement>(null);
@@ -77,7 +79,7 @@ export function DrawerShell({
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Drag to resize the panel"
+        aria-label={t("Drag to resize the panel")}
         onPointerDown={startDrag}
         onPointerMove={onDrag}
         onPointerUp={endDrag}
@@ -86,7 +88,7 @@ export function DrawerShell({
           setWidth(null);
           window.localStorage.removeItem(WIDTH_KEY);
         }}
-        title="Drag to resize. Double-click to reset."
+        title={t("Drag to resize. Double-click to reset.")}
         className="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize transition-colors hover:bg-primary/10 active:bg-primary/20 max-md:hidden"
       />
         <header className="shrink-0 border-b border-line bg-surface" style={{ boxShadow: `inset 0 3px 0 ${color}` }}>
@@ -101,7 +103,7 @@ export function DrawerShell({
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {actions}
-              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-ink" aria-label="Close">
+              <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-ink" aria-label={t("Close")}>
                 <X size={16} weight="bold" />
               </button>
             </div>
@@ -156,6 +158,8 @@ export default function StageDrawer({
   actions?: React.ReactNode;
   onClose: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const { look, stage } = agent;
   // A bot you made has its chat once the team with it is saved on the server.
   const hasChat = !agent.custom || stage.implemented;
@@ -163,17 +167,17 @@ export default function StageDrawer({
 
   return (
     <DrawerShell
-      label={look.name}
+      label={t(look.name)}
       color={look.color}
       avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state={agent.state} size={34} />}
-      title={look.name}
+      title={t(look.name)}
       chip={<StateChip state={agent.state} color={look.color} />}
-      subtitle={`${agent.custom ? look.does : stage.title} · reports to the Stackee lead`}
+      subtitle={t("{what} · reports to the Stackee lead", { what: agent.custom ? look.does : tText(stage.title) })}
       actions={actions}
       tabs={
         <>
-          {hasChat && <DrawerTabButton active={shown === "chat"} onClick={() => onTab("chat")} icon={<ChatCircleDots size={15} />} label="Chat" />}
-          <DrawerTabButton active={shown === "settings"} onClick={() => onTab("settings")} icon={<GearSix size={15} />} label="Settings" />
+          {hasChat && <DrawerTabButton active={shown === "chat"} onClick={() => onTab("chat")} icon={<ChatCircleDots size={15} />} label={t("Chat")} />}
+          <DrawerTabButton active={shown === "settings"} onClick={() => onTab("settings")} icon={<GearSix size={15} />} label={t("Settings")} />
         </>
       }
       onClose={onClose}
@@ -192,7 +196,7 @@ export default function StageDrawer({
           <div className="px-5 pb-10">
             {agent.custom && !hasChat && (
               <p className="mt-6 rounded-lg border border-dashed border-line-strong bg-surface-2/60 px-4 py-3 text-[11.5px] text-muted-foreground">
-                {look.name} is your own bot. Its chat opens in a moment, once the team with it is saved.
+                {t("{name} is your own bot. Its chat opens in a moment, once the team with it is saved.", { name: look.name })}
               </p>
             )}
             {settings}

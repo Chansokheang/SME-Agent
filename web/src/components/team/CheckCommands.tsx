@@ -2,6 +2,7 @@
 
 import { Terminal, X } from "@phosphor-icons/react";
 import { useState } from "react";
+import { useT } from "@/lib/i18n";
 
 /** Mirrors backend custom_bots.clean_checks: plain commands only, so one entry is exactly one command. */
 const BANNED = /[;|&><`$\n\r]/;
@@ -14,16 +15,17 @@ const LENGTH = 200;
  * or service/.
  */
 export default function CheckCommands({ value, onChange }: { value: string[]; onChange: (commands: string[]) => void }) {
+  const t = useT();
   const [draft, setDraft] = useState("");
   const command = draft.replace(/[ \t]+/g, " ").trim();
   const problem = !command
     ? null
     : BANNED.test(command)
-      ? "One command per line, without ; | & > < $ or backticks. Add each command on its own."
+      ? t("One command per line, without ; | & > < $ or backticks. Add each command on its own.")
       : command.length > LENGTH
-        ? `Keep it under ${LENGTH} characters.`
+        ? t("Keep it under {n} characters.", { n: LENGTH })
         : value.length >= MAX
-          ? `Up to ${MAX} commands.`
+          ? t("Up to {n} commands.", { n: MAX })
           : null;
 
   const add = () => {
@@ -44,7 +46,7 @@ export default function CheckCommands({ value, onChange }: { value: string[]; on
               </code>
               <button
                 type="button"
-                aria-label={`Remove ${c}`}
+                aria-label={t("Remove {site}", { site: c })}
                 onClick={() => onChange(value.filter((v) => v !== c))}
                 className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-surface hover:text-foreground"
               >
@@ -65,16 +67,16 @@ export default function CheckCommands({ value, onChange }: { value: string[]; on
             }
           }}
           onBlur={add}
-          placeholder={value.length ? "Add a command" : "e.g. npm test, npx tsc --noEmit, pytest -q"}
-          aria-label="Commands the bot may run"
+          placeholder={value.length ? t("Add a command") : t("e.g. npm test, npx tsc --noEmit, pytest -q")}
+          aria-label={t("Commands the bot may run")}
           className="h-6 min-w-0 flex-1 bg-transparent font-mono text-[11px] outline-none placeholder:font-sans placeholder:text-faint"
         />
       </div>
       <p className={`text-[10px] leading-snug ${problem ? "text-amber-700" : "text-faint"}`}>
         {problem ??
           (value.length
-            ? "Only these, with any arguments, from the team's folder or after cd repo. They run on this computer with the code's own scripts, so list ones you trust."
-            : "None listed: it can't run anything yet. Add the code's test, type check, lint and build commands.")}
+            ? t("Only these, with any arguments, from the team's folder or after cd repo. They run on this computer with the code's own scripts, so list ones you trust.")
+            : t("None listed: it can't run anything yet. Add the code's test, type check, lint and build commands."))}
       </p>
     </div>
   );

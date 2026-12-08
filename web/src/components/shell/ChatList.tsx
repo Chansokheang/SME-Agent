@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LeadOrb } from "@/components/team/Orb";
 import { api, type LeadChatSummary, type SoloChatSummary } from "@/lib/api";
+import { tr, useT } from "@/lib/i18n";
 
 /* The lead chats: one per project, as a messenger lists its conversations. Shared by the desktop
  * sidebar and the phone's Chats screen, so both read the same list and never flicker. */
@@ -79,16 +80,16 @@ const plain = (text: string) =>
     .replace(/^ · | · $/g, "")
     .trim();
 
-/** The last line of a chat, as a messenger shows it: who said it, then what. */
+/** The last line of a chat, as a messenger shows it: who said it, then what. Called while rendering (tr). */
 export function preview(chat: LeadChatSummary): string {
   const last = chat.last;
-  if (!last) return "Say hello to the lead";
-  if (last.role === "user") return `You: ${last.text}`;
+  if (!last) return tr("Say hello to the lead");
+  if (last.role === "user") return tr("You: {text}", { text: last.text });
   const text = plain(last.text);
-  if (last.kind === "to_bot") return `@${last.bot_name ?? "a bot"} ${text}`;
-  if (last.kind === "from_bot") return `${last.bot_name ?? "A bot"}: ${text}`;
+  if (last.kind === "to_bot") return `@${last.bot_name ?? tr("a bot")} ${text}`;
+  if (last.kind === "from_bot") return tr("{name}: {text}", { name: last.bot_name ?? tr("A bot"), text });
   if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return `@Human ${text}`;
-  return `Lead: ${text}`;
+  return tr("Lead: {text}", { text });
 }
 
 /** The spectrum the ring turns through while a project's lead or bots are working. */
@@ -133,9 +134,10 @@ export function ChatAvatar({
   /** md: lists and headers; lg: the phone's Chats screen. */
   size?: "md" | "lg";
 }) {
+  const t = useT();
   const [box, orb, ringed] = size === "lg" ? ["size-[52px]", 46, 40] : ["size-9", 32, 26];
   return (
-    <span className={`relative grid ${box} shrink-0 place-items-center rounded-full`} title={needsYou ? "Needs you" : busy ? "Working" : undefined}>
+    <span className={`relative grid ${box} shrink-0 place-items-center rounded-full`} title={needsYou ? t("Needs you") : busy ? t("Working") : undefined}>
       {busy && (
         <>
           <span
@@ -154,7 +156,7 @@ export function ChatAvatar({
           className={`absolute rounded-full border-2 border-surface bg-amber-500 ${size === "lg" ? "right-0 bottom-0 size-3.5" : "-right-0.5 -bottom-0.5 size-2.5"}`}
         />
       )}
-      <span className="sr-only">{needsYou ? "Needs you" : busy ? "Working" : ""}</span>
+      <span className="sr-only">{needsYou ? t("Needs you") : busy ? t("Working") : ""}</span>
     </span>
   );
 }

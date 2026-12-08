@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowsOut,
   Bell,
   CalendarBlank,
   CalendarCheck,
@@ -29,6 +28,8 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Scope } from "@/lib/api";
+import { plainService } from "@/lib/plainWords";
+import { useT } from "@/lib/i18n";
 
 /** An icon for a feature from the words in its name (first match wins). */
 const ICONS: [RegExp, Icon][] = [
@@ -63,7 +64,8 @@ function iconFor(name: string): Icon {
  * (the features in the plan, the must-haves first) and what it works with. Read from the plan as it
  * is now, so it follows each new draft.
  */
-export default function ScopeCard({ projectId, onOpen }: { projectId: string; onOpen?: () => void }) {
+export default function ScopeCard({ projectId }: { projectId: string }) {
+  const t = useT();
   const [scope, setScope] = useState<Scope | null>(null);
   const [later, setLater] = useState(false);
   const card = useRef<HTMLDivElement>(null);
@@ -92,7 +94,7 @@ export default function ScopeCard({ projectId, onOpen }: { projectId: string; on
   const rest = scope.features.filter((f) => f.priority !== "must");
   const first = now.length ? now : rest;
   const more = now.length ? rest : [];
-  const title = scope.business.name || scope.site_type || "Your website";
+  const title = scope.business.name || scope.site_type || t("Your website");
   const row = (f: Scope["features"][number]) => {
     const Mark = iconFor(f.name);
     return (
@@ -110,16 +112,7 @@ export default function ScopeCard({ projectId, onOpen }: { projectId: string; on
           {title.slice(0, 1)}
         </span>
         <span className="min-w-0 truncate text-[12.5px] font-semibold capitalize text-ink">{title}</span>
-        <span className="shrink-0 text-[11.5px] text-muted-foreground">{scope.status === "ready" ? "plan" : "draft plan"}</span>
-        {onOpen && (
-          <button
-            type="button"
-            onClick={onOpen}
-            className="ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
-          >
-            <ArrowsOut size={12} weight="bold" /> Full plan
-          </button>
-        )}
+        <span className="shrink-0 text-[11.5px] text-muted-foreground">{scope.status === "ready" ? t("plan") : t("draft plan")}</span>
       </span>
       <ul className="py-1">{first.map(row)}</ul>
       {more.length > 0 && (
@@ -131,7 +124,7 @@ export default function ScopeCard({ projectId, onOpen }: { projectId: string; on
             className="flex w-full items-center gap-1.5 border-t border-line px-3.5 py-2 text-[11.5px] font-medium text-muted-foreground transition hover:text-ink"
           >
             <CaretDown size={12} weight="bold" className={`transition-transform ${later ? "rotate-180" : ""}`} />
-            {later ? "Hide" : `${more.length} more for later`}
+            {later ? t("Hide") : t("{n} more for later", { n: more.length })}
           </button>
           {later && <ul className="pb-1 opacity-80">{more.map(row)}</ul>}
         </>
@@ -141,7 +134,7 @@ export default function ScopeCard({ projectId, onOpen }: { projectId: string; on
           <PlugsConnected size={15} className="mr-0.5 text-muted-foreground" />
           {scope.integrations.map((i) => (
             <span key={i} className="max-w-full truncate rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] text-ink" title={i}>
-              {i.replace(/\s*\(.*\)\s*$/, "")}
+              {plainService(i)}
             </span>
           ))}
         </span>

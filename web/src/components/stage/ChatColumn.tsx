@@ -26,6 +26,7 @@ import { api, isReference, messageFiles, messageSteps, type ChatFile, type Messa
 import { describeTool, ReplyImages, splitReply, StepsFold } from "@/components/stage/ReplySteps";
 import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread";
 import type { TeamTask } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 /** What can be attached to a message: images and screenshots, PDFs, text, Word and PowerPoint. */
 const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx";
@@ -90,6 +91,8 @@ export default function ChatColumn({
   onStop?: () => void;
   stopping?: boolean;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -105,7 +108,7 @@ export default function ChatColumn({
   const pill = useSearchParams().get("box") === "pill";
   const [tallAt, setTallAt] = useState<number | null>(null);
   const tall = tallAt !== null;
-  const dictation = useDictation((spoken) => setInput((t) => (t.trim() ? `${t.replace(/\s+$/, "")} ${spoken}` : spoken)));
+  const dictation = useDictation((spoken) => setInput((had) => (had.trim() ? `${had.replace(/\s+$/, "")} ${spoken}` : spoken)));
 
   function attach(files: File[]) {
     if (!projectId || !files.length) return;
@@ -196,7 +199,7 @@ export default function ChatColumn({
           {running && (
             <span className="hidden items-center gap-2 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground sm:flex">
               <LiveDot />
-              Stackee is working
+              {t("Stackee is working")}
             </span>
           )}
           {!running && headerAction}
@@ -256,7 +259,7 @@ export default function ChatColumn({
                 : live && <LiveReply steps={live.steps} status={live.status} />}
             </>
           )}
-          {typing && !running && <TypingBubble avatar={<Avatar />} label="Typing" />}
+          {typing && !running && <TypingBubble avatar={<Avatar />} label={t("Typing")} />}
           <div ref={bottomRef} />
         </div>
       </div>
@@ -269,7 +272,7 @@ export default function ChatColumn({
           className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-canvas to-transparent"
         />
         <div className="mx-auto max-w-[680px]">
-          {error && <p className="mb-2 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+          {error && <p className="mb-2 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{tText(error)}</p>}
           {notice}
           <form
             onSubmit={(e) => {
@@ -302,11 +305,11 @@ export default function ChatColumn({
           >
             {dragging && (
               <div className={`pointer-events-none absolute inset-0 z-10 grid place-items-center bg-accent/80 text-sm font-medium text-accent-foreground ${pill ? "rounded-[inherit]" : "rounded-2xl"}`}>
-                Drop files to attach them
+                {t("Drop files to attach them")}
               </div>
             )}
             {pending.length > 0 && (
-              <ul className="flex flex-wrap gap-2 px-1.5 pb-1 pt-1" aria-label="Attached files">
+              <ul className="flex flex-wrap gap-2 px-1.5 pb-1 pt-1" aria-label={t("Attached files")}>
                 {pending.map((p) => (
                   <li
                     key={p.key}
@@ -326,7 +329,7 @@ export default function ChatColumn({
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-ink">{p.name}</span>
                       <span className="block truncate text-faint">
-                        {p.state === "uploading" ? "Adding..." : p.state === "failed" ? p.error : "Ready"}
+                        {p.state === "uploading" ? t("Adding...") : p.state === "failed" ? p.error : t("Ready")}
                       </span>
                     </span>
                     {p.state === "uploading" ? (
@@ -335,7 +338,7 @@ export default function ChatColumn({
                       <button
                         type="button"
                         onClick={() => removePending(p.key)}
-                        aria-label={`Remove ${p.name}`}
+                        aria-label={t("Remove {name}", { name: p.name })}
                         className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-surface text-muted-foreground shadow-sm transition hover:text-danger"
                       >
                         <X size={11} weight="bold" />
@@ -364,8 +367,8 @@ export default function ChatColumn({
                       type="button"
                       onClick={() => fileInput.current?.click()}
                       disabled={pending.length >= MAX_FILES}
-                      aria-label="Attach files"
-                      title="Attach a screenshot, image, PDF or text file (you can also paste or drop them here)"
+                      aria-label={t("Attach files")}
+                      title={t("Attach a screenshot, image, PDF or text file (you can also paste or drop them here)")}
                       className="grid size-10 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-line active:scale-95 disabled:opacity-40"
                     >
                       <Plus size={18} weight="bold" />
@@ -389,7 +392,7 @@ export default function ChatColumn({
               </div>
             )}
             <label htmlFor="chat-input" className="sr-only">
-              Your message
+              {t("Your message")}
             </label>
             <textarea
               id="chat-input"
@@ -412,7 +415,7 @@ export default function ChatColumn({
               ref={textarea}
               disabled={approved}
               rows={pill ? 1 : 2}
-              placeholder={approved ? "This step is approved. Reopen it to make changes." : placeholder}
+              placeholder={approved ? t("This step is approved. Reopen it to make changes.") : placeholder}
               className={
                 pill
                   ? `block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[13px] leading-6 text-ink outline-none [grid-area:text] [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] placeholder:truncate placeholder:text-faint disabled:cursor-not-allowed ${
@@ -428,8 +431,8 @@ export default function ChatColumn({
                     type="button"
                     onClick={dictation.toggle}
                     aria-pressed={dictation.listening}
-                    aria-label={dictation.listening ? "Stop dictating" : "Dictate a message"}
-                    title={dictation.listening ? "Stop dictating" : "Speak your message"}
+                    aria-label={dictation.listening ? t("Stop dictating") : t("Dictate a message")}
+                    title={dictation.listening ? t("Stop dictating") : t("Speak your message")}
                     className={`relative grid size-10 place-items-center rounded-full transition [grid-area:mic] ${
                       dictation.listening ? "bg-danger-soft text-danger" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
                     }`}
@@ -443,8 +446,8 @@ export default function ChatColumn({
                     type="button"
                     onClick={onStop}
                     disabled={stopping}
-                    aria-label="Stop Stackee"
-                    title="Stop. What Stackee already wrote is kept."
+                    aria-label={t("Stop Stackee")}
+                    title={t("Stop. What Stackee already wrote is kept.")}
                     className="grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-ink transition [grid-area:send] hover:border-danger/40 hover:bg-danger-soft hover:text-danger active:scale-95 disabled:cursor-wait disabled:opacity-60"
                   >
                     {stopping ? (
@@ -456,7 +459,7 @@ export default function ChatColumn({
                 ) : (
                   <button
                     disabled={running || approved || uploading || (!input.trim() && !ready.length)}
-                    aria-label="Send message"
+                    aria-label={t("Send message")}
                     className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
                   >
                     <ArrowUp size={17} weight="bold" />
@@ -472,8 +475,8 @@ export default function ChatColumn({
                       type="button"
                       onClick={() => fileInput.current?.click()}
                       disabled={pending.length >= MAX_FILES}
-                      aria-label="Attach files"
-                      title="Attach a screenshot, image, PDF or text file (you can also paste or drop them here)"
+                      aria-label={t("Attach files")}
+                      title={t("Attach a screenshot, image, PDF or text file (you can also paste or drop them here)")}
                       className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
                     >
                       <Paperclip size={18} />
@@ -492,15 +495,15 @@ export default function ChatColumn({
                   </>
                 )}
                 {composerAccessory}
-                <span className="hidden truncate text-xs text-faint sm:inline">Enter to send, Shift + Enter for a new line</span>
+                <span className="hidden truncate text-xs text-faint sm:inline">{t("Enter to send, Shift + Enter for a new line")}</span>
               </div>
               {running && onStop ? (
                 <button
                   type="button"
                   onClick={onStop}
                   disabled={stopping}
-                  aria-label="Stop Stackee"
-                  title="Stop. What Stackee already wrote is kept."
+                  aria-label={t("Stop Stackee")}
+                  title={t("Stop. What Stackee already wrote is kept.")}
                   className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink transition duration-200 hover:border-danger/40 hover:bg-danger-soft hover:text-danger active:scale-95 disabled:cursor-wait disabled:opacity-60 [animation:rise-in_160ms_ease-out]"
                 >
                   {stopping ? (
@@ -508,12 +511,12 @@ export default function ChatColumn({
                   ) : (
                     <Square size={12} weight="fill" />
                   )}
-                  {stopping ? "Stopping..." : "Stop"}
+                  {stopping ? t("Stopping...") : t("Stop")}
                 </button>
               ) : (
                 <button
                   disabled={running || approved || uploading || (!input.trim() && !ready.length)}
-                  aria-label="Send message"
+                  aria-label={t("Send message")}
                   className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong"
                 >
                   <ArrowUp size={16} weight="bold" />
@@ -562,6 +565,7 @@ function KindIcon({ name }: { name: string }) {
 /** The files sent with a message: images as thumbnails (open full size), other files as chips.
  *  Reference documents (an earlier bot's finished work the lead attached) open that bot's output. */
 function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: string }) {
+  const t = useT();
   if (!files.length || !projectId) return null;
   // The lead can attach the same document twice to one message (two tasks citing one report): show it once.
   const shown = files.filter((f, i) => files.findIndex((g) => g.file === f.file) === i);
@@ -575,13 +579,13 @@ function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: str
               href={`/projects/${projectId}/${f.stage}?embed=1&view=output`}
               target="_blank"
               rel="noreferrer"
-              title={`${f.name}, from ${f.from} (${f.file})`}
+              title={t("{name}, from {from} ({file})", { name: f.name, from: f.from ?? "", file: f.file })}
               className="flex max-w-[260px] items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-xs transition hover:bg-accent"
             >
               <FileText size={18} className="shrink-0 text-muted-foreground" />
               <span className="min-w-0">
                 <span className="block truncate font-medium">{f.name}</span>
-                <span className="block truncate text-[10px] text-muted-foreground">Reference · from {f.from}</span>
+                <span className="block truncate text-[10px] text-muted-foreground">{t("Reference · from {from}", { from: f.from ?? "" })}</span>
               </span>
             </a>
           );
@@ -619,6 +623,7 @@ const BOT_BUBBLE = `${THEIRS} bg-surface-2 text-ink [&>*:first-child]:mt-0 [&>*:
 
 /** The reply being written: its work so far folded into one line, the answer streaming under it. */
 function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; status: string; label?: string }) {
+  const t = useT();
   const split = splitReply(steps, true);
   const { work, answer } = split;
   const label = heading ?? split.label;
@@ -632,12 +637,12 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
     const last = work[work.length - 1];
     const now =
       last?.t === "tool"
-        ? describeTool(last.name, last.summary).text
+        ? describeTool(last.name, last.summary, t).text
         : notes.length
           ? notes[notes.length - 1].text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim()
           : tools.length
-            ? describeTool(tools[tools.length - 1].name, tools[tools.length - 1].summary).text
-            : "Getting started";
+            ? describeTool(tools[tools.length - 1].name, tools[tools.length - 1].summary, t).text
+            : t("Getting started");
     return (
       <div className="flex items-end gap-2" aria-live="polite">
         <span className="shrink-0">
@@ -666,7 +671,7 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
           )}
           {work.length > 0 && (
             <div className="pl-3">
-              <StepsFold steps={work} live status={answer ? "Writing the answer..." : status} />
+              <StepsFold steps={work} live status={answer ? t("Writing the answer...") : status} />
             </div>
           )}
         </div>
@@ -684,7 +689,7 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{label}</ReactMarkdown>
           </div>
         )}
-        <StepsFold steps={work} live status={answer ? "Writing the answer..." : status} />
+        <StepsFold steps={work} live status={answer ? t("Writing the answer...") : status} />
         {answer && (
           <div className={`prose-doc text-sm ${bubble}`}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
@@ -713,6 +718,8 @@ function ChatMessage({
   /** Just came in: it pops up (what was there on opening stays still). */
   fresh?: boolean;
 }) {
+  const t = useT();
+  const tText = useTText();
   const face = useContext(ChatFace);
   const pop = popClass(fresh, role === "user" && author !== "lead");
   const beat = useBeat(fresh);
@@ -720,6 +727,8 @@ function ChatMessage({
   if (role === "user" && face && author === "lead" && projectId) {
     // The lead handing the bot a task: on the left, named, like the bot's replies.
     const { brief, request, instructions } = leadBrief(text);
+    // "to {name}": the bot's name keeps its colour wherever the language puts it.
+    const [toBefore, toAfter = ""] = t("to {name}").split("{name}");
     return (
       <div className={`flex items-end gap-2 ${pop}`}>
         <span className="shrink-0">
@@ -727,8 +736,8 @@ function ChatMessage({
         </span>
         <div className="min-w-0 max-w-[calc(100%-2.25rem)] flex-1 space-y-1">
           <p className="pl-3 text-[11px] text-muted-foreground">
-            <span className="font-medium">Stackee lead</span>
-            {face.name ? <> to <span className="font-medium" style={{ color: face.color }}>{face.name}</span></> : null}
+            <span className="font-medium">{t("Stackee lead")}</span>
+            {face.name ? <> {toBefore}<span className="font-medium" style={{ color: face.color }}>{face.name}</span>{toAfter}</> : null}
           </p>
           <LeadTask brief={brief} request={request} instructions={instructions} />
           <MessageFiles files={files} projectId={projectId} />
@@ -748,7 +757,7 @@ function ChatMessage({
   if (role === "user") {
     return (
       <div className={`flex flex-col items-end gap-1.5 ${pop}`}>
-        {face && <p className="text-[11px] font-semibold text-ink">You</p>}
+        {face && <p className="text-[11px] font-semibold text-ink">{t("You")}</p>}
         <MessageFiles files={files} projectId={projectId} />
         <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-sm leading-relaxed text-ink">
           {text}
@@ -761,7 +770,7 @@ function ChatMessage({
     return (
       <div className={`flex items-center gap-2.5 rounded-2xl bg-surface-2 px-4 py-2.5 text-sm text-muted-foreground ${pop}`}>
         <Square size={12} weight="fill" className="shrink-0 text-faint" />
-        <span className="break-words leading-relaxed">{text}</span>
+        <span className="break-words leading-relaxed">{tText(text)}</span>
       </div>
     );
   }
@@ -769,7 +778,7 @@ function ChatMessage({
     return (
       <div className={`flex gap-2.5 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger ${pop}`}>
         <WarningCircle size={18} className="mt-0.5 shrink-0" />
-        <span className="break-words leading-relaxed">{text}</span>
+        <span className="break-words leading-relaxed">{tText(text)}</span>
       </div>
     );
   }
@@ -825,6 +834,7 @@ function ChatMessage({
 
 /** The lead's task in the bot's chat: its title, a few lines, then the rest (and your request) under Full task. */
 function LeadTask({ brief, request, instructions }: { brief: string; request: string | null; instructions: boolean }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const head = brief.match(/^Your task from the Stackee lead:\s*(.+)\n?/);
   const title = head ? head[1].trim() : null;
@@ -836,11 +846,11 @@ function LeadTask({ brief, request, instructions }: { brief: string; request: st
       {body && <p className={`whitespace-pre-wrap break-words ${title ? "mt-1" : ""} ${more && !open ? "line-clamp-3 text-muted-foreground" : ""}`}>{body}</p>}
       {open && request && (
         <div className="mt-3 border-l-2 border-line-strong pl-3 text-muted-foreground">
-          <p className="mb-0.5 text-[11px] font-medium text-ink">Your request</p>
+          <p className="mb-0.5 text-[11px] font-medium text-ink">{t("Your request")}</p>
           <p className="whitespace-pre-wrap break-words">{request}</p>
         </div>
       )}
-      {instructions && <p className="mt-2 border-t border-line pt-2 text-[11px] text-muted-foreground">With your instructions for this bot</p>}
+      {instructions && <p className="mt-2 border-t border-line pt-2 text-[11px] text-muted-foreground">{t("With your instructions for this bot")}</p>}
       {more && (
         <button
           type="button"
@@ -848,7 +858,7 @@ function LeadTask({ brief, request, instructions }: { brief: string; request: st
           aria-expanded={open}
           className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground transition hover:text-ink"
         >
-          {open ? "Show less" : "Full task"}
+          {open ? t("Show less") : t("Full task")}
           <CaretDown size={10} weight="bold" className={`transition ${open ? "rotate-180" : ""}`} />
         </button>
       )}

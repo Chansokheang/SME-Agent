@@ -17,6 +17,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import SourceConnect from "@/components/database/SourceConnect";
 import type { FileProfile, SourceDb } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 export type Choice = "plan" | "files" | "connect" | "none";
 
@@ -78,6 +79,8 @@ export default function DataStart({
   /** The choice is being saved (no database skips this step). */
   starting?: boolean;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [choice, setChoice] = useState<Choice>("plan");
   const [dragging, setDragging] = useState(false);
   // The connected database shows in the profile like a file; the upload list shows only files.
@@ -103,14 +106,14 @@ export default function DataStart({
     <div className="py-2">
       <div className="text-center">
         <h2 className="mx-auto max-w-3xl font-display text-[clamp(1.6rem,2.4vw,2.1rem)] font-bold leading-tight tracking-tight">
-          Where should your database design start?
+          {t("Where should your database design start?")}
         </h2>
         <p className="mx-auto mt-2 max-w-xl text-[13px] leading-relaxed text-muted-foreground">
-          Your plan is enough on its own. If you already keep records somewhere, Stackee can design around them.
+          {t("Your plan is enough on its own. If you already keep records somewhere, Stackee can design around them.")}
         </p>
       </div>
 
-      <div className="mt-8 grid grid-cols-1 gap-2.5 @2xl:grid-cols-2" role="radiogroup" aria-label="Starting point">
+      <div className="mt-8 grid grid-cols-1 gap-2.5 @2xl:grid-cols-2" role="radiogroup" aria-label={t("Starting point")}>
         {CHOICES.map((c) => {
           const selected = choice === c.key;
           return (
@@ -134,14 +137,14 @@ export default function DataStart({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className={`font-semibold ${selected ? "text-accent-foreground" : ""}`}>{c.title}</span>
+                  <span className={`font-semibold ${selected ? "text-accent-foreground" : ""}`}>{t(c.title)}</span>
                   {c.key === suggested && (
                     <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-white">
-                      {suggested === "plan" ? "Most common" : "Suggested for your plan"}
+                      {suggested === "plan" ? t("Most common") : t("Suggested for your plan")}
                     </span>
                   )}
                 </span>
-                <span className="mt-0.5 block text-sm leading-relaxed text-muted-foreground">{c.text}</span>
+                <span className="mt-0.5 block text-sm leading-relaxed text-muted-foreground">{t(c.text)}</span>
               </span>
               <span
                 aria-hidden
@@ -160,8 +163,10 @@ export default function DataStart({
         <div className="mt-4 flex gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950 ring-1 ring-amber-200/70">
           <Warning size={18} weight="fill" className="mt-0.5 shrink-0 text-amber-500" />
           <span>
-            <span className="font-semibold">Your plan says your data is already in a database.</span> Starting from the plan means
-            Stackee guesses its tables. Connect it instead (read only) and the design follows your real tables and fields.
+            <span className="font-semibold">{t("Your plan says your data is already in a database.")}</span>{" "}
+            {t(
+              "Starting from the plan means Stackee guesses its tables. Connect it instead (read only) and the design follows your real tables and fields.",
+            )}
           </span>
         </div>
       )}
@@ -180,14 +185,16 @@ export default function DataStart({
               <div className="mt-4 flex gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950 ring-1 ring-amber-200/70">
                 <Warning size={18} weight="fill" className="mt-0.5 shrink-0 text-amber-500" />
                 <span>
-                  <span className="font-semibold">Your plan keeps information over time.</span> {advice.why} Without a database,
-                  those parts become email-only and there is no admin page. You&apos;ll see what changes, and you can reopen this
-                  step to add a database later.
+                  <span className="font-semibold">{t("Your plan keeps information over time.")}</span> {advice.why}{" "}
+                  {t(
+                    "Without a database, those parts become email-only and there is no admin page. You'll see what changes, and you can reopen this step to add a database later.",
+                  )}
                 </span>
               </div>
             ) : (
               <p className="mt-4 rounded-2xl bg-surface-2 px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-                {advice?.why ? `${advice.why} ` : ""}This step is skipped; you can reopen it to add a database later.
+                {advice?.why ? `${advice.why} ` : ""}
+                {t("This step is skipped; you can reopen it to add a database later.")}
               </p>
             )}
           </motion.div>
@@ -242,8 +249,8 @@ export default function DataStart({
                 ) : (
                   <CloudArrowUp size={34} weight="duotone" className="text-primary" />
                 )}
-                <p className="mt-3 font-medium">{uploading ? "Reading your file..." : "Drop files here, or click to choose"}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Excel (.xlsx, .xls), CSV or SQL, up to 20 MB each</p>
+                <p className="mt-3 font-medium">{uploading ? t("Reading your file...") : t("Drop files here, or click to choose")}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{t("Excel (.xlsx, .xls), CSV or SQL, up to 20 MB each")}</p>
                 <input
                   ref={inputRef}
                   type="file"
@@ -257,7 +264,7 @@ export default function DataStart({
                 />
               </div>
 
-              {uploadError && <p className="mt-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger">{uploadError}</p>}
+              {uploadError && <p className="mt-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger">{tText(uploadError)}</p>}
 
               {files.length > 0 && (
                 <ul className="mt-3 space-y-2">
@@ -267,7 +274,7 @@ export default function DataStart({
                 </ul>
               )}
               <p className="mt-3 text-xs leading-relaxed text-faint">
-                Stackee only sees column names, counts and masked samples. Your actual rows stay on this server.
+                {t("Stackee only sees column names, counts and masked samples. Your actual rows stay on this server.")}
               </p>
             </div>
           </motion.div>
@@ -280,7 +287,7 @@ export default function DataStart({
           disabled={!canStart || starting}
           className="group inline-flex items-center gap-2 rounded-full bg-primary px-7 py-3.5 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition hover:bg-primary/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-line-strong disabled:shadow-none"
         >
-          {choice === "none" ? (starting ? "Skipping..." : "Skip: no database") : "Design my database"}
+          {choice === "none" ? (starting ? t("Skipping...") : t("Skip: no database")) : t("Design my database")}
           <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />
         </button>
       </div>
@@ -289,12 +296,18 @@ export default function DataStart({
 }
 
 function UploadRow({ file, onRemove }: { file: FileProfile; onRemove: () => void }) {
+  const t = useT();
+  const tText = useTText();
   const rows = file.sheets.reduce((sum, s) => sum + s.rows, 0);
   const summary = file.error
-    ? file.error
+    ? tText(file.error)
     : file.kind === "sql"
-      ? "Database structure found"
-      : `${file.sheets.length} sheet${file.sheets.length === 1 ? "" : "s"}: ${file.sheets.map((s) => s.name).join(", ")}  /  ${rows} rows`;
+      ? t("Database structure found")
+      : t(file.sheets.length === 1 ? "1 sheet: {names}  /  {rows} rows" : "{n} sheets: {names}  /  {rows} rows", {
+          n: file.sheets.length,
+          names: file.sheets.map((s) => s.name).join(", "),
+          rows,
+        });
   return (
     <li className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
       {file.kind === "sql" ? (
@@ -308,7 +321,7 @@ function UploadRow({ file, onRemove }: { file: FileProfile; onRemove: () => void
       </div>
       <button
         onClick={onRemove}
-        aria-label={`Remove ${file.file}`}
+        aria-label={t("Remove {name}", { name: file.file })}
         className="grid size-8 place-items-center rounded-lg text-faint transition hover:bg-danger-soft hover:text-danger"
       >
         <Trash size={16} />

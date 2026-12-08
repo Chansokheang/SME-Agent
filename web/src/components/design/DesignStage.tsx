@@ -11,6 +11,7 @@ import StartOverButton from "@/components/stage/StartOverButton";
 import StageLayout from "@/components/stage/StageLayout";
 import StartPanel, { ChatGreeting } from "@/components/stage/StartPanel";
 import { api, type DesignArtifact, type DesignKit, type StageInfo } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { useStageRun } from "@/lib/useStageRun";
 
 const STAGE = "03-design";
@@ -40,6 +41,7 @@ export default function DesignStage({
   /** After approving: go on to the next stage. */
   onApproved?: () => void;
 }) {
+  const t = useT();
   const [artifact, setArtifact] = useState<DesignArtifact | null>(null);
   const [kit, setKit] = useState<DesignKit | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,18 +92,18 @@ export default function DesignStage({
     <StageLayout
       wide
       chatBusy={run.running}
-      panelLabel="Design"
+      panelLabel={t("Design")}
       panelIcon={PaintBrush}
       chat={
         <ChatColumn
             projectId={projectId}
-          title="UI design"
-          subtitle="Pick one of three looks, then agree its building blocks and your key pages."
+          title={t("UI design")}
+          subtitle={t("Pick one of three looks, then agree its building blocks and your key pages.")}
           messages={run.messages}
           live={run.live}
           error={run.error}
           approved={approved}
-          placeholder="Ask for changes, e.g. 'Make the photos on the home page bigger'..."
+          placeholder={t("Ask for changes, e.g. 'Make the photos on the home page bigger'...")}
           onSend={run.send}
           onStop={run.stop}
           stopping={run.stopping}
@@ -110,10 +112,10 @@ export default function DesignStage({
               <StartOverButton
                 projectId={projectId}
                 stageKey={STAGE}
-                stageName="UI design"
+                stageName={t("UI design")}
                 approved={approved}
-                cleared="The three looks, the components, the key pages and this conversation"
-                kept="Your logo, colours, photos, reference sites and notes, and your plan and data design"
+                cleared={t("The three looks, the components, the key pages and this conversation")}
+                kept={t("Your logo, colours, photos, reference sites and notes, and your plan and data design")}
                 disabled={busy || run.running}
                 onDone={async () => {
                   await run.reload();
@@ -124,12 +126,11 @@ export default function DesignStage({
             ) : null
           }
           emptyState={
-            <ChatGreeting title="Let's see your website before it's built.">
+            <ChatGreeting title={t("Let's see your website before it's built.")}>
               <p>
-                On the right, add your logo, colours and photos, and any sites you like. Everything is optional; skip it and
-                I&apos;ll decide.
+                {t("On the right, add your logo, colours and photos, and any sites you like. Everything is optional; skip it and I'll decide.")}
               </p>
-              <p>Or describe the style you want here, for example &ldquo;warm and cosy, brown and cream&rdquo;.</p>
+              <p>{t("Or describe the style you want here, for example “warm and cosy, brown and cream”.")}</p>
             </ChatGreeting>
           }
         />
@@ -137,7 +138,7 @@ export default function DesignStage({
       startOnPanel={(!started && !approved) || (approved && !!artifact?.skipped)}
       panel={
         !started && !approved ? (
-          <StartPanel title="Design">
+          <StartPanel title={t("Design")}>
             {kit ? (
               <DesignKitStart
                 projectId={projectId}
@@ -155,22 +156,21 @@ export default function DesignStage({
             )}
           </StartPanel>
         ) : approved && artifact?.skipped ? (
-          <StartPanel title="Design">
+          <StartPanel title={t("Design")}>
             <div className="mx-auto max-w-2xl rounded-3xl border border-line bg-surface p-6">
               <span className="grid size-11 place-items-center rounded-2xl bg-accent text-primary">
                 <Rocket size={22} weight="duotone" />
               </span>
-              <h2 className="mt-4 font-display text-2xl font-bold tracking-tight">You skipped UI Design</h2>
+              <h2 className="mt-4 font-display text-2xl font-bold tracking-tight">{t("You skipped UI Design")}</h2>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Implementation builds one modern landing page and designs it itself, using your logo, colours, photos and
-                notes from this step.
+                {t("Implementation builds one modern landing page and designs it itself, using your logo, colours, photos and notes from this step.")}
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Link
                   href={`/projects/${projectId}/04-build`}
                   className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98]"
                 >
-                  Go to Implementation
+                  {t("Go to Implementation")}
                   <ArrowRight size={16} weight="bold" />
                 </Link>
                 <button
@@ -179,7 +179,7 @@ export default function DesignStage({
                   disabled={busy}
                   className="inline-flex h-10 items-center rounded-xl border border-line-strong px-4 text-sm font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-60"
                 >
-                  Design a full website instead
+                  {t("Design a full website instead")}
                 </button>
               </div>
               {run.error && <p className="mt-3 text-sm text-danger">{run.error}</p>}

@@ -4,6 +4,7 @@ import { BookOpenText, Clock, Key, Plugs, UserCircle, type Icon } from "@phospho
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import AppShell from "@/components/shell/AppShell";
+import { useT } from "@/lib/i18n";
 
 /** Settings' sections, each at its own address. */
 export const SETTINGS_SECTIONS: { href: string; label: string; icon: Icon }[] = [
@@ -21,12 +22,13 @@ export const SETTINGS_SECTIONS: { href: string; label: string; icon: Icon }[] = 
  */
 export default function SettingsShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   const pathname = usePathname();
+  const t = useT();
   return (
     <AppShell>
       <main className={`mx-auto w-full px-4 py-6 md:px-8 ${wide ? "max-w-[1280px]" : "max-w-[1120px]"}`}>
         <div className="lg:grid lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-8">
-          <nav aria-label="Settings" className="-mx-4 mb-5 flex gap-1.5 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:mb-0 lg:block lg:space-y-0.5 lg:self-start lg:px-0">
-            <p className="hidden px-2.5 pb-2 text-[10.5px] font-medium text-faint lg:block">Settings</p>
+          <nav aria-label={t("Settings")} className="-mx-4 mb-5 flex gap-1.5 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:mb-0 lg:block lg:space-y-0.5 lg:self-start lg:px-0">
+            <p className="hidden px-2.5 pb-2 text-[10.5px] font-medium text-faint lg:block">{t("Settings")}</p>
             {SETTINGS_SECTIONS.map((s) => {
               const active = pathname === s.href;
               return (
@@ -39,7 +41,7 @@ export default function SettingsShell({ children, wide = false }: { children: Re
                   }`}
                 >
                   <s.icon size={17} weight={active ? "fill" : "regular"} />
-                  {s.label}
+                  {t(s.label)}
                 </Link>
               );
             })}

@@ -4,6 +4,7 @@ import { ArrowLeft, Browser, CheckCircle, CircleNotch, Eye, EyeSlash, HandPointi
 import { useCallback, useEffect, useRef, useState } from "react";
 import { btn } from "@/components/ui/kit";
 import { api, type BotBrowser, type BrowserInput } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 /** The bot's browser, asked for every couple of seconds while `enabled`. */
 export function useBotBrowser(projectId: string, botKey: string, enabled: boolean) {
@@ -48,6 +49,8 @@ export default function LiveBrowser({
   status: BotBrowser | null;
   reload: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [n, setN] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState("");
@@ -112,27 +115,26 @@ export default function LiveBrowser({
     );
 
   if (status.problem)
-    return <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-[11.5px] text-amber-950">{status.problem}</p>;
+    return <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-[11.5px] text-amber-950">{tText(status.problem)}</p>;
 
   if (!open)
     return (
       <div className="mt-5 rounded-xl border border-dashed border-line px-6 py-10 text-center">
         <Browser size={28} className="mx-auto text-faint" />
-        <p className="mt-2 text-[11.5px] font-medium">{name}&apos;s browser is closed</p>
+        <p className="mt-2 text-[11.5px] font-medium">{t("{name}'s browser is closed", { name })}</p>
         <p className="mx-auto mt-1 max-w-md text-[11.5px] text-muted-foreground">
-          It opens when {name} starts a task that needs it, and you can watch it here. To sign in to a site for {name} first,
-          open it now: what you sign in to stays for its next tasks.
+          {t("It opens when {name} starts a task that needs it, and you can watch it here. To sign in to a site for {name} first, open it now: what you sign in to stays for its next tasks.", { name })}
         </p>
         {!status.running && (
           <button type="button" disabled={busy} onClick={() => run(() => api.openBotBrowser(projectId, botKey))} className={`${btn.secondary} mt-4`}>
-            {busy ? <CircleNotch size={14} className="animate-spin" /> : <Browser size={14} />} Open the browser
+            {busy ? <CircleNotch size={14} className="animate-spin" /> : <Browser size={14} />} {t("Open the browser")}
           </button>
         )}
         {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       </div>
     );
 
-  const who = ask ? "Your turn" : status.running ? `${name} is using it` : "You can use it";
+  const who = ask ? t("Your turn") : status.running ? t("{name} is using it", { name }) : t("You can use it");
 
   return (
     <div className="mt-5 space-y-3">
@@ -140,13 +142,13 @@ export default function LiveBrowser({
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[11.5px] text-amber-950">
           <p className="flex items-center gap-1.5 font-semibold">
             {ask.kind === "approve" ? <SealCheck size={15} weight="fill" /> : <HandPointing size={15} weight="fill" />}
-            {ask.kind === "approve" ? `${name} asks before it goes on` : `${name} handed you the browser`}
+            {ask.kind === "approve" ? t("{name} asks before it goes on", { name }) : t("{name} handed you the browser", { name })}
           </p>
           <p className="mt-1 whitespace-pre-line leading-relaxed">{ask.message}</p>
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="A note for the bot (optional)"
+            placeholder={t("A note for the bot (optional)")}
             className="mt-2 h-8 w-full rounded-lg border border-amber-200 bg-white px-2.5 text-[11.5px] outline-none focus:border-amber-400"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -158,7 +160,7 @@ export default function LiveBrowser({
               }
               className={btn.primary}
             >
-              <CheckCircle size={14} weight="bold" /> {ask.kind === "approve" ? "Approve" : "Done, hand it back"}
+              <CheckCircle size={14} weight="bold" /> {ask.kind === "approve" ? t("Approve") : t("Done, hand it back")}
             </button>
             <button
               type="button"
@@ -166,11 +168,11 @@ export default function LiveBrowser({
               onClick={() => run(() => api.answerBotBrowser(projectId, botKey, { id: ask.id, answer: "declined", note }))}
               className={btn.secondary}
             >
-              <XCircle size={14} /> {ask.kind === "approve" ? "Don't do it" : "I can't do this"}
+              <XCircle size={14} /> {ask.kind === "approve" ? t("Don't do it") : t("I can't do this")}
             </button>
           </div>
           {ask.kind === "take_over" && (
-            <p className="mt-2 text-xs text-amber-800">Click and type in the page below. {name} doesn&apos;t see what you type, and waits up to 15 minutes.</p>
+            <p className="mt-2 text-xs text-amber-800">{t("Click and type in the page below. {name} doesn't see what you type, and waits up to 15 minutes.", { name })}</p>
           )}
         </div>
       )}
@@ -178,7 +180,7 @@ export default function LiveBrowser({
       <div className="overflow-hidden rounded-xl border border-line bg-surface-2">
         {/* The address bar */}
         <div className="flex items-center gap-1.5 border-b border-line bg-surface px-2 py-1.5">
-          <button type="button" aria-label="Back" disabled={!control} onClick={() => send({ kind: "back" })} className={`${btn.ghost} px-1.5`}>
+          <button type="button" aria-label={t("Back")} disabled={!control} onClick={() => send({ kind: "back" })} className={`${btn.ghost} px-1.5`}>
             <ArrowLeft size={14} />
           </button>
           <form
@@ -194,7 +196,7 @@ export default function LiveBrowser({
               onChange={(e) => setAddress(e.target.value)}
               onBlur={() => setAddress(null)}
               readOnly={!control}
-              aria-label="Address"
+              aria-label={t("Address")}
               className="h-7 w-full truncate rounded-md bg-surface-2 px-2.5 font-mono text-[10.5px] text-muted-foreground outline-none focus:text-ink"
             />
           </form>
@@ -208,8 +210,8 @@ export default function LiveBrowser({
           {!status.running && (
             <button
               type="button"
-              aria-label="Close the browser"
-              title="Close the browser (sign-ins stay)"
+              aria-label={t("Close the browser")}
+              title={t("Close the browser (sign-ins stay)")}
               disabled={busy}
               onClick={() => run(() => api.closeBotBrowser(projectId, botKey))}
               className={`${btn.ghost} px-1.5`}
@@ -224,7 +226,7 @@ export default function LiveBrowser({
           {/* eslint-disable-next-line @next/next/no-img-element -- a live picture from the backend */}
           <img
             src={api.botBrowserFrameUrl(projectId, botKey, n)}
-            alt={status.title ? `${name}'s browser: ${status.title}` : `${name}'s browser`}
+            alt={status.title ? t("{name}'s browser: {title}", { name, title: status.title }) : t("{name}'s browser", { name })}
             draggable={false}
             onLoad={() => {
               setLoaded(true);
@@ -245,7 +247,7 @@ export default function LiveBrowser({
           {!control && (
             <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/45 to-transparent px-3 pb-2 pt-6 text-[10px] text-white">
               <Eye size={12} className="mr-1 inline" />
-              Watching {name}. You can act when it hands you the browser, or after it stops.
+              {t("Watching {name}. You can act when it hands you the browser, or after it stops.", { name })}
             </p>
           )}
         </div>
@@ -266,21 +268,21 @@ export default function LiveBrowser({
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 autoComplete="off"
-                placeholder="Click a field in the page, then type here"
-                aria-label="Type into the page"
+                placeholder={t("Click a field in the page, then type here")}
+                aria-label={t("Type into the page")}
                 className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[11.5px] outline-none focus:border-primary"
               />
-              <button type="button" aria-label={hidden ? "Show what I type" : "Hide what I type"} onClick={() => setHidden((v) => !v)} className={`${btn.ghost} px-1.5`}>
+              <button type="button" aria-label={hidden ? t("Show what I type") : t("Hide what I type")} onClick={() => setHidden((v) => !v)} className={`${btn.ghost} px-1.5`}>
                 {hidden ? <Eye size={14} /> : <EyeSlash size={14} />}
               </button>
-              <button type="submit" aria-label="Type it" className={`${btn.ghost} px-1.5`}>
+              <button type="submit" aria-label={t("Type it")} className={`${btn.ghost} px-1.5`}>
                 <PaperPlaneRight size={14} />
               </button>
             </form>
             <div className="flex gap-1">
               {KEYS.map(([key, label]) => (
                 <button key={key} type="button" onClick={() => send({ kind: "key", text: key })} className="rounded-md border border-line px-2 py-0.5 text-[10px] text-muted-foreground hover:text-ink">
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
@@ -292,20 +294,20 @@ export default function LiveBrowser({
 
       {status.steps.length > 0 && (
         <div>
-          <p className="text-xs font-medium text-muted-foreground">Recent steps</p>
+          <p className="text-xs font-medium text-muted-foreground">{t("Recent steps")}</p>
           <ol className="mt-1.5 space-y-1">
             {[...status.steps].reverse().map((s, i) => (
               <li key={`${s.at}-${i}`} className="flex gap-2 text-[11px]">
                 <span className="w-14 shrink-0 tabular-nums text-faint">
                   {new Date(s.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </span>
-                <span className="min-w-0 break-words">{s.text}</span>
+                <span className="min-w-0 break-words">{tText(s.text)}</span>
               </li>
             ))}
           </ol>
         </div>
       )}
-      {status.sites.length > 0 && <p className="text-xs text-faint">Only these sites: {status.sites.join(", ")}</p>}
+      {status.sites.length > 0 && <p className="text-xs text-faint">{t("Only these sites: {sites}", { sites: status.sites.join(", ") })}</p>}
     </div>
   );
 }

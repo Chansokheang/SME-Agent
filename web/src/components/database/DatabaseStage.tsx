@@ -25,6 +25,7 @@ import {
   type StageInfo,
 } from "@/lib/api";
 import { useStageRun } from "@/lib/useStageRun";
+import { useT, useTText } from "@/lib/i18n";
 
 const STAGE = "02-database";
 
@@ -53,6 +54,8 @@ export default function DatabaseStage({
   /** After approving: go on to the next stage. */
   onApproved?: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [artifact, setArtifact] = useState<DatabaseArtifact | null>(null);
   const [uploads, setUploads] = useState<FileProfile[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -210,8 +213,8 @@ export default function DatabaseStage({
         type="button"
         onClick={() => attachRef.current?.click()}
         disabled={uploading || run.running}
-        aria-label="Add a data file"
-        title="Add an Excel, CSV or SQL file"
+        aria-label={t("Add a data file")}
+        title={t("Add an Excel, CSV or SQL file")}
         className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
       >
         {uploading ? (
@@ -243,7 +246,7 @@ export default function DatabaseStage({
           className="shrink-0 text-primary"
         />
         <span className="min-w-0 flex-1 truncate text-accent-foreground">
-          {uploadError ?? `Added ${unannounced.join(", ")}`}
+          {uploadError ? tText(uploadError) : t("Added {files}", { files: unannounced.join(", ") })}
         </span>
         {!uploadError && (
           <button
@@ -251,7 +254,7 @@ export default function DatabaseStage({
             disabled={run.running}
             className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:opacity-40"
           >
-            Ask Stackee to use it
+            {t("Ask Stackee to use it")}
           </button>
         )}
         <button
@@ -259,7 +262,7 @@ export default function DatabaseStage({
             setUnannounced([]);
             setUploadError(null);
           }}
-          aria-label="Dismiss"
+          aria-label={t("Dismiss")}
           className="text-accent-foreground/60 hover:text-accent-foreground"
         >
           <X size={14} />
@@ -271,14 +274,16 @@ export default function DatabaseStage({
     <>
       {confirmReset && (
         <ConfirmDialog
-          title="Start the database design over?"
-          description={`You choose a starting point again and Stackee designs the database from there.${approved ? " The step is approved, so it is reopened first and later steps wait for it again." : ""} This can't be undone.`}
+          title={t("Start the database design over?")}
+          description={`${t("You choose a starting point again and Stackee designs the database from there.")}${
+            approved ? ` ${t("The step is approved, so it is reopened first and later steps wait for it again.")}` : ""
+          } ${t("This can't be undone.")}`}
           rows={[
-            ["Cleared", "The database design and this conversation"],
-            ["Kept", "Your plan, uploaded files and any connected database"],
+            [t("Cleared"), t("The database design and this conversation")],
+            [t("Kept"), t("Your plan, uploaded files and any connected database")],
           ]}
-          confirmLabel="Start over"
-          busyLabel="Clearing..."
+          confirmLabel={t("Start over")}
+          busyLabel={t("Clearing...")}
           danger
           onConfirm={startOver}
           onClose={() => setConfirmReset(false)}
@@ -287,18 +292,18 @@ export default function DatabaseStage({
       <StageLayout
         wide
         chatBusy={run.running}
-        panelLabel="Design"
+        panelLabel={t("Design")}
         panelIcon={TreeStructure}
         chat={
           <ChatColumn
             projectId={projectId}
-            title="Database design"
-            subtitle="Decide what information your website keeps and how it connects."
+            title={t("Database design")}
+            subtitle={t("Decide what information your website keeps and how it connects.")}
             messages={run.messages}
             live={run.live}
             error={run.error}
             approved={approved}
-            placeholder="Ask for changes, e.g. 'Customers should be able to book for several people'..."
+            placeholder={t("Ask for changes, e.g. 'Customers should be able to book for several people'...")}
             onSend={run.send}
             onStop={run.stop}
             stopping={run.stopping}
@@ -314,26 +319,21 @@ export default function DatabaseStage({
             notice={notice}
             emptyState={
               skipped ? (
-                <ChatGreeting title="You skipped this step: no database.">
+                <ChatGreeting title={t("You skipped this step: no database.")}>
                   <p>
-                    Your website keeps its content in its own files, and forms
-                    arrive by email. The right side shows what that means.
+                    {t(
+                      "Your website keeps its content in its own files, and forms arrive by email. The right side shows what that means.",
+                    )}
                   </p>
-                  <p>
-                    To add a database after all, reopen this step and choose
-                    Start over.
-                  </p>
+                  <p>{t("To add a database after all, reopen this step and choose Start over.")}</p>
                 </ChatGreeting>
               ) : (
-                <ChatGreeting title="Let's decide what information your website keeps.">
+                <ChatGreeting title={t("Let's decide what information your website keeps.")}>
+                  <p>{t("Pick how to start on the right. Most people start from their plan; nothing to upload.")}</p>
                   <p>
-                    Pick how to start on the right. Most people start from their
-                    plan; nothing to upload.
-                  </p>
-                  <p>
-                    Or just tell me in your own words, for example &ldquo;My
-                    bookings are in an Excel file&rdquo; or &ldquo;I don&apos;t
-                    need a database&rdquo;.
+                    {t(
+                      "Or just tell me in your own words, for example “My bookings are in an Excel file” or “I don't need a database”.",
+                    )}
                   </p>
                 </ChatGreeting>
               )
@@ -343,7 +343,7 @@ export default function DatabaseStage({
         startOnPanel={!started && !approved}
         panel={
           !started && !approved ? (
-            <StartPanel title="Data model">
+            <StartPanel title={t("Data model")}>
               <DataStart
                 uploads={uploads}
                 uploading={uploading}

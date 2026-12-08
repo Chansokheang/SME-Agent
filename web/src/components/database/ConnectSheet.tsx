@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect } from "react";
 import ConnectView from "@/components/database/ConnectView";
 import type { DbConnection } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /** Side sheet for the last step of Stage 2: connecting the database the website will use. */
 export default function ConnectSheet({
@@ -23,6 +24,7 @@ export default function ConnectSheet({
   onConnectionChange: (connection: DbConnection | null) => void;
 }) {
   const reduce = useReducedMotion();
+  const t = useT();
 
   useEffect(() => {
     if (!open) return;
@@ -34,7 +36,7 @@ export default function ConnectSheet({
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Connect your database">
+        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label={t("Connect your database")}>
           <motion.div
             className="absolute inset-0 bg-ink/25 backdrop-blur-[2px]"
             initial={reduce ? false : { opacity: 0 }}
@@ -50,10 +52,10 @@ export default function ConnectSheet({
             transition={{ type: "spring", stiffness: 260, damping: 32 }}
           >
             <div className="flex items-center justify-between border-b border-line px-6 py-4">
-              <p className="text-sm font-medium text-muted-foreground">Database design: last step</p>
+              <p className="text-sm font-medium text-muted-foreground">{t("Database design: last step")}</p>
               <button
                 onClick={onClose}
-                aria-label="Close"
+                aria-label={t("Close")}
                 className="grid size-9 place-items-center rounded-xl text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
               >
                 <X size={18} />

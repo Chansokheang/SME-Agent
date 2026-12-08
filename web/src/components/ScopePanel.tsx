@@ -14,6 +14,9 @@ import {
 } from "@phosphor-icons/react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { useLeadAsk } from "@/components/team/useLeadAsks";
+import { plainService } from "@/lib/plainWords";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -22,6 +25,7 @@ import {
 } from "@/components/scope/PlanDiagrams";
 import SiteMap, { lifecycleAnchor } from "@/components/scope/SiteMap";
 import ApprovalBar from "@/components/stage/ApprovalBar";
+import { useT, useTText } from "@/lib/i18n";
 import {
   api,
   type ContentItem,
@@ -65,6 +69,7 @@ type Sub = {
   action?: React.ReactNode;
 };
 type Sec = { id: string; title: string; subs: Sub[] };
+type T = (text: string, vars?: Record<string, string | number>) => string;
 
 /** Things waiting on the owner: decisions to make and content to send. */
 function pendingCount(scope: Scope) {
@@ -105,19 +110,26 @@ export default function ScopePanel({
   /** Shown at the bottom of the plan (e.g. "Only need a landing page?"). */
   footer?: React.ReactNode;
 }) {
+  const t = useT();
   const [view, setView] = useState<View>("plan");
   const scrollRef = useRef<HTMLDivElement>(null);
   const scope = artifact?.data;
-  const pending = scope ? pendingCount(scope) : 0;
+  // In a team, its questions are the lead's (the same count as the chat and the details panel).
+  const embedded = useSearchParams().get("embed") === "1";
+  const { stage } = useParams<{ stage?: string }>();
+  const ask = useLeadAsk(projectId, stage, embedded);
+  const pending = scope
+    ? pendingCount(scope) - (ask !== undefined ? scope.open_questions.length - (ask?.questions.length ?? 0) : 0)
+    : 0;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const editing: DetailsEditing = useMemo(() => {
     const editable = !!onSaveDetails && !approved && !running;
     return {
       editable,
       lockedNote: approved
-        ? "The plan is approved. Reopen it to change your details."
+        ? t("The plan is approved. Reopen it to change your details.")
         : running
-          ? "You can edit these once Stackee finishes."
+          ? t("You can edit these once Stackee finishes.")
           : "",
       // The form closes by itself if Claude starts working or the plan gets approved.
       open: detailsOpen && editable,
@@ -128,6 +140,7 @@ export default function ScopePanel({
       onChooseContent,
     };
   }, [
+    t,
     onSaveDetails,
     approved,
     running,
@@ -137,19 +150,19 @@ export default function ScopePanel({
     onChooseContent,
   ]);
   const sections = useMemo(
-    () => (scope ? buildDocument(scope, editing) : []),
-    [scope, editing],
+    () => (scope ? buildDocument(scope, t, editing) : []),
+    [scope, editing, t],
   );
 
   const status = running
-    ? "Stackee is updating the plan"
+    ? t("Stackee is updating the plan")
     : approved
-      ? "Approved"
+      ? t("Approved")
       : scope?.status === "ready"
-        ? "Ready for your review"
+        ? t("Ready for your review")
         : scope
-          ? "Draft, filling in as you chat"
-          : "Starts with your first message";
+          ? t("Draft, filling in as you chat")
+          : t("Starts with your first message");
 
   const jumpTo = (id: string) => {
     setView("plan");
@@ -169,7 +182,7 @@ export default function ScopePanel({
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="font-display text-lg font-bold tracking-tight">
-              The plan
+              {t("The plan")}
             </h2>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
               <span
@@ -189,7 +202,7 @@ export default function ScopePanel({
                     onClick={() => jumpTo("your-information")}
                     className="text-muted-foreground underline-offset-2 transition hover:text-accent-foreground hover:underline"
                   >
-                    {pending} {pending === 1 ? "thing" : "things"} to add later
+                    {pending === 1 ? t("1 thing to add later") : t("{n} things to add later", { n: pending })}
                   </button>
                 </>
               )}
@@ -198,31 +211,31 @@ export default function ScopePanel({
           <div
             className="flex shrink-0 items-center gap-0.5"
             role="tablist"
-            aria-label="Plan views"
+            aria-label={t("Plan views")}
           >
             <ViewButton
               icon={FileText}
-              label="Plan"
+              label={t("Plan")}
               active={view === "plan"}
               onClick={() => setView("plan")}
               text
             />
             <ViewButton
               icon={TreeStructure}
-              label="Site map"
+              label={t("Site map")}
               active={view === "map"}
               onClick={() => setView("map")}
               text
             />
             <ViewButton
               icon={FileText}
-              label="Short summary"
+              label={t("Short summary")}
               active={view === "summary"}
               onClick={() => setView("summary")}
             />
             <ViewButton
               icon={Code}
-              label="Developer view (JSON)"
+              label={t("Developer view (JSON)")}
               active={view === "json"}
               onClick={() => setView("json")}
             />
@@ -233,7 +246,7 @@ export default function ScopePanel({
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto">
         {artifact && artifact.errors.length > 0 && (
           <div className="mx-6 mt-5 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
-            <p className="font-medium">The plan file has problems:</p>
+            <p className="font-medium">{t("The plan file has problems:")}</p>
             <ul className="mt-1 list-disc pl-5">
               {artifact.errors.map((e) => (
                 <li key={e}>{e}</li>
@@ -256,7 +269,7 @@ export default function ScopePanel({
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Stackee writes a short summary once the plan is ready.
+                {t("Stackee writes a short summary once the plan is ready.")}
               </p>
             )}
           </div>
@@ -265,8 +278,7 @@ export default function ScopePanel({
         ) : view === "json" ? (
           <div className="px-6 py-6">
             <p className="mb-3 text-xs text-faint">
-              The plan as a file. The next stages read it; you never need to
-              edit it.
+              {t("The plan as a file. The next stages read it; you never need to edit it.")}
             </p>
             <pre className="overflow-x-auto rounded-xl bg-surface-2 p-4 font-mono text-xs leading-relaxed text-ink">
               {JSON.stringify(scope, null, 2)}
@@ -289,10 +301,10 @@ export default function ScopePanel({
         openCount={artifact?.data?.open_questions.length ?? 0}
         running={running}
         busy={busy}
-        approveLabel="Approve plan"
-        approvedLabel="Plan approved"
-        readyHint="Approving unlocks database design."
-        draftHint="Stackee marks the plan ready once the main questions are answered."
+        approveLabel={t("Approve plan")}
+        approvedLabel={t("Plan approved")}
+        readyHint={t("Approving unlocks database design.")}
+        draftHint={t("Stackee marks the plan ready once the main questions are answered.")}
         message={
           artifact && scope ? (
             <ApproveMessage
@@ -320,42 +332,44 @@ function ApproveMessage({
   pending: number;
   onShow: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const missing = (artifact.required ?? [])
     .filter((r) => !r.done)
     .map((r) => r.label);
   if (artifact.errors.length)
-    return <>The plan file has a problem Stackee still needs to fix.</>;
+    return <>{t("The plan file has a problem Stackee still needs to fix.")}</>;
   if (missing.length) {
     return (
       <>
         <span className="font-semibold text-ink">
-          To approve, only add {missing.join(", ")}.
+          {t("To approve, only add {items}.", { items: missing.map(tText).join(", ") })}
         </span>{" "}
         {missing.includes("the business name")
-          ? "Tell Stackee in the chat, or type it under 5.1 Your details."
-          : "Tell Stackee in the chat."}{" "}
-        Everything else can wait.
+          ? t("Tell Stackee in the chat, or type it under 5.1 Your details.")
+          : t("Tell Stackee in the chat.")}{" "}
+        {t("Everything else can wait.")}
       </>
     );
   }
   if (artifact.ready || pending === 0) {
     return (
       <>
-        <span className="font-semibold text-ink">Ready for your review.</span>{" "}
-        Approving unlocks database design.
+        <span className="font-semibold text-ink">{t("Ready for your review.")}</span>{" "}
+        {t("Approving unlocks database design.")}
       </>
     );
   }
   return (
     <>
-      <span className="font-semibold text-ink">You can approve now.</span>{" "}
+      <span className="font-semibold text-ink">{t("You can approve now.")}</span>{" "}
       <button
         onClick={onShow}
         className="text-accent-foreground underline-offset-2 hover:underline"
       >
-        {pending} {pending === 1 ? "thing" : "things"}
+        {pending === 1 ? t("1 thing") : t("{n} things", { n: pending })}
       </button>{" "}
-      can be added later; the next steps use sensible defaults until then.
+      {t("can be added later; the next steps use sensible defaults until then.")}
     </>
   );
 }
@@ -392,6 +406,7 @@ function ViewButton({
 }
 
 function EmptyScope() {
+  const t = useT();
   return (
     <div className="grid h-full place-items-center px-6 py-16 text-center">
       <div className="max-w-xs">
@@ -399,11 +414,10 @@ function EmptyScope() {
           <FileText size={28} />
         </span>
         <p className="mt-4 font-display text-lg font-bold">
-          Your plan starts here
+          {t("Your plan starts here")}
         </p>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          As you chat, Stackee writes the plan here: goals, features, how the
-          site works and what it costs.
+          {t("As you chat, Stackee writes the plan here: goals, features, how the site works and what it costs.")}
         </p>
       </div>
     </div>
@@ -411,10 +425,11 @@ function EmptyScope() {
 }
 
 function Skeleton() {
+  const t = useT();
   return (
     <div
       className="mx-auto max-w-[44rem] animate-pulse space-y-4 px-6 py-8"
-      aria-label="Loading plan"
+      aria-label={t("Loading plan")}
     >
       <div className="h-7 w-48 rounded bg-surface-2" />
       {[0, 1, 2, 3, 4].map((i) => (
@@ -439,6 +454,7 @@ function PlanDocument({
   sections: Sec[];
   scrollRef: React.RefObject<HTMLDivElement | null>;
 }) {
+  const t = useT();
   const [active, setActive] = useState(sections[0]?.id);
   const reduce = useReducedMotion();
 
@@ -485,9 +501,9 @@ function PlanDocument({
       className="@container"
     >
       <div className="mx-auto grid max-w-[64rem] gap-10 px-6 py-8 @4xl:grid-cols-[12rem_minmax(0,1fr)]">
-        <nav aria-label="Contents" className="hidden @4xl:block">
+        <nav aria-label={t("Contents")} className="hidden @4xl:block">
           <div className="sticky top-8">
-            <p className="text-xs font-semibold text-ink">Contents</p>
+            <p className="text-xs font-semibold text-ink">{t("Contents")}</p>
             <ol className="mt-3 space-y-1 border-l border-line">
               {sections.map((s, i) => (
                 <li key={s.id}>
@@ -518,7 +534,7 @@ function PlanDocument({
               </p>
             )}
             <h1 className="mt-1 font-display text-[1.75rem] font-bold leading-tight tracking-tight">
-              {scope.business.name || "Your business"}: website plan
+              {t("{name}: website plan", { name: scope.business.name || t("Your business") })}
             </h1>
             {scope.business.description && (
               <p className="mt-2 text-sm leading-7 text-muted-foreground">
@@ -562,7 +578,7 @@ function PlanDocument({
 }
 
 /** Lays the plan out as sections and subsections; anything empty is left out. */
-function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
+function buildDocument(scope: Scope, t: T, editing?: DetailsEditing): Sec[] {
   const brief = scope.brief ?? {};
   const { business } = scope;
   const must = scope.features.filter((f) => f.priority === "must");
@@ -593,24 +609,24 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
   const sections: { id: string; title: string; subs: (Sub | null)[] }[] = [
     {
       id: "overview",
-      title: "Overview",
+      title: t("Overview"),
       subs: [
         sub(
           "overview-about",
-          "About the business",
+          t("About the business"),
           business.industry || business.location || business.languages.length,
           () => (
             <Facts
               rows={[
-                ["Type", business.industry],
-                ["Location", business.location],
-                ["Languages", business.languages.join(", ")],
-                ["Site", scope.site_type],
+                [t("Type"), business.industry],
+                [t("Location"), business.location],
+                [t("Languages"), business.languages.join(", ")],
+                [t("Site"), scope.site_type],
               ]}
             />
           ),
         ),
-        sub("overview-action", "Main action", brief.main_action?.label, () => (
+        sub("overview-action", t("Main action"), brief.main_action?.label, () => (
           <p>
             <strong className="font-semibold">
               {brief.main_action!.label}.
@@ -618,17 +634,17 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
             {brief.main_action!.why}
           </p>
         )),
-        sub("overview-goals", "Goals", goals.length, () =>
+        sub("overview-goals", t("Goals"), goals.length, () =>
           goals.some((g) => g.measure) ? (
             <Table
-              head={["Goal", "How we will know"]}
+              head={[t("Goal"), t("How we will know")]}
               rows={goals.map((g) => [g.goal, g.measure])}
             />
           ) : (
             <Bullets items={goals.map((g) => g.goal)} />
           ),
         ),
-        sub("overview-customers", "Customers", customers.length, () => (
+        sub("overview-customers", t("Customers"), customers.length, () => (
           <ul className="list-disc space-y-1.5 pl-5 marker:text-line-strong">
             {customers.map((c) => (
               <li key={c.name}>
@@ -642,7 +658,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         )),
         sub(
           "overview-look",
-          "Look and feel",
+          t("Look and feel"),
           scope.branding.tone ||
             scope.branding.style_notes ||
             scope.branding.colors.length,
@@ -655,7 +671,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               </p>
               {scope.branding.colors.length > 0 && (
                 <p className="text-muted-foreground">
-                  Colours: {scope.branding.colors.join(", ")}
+                  {t("Colours: {colors}", { colors: scope.branding.colors.join(", ") })}
                 </p>
               )}
             </>
@@ -665,9 +681,9 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
     },
     {
       id: "features",
-      title: "Features",
+      title: t("Features"),
       subs: [
-        sub("features-must", "First version", must.length, () => (
+        sub("features-must", t("First version"), must.length, () => (
           <ul className="list-disc space-y-3 pl-5 marker:text-line-strong">
             {must.map((f) => (
               <li key={f.id}>
@@ -676,7 +692,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                 {(f.done_when?.length ?? 0) > 0 && (
                   <>
                     <p className="mt-1 text-xs font-medium text-faint">
-                      Done when:
+                      {t("Done when:")}
                     </p>
                     <ul className="list-[circle] pl-5 text-muted-foreground marker:text-line-strong">
                       {f.done_when!.map((check) => (
@@ -689,22 +705,22 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
             ))}
           </ul>
         )),
-        sub("features-should", "Soon after launch", should.length, () => (
+        sub("features-should", t("Soon after launch"), should.length, () => (
           <Bullets items={should.map((f) => `${f.name}. ${f.description}`)} />
         )),
-        sub("features-could", "Later", could.length, () => (
+        sub("features-could", t("Later"), could.length, () => (
           <Bullets items={could.map((f) => `${f.name}. ${f.description}`)} />
         )),
-        sub("features-pages", "Pages", scope.pages.length, () => (
+        sub("features-pages", t("Pages"), scope.pages.length, () => (
           <Table
-            head={["Page", "Address", "Purpose"]}
+            head={[t("Page"), t("Address"), t("Purpose")]}
             rows={scope.pages.map((p) => [p.name, p.path || "/", p.purpose])}
             mono={1}
           />
         )),
         sub(
           "features-rules",
-          "Rules the site follows",
+          t("Rules the site follows"),
           scope.business_rules?.length,
           () => (
             <ol className="list-decimal space-y-1 pl-5 marker:text-faint">
@@ -716,7 +732,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ),
         sub(
           "features-legal",
-          "Legal and trust",
+          t("Legal and trust"),
           scope.compliance?.length,
           () => (
             <>
@@ -729,14 +745,14 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                 ))}
               </ul>
               <p className="text-xs text-faint">
-                Usually required; worth confirming with an expert.
+                {t("Usually required; worth confirming with an expert.")}
               </p>
             </>
           ),
         ),
         sub(
           "features-behind",
-          "Behind the scenes",
+          t("Behind the scenes"),
           scope.roles.length ||
             scope.entities.length ||
             scope.integrations.length ||
@@ -744,17 +760,17 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
           () => (
             <Facts
               rows={[
-                ["Who uses it", scope.roles.map((r) => r.name).join(", ")],
+                [t("Who uses it"), scope.roles.map((r) => r.name).join(", ")],
                 [
-                  "Information kept",
+                  t("Information kept"),
                   scope.entities.map((e) => e.name).join(", "),
                 ],
-                ["Outside services", scope.integrations.join(", ")],
+                [t("Outside services"), scope.integrations.map(plainService).join(", ")],
                 [
-                  "Database",
+                  t("Database"),
                   scope.data_storage?.needs_database == null
                     ? ""
-                    : `${scope.data_storage.needs_database ? "Needed" : "Not needed: a simple site is enough"}${
+                    : `${scope.data_storage.needs_database ? t("Needed") : t("Not needed: a simple site is enough")}${
                         scope.data_storage.why
                           ? `. ${scope.data_storage.why}`
                           : ""
@@ -766,7 +782,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ),
         sub(
           "features-keys",
-          "Keys the website may need",
+          t("Keys the website may need"),
           scope.keys?.length,
           () => (
             <>
@@ -780,15 +796,13 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                       <span className="text-muted-foreground"> {k.purpose}</span>
                     )}
                     {!k.required && (
-                      <span className="text-faint"> (optional)</span>
+                      <span className="text-faint"> {t("(optional)")}</span>
                     )}
                   </li>
                 ))}
               </ul>
               <p className="text-xs text-faint">
-                Suggestions only: add the keys you want under Keys & settings in
-                the sidebar, with any names you like, never in the chat. Values
-                are stored encrypted and Stackee&apos;s AI never sees them.
+                {t("Suggestions only: add the keys you want under Keys & settings in the sidebar, with any names you like, never in the chat. Values are stored encrypted and Stackee's AI never sees them.")}
               </p>
             </>
           ),
@@ -797,20 +811,20 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
     },
     {
       id: "how-it-works",
-      title: "How the site works",
+      title: t("How the site works"),
       subs: [
         sub(
           "how-permissions",
-          "Who can do what",
+          t("Who can do what"),
           scope.permissions?.length && scope.roles.length,
           () => (
             <Table
-              head={["Action", ...scope.roles.map((r) => r.name)]}
+              head={[t("Action"), ...scope.roles.map((r) => r.name)]}
               rows={scope.permissions!.map((p) => [
                 p.action,
                 ...scope.roles.map((r) =>
                   p.roles.some((x) => x.toLowerCase() === r.name.toLowerCase())
-                    ? "Yes"
+                    ? t("Yes")
                     : "",
                 ),
               ])}
@@ -825,14 +839,14 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               <FlowSwimlane flow={flow} />
               <details className="group">
                 <summary className="cursor-pointer text-xs font-medium text-faint hover:text-ink">
-                  Step by step
+                  {t("Step by step")}
                 </summary>
                 <ol className="mt-2 list-decimal space-y-1.5 pl-5 marker:text-faint">
                   {flow.steps.map((step, i) => (
                     <li key={i}>
                       <strong className="font-semibold">{step.actor}</strong>
                       {step.page && (
-                        <span className="text-muted-foreground"> on {step.page}</span>
+                        <span className="text-muted-foreground"> {t("on {page}", { page: step.page })}</span>
                       )}
                       : {step.action}
                       {step.result && (
@@ -852,7 +866,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               {flow.problems.length > 0 && (
                 <>
                   <p className="text-xs font-medium text-faint">
-                    If something goes wrong:
+                    {t("If something goes wrong:")}
                   </p>
                   <ul className="list-disc space-y-1 pl-5 marker:text-line-strong">
                     {flow.problems.map((p) => (
@@ -866,7 +880,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
             </>
           )),
         ),
-        sub("how-states", "How things change", scope.lifecycles?.length, () => (
+        sub("how-states", t("How things change"), scope.lifecycles?.length, () => (
           <>
             {scope.lifecycles!.map((cycle) => (
               <div
@@ -881,12 +895,12 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                 {cycle.changes.length > 0 && (
                   <details>
                     <summary className="cursor-pointer text-xs font-medium text-faint hover:text-ink">
-                      Every change in words
+                      {t("Every change in words")}
                     </summary>
                     <ul className="mt-2 list-disc pl-5 marker:text-line-strong">
                       {cycle.changes.map((c, i) => (
                         <li key={i}>
-                          {c.from || "start"}{" "}
+                          {c.from || t("start")}{" "}
                           <ArrowRight
                             size={12}
                             className="inline align-[-1px] text-faint"
@@ -904,16 +918,16 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         )),
         sub(
           "how-messages",
-          "Messages the site sends",
+          t("Messages the site sends"),
           scope.notifications?.length,
           () => (
             <Table
-              head={["Message", "To", "When", "How"]}
+              head={[t("Message"), t("To"), t("When"), t("How")]}
               rows={scope.notifications!.map((n) => [
                 n.name,
                 n.to,
                 n.when,
-                CHANNELS[n.channel] ?? n.channel,
+                CHANNELS[n.channel] ? t(CHANNELS[n.channel]) : n.channel,
               ])}
             />
           ),
@@ -922,31 +936,31 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
     },
     {
       id: "business",
-      title: "Business case",
+      title: t("Business case"),
       subs: [
         sub(
           "business-value",
-          "Why customers pick you",
+          t("Why customers pick you"),
           value?.proposition,
           () => <p>{value!.proposition}</p>,
         ),
         sub(
           "business-helps",
-          "How the site helps",
+          t("How the site helps"),
           value?.revenue.length || value?.saves.length,
           () => (
             <>
               {value!.revenue.length > 0 && (
                 <>
                   <p className="text-xs font-medium text-faint">
-                    Brings in money:
+                    {t("Brings in money:")}
                   </p>
                   <Bullets items={value!.revenue} />
                 </>
               )}
               {value!.saves.length > 0 && (
                 <>
-                  <p className="text-xs font-medium text-faint">Saves you:</p>
+                  <p className="text-xs font-medium text-faint">{t("Saves you:")}</p>
                   <Bullets items={value!.saves} />
                 </>
               )}
@@ -955,30 +969,30 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ),
         sub(
           "business-worth",
-          "Is it worth it?",
+          t("Is it worth it?"),
           economics?.expected_return || economics?.costs.length,
           () => (
             <>
               {economics!.expected_return && (
                 <p>
-                  <strong className="font-semibold">Expected:</strong>{" "}
+                  <strong className="font-semibold">{t("Expected:")}</strong>{" "}
                   {economics!.expected_return}
                 </p>
               )}
               {economics!.payback && <p>{economics!.payback}</p>}
               {economics!.costs.length > 0 && (
                 <Table
-                  head={["Cost", "Amount", "How often"]}
+                  head={[t("Cost"), t("Amount"), t("How often")]}
                   rows={economics!.costs.map((c) => [
                     c.item,
                     c.amount,
-                    c.period === "once" ? "One time" : `Every ${c.period}`,
+                    c.period === "once" ? t("One time") : t("Every {period}", { period: c.period }),
                   ])}
                 />
               )}
               {economics!.basis && (
                 <p className="text-xs text-faint">
-                  An estimate based on: {economics!.basis}
+                  {t("An estimate based on: {basis}", { basis: economics!.basis })}
                 </p>
               )}
             </>
@@ -986,29 +1000,29 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ),
         sub(
           "business-discovery",
-          "How customers find you",
+          t("How customers find you"),
           brief.discovery?.length,
           () => (
             <Table
-              head={["Where", "What to do"]}
+              head={[t("Where"), t("What to do")]}
               rows={brief.discovery!.map((d) => [d.channel, d.action])}
             />
           ),
         ),
         sub(
           "business-launch",
-          "From approval to launch",
+          t("From approval to launch"),
           launch?.timeline.length,
           () => (
             <Table
-              head={["When", "Step", "Who"]}
+              head={[t("When"), t("Step"), t("Who")]}
               rows={launch!.timeline.map((m) => [m.when, m.step, m.who])}
             />
           ),
         ),
         sub(
           "business-running",
-          "Running the site",
+          t("Running the site"),
           launch?.owner_time.length ||
             running?.monthly_cost ||
             running?.updates.length,
@@ -1016,14 +1030,14 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
             <>
               {running?.monthly_cost && (
                 <p>
-                  <strong className="font-semibold">Monthly cost:</strong>{" "}
+                  <strong className="font-semibold">{t("Monthly cost:")}</strong>{" "}
                   {running.monthly_cost}
                 </p>
               )}
               {(launch?.owner_time.length ?? 0) > 0 && (
                 <Table
-                  head={["Your regular task", "Time"]}
-                  rows={launch!.owner_time.map((t) => [t.task, t.time])}
+                  head={[t("Your regular task"), t("Time")]}
+                  rows={launch!.owner_time.map((o) => [o.task, o.time])}
                 />
               )}
               {(running?.updates.length ?? 0) > 0 && (
@@ -1035,7 +1049,7 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ),
         sub(
           "business-competitors",
-          "Competitors and sites you like",
+          t("Competitors and sites you like"),
           value?.competitors.length,
           () => <Bullets items={value!.competitors} />,
         ),
@@ -1043,11 +1057,11 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
     },
     {
       id: "your-information",
-      title: "Information from you",
+      title: t("Information from you"),
       subs: [
         sub(
           "your-details",
-          "Your details",
+          t("Your details"),
           true,
           () =>
             editing ? (
@@ -1061,30 +1075,14 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
             >
               <PencilSimple size={13} weight="bold" />
-              Edit
+              {t("Edit")}
             </button>
           ) : null,
         ),
-        sub("your-decisions", "Open questions", true, () =>
-          scope.open_questions.length ? (
-            <>
-              <ol className="list-decimal space-y-1 pl-5 marker:text-faint">
-                {scope.open_questions.map((q) => (
-                  <li key={q}>{q}</li>
-                ))}
-              </ol>
-              <p className="text-xs text-faint">
-                Answer in the chat whenever you like. None of these stop you
-                approving the plan.
-              </p>
-            </>
-          ) : (
-            <p className="text-muted-foreground">Nothing left to decide.</p>
-          ),
-        ),
+        sub("your-decisions", t("Open questions"), true, () => <OpenQuestions listed={scope.open_questions} />),
         sub(
           "your-send",
-          "Content to send",
+          t("Content to send"),
           scope.content_checklist?.length,
           () => (
             <>
@@ -1095,9 +1093,9 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
                       className={`size-1.5 rounded-full ${STATUS[s].dot}`}
                     />
                     <span className="font-medium text-ink">
-                      {STATUS[s].label}
+                      {t(STATUS[s].label)}
                     </span>
-                    : {STATUS[s].hint}
+                    : {t(STATUS[s].hint)}
                   </span>
                 ))}
               </p>
@@ -1124,13 +1122,13 @@ function buildDocument(scope: Scope, editing?: DetailsEditing): Sec[] {
         ),
         sub(
           "your-assumptions",
-          "Choices Stackee made for you",
+          t("Choices Stackee made for you"),
           scope.assumptions.length,
           () => (
             <>
               <Bullets items={scope.assumptions} muted />
               <p className="text-xs text-faint">
-                Easy to change: just say so in the chat.
+                {t("Easy to change: just say so in the chat.")}
               </p>
             </>
           ),
@@ -1262,6 +1260,7 @@ function DetailsBlock({
   details: ScopeDetails;
   editing: DetailsEditing;
 }) {
+  const t = useT();
   if (editing.open && editing.onSave) {
     const save = editing.onSave;
     return (
@@ -1280,7 +1279,7 @@ function DetailsBlock({
       <DetailsTable details={details} />
       <p className="text-xs text-faint">
         {editing.lockedNote ||
-          "These appear on your website. Use Edit to type them in, or give them to Stackee in the chat."}
+          t("These appear on your website. Use Edit to type them in, or give them to Stackee in the chat.")}
       </p>
     </>
   );
@@ -1309,12 +1308,13 @@ function detailText(details: ScopeDetails, key: keyof ScopeDetails): string {
 }
 
 function DetailsTable({ details }: { details: ScopeDetails }) {
+  const t = useT();
   const skipped = DETAIL_FIELDS.filter((f) =>
     details.not_needed.includes(f.key),
   );
   const rows: [string, React.ReactNode][] = [
     ...DETAIL_FIELDS.filter((f) => !details.not_needed.includes(f.key)).map(
-      (f): [string, React.ReactNode] => [f.label, detailText(details, f.key)],
+      (f): [string, React.ReactNode] => [t(f.label), detailText(details, f.key)],
     ),
     // Business-specific details (shipping fee, stylists...), with what exactly is needed.
     ...details.other
@@ -1325,7 +1325,7 @@ function DetailsTable({ details }: { details: ScopeDetails }) {
           o.value
         ) : (
           <span>
-            <span className="text-faint">Add later</span>
+            <span className="text-faint">{t("Add later")}</span>
             {o.hint && (
               <span className="block text-xs leading-5 text-faint">
                 {o.hint}
@@ -1340,9 +1340,9 @@ function DetailsTable({ details }: { details: ScopeDetails }) {
       <Facts rows={rows} showEmpty />
       {skipped.length > 0 && (
         <p className="text-xs text-faint">
-          Not needed for this site:{" "}
-          {skipped.map((f) => f.label.toLowerCase()).join(", ")}. Need one after
-          all? Say so in the chat.
+          {t("Not needed for this site: {fields}. Need one after all? Say so in the chat.", {
+            fields: skipped.map((f) => t(f.label).toLowerCase()).join(", "),
+          })}
         </p>
       )}
     </>
@@ -1361,6 +1361,7 @@ function DetailsForm({
   onSave: (details: ScopeDetails) => Promise<void>;
   onCancel: () => void;
 }) {
+  const tt = useT();
   const [d, setD] = useState<ScopeDetails>(() => structuredClone(initial));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1412,13 +1413,13 @@ function DetailsForm({
     type = "text",
   ) =>
     shown(key) && (
-      <Field label={label} htmlFor={`detail-${key}`}>
+      <Field label={tt(label)} htmlFor={`detail-${key}`}>
         <input
           id={`detail-${key}`}
           type={type}
           value={d[key]}
           onChange={(e) => set(key, e.target.value)}
-          placeholder={placeholder}
+          placeholder={tt(placeholder)}
           className={INPUT}
         />
       </Field>
@@ -1436,38 +1437,38 @@ function DetailsForm({
         {text("phone", "Phone", "043-123-4567", "tel")}
         {text("email", "Email", "hello@beanthere.kr", "email")}
         {shown("address") && (
-          <Field label="Address" htmlFor="detail-address">
+          <Field label={tt("Address")} htmlFor="detail-address">
             <textarea
               id="detail-address"
               rows={2}
               value={d.address}
               onChange={(e) => set("address", e.target.value)}
-              placeholder="Street address, city"
+              placeholder={tt("Street address, city")}
               className={`${INPUT} resize-none`}
             />
           </Field>
         )}
         {shown("hours") && (
-          <Field label="Opening hours">
+          <Field label={tt("Opening hours")}>
             <Rows
               items={d.hours}
               onChange={(hours) => set("hours", hours)}
               blank={{ days: "", time: "" }}
-              addLabel="Add hours"
+              addLabel={tt("Add hours")}
               render={(h, update) => (
                 <>
                   <input
-                    aria-label="Days"
+                    aria-label={tt("Days")}
                     value={h.days}
                     onChange={(e) => update({ ...h, days: e.target.value })}
-                    placeholder="Mon-Fri"
+                    placeholder={tt("Mon-Fri")}
                     className={INPUT}
                   />
                   <input
-                    aria-label="Hours"
+                    aria-label={tt("Hours")}
                     value={h.time}
                     onChange={(e) => update({ ...h, time: e.target.value })}
-                    placeholder="10:00-22:00 or Closed"
+                    placeholder={tt("10:00-22:00 or Closed")}
                     className={INPUT}
                   />
                 </>
@@ -1476,23 +1477,23 @@ function DetailsForm({
           </Field>
         )}
         {shown("links") && (
-          <Field label="Links">
+          <Field label={tt("Links")}>
             <Rows
               items={d.links}
               onChange={(links) => set("links", links)}
               blank={{ name: "", url: "" }}
-              addLabel="Add link"
+              addLabel={tt("Add link")}
               render={(l, update) => (
                 <>
                   <input
-                    aria-label="Link name"
+                    aria-label={tt("Link name")}
                     value={l.name}
                     onChange={(e) => update({ ...l, name: e.target.value })}
                     placeholder="Instagram"
                     className={INPUT}
                   />
                   <input
-                    aria-label="Link address"
+                    aria-label={tt("Link address")}
                     value={l.url}
                     onChange={(e) => update({ ...l, url: e.target.value })}
                     placeholder="https://instagram.com/..."
@@ -1531,28 +1532,28 @@ function DetailsForm({
             </Field>
           ) : null,
         )}
-        <Field label="Other">
+        <Field label={tt("Other")}>
           <Rows
             items={d.other.filter((o) => !o.hint)}
             onChange={(mine) =>
               set("other", [...d.other.filter((o) => o.hint), ...mine])
             }
             blank={{ label: "", value: "", hint: "" }}
-            addLabel="Add another detail"
+            addLabel={tt("Add another detail")}
             render={(o, update) => (
               <>
                 <input
-                  aria-label="Detail name"
+                  aria-label={tt("Detail name")}
                   value={o.label}
                   onChange={(e) => update({ ...o, label: e.target.value })}
-                  placeholder="e.g. Parking"
+                  placeholder={tt("e.g. Parking")}
                   className={INPUT}
                 />
                 <input
-                  aria-label="Detail value"
+                  aria-label={tt("Detail value")}
                   value={o.value}
                   onChange={(e) => update({ ...o, value: e.target.value })}
-                  placeholder="e.g. 2 spaces behind the café"
+                  placeholder={tt("e.g. 2 spaces behind the café")}
                   className={INPUT}
                 />
               </>
@@ -1572,13 +1573,13 @@ function DetailsForm({
           onClick={onCancel}
           className="rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
-          Cancel
+          {tt("Cancel")}
         </button>
         <button
           disabled={saving}
           className="rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
         >
-          {saving ? "Saving..." : "Save details"}
+          {saving ? tt("Saving...") : tt("Save details")}
         </button>
       </div>
     </form>
@@ -1618,6 +1619,7 @@ function Rows<T>({
   addLabel: string;
   render: (item: T, update: (next: T) => void) => React.ReactNode;
 }) {
+  const t = useT();
   return (
     <div className="space-y-2">
       {items.map((item, i) => (
@@ -1631,7 +1633,7 @@ function Rows<T>({
           <button
             type="button"
             onClick={() => onChange(items.filter((_, j) => j !== i))}
-            aria-label="Remove"
+            aria-label={t("Remove")}
             className="grid size-8 place-items-center rounded-lg text-faint transition hover:bg-danger-soft hover:text-danger"
           >
             <Minus size={14} weight="bold" />
@@ -1665,6 +1667,7 @@ function ContentRow({
   details?: ScopeDetails;
   editing?: DetailsEditing;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState<"upload" | "sample" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1719,7 +1722,7 @@ function ContentRow({
           )}
           {linked && state !== "provided" && missing.length > 0 && (
             <p className="text-xs leading-6 text-faint">
-              Still missing in 5.1: {missing.join(", ")}
+              {t("Still missing in 5.1: {fields}", { fields: missing.map((m) => t(m)).join(", ") })}
             </p>
           )}
         </div>
@@ -1729,9 +1732,9 @@ function ContentRow({
           <span className={`size-1.5 rounded-full ${status.dot}`} />
           {isImage && state === "placeholder"
             ? isLogo
-              ? "Business name for now"
-              : "Sample photos for now"
-            : status.label}
+              ? t("Business name for now")
+              : t("Sample photos for now")
+            : t(status.label)}
         </span>
       </div>
 
@@ -1752,7 +1755,7 @@ function ContentRow({
           className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
         >
           <PencilSimple size={13} weight="bold" />
-          Fill in
+          {t("Fill in")}
         </button>
       )}
 
@@ -1760,16 +1763,16 @@ function ContentRow({
         <div className="mt-2.5 space-y-2.5">
           {thumbs.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {thumbs.map((t) => (
+              {thumbs.map((thumb) => (
                 <span
-                  key={t.key}
-                  title={t.credit || undefined}
+                  key={thumb.key}
+                  title={thumb.credit || undefined}
                   className="relative block h-16 w-24 overflow-hidden rounded-lg bg-surface-2 ring-1 ring-line"
                 >
-                  {t.src && (
+                  {thumb.src && (
                     // eslint-disable-next-line @next/next/no-img-element -- previews from the backend or a sample service
                     <img
-                      src={t.src}
+                      src={thumb.src}
                       alt=""
                       loading="lazy"
                       className="size-full object-cover"
@@ -1777,7 +1780,7 @@ function ContentRow({
                   )}
                   {!uploads.length && (
                     <span className="absolute inset-x-0 bottom-0 bg-ink/60 px-1 py-px text-center text-[9px] font-medium text-white">
-                      Sample
+                      {t("Sample")}
                     </span>
                   )}
                 </span>
@@ -1810,14 +1813,14 @@ function ContentRow({
               >
                 <UploadSimple size={13} weight="bold" />
                 {busy === "upload"
-                  ? "Uploading..."
+                  ? t("Uploading...")
                   : item.files.length
                     ? isLogo
-                      ? "Replace"
-                      : "Add more"
+                      ? t("Replace")
+                      : t("Add more")
                     : isLogo
-                      ? "Upload logo"
-                      : "Upload photos"}
+                      ? t("Upload logo")
+                      : t("Upload photos")}
               </button>
               {!item.files.length &&
                 (item.status === "placeholder" && (isLogo || usingSamples) ? (
@@ -1831,7 +1834,7 @@ function ContentRow({
                     disabled={busy !== null}
                     className="rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-50"
                   >
-                    {isLogo ? "Don't use the name" : "Don't use samples"}
+                    {isLogo ? t("Don't use the name") : t("Don't use samples")}
                   </button>
                 ) : (
                   <button
@@ -1850,20 +1853,19 @@ function ContentRow({
                   >
                     <ImageSquare size={13} weight="bold" />
                     {busy === "sample"
-                      ? "Saving..."
+                      ? t("Saving...")
                       : isLogo
-                        ? "Use the business name for now"
-                        : "Use sample photos for now"}
+                        ? t("Use the business name for now")
+                        : t("Use sample photos for now")}
                   </button>
                 ))}
             </div>
           )}
           {usingSamples && (
             <p className="text-xs text-faint">
-              Free sample photos stand in for yours in the design, marked
-              “Sample”. Upload your own any time.
+              {t("Free sample photos stand in for yours in the design, marked “Sample”. Upload your own any time.")}
               {item.samples[0]?.credit &&
-                ` Photos: ${[...new Set(item.samples.map((s) => s.credit))].join("; ")}.`}
+                ` ${t("Photos: {credits}.", { credits: [...new Set(item.samples.map((s) => s.credit))].join("; ") })}`}
             </p>
           )}
           {error && <p className="text-xs text-danger">{error}</p>}
@@ -1874,6 +1876,68 @@ function ContentRow({
 }
 
 /* ---------- document building blocks ---------- */
+
+/**
+ * The plan's open questions. In a team, what waits on the owner is the lead's list (the same as the chat
+ * and the details panel): the plan's own list lags until the Scope analyst's next update, so it's kept
+ * below, folded, and named as such, instead of showing settled questions as still open.
+ */
+function OpenQuestions({ listed }: { listed: string[] }) {
+  const t = useT();
+  const embedded = useSearchParams().get("embed") === "1";
+  const { id, stage } = useParams<{ id?: string; stage?: string }>();
+  const ask = useLeadAsk(id, stage, embedded);
+  if (embedded && ask !== undefined) {
+    const asked = ask?.questions ?? [];
+    return (
+      <>
+        {asked.length ? (
+          <>
+            <ol className="list-decimal space-y-1 pl-5 marker:text-faint">
+              {asked.map((q) => (
+                <li key={q.text}>{q.text}</li>
+              ))}
+            </ol>
+            <p className="text-xs text-faint">{t("Answer in the team chat or under Needs you.")}</p>
+          </>
+        ) : (
+          <p className="text-muted-foreground">{t("Nothing waits for your answer now.")}</p>
+        )}
+        {ask && ask.settled.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            <span className="font-medium text-ink/80">{t("The lead settled:")} </span>
+            {ask.settled.join("; ")}
+          </p>
+        )}
+        {listed.length > 0 && !asked.length && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none">{t("Still noted in the plan ({n})", { n: listed.length })}</summary>
+            <p className="mt-1">{t("The Scope analyst clears these on its next update.")}</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {listed.map((q) => (
+                <li key={q}>{q}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </>
+    );
+  }
+  return listed.length ? (
+    <>
+      <ol className="list-decimal space-y-1 pl-5 marker:text-faint">
+        {listed.map((q) => (
+          <li key={q}>{q}</li>
+        ))}
+      </ol>
+      <p className="text-xs text-faint">
+        {t("Answer in the chat whenever you like. None of these stop you approving the plan.")}
+      </p>
+    </>
+  ) : (
+    <p className="text-muted-foreground">{t("Nothing left to decide.")}</p>
+  );
+}
 
 function Bullets({ items, muted }: { items: string[]; muted?: boolean }) {
   return (
@@ -1895,6 +1959,7 @@ function Facts({
   rows: [string, React.ReactNode][];
   showEmpty?: boolean;
 }) {
+  const t = useT();
   const shown = rows.filter(([, v]) => v || showEmpty);
   return (
     <dl className="divide-y divide-line border-y border-line">
@@ -1905,7 +1970,7 @@ function Facts({
         >
           <dt className="text-muted-foreground">{label}</dt>
           <dd className="min-w-0 break-words">
-            {value || <span className="text-faint">Add later</span>}
+            {value || <span className="text-faint">{t("Add later")}</span>}
           </dd>
         </div>
       ))}
@@ -1964,7 +2029,8 @@ function Table({
 
 /** The overview part of the plan on its own (the home page shows it as an example). */
 export function Overview({ scope }: { scope: Scope }) {
-  const overview = buildDocument(scope).find((s) => s.id === "overview");
+  const t = useT();
+  const overview = buildDocument(scope, t).find((s) => s.id === "overview");
   return (
     <article className="text-sm">
       <h3 className="font-display text-[1.6rem] font-bold leading-tight tracking-tight">

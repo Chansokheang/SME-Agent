@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/shell/AppShell";
 import { Badge, btn, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const input =
   "h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[11.5px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
@@ -24,6 +25,7 @@ const TAB_KEY = "gagesite:settings-tab";
  * their settings pick another; one account never runs two jobs at the same time.
  */
 export default function SettingsPage() {
+  const t = useT();
   const [tab, setTab] = useState<Tab>("subscriptions");
   const [claude, setClaude] = useState<ClaudeAccounts | null>(null);
   const [openai, setOpenai] = useState<OpenAIAccounts | null>(null);
@@ -49,33 +51,33 @@ export default function SettingsPage() {
     }
   };
 
-  const note = TABS.find((t) => t.id === tab)!.note;
+  const note = TABS.find((item) => item.id === tab)!.note;
   return (
     <>
       <div>
         <PageHeader
-          title="AI accounts"
-          description="The AI accounts your bots run on. Bots use the default Claude account unless their settings pick another, and each account runs one job at a time, so no account makes parallel calls."
+          title={t("AI accounts")}
+          description={t("The AI accounts your bots run on. Bots use the default Claude account unless their settings pick another, and each account runs one job at a time, so no account makes parallel calls.")}
         />
-        <div role="tablist" aria-label="Kinds of account" className="mt-5 flex gap-5 border-b border-line">
-          {TABS.map((t) => (
+        <div role="tablist" aria-label={t("Kinds of account")} className="mt-5 flex gap-5 border-b border-line">
+          {TABS.map((item) => (
             <button
-              key={t.id}
+              key={item.id}
               type="button"
               role="tab"
-              id={`tab-${t.id}`}
-              aria-selected={tab === t.id}
-              aria-controls={`panel-${t.id}`}
-              onClick={() => choose(t.id)}
+              id={`tab-${item.id}`}
+              aria-selected={tab === item.id}
+              aria-controls={`panel-${item.id}`}
+              onClick={() => choose(item.id)}
               className={`-mb-px border-b-2 pb-2.5 text-[11.5px] font-medium transition ${
-                tab === t.id ? "border-primary text-ink" : "border-transparent text-muted-foreground hover:text-ink"
+                tab === item.id ? "border-primary text-ink" : "border-transparent text-muted-foreground hover:text-ink"
               }`}
             >
-              {t.label}
+              {t(item.label)}
             </button>
           ))}
         </div>
-        <p className="mt-3 text-[11.5px] text-muted-foreground">{note}</p>
+        <p className="mt-3 text-[11.5px] text-muted-foreground">{t(note)}</p>
         {loadError && <p className="mt-3 text-[11.5px] text-danger">{loadError}</p>}
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-6 space-y-9">
           {tab === "subscriptions" ? (
@@ -150,21 +152,23 @@ function AccountTable({ rows, middle, loading, empty, onRemove, busy }: {
   onRemove: (id: string) => void;
   busy: string | null;
 }) {
+  const t = useT();
   const [confirm, setConfirm] = useState<string | null>(null);
   return (
     <div className={tableWrap}>
-      <table className={tableClass}>
+      {/* Fixed columns: a long account name shortens instead of pushing the buttons off a phone's screen. */}
+      <table className={`${tableClass} table-fixed`}>
         <thead>
           <tr>
-            <th scope="col" className={thClass}>Account</th>
-            <th scope="col" className={`${thClass} w-[150px]`}>{middle}</th>
-            <th scope="col" className={`${thClass} w-[120px]`}><span className="sr-only">Actions</span></th>
+            <th scope="col" className={thClass}>{t("Account")}</th>
+            <th scope="col" className={`${thClass} w-[150px] max-sm:w-[112px] max-sm:px-2`}>{middle}</th>
+            <th scope="col" className={`${thClass} w-[120px] max-sm:w-[44px] max-sm:px-2`}><span className="sr-only">{t("Actions")}</span></th>
           </tr>
         </thead>
         <tbody>
           {loading ? (
             <tr>
-              <td colSpan={3} className={`${tdClass} text-muted-foreground`}>Loading...</td>
+              <td colSpan={3} className={`${tdClass} text-muted-foreground`}>{t("Loading...")}</td>
             </tr>
           ) : rows.length === 0 ? (
             <tr>
@@ -196,14 +200,14 @@ function AccountTable({ rows, middle, loading, empty, onRemove, busy }: {
                           disabled={busy !== null}
                           className="inline-flex h-7 items-center rounded-md bg-danger px-2 text-xs font-medium text-white"
                         >
-                          Remove
+                          {t("Remove")}
                         </button>
                         <button type="button" onClick={() => setConfirm(null)} className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-ink">
-                          Keep
+                          {t("Keep")}
                         </button>
                       </span>
                     ) : (
-                      <button type="button" onClick={() => setConfirm(r.id)} aria-label={`Remove ${r.name}`} className="grid size-7 place-items-center rounded-md text-faint hover:bg-danger-soft hover:text-danger">
+                      <button type="button" onClick={() => setConfirm(r.id)} aria-label={t("Remove {name}", { name: r.name })} className="grid size-7 place-items-center rounded-md text-faint hover:bg-danger-soft hover:text-danger">
                         <Trash size={14} />
                       </button>
                     ))}
@@ -227,6 +231,7 @@ function AddSecret({ help, placeholder, label, checking, busy, onAdd, onCancel }
   onAdd: (name: string, secret: string) => Promise<boolean>;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [name, setName] = useState("");
   const [secret, setSecret] = useState("");
   return (
@@ -242,16 +247,16 @@ function AddSecret({ help, placeholder, label, checking, busy, onAdd, onCancel }
     >
       <p className="text-[11.5px] text-muted-foreground">{help}</p>
       <div className="grid gap-2 sm:grid-cols-[220px_1fr]">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Lab account 2" maxLength={60} aria-label="Account name" className={input} />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Name, e.g. Lab account 2")} maxLength={60} aria-label={t("Account name")} className={input} />
         <input value={secret} onChange={(e) => setSecret(e.target.value)} type="password" autoComplete="off" spellCheck={false} placeholder={placeholder} aria-label={label} className={`${input} font-mono`} />
       </div>
       <div className="flex gap-2">
         <button type="submit" disabled={busy} className={btn.primary}>
           {busy ? <CircleNotch size={13} className="animate-spin" /> : <Check size={13} weight="bold" />}
-          {busy ? checking : "Check and add"}
+          {busy ? checking : t("Check and add")}
         </button>
         <button type="button" onClick={onCancel} disabled={busy} className={btn.ghost}>
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
     </form>
@@ -260,15 +265,15 @@ function AddSecret({ help, placeholder, label, checking, busy, onAdd, onCancel }
 
 /** Claude accounts of one kind: subscriptions (with this computer's login) or API keys. */
 function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_key"; data: ClaudeAccounts | null; setData: (d: ClaudeAccounts) => void }) {
+  const t = useT();
   const [adding, setAdding] = useState(false);
   const { busy, error, run, setError } = useAction(setData);
   const keys = kind === "api_key";
-  const what = keys ? "API key" : "token";
 
   const makeDefault = (id: string | null) => (
     <button type="button" onClick={() => run(id ?? "computer", () => api.chooseClaudeAccount(id))} disabled={busy !== null} className={btn.ghost}>
       {busy === (id ?? "computer") ? <CircleNotch size={13} className="animate-spin" /> : null}
-      Make default
+      {t("Make default")}
     </button>
   );
   const computer = data?.computer;
@@ -277,10 +282,10 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
       ? []
       : [{
           id: "computer",
-          name: "This computer's login",
-          detail: [computer?.email ?? (computer?.logged_in ? "Signed in" : "Not signed in"), computer?.plan && `${computer.plan} plan`].filter(Boolean).join(" · "),
+          name: t("This computer's login"),
+          detail: [computer?.email ?? (computer?.logged_in ? t("Signed in") : t("Not signed in")), computer?.plan && t("{plan} plan", { plan: computer.plan })].filter(Boolean).join(" · "),
           icon: Desktop,
-          status: data && !data.active_id ? <Badge tone="green">Default</Badge> : makeDefault(null),
+          status: data && !data.active_id ? <Badge tone="green">{t("Default")}</Badge> : makeDefault(null),
           removable: false,
         }]),
     ...(data?.accounts ?? [])
@@ -288,34 +293,34 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
       .map((a) => ({
         id: a.id,
         name: a.name,
-        detail: `${keys ? "API key" : "Token"} ending ${a.hint}${a.last_used_at ? ` · last used ${when(a.last_used_at)}` : ""}`,
+        detail: `${keys ? t("API key ending {hint}", { hint: a.hint }) : t("Token ending {hint}", { hint: a.hint })}${a.last_used_at ? ` · ${t("last used {when}", { when: when(a.last_used_at, t) })}` : ""}`,
         icon: keys ? Key : UserCircle,
-        status: a.active ? <Badge tone="green">Default</Badge> : makeDefault(a.id),
+        status: a.active ? <Badge tone="green">{t("Default")}</Badge> : makeDefault(a.id),
         removable: true,
       })),
   ];
 
   return (
     <Section
-      title={keys ? "Anthropic API keys" : "Claude subscriptions"}
+      title={keys ? t("Anthropic API keys") : t("Claude subscriptions")}
       description={
         keys
-          ? "For Claude, paid per use from your Anthropic Console organization. A key can be the default, like any account."
-          : "Claude Pro or Max plans. Add as many as you have: bots set to different accounts run side by side."
+          ? t("For Claude, paid per use from your Anthropic Console organization. A key can be the default, like any account.")
+          : t("Claude Pro or Max plans. Add as many as you have: bots set to different accounts run side by side.")
       }
       actions={
         !adding && (
           <button type="button" onClick={() => setAdding(true)} className={btn.secondary}>
-            <Plus size={13} weight="bold" /> {keys ? "Add Anthropic key" : "Add Claude account"}
+            <Plus size={13} weight="bold" /> {keys ? t("Add Anthropic key") : t("Add Claude account")}
           </button>
         )
       }
     >
       <AccountTable
         rows={rows}
-        middle="Default"
+        middle={t("Default")}
         loading={data === null}
-        empty="No Anthropic API keys yet."
+        empty={t("No Anthropic API keys yet.")}
         busy={busy}
         onRemove={(id) => run(`rm-${id}`, () => api.removeClaudeAccount(id))}
       />
@@ -323,14 +328,14 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
         <AddSecret
           help={
             keys ? (
-              <>Create a key at console.anthropic.com (Settings, API keys) and paste it. The organization needs credit. Stackee checks it with one tiny request, then keeps it encrypted on this computer.</>
+              <>{t("Create a key at console.anthropic.com (Settings, API keys) and paste it. The organization needs credit. Stackee checks it with one tiny request, then keeps it encrypted on this computer.")}</>
             ) : (
-              <>In a terminal signed in to that Claude account, run <code className={code}>claude setup-token</code> and paste the token it prints. Stackee checks it with one tiny request, then keeps it encrypted on this computer.</>
+              withCommand(t("In a terminal signed in to that Claude account, run {command} and paste the token it prints. Stackee checks it with one tiny request, then keeps it encrypted on this computer."), <code className={code}>claude setup-token</code>)
             )
           }
-          placeholder={keys ? "API key (sk-ant-api...)" : "Token (sk-ant-oat...)"}
-          label={keys ? "API key" : "Token"}
-          checking={`Checking the ${what}...`}
+          placeholder={keys ? t("API key (sk-ant-api...)") : t("Token (sk-ant-oat...)")}
+          label={keys ? t("API key") : t("Token")}
+          checking={keys ? t("Checking the API key...") : t("Checking the token...")}
           busy={busy === "add"}
           onCancel={() => {
             setAdding(false);
@@ -338,7 +343,7 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
           }}
           onAdd={async (name, secret) => {
             if (!name || !secret) {
-              setError(`Give the account a name and paste its ${what}.`);
+              setError(keys ? t("Give the account a name and paste its API key.") : t("Give the account a name and paste its token."));
               return false;
             }
             const ok = await run("add", () => api.addClaudeAccount(name, secret));
@@ -354,6 +359,7 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
 
 /** ChatGPT plans for Codex: this computer's Codex login, and accounts signed in with a device code. */
 function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setData: (d: OpenAIAccounts) => void }) {
+  const t = useT();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [login, setLogin] = useState<OpenAILogin | null>(null);
@@ -368,7 +374,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
   useEffect(() => stopPolling, []);
 
   const start = async () => {
-    if (!name.trim()) return setError("Give the account a name, e.g. the email it signs in with.");
+    if (!name.trim()) return setError(t("Give the account a name, e.g. the email it signs in with."));
     setError(null);
     try {
       const started = await api.startOpenAILogin(name.trim());
@@ -386,7 +392,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
             setName("");
           } else if (now.status === "failed" || now.status === "cancelled") {
             stopPolling();
-            setError(now.error ?? "The sign-in ended. Start it again.");
+            setError(now.error ?? t("The sign-in ended. Start it again."));
             setLogin(null);
           }
         } catch (e) {
@@ -411,16 +417,16 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
   const rows: Row[] = [
     {
       id: "computer",
-      name: "This computer's Codex login",
+      name: t("This computer's Codex login"),
       detail: !data
-        ? "Checking..."
+        ? t("Checking...")
         : codex?.logged_in
-          ? codex.detail ?? "Signed in"
+          ? codex.detail ?? t("Signed in")
           : codex?.installed
-            ? "Not signed in. Add an account below, or run codex login in a terminal."
-            : "Install the Codex CLI first: npm i -g @openai/codex",
+            ? t("Not signed in. Add an account below, or run codex login in a terminal.")
+            : t("Install the Codex CLI first: npm i -g @openai/codex"),
       icon: Desktop,
-      status: data && (codex?.logged_in ? <Badge tone="green">Signed in</Badge> : <Badge tone="gray">Not signed in</Badge>),
+      status: data && (codex?.logged_in ? <Badge tone="green">{t("Signed in")}</Badge> : <Badge tone="gray">{t("Not signed in")}</Badge>),
       removable: false,
     },
     ...(data?.accounts ?? [])
@@ -428,28 +434,28 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
       .map((a) => ({
         id: a.id,
         name: a.name,
-        detail: `ChatGPT plan${a.last_used_at ? ` · last used ${when(a.last_used_at)}` : ""}`,
+        detail: `${t("ChatGPT plan")}${a.last_used_at ? ` · ${t("last used {when}", { when: when(a.last_used_at, t) })}` : ""}`,
         icon: UserCircle,
-        status: a.logged_in === false ? <Badge tone="amber">Signed out</Badge> : <Badge tone="green">Signed in</Badge>,
+        status: a.logged_in === false ? <Badge tone="amber">{t("Signed out")}</Badge> : <Badge tone="green">{t("Signed in")}</Badge>,
         removable: true,
       })),
   ];
 
   return (
     <Section
-      title="ChatGPT subscriptions"
-      description="ChatGPT plans that run bots through the Codex CLI. Each account signs in once with a code you enter on any device, so this computer needs no browser."
+      title={t("ChatGPT subscriptions")}
+      description={t("ChatGPT plans that run bots through the Codex CLI. Each account signs in once with a code you enter on any device, so this computer needs no browser.")}
       actions={
         !adding && (
           <button type="button" onClick={() => setAdding(true)} disabled={codex?.installed === false} className={btn.secondary}>
-            <Plus size={13} weight="bold" /> Add ChatGPT account
+            <Plus size={13} weight="bold" /> {t("Add ChatGPT account")}
           </button>
         )
       }
     >
       <AccountTable
         rows={rows}
-        middle="Status"
+        middle={t("Status")}
         loading={data === null}
         empty=""
         busy={busy}
@@ -466,34 +472,36 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
               }}
             >
               <p className="text-[11.5px] text-muted-foreground">
-                Name the account, then Stackee asks Codex for a sign-in code. You open a link on any device, sign in to ChatGPT there and type the code.
+                {t("Name the account, then Stackee asks Codex for a sign-in code. You open a link on any device, sign in to ChatGPT there and type the code.")}
               </p>
               <div className="flex flex-wrap gap-2">
-                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. the email it signs in with" maxLength={60} aria-label="Account name" className={`${input} max-w-[320px]`} />
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Name, e.g. the email it signs in with")} maxLength={60} aria-label={t("Account name")} className={`${input} max-w-[320px]`} />
                 <button type="submit" className={btn.primary}>
-                  Get a sign-in code
+                  {t("Get a sign-in code")}
                 </button>
                 <button type="button" onClick={cancel} className={btn.ghost}>
-                  Cancel
+                  {t("Cancel")}
                 </button>
               </div>
             </form>
           ) : login.status === "starting" ? (
             <p className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
-              <CircleNotch size={14} className="animate-spin" /> Asking Codex for a code...
+              <CircleNotch size={14} className="animate-spin" /> {t("Asking Codex for a code...")}
             </p>
           ) : (
             <div className="space-y-3">
               <ol className="list-decimal space-y-2 pl-5 text-[11.5px] text-muted-foreground">
                 <li>
-                  Open{" "}
-                  <a href={login.url ?? "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                    {login.url} <ArrowSquareOut size={12} />
-                  </a>{" "}
-                  on any device and sign in to the ChatGPT account for &ldquo;{login.name}&rdquo;.
+                  {withCommand(
+                    t("Open {link} on any device and sign in to the ChatGPT account for “{name}”.", { name: login.name }),
+                    <a href={login.url ?? "#"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                      {login.url} <ArrowSquareOut size={12} />
+                    </a>,
+                    "{link}",
+                  )}
                 </li>
                 <li className="space-y-1.5">
-                  <span className="block">Enter this code there. It works for 15 minutes.</span>
+                  <span className="block">{t("Enter this code there. It works for 15 minutes.")}</span>
                   <span className="inline-flex items-center gap-2">
                     <span className="rounded-md border border-line bg-surface-2 px-3 py-1.5 font-mono text-lg font-semibold tracking-[0.2em] text-ink">{login.code}</span>
                     <button
@@ -506,17 +514,17 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
                       }}
                       className={btn.ghost}
                     >
-                      {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy"}
+                      {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? t("Copied") : t("Copy")}
                     </button>
                   </span>
                 </li>
               </ol>
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
-                  <CircleNotch size={14} className="animate-spin" /> Waiting for you to finish signing in...
+                  <CircleNotch size={14} className="animate-spin" /> {t("Waiting for you to finish signing in...")}
                 </span>
                 <button type="button" onClick={cancel} className={btn.ghost}>
-                  Cancel
+                  {t("Cancel")}
                 </button>
               </div>
             </div>
@@ -529,6 +537,7 @@ function ChatGPTSection({ data, setData }: { data: OpenAIAccounts | null; setDat
 }
 
 function OpenAIKeysSection({ data, setData }: { data: OpenAIAccounts | null; setData: (d: OpenAIAccounts) => void }) {
+  const t = useT();
   const [adding, setAdding] = useState(false);
   const { busy, error, run, setError } = useAction(setData);
   const rows: Row[] = (data?.accounts ?? [])
@@ -536,37 +545,37 @@ function OpenAIKeysSection({ data, setData }: { data: OpenAIAccounts | null; set
     .map((a) => ({
       id: a.id,
       name: a.name,
-      detail: `API key ending ${a.hint}${a.last_used_at ? ` · last used ${when(a.last_used_at)}` : ""}`,
+      detail: `${t("API key ending {hint}", { hint: a.hint })}${a.last_used_at ? ` · ${t("last used {when}", { when: when(a.last_used_at, t) })}` : ""}`,
       icon: Key,
-      status: <Badge tone="green">Key works</Badge>,
+      status: <Badge tone="green">{t("Key works")}</Badge>,
       removable: true,
     }));
   return (
     <Section
-      title="OpenAI API keys"
-      description="For OpenAI, paid per use from your OpenAI platform account. Bots set to a key run through the Codex CLI."
+      title={t("OpenAI API keys")}
+      description={t("For OpenAI, paid per use from your OpenAI platform account. Bots set to a key run through the Codex CLI.")}
       actions={
         !adding && (
           <button type="button" onClick={() => setAdding(true)} className={btn.secondary}>
-            <Plus size={13} weight="bold" /> Add OpenAI key
+            <Plus size={13} weight="bold" /> {t("Add OpenAI key")}
           </button>
         )
       }
     >
       <AccountTable
         rows={rows}
-        middle="Status"
+        middle={t("Status")}
         loading={data === null}
-        empty="No OpenAI API keys yet."
+        empty={t("No OpenAI API keys yet.")}
         busy={busy}
         onRemove={(id) => run(`rm-${id}`, () => api.removeOpenAIAccount(id))}
       />
       {adding && (
         <AddSecret
-          help="Create a key at platform.openai.com/api-keys and paste it here. Stackee checks it with one request, then keeps it encrypted; it never shows it again."
-          placeholder="API key (sk-...)"
-          label="API key"
-          checking="Checking the key..."
+          help={t("Create a key at platform.openai.com/api-keys and paste it here. Stackee checks it with one request, then keeps it encrypted; it never shows it again.")}
+          placeholder={t("API key (sk-...)")}
+          label={t("API key")}
+          checking={t("Checking the key...")}
           busy={busy === "add"}
           onCancel={() => {
             setAdding(false);
@@ -574,7 +583,7 @@ function OpenAIKeysSection({ data, setData }: { data: OpenAIAccounts | null; set
           }}
           onAdd={async (name, secret) => {
             if (!name || !secret) {
-              setError("Give the account a name and paste its API key.");
+              setError(t("Give the account a name and paste its API key."));
               return false;
             }
             const ok = await run("add", () => api.addOpenAIAccount(name, secret));
@@ -588,11 +597,23 @@ function OpenAIKeysSection({ data, setData }: { data: OpenAIAccounts | null; set
   );
 }
 
-function when(iso: string): string {
+function when(iso: string, t: (text: string, vars?: Record<string, string | number>) => string): string {
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return t("just now");
+  if (minutes < 60) return t("{n} min ago", { n: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return t("{n} h ago", { n: hours });
   return new Date(iso).toLocaleDateString();
+}
+
+/** A translated sentence with an element (a command, a link) in place of its placeholder. */
+function withCommand(text: string, element: React.ReactNode, placeholder = "{command}") {
+  const [before, after = ""] = text.split(placeholder);
+  return (
+    <>
+      {before}
+      {element}
+      {after}
+    </>
+  );
 }

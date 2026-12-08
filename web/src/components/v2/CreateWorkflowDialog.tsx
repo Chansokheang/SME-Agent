@@ -6,6 +6,7 @@ import { CUSTOM_TOOLS } from "@/components/team/agents";
 import { LIBRARY_EVENT, loadLibrary, type SavedAgent } from "@/components/team/library";
 import { OrbFace } from "@/components/team/Orb";
 import { api, type Template } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { type Bot, useDevBots } from "./BotsHub";
 import { Popup } from "./Harnesses";
 
@@ -45,6 +46,7 @@ function useOtherBots(): { yours: Pick[] } {
  * and your bots. Each keeps its instructions, tools and skills.
  */
 export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Template) => void }) {
+  const t = useT();
   const dev = useDevBots();
   const { yours } = useOtherBots();
   const [name, setName] = useState("");
@@ -102,7 +104,7 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
       });
       onCreated(await api.createWorkflow({ name: name.trim(), description: description.trim(), bots }));
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Couldn't create the workflow");
+      setProblem(e instanceof Error ? e.message : t("Couldn't create the workflow"));
       setBusy(false);
     }
   };
@@ -123,7 +125,7 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
               key={b.key}
               type="button"
               onClick={() => add(b)}
-              title={`Add ${b.name}`}
+              title={t("Add {name}", { name: b.name })}
               className="group flex items-center gap-2.5 rounded-xl border border-line bg-surface px-2.5 py-2 text-left transition hover:border-line-strong"
             >
               <OrbFace color={b.color} character={b.character} state="idle" size={34} />
@@ -145,14 +147,14 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
 
   return (
     <Popup
-      title="Create workflow"
-      subtitle="Pick the bots in the order they work. Each keeps its instructions, tools and skills."
+      title={t("Create workflow")}
+      subtitle={t("Pick the bots in the order they work. Each keeps its instructions, tools and skills.")}
       onClose={onClose}
       footer={
         <>
           {problem && <p className="mr-auto text-[11.5px] text-danger">{problem}</p>}
           <button type="button" onClick={onClose} className="h-10 rounded-full px-4 text-[12.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink">
-            Cancel
+            {t("Cancel")}
           </button>
           <button
             type="button"
@@ -161,7 +163,7 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
             className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
           >
             {busy && <CircleNotch size={16} className="animate-spin" />}
-            Create workflow
+            {t("Create workflow")}
             {!busy && <ArrowRight size={15} weight="bold" />}
           </button>
         </>
@@ -171,32 +173,32 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
         {/* The workflow: its name and its bots, in order. */}
         <div className="space-y-4">
           <label className="block">
-            <span className="text-[12px] font-medium text-ink">Name</span>
+            <span className="text-[12px] font-medium text-ink">{t("Name")}</span>
             <input
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={120}
-              placeholder="e.g. Review, fix and ship"
+              placeholder={t("e.g. Review, fix and ship")}
               className="mt-1.5 h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-[13px] outline-none transition placeholder:text-faint focus:border-line-strong"
             />
           </label>
           <label className="block">
             <span className="text-[12px] font-medium text-ink">
-              What it&apos;s for <span className="font-normal text-muted-foreground">(optional)</span>
+              {t("What it's for")} <span className="font-normal text-muted-foreground">{t("(optional)")}</span>
             </span>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               maxLength={500}
               rows={2}
-              placeholder="e.g. Reviews a repository, fixes what it finds, then checks the fixes."
+              placeholder={t("e.g. Reviews a repository, fixes what it finds, then checks the fixes.")}
               className="mt-1.5 w-full resize-none rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[12.5px] outline-none transition placeholder:text-faint focus:border-line-strong"
             />
           </label>
           <div>
             <p className="mb-2 flex items-baseline gap-1.5 text-[12px] font-medium text-ink">
-              Bots, in order <span className="tabular-nums text-faint">{steps.length}</span>
+              {t("Bots, in order")} <span className="tabular-nums text-faint">{steps.length}</span>
             </p>
             {steps.length ? (
               <ol className="space-y-1.5">
@@ -206,16 +208,16 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
                     <OrbFace color={s.color} character={s.character} state="idle" size={30} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[12px] font-medium text-ink">{s.name}</span>
-                      <span className="block truncate text-[10.5px] text-muted-foreground">{i === 0 ? "Starts" : `After ${steps[i - 1].name}`}</span>
+                      <span className="block truncate text-[10.5px] text-muted-foreground">{i === 0 ? t("Starts") : t("After {name}", { name: steps[i - 1].name })}</span>
                     </span>
                     <span className="flex shrink-0 items-center">
-                      <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${s.name} up`} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-ink disabled:opacity-30">
+                      <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move {name} up", { name: s.name })} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-ink disabled:opacity-30">
                         <ArrowUp size={13} />
                       </button>
-                      <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={`Move ${s.name} down`} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-ink disabled:opacity-30">
+                      <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label={t("Move {name} down", { name: s.name })} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-ink disabled:opacity-30">
                         <ArrowDown size={13} />
                       </button>
-                      <button type="button" onClick={() => remove(i)} aria-label={`Remove ${s.name}`} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-danger-soft hover:text-danger">
+                      <button type="button" onClick={() => remove(i)} aria-label={t("Remove {name}", { name: s.name })} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-danger-soft hover:text-danger">
                         <X size={13} weight="bold" />
                       </button>
                     </span>
@@ -224,7 +226,7 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
               </ol>
             ) : (
               <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[11.5px] text-muted-foreground">
-                Pick bots on the right. They work one after another, in the order you add them.
+                {t("Pick bots on the right. They work one after another, in the order you add them.")}
               </p>
             )}
           </div>
@@ -232,8 +234,8 @@ export default function CreateWorkflowDialog({ onClose, onCreated }: { onClose: 
 
         {/* Bots to pick from. */}
         <div className="space-y-5 md:max-h-[520px] md:overflow-y-auto md:pr-1">
-          {group("Developer bots", dev?.map((b) => ({ ...b, key: b.id })) ?? null, "None.")}
-          {group("Your bots", yours, "None yet. Make one on the Bots page.")}
+          {group(t("Developer bots"), dev?.map((b) => ({ ...b, key: b.id })) ?? null, t("None."))}
+          {group(t("Your bots"), yours, t("None yet. Make one on the Bots page."))}
         </div>
       </div>
     </Popup>

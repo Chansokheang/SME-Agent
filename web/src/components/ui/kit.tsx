@@ -105,7 +105,8 @@ export function SortHeader<K extends string>({
   );
 }
 
-export const tableWrap = "overflow-hidden rounded-lg border border-line bg-surface";
+// Scrolls sideways on a narrow screen rather than cutting columns off.
+export const tableWrap = "overflow-x-auto overflow-y-hidden rounded-lg border border-line bg-surface";
 export const tableClass = "w-full border-collapse text-[11.5px]";
 export const thClass = "h-9 whitespace-nowrap border-b border-line bg-surface-2/60 px-4 text-left text-xs font-medium text-muted-foreground";
 export const tdClass = "h-12 border-b border-line px-4 align-middle";

@@ -8,6 +8,7 @@ import { STATUS } from "@/components/build/TeamStrip";
 import { splitReply, StepsFold } from "@/components/stage/ReplySteps";
 import { messageSteps, type Message, type TeamTask } from "@/lib/api";
 import type { LiveGroup } from "@/lib/useTeamLive";
+import { useT, useTText } from "@/lib/i18n";
 
 /**
  * Team builds: the chat in task order. Each task's runs (built, tested, fixed, tested again) gather
@@ -71,6 +72,7 @@ export function TaskCard({
   item: Extract<ThreadItem, { kind: "task" }>;
   task?: TeamTask;
 }) {
+  const t = useT();
   const working = item.live.length > 0;
   const [open, setOpen] = useState<boolean | null>(null);
   // Open while an agent works on it, folded once it moves on, unless the owner opened or closed it.
@@ -93,11 +95,11 @@ export function TaskCard({
             {status && (
               <span className={`flex items-center gap-1.5 ${status.text}`}>
                 <span className={`size-1.5 rounded-full ${status.dot}`} />
-                {status.label}
+                {t(status.label)}
               </span>
             )}
             <span>
-              {runs} run{runs === 1 ? "" : "s"}
+              {runs === 1 ? t("1 run") : t("{n} runs", { n: runs })}
             </span>
           </span>
         </span>
@@ -136,20 +138,30 @@ type TaskItem = Extract<ThreadItem, { kind: "task" }>;
  * "Worked on 16 tasks · all passed ›". Open, one row per task; open a task for its runs.
  */
 export function TaskList({ items, tasks }: { items: TaskItem[]; tasks: TeamTask[] }) {
+  const t = useT();
   const working = items.some((i) => i.live.length > 0);
   const [open, setOpen] = useState<boolean | null>(null);
   const isOpen = open ?? working;
-  const statuses = items.map((i) => tasks.find((t) => t.id === i.id)?.status);
+  const statuses = items.map((i) => tasks.find((task) => task.id === i.id)?.status);
   const counts = new Map<string, number>();
   for (const s of statuses) if (s) counts.set(s, (counts.get(s) ?? 0) + 1);
   const passed = counts.get("passed") ?? 0;
   const summary =
     passed === items.length
       ? items.length === 1
-        ? "passed"
-        : "all passed"
-      : [...counts].map(([s, n]) => `${n} ${STATUS[s as keyof typeof STATUS].label.toLowerCase()}`).join(", ");
-  const title = `${working ? "Working on" : "Worked on"} ${items.length} task${items.length === 1 ? "" : "s"}`;
+        ? t("passed")
+        : t("all passed")
+      : [...counts]
+          .map(([s, n]) => t("{n} {status}", { n, status: t(STATUS[s as keyof typeof STATUS].label).toLowerCase() }))
+          .join(", ");
+  const title =
+    items.length === 1
+      ? working
+        ? t("Working on 1 task")
+        : t("Worked on 1 task")
+      : working
+        ? t("Working on {n} tasks", { n: items.length })
+        : t("Worked on {n} tasks", { n: items.length });
 
   return (
     <div className="text-sm">
@@ -168,7 +180,7 @@ export function TaskList({ items, tasks }: { items: TaskItem[]; tasks: TeamTask[
       {isOpen && (
         <ol className="mt-2 overflow-hidden rounded-xl border border-line bg-surface">
           {items.map((item) => (
-            <TaskCard key={item.id} item={item} task={tasks.find((t) => t.id === item.id)} />
+            <TaskCard key={item.id} item={item} task={tasks.find((task) => task.id === item.id)} />
           ))}
         </ol>
       )}
@@ -190,7 +202,8 @@ export function mergeTasks(items: ThreadItem[]) {
 }
 
 function RoleName({ name }: { name: string }) {
-  return <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{name}</p>;
+  const tText = useTText();
+  return <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{tText(name)}</p>;
 }
 
 function SavedRun({ message }: { message: Message }) {
@@ -223,11 +236,12 @@ function SavedRun({ message }: { message: Message }) {
 }
 
 function LiveRun({ group }: { group: LiveGroup }) {
+  const t = useT();
   const { work, answer } = splitReply(group.steps, true);
   return (
     <div className="space-y-1.5">
       <RoleName name={parseLabel(group.label).name} />
-      <StepsFold steps={work} live status={answer ? "Writing the answer..." : group.status} />
+      <StepsFold steps={work} live status={answer ? t("Writing the answer...") : group.status} />
       {answer && (
         <div className="prose-doc text-sm">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>

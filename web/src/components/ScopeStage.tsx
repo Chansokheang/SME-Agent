@@ -26,6 +26,7 @@ import {
   type StageInfo,
 } from "@/lib/api";
 import { useStageRun } from "@/lib/useStageRun";
+import { useT } from "@/lib/i18n";
 
 const STAGE = "01-scope";
 
@@ -71,6 +72,7 @@ export default function ScopeStage({
   /** After approving: go on to the next stage. */
   onApproved?: () => void;
 }) {
+  const t = useT();
   const [artifact, setArtifact] = useState<ScopeArtifact | null>(null);
   const [busy, setBusy] = useState(false);
   const loadArtifact = useCallback(() => {
@@ -146,7 +148,7 @@ export default function ScopeStage({
           await api.addSourceLink(projectId, url);
         } catch (e) {
           setUploadError(
-            `Couldn't open ${shortUrl(url)}: ${(e as Error).message}`,
+            t("Couldn't open {url}: {error}", { url: shortUrl(url), error: (e as Error).message }),
           );
         }
       }
@@ -174,8 +176,8 @@ export default function ScopeStage({
         type="button"
         onClick={() => attachRef.current?.click()}
         disabled={uploading || run.running}
-        aria-label="Add a document to the plan"
-        title="Add a document for the plan to keep (menu, price list, brochure...). To show Stackee something just for this message, use the paperclip."
+        aria-label={t("Add a document to the plan")}
+        title={t("Add a document for the plan to keep (menu, price list, brochure...). To show Stackee something just for this message, use the paperclip.")}
         className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
       >
         {uploading ? (
@@ -202,7 +204,7 @@ export default function ScopeStage({
     docs.length > 0 || uploadError || reading ? (
       <div className="mb-2 space-y-2">
         {docs.length > 0 && (
-          <div className="flex flex-wrap gap-1.5" aria-label="Your documents">
+          <div className="flex flex-wrap gap-1.5" aria-label={t("Your documents")}>
             {docs.map((d) => {
               const Icon = DOC_ICON[d.kind] ?? FileText;
               const unreadable = d.text_ready === false;
@@ -213,9 +215,9 @@ export default function ScopeStage({
                   key={d.file}
                   title={
                     unreadable
-                      ? "Couldn't read the text in this file. Save it as a PDF and add it again."
+                      ? t("Couldn't read the text in this file. Save it as a PDF and add it again.")
                       : d.kind === "link"
-                        ? `Website read by Stackee: ${d.title ? `${d.title}, ` : ""}${d.url}`
+                        ? t("Website read by Stackee: {site}", { site: `${d.title ? `${d.title}, ` : ""}${d.url}` })
                         : d.file
                   }
                   className={`inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${
@@ -231,7 +233,7 @@ export default function ScopeStage({
                       type="button"
                       onClick={() => removeDoc(d.file)}
                       disabled={run.running}
-                      aria-label={`Remove ${label}`}
+                      aria-label={t("Remove {name}", { name: label })}
                       className="shrink-0 text-faint hover:text-danger disabled:opacity-40"
                     >
                       <X size={11} weight="bold" />
@@ -249,7 +251,7 @@ export default function ScopeStage({
               className="shrink-0 animate-spin text-primary"
             />
             <span className="min-w-0 flex-1 truncate">
-              Opening {reading}... This takes a few seconds.
+              {t("Opening {site}... This takes a few seconds.", { site: reading })}
             </span>
           </div>
         )}
@@ -257,7 +259,7 @@ export default function ScopeStage({
           <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-accent px-4 py-2.5 text-sm">
             <Paperclip size={16} className="shrink-0 text-primary" />
             <span className="min-w-0 flex-1 truncate text-accent-foreground">
-              {uploadError ?? `Added ${unread.join(", ")}`}
+              {uploadError ?? t("Added {files}", { files: unread.join(", ") })}
             </span>
             {!uploadError && (
               <button
@@ -265,7 +267,7 @@ export default function ScopeStage({
                 disabled={run.running}
                 className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:opacity-40"
               >
-                Ask Stackee to read {unread.length === 1 ? "it" : "them"}
+                {unread.length === 1 ? t("Ask Stackee to read it") : t("Ask Stackee to read them")}
               </button>
             )}
             <button
@@ -273,7 +275,7 @@ export default function ScopeStage({
                 setUnread([]);
                 setUploadError(null);
               }}
-              aria-label="Dismiss"
+              aria-label={t("Dismiss")}
               className="text-accent-foreground/60 hover:text-accent-foreground"
             >
               <X size={14} />
@@ -302,18 +304,18 @@ export default function ScopeStage({
   return (
     <StageLayout
       chatBusy={run.running}
-      panelLabel="Plan"
+      panelLabel={t("Plan")}
       panelIcon={ListChecks}
       chat={
         <ChatColumn
           projectId={projectId}
-          title="Feature analysis"
-          subtitle="Tell Stackee about your business. It writes the plan as you talk."
+          title={t("Feature analysis")}
+          subtitle={t("Tell Stackee about your business. It writes the plan as you talk.")}
           messages={run.messages}
           live={run.live}
           error={run.error}
           approved={approved}
-          placeholder="Describe your business, answer Stackee's questions, or paste a link to a website..."
+          placeholder={t("Describe your business, answer Stackee's questions, or paste a link to a website...")}
           onSend={send}
           onStop={run.stop}
           stopping={run.stopping}
@@ -324,10 +326,10 @@ export default function ScopeStage({
               <StartOverButton
                 projectId={projectId}
                 stageKey={STAGE}
-                stageName="the feature analysis"
+                stageName={t("the feature analysis")}
                 approved={approved}
-                cleared="The plan, its flowchart and this conversation"
-                kept="The documents and links you added, and your keys"
+                cleared={t("The plan, its flowchart and this conversation")}
+                kept={t("The documents and links you added, and your keys")}
                 disabled={busy || run.running}
                 onDone={async () => {
                   await run.reload();
@@ -388,26 +390,26 @@ function Welcome({
   onPick: (text: string) => void;
   onAttach?: () => void;
 }) {
+  const t = useT();
   return (
     <div className="rounded-3xl border border-line bg-surface p-7">
       <span className="grid size-11 place-items-center rounded-2xl bg-accent text-primary">
         <Sparkle size={22} weight="fill" />
       </span>
       <h2 className="mt-4 font-display text-xl font-bold tracking-tight">
-        Start with a sentence or two
+        {t("Start with a sentence or two")}
       </h2>
       <p className="mt-1.5 max-w-[56ch] text-[13px] leading-relaxed text-muted-foreground">
-        What does your business do, and what should the website help with?
-        Stackee asks a few questions and fills in the plan as you go.
+        {t("What does your business do, and what should the website help with? Stackee asks a few questions and fills in the plan as you go.")}
       </p>
       <div className="mt-5 grid gap-2">
         {EXAMPLES.map((example) => (
           <button
             key={example}
-            onClick={() => onPick(example)}
+            onClick={() => onPick(t(example))}
             className="rounded-xl bg-surface-2 px-4 py-3 text-left text-sm transition hover:bg-accent hover:text-accent-foreground active:scale-[0.99]"
           >
-            {example}
+            {t(example)}
           </button>
         ))}
       </div>
@@ -420,11 +422,9 @@ function Welcome({
           <Paperclip size={18} className="shrink-0 text-primary" />
           <span>
             <span className="font-medium text-ink">
-              Have a menu, price list or brochure?
+              {t("Have a menu, price list or brochure?")}
             </span>{" "}
-            Add it (PDF, Word, PowerPoint or a photo) and Stackee reads it, so
-            you type less. Already have a website, or like someone else&apos;s?
-            Paste its link in the chat.
+            {t("Add it (PDF, Word, PowerPoint or a photo) and Stackee reads it, so you type less. Already have a website, or like someone else's? Paste its link in the chat.")}
           </span>
         </button>
       )}

@@ -69,7 +69,11 @@ def computer_login() -> dict:
     global _computer_cache
     if _computer_cache and time.time() - _computer_cache[0] < 60:
         return _computer_cache[1]
-    info = {"logged_in": False, "email": None, "plan": None}
+    try:
+        installed = bool(_claude())
+    except RuntimeError:
+        installed = False
+    info = {"installed": installed, "logged_in": False, "email": None, "plan": None}
     env = _base_env()
     if SERVER_TOKEN:
         _use(env, SERVER_TOKEN)
@@ -77,7 +81,7 @@ def computer_login() -> dict:
         out = subprocess.run([_claude(), "auth", "status"], env=env, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=30)
         data = json.loads(out.stdout)
-        info = {"logged_in": bool(data.get("loggedIn")), "email": data.get("email"),
+        info = {"installed": installed, "logged_in": bool(data.get("loggedIn")), "email": data.get("email"),
                 "plan": data.get("subscriptionType")}
     except Exception:
         pass
@@ -179,9 +183,50 @@ LEAD = "lead"
 
 def effective(project, key: str) -> str | None:
     """The account a bot runs on: its own, else the lead's (the team follows the lead, so switching the
-    lead's account moves every bot that has none of its own), else None: the active account in Settings."""
+    lead's account moves every bot that has none of its own), else None: the active account in Settings.
+    One exception: a bot that makes images, with no account of its own, runs on the owner's ChatGPT sign-in
+    when it would otherwise be on Claude with no OpenAI API key to make images with (images_on_chatgpt)."""
     accounts = bot_accounts(project)
-    return accounts.get(key) or (accounts.get(LEAD) if key != LEAD else None)
+    if accounts.get(key):
+        return accounts[key]
+    lead = accounts.get(LEAD) if key != LEAD else None
+    return images_on_chatgpt(project, key, lead) or lead
+
+
+def images_on_chatgpt(project, key: str, lead: str | None) -> str | None:
+    """The ChatGPT sign-in an image-making bot should run on, so its images come from the owner's ChatGPT plan
+    (Codex's own image tool): when its "Generate images" switch is on, no image account or model is picked for
+    it, the lead isn't on OpenAI already, and no OpenAI API key is saved. A saved ChatGPT sign-in first, else
+    this computer's Codex login. None otherwise."""
+    from . import openai_accounts
+    from .db import OpenAIAccount
+
+    if not project or key == LEAD or openai_accounts.is_openai(lead):
+        return None
+    try:
+        view = (json.loads(project.team_config or "{}") or {}).get("view") or {}
+    except ValueError:
+        return None
+    if not ((view.get("tools") or {}).get(key) or {}).get("images"):
+        return None
+    if (view.get("imageAccounts") or {}).get(key) or (view.get("imageModels") or {}).get(key):
+        return None
+    with Session(engine) as session:
+        saved = session.exec(select(OpenAIAccount).order_by(OpenAIAccount.created_at)).all()
+    if any((a.kind or "api_key") == "api_key" for a in saved):
+        return None  # an API key makes the images; the bot stays where it is
+    for found in [*(openai_accounts.PREFIX + a.id for a in saved if a.kind == "chatgpt"), openai_accounts.COMPUTER_ID]:
+        if not openai_accounts.problem(found):
+            return found
+    return None
+
+
+def usable(account_id: str | None) -> str | None:
+    """The account a run really goes on: an OpenAI account that can't run now (signed out, or no Codex on
+    this computer) gives way to Claude (None: the active Claude account), so the bot still works."""
+    from . import openai_accounts
+
+    return None if openai_accounts.problem(account_id) else account_id
 
 
 def account_for(project_id: str, run_stage_key: str) -> str | None:

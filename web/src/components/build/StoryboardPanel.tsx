@@ -17,6 +17,7 @@ import type {
   Storyboard,
   StoryboardSection,
 } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /**
  * A landing page's scroll storyboard (the Motion Director's), for the owner to read before any
@@ -38,6 +39,7 @@ export default function StoryboardPanel({
   onBuild: () => void;
   onChoose: (id: string, note: string) => void;
 }) {
+  const t = useT();
   const [systemOpen, setSystemOpen] = useState(false);
   const chosen =
     directions?.status === "chosen"
@@ -69,14 +71,14 @@ export default function StoryboardPanel({
           <h3 className="mt-4 font-display text-lg font-bold">
             {running
               ? chosen
-                ? `Storyboarding your page in "${chosen.name}"...`
-                : "Stackee is preparing a few different looks..."
-              : "No storyboard yet"}
+                ? t('Storyboarding your page in "{name}"...', { name: chosen.name })
+                : t("Stackee is preparing a few different looks...")
+              : t("No storyboard yet")}
           </h3>
           <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
             {running && !chosen
-              ? "Two or three clearly different directions for your page: type, colours, layout and the signature motion. You pick one; then the scroll story is planned in it."
-              : "Before any code, the scroll story is planned: the big idea, what moves in each section and how it feels on a phone. You can change it before it's built."}
+              ? t("Two or three clearly different directions for your page: type, colours, layout and the signature motion. You pick one; then the scroll story is planned in it.")
+              : t("Before any code, the scroll story is planned: the big idea, what moves in each section and how it feels on a phone. You can change it before it's built.")}
           </p>
         </div>
       </div>
@@ -89,10 +91,10 @@ export default function StoryboardPanel({
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 [scrollbar-width:thin] @container">
         <p className="text-xs font-semibold uppercase tracking-wide text-accent-foreground">
-          Scroll storyboard
+          {t("Scroll storyboard")}
           {chosen && (
             <span className="ml-2 font-normal normal-case tracking-normal text-muted-foreground">
-              in &ldquo;{chosen.name}&rdquo;
+              {t("in “{name}”", { name: chosen.name })}
             </span>
           )}
         </p>
@@ -101,7 +103,7 @@ export default function StoryboardPanel({
         </h2>
         <div className="mt-4 rounded-2xl border border-primary/30 bg-accent/40 px-4 py-3">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-accent-foreground">
-            <Sparkle size={14} weight="fill" /> The big idea
+            <Sparkle size={14} weight="fill" /> {t("The big idea")}
           </p>
           <p className="mt-1 text-sm leading-relaxed">{board.big_idea}</p>
         </div>
@@ -122,11 +124,11 @@ export default function StoryboardPanel({
             )}
             {board.mood?.light && <span>{board.mood.light}</span>}
             {board.mood?.type && <span>{board.mood.type}</span>}
-            {board.mood?.pace && <span>Pace: {board.mood.pace}</span>}
+            {board.mood?.pace && <span>{t("Pace: {pace}", { pace: board.mood.pace })}</span>}
           </div>
         )}
 
-        <h3 className="mt-6 text-sm font-semibold">As the visitor scrolls</h3>
+        <h3 className="mt-6 text-sm font-semibold">{t("As the visitor scrolls")}</h3>
         <ol className="mt-2 space-y-2">
           {sections.map((s, i) => (
             <SectionRow key={s.id ?? i} section={s} index={i} />
@@ -143,11 +145,10 @@ export default function StoryboardPanel({
             >
               <span>
                 <span className="block text-sm font-semibold">
-                  The page&apos;s decisions
+                  {t("The page's decisions")}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  Motion timing, layout grid, components, interaction and screen
-                  sizes, decided once for the whole page
+                  {t("Motion timing, layout grid, components, interaction and screen sizes, decided once for the whole page")}
                 </span>
               </span>
               <CaretDown
@@ -168,7 +169,7 @@ export default function StoryboardPanel({
                 ).map((key) =>
                   board.system?.[key] ? (
                     <div key={key}>
-                      <dt className="font-semibold capitalize">{key}</dt>
+                      <dt className="font-semibold capitalize">{t(key)}</dt>
                       <dd className="mt-0.5 text-muted-foreground">
                         {describe(board.system[key])}
                       </dd>
@@ -183,7 +184,7 @@ export default function StoryboardPanel({
         {!!board.assets_needed?.length && (
           <section className="mt-4 rounded-2xl bg-surface-2 px-4 py-3">
             <p className="flex items-center gap-1.5 text-xs font-semibold">
-              <ImageSquare size={14} /> What would make it better
+              <ImageSquare size={14} /> {t("What would make it better")}
             </p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs leading-relaxed text-muted-foreground">
               {board.assets_needed.map((a) => (
@@ -197,9 +198,9 @@ export default function StoryboardPanel({
       <div className="shrink-0 border-t border-line bg-surface px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-            Want something different? Ask in the chat
-            {directions ? " (or ask for new directions)" : ""}. When it feels
-            right, build it.
+            {directions
+              ? t("Want something different? Ask in the chat (or ask for new directions). When it feels right, build it.")
+              : t("Want something different? Ask in the chat. When it feels right, build it.")}
           </p>
           <button
             type="button"
@@ -212,7 +213,7 @@ export default function StoryboardPanel({
             ) : (
               <Hammer size={16} weight="bold" />
             )}
-            Build from this storyboard
+            {t("Build from this storyboard")}
             <ArrowRight
               size={15}
               weight="bold"
@@ -232,6 +233,7 @@ function SectionRow({
   section: StoryboardSection;
   index: number;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(index < 2);
   const [start, end] = s.scroll ?? [0, 0];
   return (
@@ -268,10 +270,10 @@ function SectionRow({
       </button>
       {open && (
         <dl className="grid gap-2 border-t border-line px-4 py-3 text-xs leading-relaxed">
-          {s.visual && <Field label="You see" text={s.visual} />}
-          {s.motion && <Field label="As you scroll" text={s.motion} />}
-          {s.interaction && <Field label="You can" text={s.interaction} />}
-          {s.content && <Field label="Content" text={s.content} />}
+          {s.visual && <Field label={t("You see")} text={s.visual} />}
+          {s.motion && <Field label={t("As you scroll")} text={s.motion} />}
+          {s.interaction && <Field label={t("You can")} text={s.interaction} />}
+          {s.content && <Field label={t("Content")} text={s.content} />}
           {s.phone && (
             <div className="flex gap-2 text-muted-foreground">
               <DeviceMobile size={14} className="mt-0.5 shrink-0" />
@@ -338,6 +340,7 @@ function DirectionPicker({
   busy: boolean;
   onChoose: (id: string, note: string) => void;
 }) {
+  const t = useT();
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const current = directions.find((d) => d.id === picked);
@@ -345,15 +348,13 @@ function DirectionPicker({
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 [scrollbar-width:thin] @container">
         <p className="text-xs font-semibold uppercase tracking-wide text-accent-foreground">
-          Choose a direction
+          {t("Choose a direction")}
         </p>
         <h2 className="mt-1 font-display text-2xl font-bold leading-tight tracking-tight">
-          {directions.length} different looks for your page
+          {t("{n} different looks for your page", { n: directions.length })}
         </h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          Each has its own type, colours, layout and signature motion. Pick one;
-          the scroll story is then planned in it. You can mix in something from
-          another with a note.
+          {t("Each has its own type, colours, layout and signature motion. Pick one; the scroll story is then planned in it. You can mix in something from another with a note.")}
         </p>
         <div
           className="mt-4 grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3"
@@ -374,12 +375,12 @@ function DirectionPicker({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           maxLength={1000}
-          placeholder="Optional note, e.g. 'B, but with the hero from A'"
+          placeholder={t("Optional note, e.g. 'B, but with the hero from A'")}
           className="w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2 text-sm outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-            None fits? Ask in the chat for new directions.
+            {t("None fits? Ask in the chat for new directions.")}
           </p>
           <button
             type="button"
@@ -392,7 +393,7 @@ function DirectionPicker({
             ) : (
               <FilmSlate size={16} weight="bold" />
             )}
-            {current ? `Storyboard "${current.name}"` : "Pick a direction"}
+            {current ? t('Storyboard "{name}"', { name: current.name }) : t("Pick a direction")}
             <ArrowRight
               size={15}
               weight="bold"
@@ -414,6 +415,7 @@ function DirectionCard({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const t = useT();
   useGoogleFont(d.type?.display);
   const palette = d.palette ?? [];
   // The swatch: the first colour as the base, the palette colour that reads best on it as the
@@ -447,7 +449,7 @@ function DirectionCard({
         style={{ background: base, color: ink }}
       >
         <span className="text-[10px] font-semibold uppercase tracking-wider opacity-60">
-          Direction {d.id}
+          {t("Direction {id}", { id: d.id })}
         </span>
         <p
           className="mt-1 line-clamp-2 text-2xl font-bold leading-[1.05]"
@@ -480,12 +482,12 @@ function DirectionCard({
             </span>
           )}
         </div>
-        <Field label="The idea" text={d.big_idea} />
-        {d.hero && <Field label="Hero" text={d.hero} />}
+        <Field label={t("The idea")} text={d.big_idea} />
+        {d.hero && <Field label={t("Hero")} text={d.hero} />}
         {d.signature_motion && (
-          <Field label="Signature motion" text={d.signature_motion} />
+          <Field label={t("Signature motion")} text={d.signature_motion} />
         )}
-        {d.layout && <Field label="Layout" text={d.layout} />}
+        {d.layout && <Field label={t("Layout")} text={d.layout} />}
       </div>
     </button>
   );

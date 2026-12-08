@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Project, type Template } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /**
  * Save a project's pipeline as a template: its bots, their wiring, settings and accounts, as they
@@ -23,6 +24,7 @@ export default function SaveTemplateDialog({
   onClose: () => void;
   onSaved: (template: Template) => void;
 }) {
+  const t = useT();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [projectId, setProjectId] = useState(project?.id ?? "");
   const [name, setName] = useState(project ? `${project.name} pipeline` : "");
@@ -64,19 +66,18 @@ export default function SaveTemplateDialog({
       <DialogContent className="sm:max-w-[480px]">
         <form onSubmit={save} className="grid gap-4">
           <DialogHeader>
-            <DialogTitle>Save as template</DialogTitle>
+            <DialogTitle>{t("Save as template")}</DialogTitle>
             <DialogDescription>
-              Keeps this team as it is now: its bots, how they&apos;re wired, their settings, skills and accounts. New
-              teams made from it start ready to run. Key values and the team&apos;s files stay behind.
+              {t("Keeps this team as it is now: its bots, how they're wired, their settings, skills and accounts. New teams made from it start ready to run. Key values and the team's files stay behind.")}
             </DialogDescription>
           </DialogHeader>
 
           {!project && (
             <div className="grid gap-1.5">
-              <Label htmlFor="template-project">Team</Label>
+              <Label htmlFor="template-project">{t("Team")}</Label>
               {projects && projects.length === 0 ? (
                 <p className="rounded-md border border-dashed px-3 py-2 text-[11.5px] text-muted-foreground">
-                  No team has its bots wired yet. Open a team, wire its bots on the team view, then save it here.
+                  {t("No team has its bots wired yet. Open a team, wire its bots on the team view, then save it here.")}
                 </p>
               ) : (
                 <Select
@@ -88,13 +89,13 @@ export default function SaveTemplateDialog({
                   }}
                 >
                   <SelectTrigger id="template-project" className="w-full">
-                    <SelectValue placeholder={projects ? "Pick a team" : "Loading teams…"} />
+                    <SelectValue placeholder={projects ? t("Pick a team") : t("Loading teams…")} />
                   </SelectTrigger>
                   <SelectContent>
                     {projects?.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         {p.name}
-                        <span className="text-muted-foreground"> · {p.team?.length} bots</span>
+                        <span className="text-muted-foreground"> · {t("{n} bots", { n: p.team?.length ?? 0 })}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -104,19 +105,19 @@ export default function SaveTemplateDialog({
           )}
 
           <div className="grid gap-1.5">
-            <Label htmlFor="template-name">Template name</Label>
+            <Label htmlFor="template-name">{t("Template name")}</Label>
             <Input
               id="template-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={120}
-              placeholder="e.g. Landing page in a day"
+              placeholder={t("e.g. Landing page in a day")}
               autoFocus
             />
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="template-description">
-              What it&apos;s for <span className="font-normal text-muted-foreground">(optional)</span>
+              {t("What it's for")} <span className="font-normal text-muted-foreground">{t("(optional)")}</span>
             </Label>
             <Textarea
               id="template-description"
@@ -124,7 +125,7 @@ export default function SaveTemplateDialog({
               onChange={(e) => setDescription(e.target.value)}
               maxLength={500}
               rows={3}
-              placeholder="e.g. Plan, build and ship a one-page site; Ship Bot asks before going live."
+              placeholder={t("e.g. Plan, build and ship a one-page site; Ship Bot asks before going live.")}
             />
           </div>
 
@@ -132,11 +133,11 @@ export default function SaveTemplateDialog({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="submit" disabled={busy || !projectId || !name.trim()}>
               {busy && <CircleNotch className="animate-spin" />}
-              {busy ? "Saving…" : "Save template"}
+              {busy ? t("Saving…") : t("Save template")}
             </Button>
           </DialogFooter>
         </form>

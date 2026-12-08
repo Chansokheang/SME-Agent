@@ -26,6 +26,7 @@ import {
   type LandingStyle,
   type VideoPrompt,
 } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 const OPTIONS: {
   key: BuildSetup["setup"];
@@ -102,6 +103,7 @@ export default function SetupChoice({
   onChoose: (next: BuildSetupChoice) => void;
   onSetup: (next: BuildSetup) => void;
 }) {
+  const t = useT();
   const choice = (patch: Partial<BuildSetupChoice>): BuildSetupChoice => ({
     setup: setup.setup,
     api_language: setup.api_language,
@@ -119,25 +121,25 @@ export default function SetupChoice({
   return (
     <section className="rounded-3xl border border-line bg-surface p-5">
       <h3 className="font-display text-[15px] font-bold tracking-tight">
-        How should it be built?
+        {t("How should it be built?")}
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {setup.design_skipped
-          ? "You skipped UI Design, so Stackee builds a landing page and designs it here."
+          ? t("You skipped UI Design, so Stackee builds a landing page and designs it here.")
           : setup.chosen_at_start
-            ? "You chose this when you started. You can still change it until the build starts."
-            : "Visitors see the same site either way. Not sure? Keep the recommended one."}
+            ? t("You chose this when you started. You can still change it until the build starts.")
+            : t("Visitors see the same site either way. Not sure? Keep the recommended one.")}
       </p>
       {!setup.design_skipped && setup.recommended_why && (
         <p className="mt-2 rounded-xl bg-accent/50 px-3 py-2 text-xs leading-relaxed text-accent-foreground">
-          <span className="font-semibold">Recommended for your plan:</span>{" "}
+          <span className="font-semibold">{t("Recommended for your plan:")}</span>{" "}
           {setup.recommended_why}
         </p>
       )}
       <div
         className="mt-3 grid gap-2"
         role="radiogroup"
-        aria-label="How the website is built"
+        aria-label={t("How the website is built")}
       >
         {options.map((option) => {
           const available = setup.available.includes(option.key);
@@ -166,20 +168,20 @@ export default function SetupChoice({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                    {option.title}
+                    {t(option.title)}
                     {(setup.recommended
                       ? setup.recommended === option.key
                       : option.tag === "Recommended") && (
                       <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
-                        Recommended
+                        {t("Recommended")}
                       </span>
                     )}
                   </span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                    {option.text}
+                    {t(option.text)}
                   </span>
                   <span className="mt-1 block text-xs font-medium leading-relaxed text-ink/80">
-                    {option.when}
+                    {t(option.when)}
                   </span>
                 </span>
                 <span
@@ -208,21 +210,25 @@ export default function SetupChoice({
                       className="mt-0.5 shrink-0"
                     />
                     <span>
-                      Can&apos;t use your secret keys (
-                      {setup.server_keys.slice(0, 3).join(", ")}
-                      {setup.server_keys.length > 3
-                        ? ` and ${setup.server_keys.length - 3} more`
-                        : ""}
-                      ): a static UI has no server to keep them on, so those
-                      features only show sample answers. Pick one of the other
-                      two to connect them.
+                      {t(
+                        "Can't use your secret keys ({keys}): a static UI has no server to keep them on, so those features only show sample answers. Pick one of the other two to connect them.",
+                        {
+                          keys:
+                            setup.server_keys.length > 3
+                              ? t("{keys} and {n} more", {
+                                  keys: setup.server_keys.slice(0, 3).join(", "),
+                                  n: setup.server_keys.length - 3,
+                                })
+                              : setup.server_keys.slice(0, 3).join(", "),
+                        },
+                      )}
                     </span>
                   </p>
                 )}
               {selected && option.key === "api_service" && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/30 bg-surface px-4 py-3 text-xs [animation:rise-in_200ms_ease-out]">
                   <span className="mr-1 font-semibold text-muted-foreground">
-                    API written in
+                    {t("API written in")}
                   </span>
                   {(
                     [
@@ -251,11 +257,11 @@ export default function SetupChoice({
               {selected && option.key === "landing" && (
                 <div className="mt-2 rounded-2xl border border-primary/30 bg-surface px-4 py-3 [animation:rise-in_200ms_ease-out]">
                   <p className="text-xs font-semibold text-muted-foreground">
-                    The showpiece at the top of the page
+                    {t("The showpiece at the top of the page")}
                   </p>
                   <div
                     role="radiogroup"
-                    aria-label="Landing page showpiece"
+                    aria-label={t("Landing page showpiece")}
                     className="mt-2 grid gap-2 @lg:grid-cols-3"
                   >
                     {STYLES.map((style) => {
@@ -286,10 +292,10 @@ export default function SetupChoice({
                             <span
                               className={`block text-xs ${on ? "font-semibold text-accent-foreground" : "font-medium"}`}
                             >
-                              {style.title}
+                              {t(style.title)}
                             </span>
                             <span className="block text-[10px] leading-snug text-muted-foreground">
-                              {style.text}
+                              {t(style.text)}
                             </span>
                           </span>
                         </button>
@@ -334,6 +340,8 @@ export function LandingVideo({
   onSetup: (next: BuildSetup) => void;
   compact?: boolean;
 }) {
+  const t = useT();
+  const tText = useTText();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -436,7 +444,7 @@ export function LandingVideo({
             className="flex w-full items-center gap-2 text-left"
           >
             <span className="min-w-0 flex-1 text-xs font-semibold">
-              {video ? "Your hero video is in" : "Hero video"}
+              {video ? t("Your hero video is in") : t("Hero video")}
               {video && (
                 <span className="ml-1.5 font-normal text-muted-foreground">
                   ({(video.size / 1024 / 1024).toFixed(1)} MB)
@@ -445,10 +453,10 @@ export function LandingVideo({
             </span>
             <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
               {open
-                ? "Hide"
+                ? t("Hide")
                 : prompts.length
-                  ? `Show prompts (${prompts.length})`
-                  : "Show"}
+                  ? t("Show prompts ({n})", { n: prompts.length })
+                  : t("Show")}
               <CaretDown
                 size={12}
                 weight="bold"
@@ -460,29 +468,27 @@ export function LandingVideo({
             <>
               <p className="text-[10px] leading-snug text-muted-foreground">
                 {video
-                  ? "The page plays it at the top. Make or upload another to replace it."
+                  ? t("The page plays it at the top. Make or upload another to replace it.")
                   : prompts.length
-                    ? "Stackee makes it with Google Flow using your Flow credits, or upload a clip you made. Until then the page shows a matching still design."
-                    : "Stackee writes the video prompts while it builds the page; then it can make the video with Google Flow. You can also upload a clip you made."}
+                    ? t("Stackee makes it with Google Flow using your Flow credits, or upload a clip you made. Until then the page shows a matching still design.")
+                    : t("Stackee writes the video prompts while it builds the page; then it can make the video with Google Flow. You can also upload a clip you made.")}
               </p>
 
               {/* Google Flow: Stackee's own sign-in, made once. */}
               {flow && !flow.signed_in && (
                 <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[10px] leading-relaxed text-muted-foreground">
                   {!flow.chrome_found ? (
-                    "Making videos with Google Flow needs Google Chrome on this computer."
+                    t("Making videos with Google Flow needs Google Chrome on this computer.")
                   ) : flow.signing_in ? (
                     <>
-                      A Chrome window is open on Google Flow. Sign in with your
-                      Google account there, click Next on any welcome box (leave
-                      the boxes unticked), then{" "}
+                      {t("A Chrome window is open on Google Flow. Sign in with your Google account there, click Next on any welcome box (leave the boxes unticked), then {close} and press Check.").split("{close}")[0]}
                       <span className="font-semibold text-ink">
-                        close that window
-                      </span>{" "}
-                      and press Check.
+                        {t("close that window")}
+                      </span>
+                      {t("A Chrome window is open on Google Flow. Sign in with your Google account there, click Next on any welcome box (leave the boxes unticked), then {close} and press Check.").split("{close}")[1]}
                     </>
                   ) : (
-                    "To make videos automatically, sign in to Google Flow once. Stackee opens a Chrome window for it and never sees your password."
+                    t("To make videos automatically, sign in to Google Flow once. Stackee opens a Chrome window for it and never sees your password.")
                   )}
                   {flow.chrome_found && (
                     <div className="mt-2 flex flex-wrap gap-2">
@@ -498,7 +504,7 @@ export function LandingVideo({
                           ) : (
                             <SignIn size={14} />
                           )}
-                          Sign in to Google Flow
+                          {t("Sign in to Google Flow")}
                         </button>
                       )}
                       <button
@@ -510,7 +516,7 @@ export function LandingVideo({
                         {busy === "check" ? (
                           <CircleNotch size={14} className="animate-spin" />
                         ) : null}
-                        {busy === "check" ? "Checking..." : "Check"}
+                        {busy === "check" ? t("Checking...") : t("Check")}
                       </button>
                     </div>
                   )}
@@ -522,9 +528,9 @@ export function LandingVideo({
           {running && (
             <p className="mt-2 flex items-center gap-2 rounded-xl bg-accent/60 px-3 py-2 text-[10px] font-medium text-accent-foreground">
               <CircleNotch size={14} className="shrink-0 animate-spin" />
-              {running.step.replace(/\(usually [^)]*\)/, "").trim()}
+              {tText(running.step.replace(/\(usually [^)]*\)/, "").trim())}
               <span className="ml-auto shrink-0 font-normal text-muted-foreground">
-                usually 2 to 8 minutes
+                {t("usually 2 to 8 minutes")}
               </span>
             </p>
           )}
@@ -541,8 +547,8 @@ export function LandingVideo({
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="text-xs font-semibold">{p.title}</span>
                     <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                      {p.aspect === "9:16" ? "Phone 9:16" : "Wide 16:9"} ·{" "}
-                      {p.seconds}s loop
+                      {p.aspect === "9:16" ? t("Phone 9:16") : t("Wide 16:9")} ·{" "}
+                      {t("{n}s loop", { n: p.seconds })}
                     </span>
                   </div>
                   <p
@@ -558,13 +564,13 @@ export function LandingVideo({
                       disabled={busy !== null || !!running || !flow?.signed_in}
                       title={
                         flow?.signed_in
-                          ? "Uses your Google Flow credits"
-                          : "Sign in to Google Flow first"
+                          ? t("Uses your Google Flow credits")
+                          : t("Sign in to Google Flow first")
                       }
                       className={SMALL_BUTTON}
                     >
                       <Sparkle size={14} />
-                      Make with Google Flow
+                      {t("Make with Google Flow")}
                     </button>
                     <button
                       type="button"
@@ -572,7 +578,7 @@ export function LandingVideo({
                       className={SMALL_BUTTON}
                     >
                       {copied === i ? <Check size={14} /> : <Copy size={14} />}
-                      {copied === i ? "Copied" : "Copy"}
+                      {copied === i ? t("Copied") : t("Copy")}
                     </button>
                   </div>
                 </li>
@@ -589,7 +595,7 @@ export function LandingVideo({
                   disabled={busy !== null || !!running}
                   className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-danger hover:underline disabled:opacity-50"
                 >
-                  Remove
+                  {t("Remove")}
                 </button>
               )}
               <button
@@ -604,10 +610,10 @@ export function LandingVideo({
                   <UploadSimple size={14} />
                 )}
                 {busy === "upload"
-                  ? "Uploading..."
+                  ? t("Uploading...")
                   : video
-                    ? "Upload another"
-                    : "Upload a video"}
+                    ? t("Upload another")
+                    : t("Upload a video")}
               </button>
               <input
                 ref={input}

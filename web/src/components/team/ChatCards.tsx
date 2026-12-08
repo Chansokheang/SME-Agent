@@ -37,7 +37,8 @@ import {
   runsOn,
   type VercelInfo,
 } from "@/lib/api";
-import type { AgentView } from "./agents";
+import { useT, useTText } from "@/lib/i18n";
+import { localNames, type AgentView } from "./agents";
 import { OrbFace } from "./Orb";
 import WorkPreview, { hasPreview } from "./WorkPreview";
 
@@ -173,6 +174,7 @@ function AddBotCard({ card, ctx }: { card: Extract<ChatCard, { type: "add_bot" }
   const there = ctx.agents.some(
     (a) => a.connected && (a.stage.key === key || a.look.name.trim().toLowerCase() === card.name.trim().toLowerCase()),
   );
+  const t = useT();
   const [added, setAdded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [told, setTold] = useState(false);
@@ -182,13 +184,13 @@ function AddBotCard({ card, ctx }: { card: Extract<ChatCard, { type: "add_bot" }
     if (ctx.addBot(card.bot)) {
       setAdded(true);
       setProblem(null);
-    } else setProblem("That bot isn't here any more. Add one from Add bots instead.");
+    } else setProblem(t("That bot isn't here any more. Add one from Add bots instead."));
   };
   return (
     <Shell
       icon={<UserPlus size={14} />}
-      title="Add a bot to the team"
-      aside={on ? <span className="text-[11px] font-medium text-[#16714a]">On the team</span> : undefined}
+      title={t("Add a bot to the team")}
+      aside={on ? <span className="text-[11px] font-medium text-[#16714a]">{t("On the team")}</span> : undefined}
     >
       <span className="block text-[12.5px] font-semibold text-ink">{card.name}</span>
       {card.does && <span className="mt-0.5 block leading-snug text-muted-foreground">{card.does}</span>}
@@ -197,10 +199,10 @@ function AddBotCard({ card, ctx }: { card: Extract<ChatCard, { type: "add_bot" }
       <span className="mt-2.5 flex flex-wrap items-center gap-2">
         {!on && ctx.addBot && (
           <button type="button" onClick={add} className={primary}>
-            <Plus size={13} weight="bold" /> Add to the team
+            <Plus size={13} weight="bold" /> {t("Add to the team")}
           </button>
         )}
-        {!on && !ctx.addBot && <span className="text-muted-foreground">Add it from Add bots, on the team map.</span>}
+        {!on && !ctx.addBot && <span className="text-muted-foreground">{t("Add it from Add bots, on the team map.")}</span>}
         {added && ctx.send && !told && (
           <button
             type="button"
@@ -210,7 +212,7 @@ function AddBotCard({ card, ctx }: { card: Extract<ChatCard, { type: "add_bot" }
             }}
             className={secondary}
           >
-            Tell the lead to go ahead
+            {t("Tell the lead to go ahead")}
           </button>
         )}
       </span>
@@ -263,13 +265,15 @@ const STATUS: Record<LeadTask["status"], { label: string; tone: string }> = {
 };
 
 function TasksCard({ title, tasks, ctx }: { title: string; tasks: LeadTask[]; ctx: CardContext }) {
-  const done = tasks.filter((t) => t.status === "done").length;
+  const t = useT();
+  const tText = useTText();
+  const done = tasks.filter((task) => task.status === "done").length;
   const byKey = Object.fromEntries(ctx.agents.map((a) => [a.stage.key, a]));
   return (
     <Shell
       icon={<ListChecks size={15} weight="bold" />}
-      title={title}
-      aside={tasks.length > 0 && <span className="text-[10.5px] text-muted-foreground">{done} of {tasks.length} done</span>}
+      title={t(title)}
+      aside={tasks.length > 0 && <span className="text-[10.5px] text-muted-foreground">{t("{done} of {total} done", { done, total: tasks.length })}</span>}
     >
       {tasks.length ? (
         <>
@@ -277,33 +281,33 @@ function TasksCard({ title, tasks, ctx }: { title: string; tasks: LeadTask[]; ct
             <span className="block h-full rounded-full bg-[#1c9b62] transition-[width] duration-500" style={{ width: `${(done / tasks.length) * 100}%` }} />
           </span>
           <span className="block space-y-1">
-            {tasks.map((t) => {
-              const bot = byKey[t.bot];
-              const s = STATUS[t.status] ?? STATUS.todo;
+            {tasks.map((task) => {
+              const bot = byKey[task.bot];
+              const s = STATUS[task.status] ?? STATUS.todo;
               return (
                 <button
-                  key={t.id}
+                  key={task.id}
                   type="button"
-                  onClick={() => ctx.openBot(t.bot)}
-                  title={bot ? `Open ${bot.look.name}'s chat` : undefined}
+                  onClick={() => ctx.openBot(task.bot)}
+                  title={bot ? t("Open {name}'s chat", { name: t(bot.look.name) }) : undefined}
                   className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition hover:bg-surface-2"
                 >
-                  <TaskMark status={t.status} />
-                  <span className={`min-w-0 flex-1 truncate ${t.status === "done" ? "text-muted-foreground" : "text-ink"}`}>{t.title}</span>
+                  <TaskMark status={task.status} />
+                  <span className={`min-w-0 flex-1 truncate ${task.status === "done" ? "text-muted-foreground" : "text-ink"}`}>{localNames(tText(task.title), t)}</span>
                   {bot && (
                     <span className="hidden shrink-0 items-center gap-1 text-[10.5px] text-muted-foreground sm:flex">
                       <span className="size-1.5 rounded-full" style={{ background: bot.look.color }} />
-                      {bot.look.name}
+                      {t(bot.look.name)}
                     </span>
                   )}
-                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${s.tone}`}>{s.label}</span>
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${s.tone}`}>{t(s.label)}</span>
                 </button>
               );
             })}
           </span>
         </>
       ) : (
-        <span className="block text-[11.5px] text-muted-foreground">Nothing on the board yet.</span>
+        <span className="block text-[11.5px] text-muted-foreground">{t("Nothing on the board yet.")}</span>
       )}
     </Shell>
   );
@@ -320,6 +324,7 @@ function TaskMark({ status }: { status: LeadTask["status"] }) {
 /* ---------- the website ---------- */
 
 function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
+  const t = useT();
   const [url, setUrl] = useState<string | null | undefined>(given);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -333,12 +338,12 @@ function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
   if (url === undefined) return <Loading />;
   if (!url)
     return (
-      <Shell icon={<Globe size={15} weight="bold" />} title="Your website">
-        <span className="block text-[11.5px] text-muted-foreground">It isn&apos;t online yet.</span>
+      <Shell icon={<Globe size={15} weight="bold" />} title={t("Your website")}>
+        <span className="block text-[11.5px] text-muted-foreground">{t("It isn't online yet.")}</span>
         {ship && (
           <span className="mt-2.5 flex gap-2">
             <button type="button" onClick={() => ctx.openWork("05-deploy")} className={secondary}>
-              <Eye size={13} weight="bold" /> See {ship.look.name}&apos;s work
+              <Eye size={13} weight="bold" /> {t("See {name}'s work", { name: t(ship.look.name) })}
             </button>
           </span>
         )}
@@ -346,11 +351,11 @@ function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
     );
   const host = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return (
-    <Shell icon={<Globe size={15} weight="bold" />} title="Your website" aside={<span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><span className="size-1.5 rounded-full bg-[#1c9b62]" /> Online</span>}>
+    <Shell icon={<Globe size={15} weight="bold" />} title={t("Your website")} aside={<span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><span className="size-1.5 rounded-full bg-[#1c9b62]" /> {t("Online")}</span>}>
       <span className="block truncate font-medium text-ink">{host}</span>
       <span className="mt-2.5 flex flex-wrap gap-2">
         <a href={url} target="_blank" rel="noreferrer" className={primary}>
-          <ArrowSquareOut size={13} weight="bold" /> Open the website
+          <ArrowSquareOut size={13} weight="bold" /> {t("Open the website")}
         </a>
         <button
           type="button"
@@ -362,7 +367,7 @@ function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
           }}
           className={secondary}
         >
-          {copied ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />} {copied ? "Copied" : "Copy the address"}
+          {copied ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />} {copied ? t("Copied") : t("Copy the address")}
         </button>
       </span>
     </Shell>
@@ -372,27 +377,41 @@ function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
 /* ---------- a bot's work ---------- */
 
 /** A bot's work, seen right here: "See it" opens it under the card ("Full size" beside the chat). */
-function WorkCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
+export function WorkCard({
+  bot,
+  ctx,
+  startOpen = false,
+  refresh,
+  noStyles,
+}: {
+  bot: string;
+  ctx: CardContext;
+  /** Shown open (the newest message about the bot, or its work waiting for the owner). */
+  startOpen?: boolean;
+  refresh?: unknown;
+  noStyles?: boolean;
+}) {
   const agent = ctx.agents.find((a) => a.stage.key === bot);
+  const t = useT();
   const inline = hasPreview(bot);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   if (!agent) return null;
   return (
     <span className="block">
     <span className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
       <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state="idle" size={30} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] font-semibold text-ink">{agent.look.name}&apos;s work</span>
-        <span className="block truncate text-[11px] text-muted-foreground">{agent.look.does}</span>
+        <span className="block truncate text-[12px] font-semibold text-ink">{t("{name}'s work", { name: t(agent.look.name) })}</span>
+        <span className="block truncate text-[11px] text-muted-foreground">{t(agent.look.does)}</span>
       </span>
       <button type="button" onClick={() => (inline ? setOpen(!open) : ctx.openWork(bot))} aria-expanded={inline ? open : undefined} className={primary}>
-        <Eye size={13} weight="bold" /> {inline && open ? "Hide it" : "See it"}
+        <Eye size={13} weight="bold" /> {inline && open ? t("Hide it") : t("See it")}
       </button>
       <button type="button" onClick={() => ctx.openBot(bot)} className={`${secondary} max-sm:hidden`}>
-        Its chat
+        {t("Its chat")}
       </button>
     </span>
-    {inline && open && <WorkPreview projectId={ctx.projectId} stage={bot} onOpen={() => ctx.openWork(bot)} />}
+    {inline && open && <WorkPreview projectId={ctx.projectId} stage={bot} refresh={refresh} onOpen={() => ctx.openWork(bot)} noStyles={noStyles} />}
     </span>
   );
 }
@@ -411,6 +430,7 @@ function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const t = useT();
   const agent = ctx.agents.find((a) => a.stage.key === bot);
   const name = bot === "lead" ? "The lead" : (agent?.look.name ?? "This bot");
 
@@ -423,19 +443,19 @@ function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
     ]).then(([c, o, b]) => {
       if (!live) return;
       const rows: AccountRow[] = [
-        ...(c?.computer.logged_in ? [{ id: "computer", who: c.computer.email ?? "This computer's login", plan: "Claude" }] : []),
-        ...(c?.accounts ?? []).map((a) => ({ id: a.id, who: a.name, plan: a.kind === "token" ? "Claude subscription" : "Claude API key" })),
-        ...(o?.computer.logged_in ? [{ id: OPENAI_COMPUTER, who: "This computer's Codex login", plan: "ChatGPT (Codex)" }] : []),
+        ...(c?.computer.logged_in ? [{ id: "computer", who: c.computer.email ?? t("This computer's login"), plan: "Claude" }] : []),
+        ...(c?.accounts ?? []).map((a) => ({ id: a.id, who: a.name, plan: a.kind === "token" ? t("Claude subscription") : t("Claude API key") })),
+        ...(o?.computer.logged_in ? [{ id: OPENAI_COMPUTER, who: t("This computer's Codex login"), plan: "ChatGPT (Codex)" }] : []),
         ...(o?.accounts ?? [])
           .filter((a) => !(a.kind === "chatgpt" && a.logged_in === false))
-          .map((a) => ({ id: `openai:${a.id}`, who: a.name, plan: a.kind === "chatgpt" ? "ChatGPT plan" : "OpenAI API key" })),
+          .map((a) => ({ id: `openai:${a.id}`, who: a.name, plan: a.kind === "chatgpt" ? t("ChatGPT plan") : t("OpenAI API key") })),
       ];
       setState({ rows, now: runsOn(b, bot) || (c?.active_id ?? "computer"), limited: b?.limited ?? {} });
     });
     return () => {
       live = false;
     };
-  }, [ctx.projectId, bot, done]);
+  }, [ctx.projectId, bot, done, t]);
 
   const move = async (row: AccountRow) => {
     setBusy(row.id);
@@ -445,10 +465,11 @@ function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
       window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
       const others = r.moved.filter((k) => k !== bot && k !== "lead").length;
       const what = bot === "lead" ? "you" : others ? `${name} and ${others} other bot${others === 1 ? "" : "s"}` : name;
-      setDone(`Moved ${what} to ${row.who}.`);
+      const shown = others ? (others === 1 ? t("{name} and 1 other bot", { name: t(name) }) : t("{name} and {n} other bots", { name: t(name), n: others })) : t(name);
+      setDone(bot === "lead" ? t("Moved you to {account}.", { account: row.who }) : t("Moved {what} to {account}.", { what: shown, account: row.who }));
       await ctx.send?.(`I moved ${what} to ${row.who}. Start again now.`);
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Couldn't switch the account");
+      setProblem(e instanceof Error ? e.message : t("Couldn't switch the account"));
     } finally {
       setBusy(null);
     }
@@ -462,19 +483,19 @@ function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
   return (
     <Shell
       icon={<ArrowsLeftRight size={15} weight="bold" />}
-      title={`${name}'s account`}
+      title={t("{name}'s account", { name: t(name) })}
       aside={
         current && (
           <span className={`max-w-[55%] truncate text-[10.5px] ${when !== undefined ? "text-[#94570f]" : "text-muted-foreground"}`}>
             {current.who}
-            {when !== undefined ? (when ? ` · at its limit until ${when}` : " · at its limit") : ""}
+            {when !== undefined ? (when ? t(" · at its limit until {when}", { when }) : t(" · at its limit")) : ""}
           </span>
         )
       }
     >
       {!state ? (
         <span className="flex items-center gap-2 text-muted-foreground">
-          <CircleNotch size={13} className="animate-spin" /> Loading accounts…
+          <CircleNotch size={13} className="animate-spin" /> {t("Loading accounts…")}
         </span>
       ) : done ? (
         <span className="flex items-center gap-2 text-ink">
@@ -484,8 +505,8 @@ function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
         <span className="block">
           <span className="mb-2 block text-muted-foreground">
             {room.length
-              ? "Move it to an account with room. Bots on the same account move with it."
-              : "No other account has room right now. Add one in Settings, or wait for the reset."}
+              ? t("Move it to an account with room. Bots on the same account move with it.")
+              : t("No other account has room right now. Add one in Settings, or wait for the reset.")}
           </span>
           <span className="flex flex-col gap-1.5">
             {[...room, ...full].map((r) => {
@@ -495,19 +516,19 @@ function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12px] font-medium text-ink">{r.who}</span>
                     <span className={`block truncate text-[11px] ${out ? "text-[#94570f]" : "text-muted-foreground"}`}>
-                      {out ? `At its limit${state.limited[r.id] ? ` · resets ${state.limited[r.id]}` : ""}` : r.plan}
+                      {out ? (state.limited[r.id] ? t("At its limit · resets {when}", { when: state.limited[r.id] }) : t("At its limit")) : r.plan}
                     </span>
                   </span>
                   <button type="button" disabled={busy !== null || out} onClick={() => move(r)} className={out ? secondary : primary}>
                     {busy === r.id ? <CircleNotch size={13} className="animate-spin" /> : null}
-                    Use it
+                    {t("Use it")}
                   </button>
                 </span>
               );
             })}
           </span>
           <Link href="/settings" className="mt-2 inline-block text-[11.5px] font-medium text-ink underline underline-offset-2 hover:no-underline">
-            Add another account in Settings
+            {t("Add another account in Settings")}
           </Link>
           {problem && <span className="mt-1.5 block text-danger">{problem}</span>}
         </span>
@@ -520,6 +541,7 @@ function AccountCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
 
 /** GitHub, the live database and Vercel: the accounts the website goes online with, connected right here. */
 export function AccountsCard({ ctx, bare = false }: { ctx: CardContext; bare?: boolean }) {
+  const t = useT();
   const [github, setGithub] = useState<GitHubInfo | null | undefined>(undefined);
   const [vercel, setVercel] = useState<VercelInfo | null>(null);
   const [database, setDatabase] = useState<DbConnection | null>(null);
@@ -553,8 +575,8 @@ export function AccountsCard({ ctx, bare = false }: { ctx: CardContext; bare?: b
     <Shell
       bare={bare}
       icon={<Plug size={15} weight="bold" />}
-      title="Accounts for going online"
-      aside={all && <span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> All connected</span>}
+      title={t("Accounts for going online")}
+      aside={all && <span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> {t("All connected")}</span>}
     >
       <AccountRows
         projectId={ctx.projectId}
@@ -573,8 +595,9 @@ export function AccountsCard({ ctx, bare = false }: { ctx: CardContext; bare?: b
 }
 
 function RepoCard({ ctx }: { ctx: CardContext }) {
+  const t = useT();
   return (
-    <Shell icon={<Plug size={15} weight="bold" />} title="GitHub repository">
+    <Shell icon={<Plug size={15} weight="bold" />} title={t("GitHub repository")}>
       <RepoConnect projectId={ctx.projectId} compact />
     </Shell>
   );
@@ -582,6 +605,7 @@ function RepoCard({ ctx }: { ctx: CardContext }) {
 
 /** A service from the Connectors page: its keys set right here (never typed into the chat). */
 export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: string | null; ctx: CardContext; bare?: boolean }) {
+  const t = useT();
   const [service, setService] = useState<Connector | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -624,25 +648,35 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
       aside={
         lacking.length ? (
           <span className="text-[10.5px] font-medium text-[#94570f]">
-            Needs {keysLacking ? (keysLacking === 1 ? "a key" : `${keysLacking} keys`) : "a sign-in"}
+            {keysLacking ? (keysLacking === 1 ? t("Needs a key") : t("Needs {n} keys", { n: keysLacking })) : t("Needs a sign-in")}
           </span>
         ) : (
-          <span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> Ready</span>
+          <span className="flex items-center gap-1 text-[10.5px] font-medium text-[#16714a]"><Check size={12} weight="bold" /> {t("Ready")}</span>
         )
       }
     >
       <span className="block text-[11.5px] text-muted-foreground">
         {keysLacking
-          ? `Paste ${keysLacking === 1 ? "its key" : "its keys"} here${on ? ` so ${on.look.name} can use it` : ""}. ${keysLacking === 1 ? "It's" : "They're"} saved encrypted, never shown in the chat.`
+          ? keysLacking === 1
+            ? on
+              ? t("Paste its key here so {name} can use it. It's saved encrypted, never shown in the chat.", { name: t(on.look.name) })
+              : t("Paste its key here. It's saved encrypted, never shown in the chat.")
+            : on
+              ? t("Paste its keys here so {name} can use it. They're saved encrypted, never shown in the chat.", { name: t(on.look.name) })
+              : t("Paste its keys here. They're saved encrypted, never shown in the chat.")
           : signIn
-            ? `Sign in to ${service.name} on its own page${on ? ` so ${on.look.name} can use it` : ""}. Stackee never sees your password.`
-            : `${service.name} is set up${on ? ` for ${on.look.name}` : ""}.`}
+            ? on
+              ? t("Sign in to {service} on its own page so {name} can use it. Stackee never sees your password.", { service: service.name, name: t(on.look.name) })
+              : t("Sign in to {service} on its own page. Stackee never sees your password.", { service: service.name })
+            : on
+              ? t("{service} is set up for {name}.", { service: service.name, name: t(on.look.name) })
+              : t("{service} is set up.", { service: service.name })}
       </span>
       {signIn && (
         <span className="mt-2 flex">
           <SignInButton
             id={service.id}
-            label={`Sign in to ${service.name}`}
+            label={t("Sign in to {service}", { service: service.name })}
             onError={setError}
             className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[11.5px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
           />
@@ -658,7 +692,7 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
       {error && <span role="alert" className="mt-1.5 block text-[11px] text-danger">{error}</span>}
       <span className="mt-2.5 flex">
         <Link href="/settings/connectors" className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
-          All services
+          {t("All services")}
         </Link>
       </span>
     </Shell>
@@ -668,6 +702,7 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
 /* ---------- a schedule ---------- */
 
 function AutomationCard({ card, ctx }: { card: Extract<ChatCard, { type: "automation" }>; ctx: CardContext }) {
+  const t = useT();
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -715,22 +750,22 @@ function AutomationCard({ card, ctx }: { card: Extract<ChatCard, { type: "automa
   return (
     <Shell icon={<CalendarCheck size={15} weight="bold" />} title={card.name} aside={<span className="text-[10.5px] text-muted-foreground">{scheduleText(details)}</span>}>
       <span className="block text-[11.5px] text-muted-foreground">
-        {bot ? <span className="font-medium text-ink">{bot.look.name}</span> : "A bot"}: {card.instruction}
+        {bot ? <span className="font-medium text-ink">{t(bot.look.name)}</span> : t("A bot")}: {card.instruction}
       </span>
       {error && <span role="alert" className="mt-1.5 block text-[11px] text-danger">{error}</span>}
       <span className="mt-2.5 flex flex-wrap items-center gap-2">
         {state === "saved" ? (
           <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#16714a]">
-            <CheckCircle size={15} weight="fill" /> On schedule
-            {next && <span className="font-normal text-muted-foreground">· next {new Date(next).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>}
+            <CheckCircle size={15} weight="fill" /> {t("On schedule")}
+            {next && <span className="font-normal text-muted-foreground">{t("· next {when}", { when: new Date(next).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) })}</span>}
           </span>
         ) : (
           <button type="button" onClick={save} disabled={state === "saving"} className={primary}>
-            {state === "saving" ? <CircleNotch size={13} className="animate-spin" /> : <CalendarCheck size={13} weight="bold" />} Put it on a schedule
+            {state === "saving" ? <CircleNotch size={13} className="animate-spin" /> : <CalendarCheck size={13} weight="bold" />} {t("Put it on a schedule")}
           </button>
         )}
         <Link href="/settings/automations" className={secondary}>
-          {state === "saved" ? "Change it" : "Change it first"}
+          {state === "saved" ? t("Change it") : t("Change it first")}
         </Link>
       </span>
     </Shell>
@@ -738,5 +773,6 @@ function AutomationCard({ card, ctx }: { card: Extract<ChatCard, { type: "automa
 }
 
 function Loading() {
-  return <span className="block h-[86px] animate-pulse rounded-xl border border-line bg-surface-2/60" aria-label="Loading" />;
+  const t = useT();
+  return <span className="block h-[86px] animate-pulse rounded-xl border border-line bg-surface-2/60" aria-label={t("Loading")} />;
 }

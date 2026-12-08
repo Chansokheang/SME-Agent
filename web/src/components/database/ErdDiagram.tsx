@@ -20,6 +20,7 @@ import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DatabaseSchema, DbTable } from "@/lib/api";
 import { RELATION_SHORT, typeLabel } from "@/lib/dbTypes";
+import { useT, useTText } from "@/lib/i18n";
 
 const NODE_WIDTH = 248;
 const HEADER_HEIGHT = 56;
@@ -29,16 +30,17 @@ type TableNodeData = { table: DbTable; schema: DatabaseSchema; dimmed: boolean; 
 
 function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
   const { table, schema, dimmed, across } = data;
+  const tText = useTText();
   return (
     <div
-      className={`overflow-hidden rounded-2xl border bg-surface shadow-[0_12px_32px_-18px_rgba(14,42,87,0.45)] transition-all duration-300 ${
+      className={`overflow-hidden rounded-2xl border bg-surface shadow-[0_12px_32px_-18px_rgba(23,23,23,0.35)] transition-all duration-300 ${
         dimmed ? "border-line opacity-40" : "border-line-strong hover:-translate-y-0.5 hover:border-primary"
       }`}
       style={{ width: NODE_WIDTH }}
     >
       <Handle type="target" position={across ? Position.Left : Position.Top} className="!size-2 !border-0 !bg-primary" />
       <Handle type="source" position={across ? Position.Right : Position.Bottom} className="!size-2 !border-0 !bg-primary" />
-      <div className="bg-gradient-to-r from-primary to-sky-500 px-4 py-2.5 text-white" style={{ height: HEADER_HEIGHT }}>
+      <div className="bg-primary px-4 py-2.5 text-white" style={{ height: HEADER_HEIGHT }}>
         <p className="truncate font-display text-[13px] font-bold leading-tight">{table.label || table.name}</p>
         <p className="truncate font-mono text-[10px] text-white/75">{table.name}</p>
       </div>
@@ -61,7 +63,7 @@ function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
               {column.name}
               {!column.required && <span className="text-faint">?</span>}
             </span>
-            <span className="max-w-[96px] shrink-0 truncate text-[10px] text-faint">{typeLabel(column, schema)}</span>
+            <span className="max-w-[96px] shrink-0 truncate text-[10px] text-faint">{tText(typeLabel(column, schema))}</span>
           </li>
         ))}
       </ul>
@@ -118,6 +120,7 @@ function layout(schema: DatabaseSchema, across = false) {
 
 /** `embedded`: inside the chat, where the wheel scrolls the chat (zoom with the buttons or a pinch). */
 export default function ErdDiagram({ schema, embedded = false }: { schema: DatabaseSchema; embedded?: boolean }) {
+  const t = useT();
   const [focus, setFocus] = useState<string | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<TableNodeData>>([]);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -175,14 +178,14 @@ export default function ErdDiagram({ schema, embedded = false }: { schema: Datab
       source: relation.from_table,
       target: relation.to_table,
       type: "smoothstep",
-      label: RELATION_SHORT[relation.type],
+      label: t(RELATION_SHORT[relation.type]),
       animated: Boolean(focus) && active,
-      style: { stroke: active ? "#2266d4" : "#d4d4d4", strokeWidth: active ? 2 : 1.5 },
+      style: { stroke: active ? "#171717" : "#d4d4d4", strokeWidth: active ? 2 : 1.5 },
       labelStyle: { fill: "#171717", fontSize: 10, fontWeight: 600 },
       labelBgStyle: { fill: "#f5f5f5" },
       labelBgPadding: [6, 3] as [number, number],
       labelBgBorderRadius: 999,
-      markerEnd: { type: MarkerType.ArrowClosed, color: active ? "#2266d4" : "#d4d4d4" },
+      markerEnd: { type: MarkerType.ArrowClosed, color: active ? "#171717" : "#d4d4d4" },
     };
   });
 
@@ -212,7 +215,7 @@ export default function ErdDiagram({ schema, embedded = false }: { schema: Datab
         <Controls showInteractive={false} className="!rounded-xl !border !border-line !shadow-sm" />
       </ReactFlow>
       <p className="pointer-events-none absolute left-4 top-3 text-xs text-faint">
-        Drag tables to rearrange. Hover one to see what it links to.
+        {t("Drag tables to rearrange. Hover one to see what it links to.")}
       </p>
     </div>
   );

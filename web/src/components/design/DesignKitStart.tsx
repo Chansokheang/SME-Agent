@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import LandingSkipCard from "@/components/LandingSkipCard";
+import { useT } from "@/lib/i18n";
 import { Toggle } from "@/components/ui/motion";
 import {
   api,
@@ -50,6 +51,7 @@ export default function DesignKitStart({
   /** Skip UI Design and build a landing page (what was added here is kept for it). */
   onSkip?: () => Promise<void>;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [colors, setColors] = useState(kit.colors);
@@ -137,36 +139,35 @@ export default function DesignKitStart({
 
   const [more, setMore] = useState(Boolean(kit.model));
   const summary = [
-    kit.logo && "logo",
+    kit.logo && t("logo"),
     colors.length &&
-      `${colors.length} ${colors.length === 1 ? "colour" : "colours"}`,
+      (colors.length === 1 ? t("1 colour") : t("{n} colours", { n: colors.length })),
     kit.photos.length &&
-      `${kit.photos.length} ${kit.photos.length === 1 ? "photo" : "photos"}`,
+      (kit.photos.length === 1 ? t("1 photo") : t("{n} photos", { n: kit.photos.length })),
     (styleNotes.trim() || avoid.trim() || kit.references.length) &&
-      "style notes",
-    kit.model && "3D model",
+      t("style notes"),
+    kit.model && t("3D model"),
   ].filter(Boolean) as string[];
 
   return (
     <div className="mx-auto max-w-3xl pb-2">
       <header>
         <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">
-          What should your website look like?
+          {t("What should your website look like?")}
         </h2>
         <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-          Everything here is optional. Add what you have, skip the rest, and
-          Stackee picks what fits your business.
+          {t("Everything here is optional. Add what you have, skip the rest, and Stackee picks what fits your business.")}
         </p>
       </header>
 
       <div className="mt-6 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
         <Row
-          title="Logo"
+          title={t("Logo")}
           done={Boolean(kit.logo)}
-          hint="No logo? Stackee sets your name as a clean wordmark."
+          hint={t("No logo? Stackee sets your name as a clean wordmark.")}
           action={
             <UploadButton
-              label={kit.logo ? "Replace" : "Upload"}
+              label={kit.logo ? t("Replace") : t("Upload")}
               accept={IMAGES}
               busy={busy === "logo"}
               onFiles={(f) => upload("logo", f.slice(0, 1))}
@@ -177,23 +178,23 @@ export default function DesignKitStart({
             <div className="flex items-center gap-3 [animation:rise-in_200ms_ease-out]">
               <img
                 src={api.previewUrl(projectId, `brand/${kit.logo}`)}
-                alt="Your logo"
+                alt={t("Your logo")}
                 className="h-10 max-w-[160px] rounded-md border border-line bg-white object-contain p-1"
               />
               <TextButton onClick={() => remove("logo", kit.logo!)}>
-                Remove
+                {t("Remove")}
               </TextButton>
             </div>
           )}
         </Row>
 
         <Row
-          title="Colours"
+          title={t("Colours")}
           done={colors.length > 0}
           hint={
             colors.length
-              ? "Click a swatch to change it."
-              : "Your brand colours, up to 4. Otherwise Stackee picks a palette."
+              ? t("Click a swatch to change it.")
+              : t("Your brand colours, up to 4. Otherwise Stackee picks a palette.")
           }
           action={
             <button
@@ -203,7 +204,7 @@ export default function DesignKitStart({
               className={ACTION}
             >
               <Plus size={14} />
-              Add
+              {t("Add")}
             </button>
           }
         >
@@ -228,13 +229,13 @@ export default function DesignKitStart({
                         )
                       }
                       className="sr-only"
-                      aria-label={`Colour ${i + 1}`}
+                      aria-label={t("Colour {n}", { n: i + 1 })}
                     />
                   </label>
                   <button
                     type="button"
                     onClick={() => setColors(colors.filter((_, j) => j !== i))}
-                    aria-label={`Remove colour ${i + 1}`}
+                    aria-label={t("Remove colour {n}", { n: i + 1 })}
                     className="absolute -right-1 -top-1 hidden size-4 place-items-center rounded-full bg-ink text-white group-hover:grid group-focus-within:grid"
                   >
                     <X size={9} weight="bold" />
@@ -246,12 +247,12 @@ export default function DesignKitStart({
         </Row>
 
         <Row
-          title="Photos"
+          title={t("Photos")}
           done={kit.photos.length > 0}
-          hint="Your place, products or team: photos you own or may use. Missing ones become labelled placeholders."
+          hint={t("Your place, products or team: photos you own or may use. Missing ones become labelled placeholders.")}
           action={
             <UploadButton
-              label="Add"
+              label={t("Add")}
               accept={IMAGES}
               multiple
               busy={busy === "photo"}
@@ -282,18 +283,18 @@ export default function DesignKitStart({
                         ),
                       )
                     }
-                    aria-label="Where to use this photo"
+                    aria-label={t("Where to use this photo")}
                     className="w-full border-t border-line bg-surface px-2 py-1.5 text-xs outline-none"
                   >
-                    {TAGS.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
+                    {TAGS.map((tag) => (
+                      <option key={tag.value} value={tag.value}>
+                        {t(tag.label)}
                       </option>
                     ))}
                   </select>
                   <span className="absolute right-1.5 top-1.5 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
                     <RemoveButton
-                      label="Remove photo"
+                      label={t("Remove photo")}
                       onClick={() => remove("photo", photo.file)}
                     />
                   </span>
@@ -304,15 +305,15 @@ export default function DesignKitStart({
         </Row>
 
         <Row
-          title="Style"
+          title={t("Style")}
           done={
             kit.references.length > 0 ||
             Boolean(styleNotes.trim() || avoid.trim())
           }
-          hint="The feel you want, in your own words. Screenshots of sites you like help too (for mood only, never copied)."
+          hint={t("The feel you want, in your own words. Screenshots of sites you like help too (for mood only, never copied).")}
           action={
             <UploadButton
-              label="Screenshots"
+              label={t("Screenshots")}
               accept={IMAGES}
               multiple
               busy={busy === "reference"}
@@ -323,26 +324,26 @@ export default function DesignKitStart({
           <div className="grid gap-3 @2xl:grid-cols-2">
             <label className="block">
               <span className="text-xs font-medium text-muted-foreground">
-                I&apos;d like it to feel
+                {t("I'd like it to feel")}
               </span>
               <GrowingTextarea
                 boxRef={notesRef}
                 id="style-notes"
                 value={styleNotes}
                 onChange={setStyleNotes}
-                placeholder="calm and minimal, lots of white space"
+                placeholder={t("calm and minimal, lots of white space")}
               />
             </label>
             <label className="block">
               <span className="text-xs font-medium text-muted-foreground">
-                Please avoid
+                {t("Please avoid")}
               </span>
               <GrowingTextarea
                 boxRef={avoidRef}
                 id="style-avoid"
                 value={avoid}
                 onChange={setAvoid}
-                placeholder="dark backgrounds, neon colours"
+                placeholder={t("dark backgrounds, neon colours")}
               />
             </label>
           </div>
@@ -360,7 +361,7 @@ export default function DesignKitStart({
                   />
                   <span className="absolute -right-1.5 -top-1.5 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
                     <RemoveButton
-                      label="Remove screenshot"
+                      label={t("Remove screenshot")}
                       onClick={() => remove("reference", ref)}
                     />
                   </span>
@@ -388,9 +389,9 @@ export default function DesignKitStart({
           className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left"
         >
           <span>
-            <span className="block text-sm font-medium">More options</span>
+            <span className="block text-sm font-medium">{t("More options")}</span>
             <span className="block text-xs text-muted-foreground">
-              A 3D model of your product.
+              {t("A 3D model of your product.")}
             </span>
           </span>
           <CaretDown
@@ -401,12 +402,12 @@ export default function DesignKitStart({
         {more && (
           <div className="divide-y divide-line border-t border-line [animation:rise-in_200ms_ease-out]">
             <Row
-              title="3D model"
+              title={t("3D model")}
               done={Boolean(kit.model)}
-              hint="Only if you have one: a .glb file from Blender, Spline or similar, up to 25 MB."
+              hint={t("Only if you have one: a .glb file from Blender, Spline or similar, up to 25 MB.")}
               action={
                 <UploadButton
-                  label={kit.model ? "Replace" : "Upload"}
+                  label={kit.model ? t("Replace") : t("Upload")}
                   accept=".glb,model/gltf-binary"
                   busy={busy === "model"}
                   onFiles={(f) => upload("model", f.slice(0, 1))}
@@ -421,18 +422,17 @@ export default function DesignKitStart({
                       {kit.model}
                     </span>
                     <TextButton onClick={() => remove("model", kit.model!)}>
-                      Remove
+                      {t("Remove")}
                     </TextButton>
                   </div>
                   <label className="flex cursor-pointer items-start gap-3">
                     <Switch checked={showcase} onChange={setShowcase} />
                     <span className="min-w-0">
                       <span className="block text-sm font-medium">
-                        Show it on the home page
+                        {t("Show it on the home page")}
                       </span>
                       <span className="block text-xs leading-relaxed text-muted-foreground">
-                        It turns as visitors scroll. People who turn animations
-                        off see a still picture.
+                        {t("It turns as visitors scroll. People who turn animations off see a still picture.")}
                       </span>
                     </span>
                   </label>
@@ -466,14 +466,14 @@ export default function DesignKitStart({
           className={`min-w-0 text-sm text-muted-foreground ${stitchMissing ? "" : "hidden @lg:block"}`}
         >
           {stitchMissing ? (
-            "Connect Google Stitch above, or choose Stackee's designer."
+            t("Connect Google Stitch above, or choose Stackee's designer.")
           ) : summary.length ? (
             <>
-              <span className="font-medium text-ink">Using your </span>
+              <span className="font-medium text-ink">{t("Using your")} </span>
               {summary.join(", ")}.
             </>
           ) : (
-            "Nothing added: Stackee decides everything. That's fine."
+            t("Nothing added: Stackee decides everything. That's fine.")
           )}
         </p>
         <button
@@ -484,7 +484,7 @@ export default function DesignKitStart({
           {busy === "start" ? (
             <CircleNotch size={16} className="animate-spin" />
           ) : null}
-          Show me 3 styles
+          {t("Show me 3 styles")}
           <ArrowRight
             size={16}
             weight="bold"
@@ -572,6 +572,7 @@ function DesignerCard({
   stitch: StitchStatus | null;
   onStitch: (status: StitchStatus) => void;
 }) {
+  const t = useT();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -606,27 +607,26 @@ function DesignerCard({
   }[] = [
     {
       value: "gagesite",
-      title: "Stackee's designer",
-      tag: "Recommended",
-      text: "Draws the three styles from your plan and what you added here. Nothing to set up.",
+      title: t("Stackee's designer"),
+      tag: t("Recommended"),
+      text: t("Draws the three styles from your plan and what you added here. Nothing to set up."),
     },
     {
       value: "stitch",
       title: "Google Stitch",
-      text: "Google's design AI draws the three styles; you still see and pick them here. Needs a free Stitch key and takes a few minutes longer.",
+      text: t("Google's design AI draws the three styles; you still see and pick them here. Needs a free Stitch key and takes a few minutes longer."),
     },
   ];
 
   return (
     <section className="px-5 py-4">
-      <h3 className="text-sm font-semibold leading-6">Who draws the styles</h3>
+      <h3 className="text-sm font-semibold leading-6">{t("Who draws the styles")}</h3>
       <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-        Either way, Stackee builds the final pages, so your website works the
-        same.
+        {t("Either way, Stackee builds the final pages, so your website works the same.")}
       </p>
       <div
         role="radiogroup"
-        aria-label="Who draws the styles"
+        aria-label={t("Who draws the styles")}
         className="mt-3 grid gap-2 @2xl:grid-cols-2"
       >
         {options.map((o) => {
@@ -661,7 +661,7 @@ function DesignerCard({
                   )}
                   {o.value === "stitch" && stitch?.connected && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                      <Check size={10} weight="bold" /> Connected
+                      <Check size={10} weight="bold" /> {t("Connected")}
                     </span>
                   )}
                 </span>
@@ -680,26 +680,24 @@ function DesignerCard({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <Check size={16} weight="bold" className="text-emerald-600" />
               <span>
-                Google Stitch is connected (key ending{" "}
-                <span className="font-mono">{stitch.hint}</span>). It&apos;s
-                used for every team that chooses it.
+                {t("Google Stitch is connected (key ending {hint}). It's used for every team that chooses it.", { hint: stitch.hint ?? "" })}
               </span>
               <button
                 type="button"
                 onClick={disconnect}
                 className="text-xs font-medium text-primary hover:underline"
               >
-                Disconnect
+                {t("Disconnect")}
               </button>
             </div>
           ) : (
             <div className="space-y-2">
               <p className="text-sm font-medium">
-                Connect Google Stitch (once)
+                {t("Connect Google Stitch (once)")}
               </p>
               <ol className="list-decimal space-y-0.5 pl-5 text-xs leading-relaxed text-muted-foreground">
                 <li>
-                  Open{" "}
+                  {t("Open {link} and sign in with your Google account.").split("{link}")[0]}
                   <a
                     href="https://stitch.withgoogle.com"
                     target="_blank"
@@ -707,16 +705,14 @@ function DesignerCard({
                     className="text-primary underline"
                   >
                     stitch.withgoogle.com
-                  </a>{" "}
-                  and sign in with your Google account.
+                  </a>
+                  {t("Open {link} and sign in with your Google account.").split("{link}")[1]}
                 </li>
                 <li>
-                  Click your profile picture, then Stitch settings, then API
-                  key, and create a key.
+                  {t("Click your profile picture, then Stitch settings, then API key, and create a key.")}
                 </li>
                 <li>
-                  Paste it below and press Connect. Stackee checks it with
-                  Google and keeps it encrypted.
+                  {t("Paste it below and press Connect. Stackee checks it with Google and keeps it encrypted.")}
                 </li>
               </ol>
               <div className="flex flex-wrap gap-2">
@@ -724,8 +720,8 @@ function DesignerCard({
                   type="password"
                   value={key}
                   onChange={(e) => setKey(e.target.value)}
-                  placeholder="Paste your Stitch API key"
-                  aria-label="Stitch API key"
+                  placeholder={t("Paste your Stitch API key")}
+                  aria-label={t("Stitch API key")}
                   autoComplete="off"
                   spellCheck={false}
                   className={`${FIELD} min-w-0 flex-1`}
@@ -739,15 +735,14 @@ function DesignerCard({
                   {busy ? (
                     <CircleNotch size={14} className="animate-spin" />
                   ) : null}
-                  {busy ? "Checking..." : "Connect"}
+                  {busy ? t("Checking...") : t("Connect")}
                 </button>
               </div>
             </div>
           )}
           {error && <p className="mt-2 text-xs text-danger">{error}</p>}
           <p className="mt-2 text-xs leading-relaxed text-faint">
-            Your plan, colours and notes are sent to Google to draw the styles.
-            If Stitch doesn&apos;t answer, Stackee draws the styles itself.
+            {t("Your plan, colours and notes are sent to Google to draw the styles. If Stitch doesn't answer, Stackee draws the styles itself.")}
           </p>
         </div>
       )}
@@ -772,6 +767,7 @@ function Row({
   action: React.ReactNode;
   children?: React.ReactNode;
 }) {
+  const t = useT();
   const hasBody = Array.isArray(children)
     ? children.some(Boolean)
     : Boolean(children);
@@ -783,7 +779,7 @@ function Row({
             {title}
             {done && (
               <span className="grid size-4 place-items-center rounded-full bg-primary text-white [animation:rise-in_200ms_ease-out]">
-                <Check size={10} weight="bold" aria-label="added" />
+                <Check size={10} weight="bold" aria-label={t("added")} />
               </span>
             )}
           </h3>
@@ -827,6 +823,7 @@ function UploadButton({
   multiple?: boolean;
   onFiles: (files: File[]) => void;
 }) {
+  const t = useT();
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -841,7 +838,7 @@ function UploadButton({
         ) : (
           <UploadSimple size={14} />
         )}
-        {busy ? "Uploading..." : label}
+        {busy ? t("Uploading...") : label}
       </button>
       <input
         ref={ref}
@@ -865,9 +862,10 @@ function Switch({
   checked: boolean;
   onChange: (value: boolean) => void;
 }) {
+  const t = useT();
   return (
     <span className="mt-0.5 inline-flex shrink-0">
-      <Toggle on={checked} label="Show it on the home page" onClick={() => onChange(!checked)} />
+      <Toggle on={checked} label={t("Show it on the home page")} onClick={() => onChange(!checked)} />
     </span>
   );
 }

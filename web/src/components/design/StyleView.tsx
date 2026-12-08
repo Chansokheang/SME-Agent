@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CommentTray, TargetChips, targetPhrase, type SectionComment } from "@/components/design/PageComments";
 import ScaledFrame, { type PickEvent, type PickTarget } from "@/components/design/ScaledFrame";
 import { api, type DesignArtifact, type DesignComponent, type DesignPalette } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 const GROUP_ORDER = ["Foundations", "Navigation", "Buttons", "Forms", "Cards", "Sections", "Feedback"];
 const COLOR_ROLES: Record<string, string> = {
@@ -51,6 +52,7 @@ export default function StyleView({
   refreshKey: number;
   onAsk: (message: string) => Promise<boolean>;
 }) {
+  const t = useT();
   const tokens = artifact.tokens;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const components = useMemo(
@@ -68,8 +70,8 @@ export default function StyleView({
     return (
       <Placeholder
         icon={Swatches}
-        title="No style chosen yet"
-        text="After you pick a direction, its colours, fonts and every component appear here."
+        title={t("No style chosen yet")}
+        text={t("After you pick a direction, its colours, fonts and every component appear here.")}
       />
     );
   }
@@ -100,13 +102,13 @@ export default function StyleView({
       <SystemHeader artifact={artifact} running={running} approved={approved} onAsk={onAsk} />
 
       <section>
-        <SectionTitle title="Colors" count={Object.keys(tokens.palette).length} />
+        <SectionTitle title={t("Colors")} count={Object.keys(tokens.palette).length} />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {(Object.entries(tokens.palette) as [string, string][]).map(([name, value]) => (
             <div key={name} className="group overflow-hidden rounded-2xl border border-line bg-surface">
               <div className="h-20 transition-transform duration-500 group-hover:scale-105" style={{ background: value }} />
               <div className="border-t border-line px-3 py-2.5">
-                <p className="text-sm font-medium">{COLOR_ROLES[name] ?? name}</p>
+                <p className="text-sm font-medium">{COLOR_ROLES[name] ? t(COLOR_ROLES[name]) : name}</p>
                 <p className="mt-0.5 flex justify-between gap-2 font-mono text-[10px] text-faint">
                   <span>{name}</span>
                   <span className="uppercase">{value}</span>
@@ -118,12 +120,12 @@ export default function StyleView({
       </section>
 
       <section>
-        <SectionTitle title="Typography" count={2} />
+        <SectionTitle title={t("Typography")} count={2} />
         <TypeSpecimens fonts={tokens.fonts} palette={tokens.palette} />
       </section>
 
       <section>
-        <SectionTitle title="Components" count={components.length} />
+        <SectionTitle title={t("Components")} count={components.length} />
         {!artifact.components_file ? (
           <LibraryMissing
             running={running}
@@ -193,6 +195,7 @@ function SystemHeader({
   approved: boolean;
   onAsk: (message: string) => Promise<boolean>;
 }) {
+  const t = useT();
   const [remixing, setRemixing] = useState(false);
   const [text, setText] = useState("");
   const direction = artifact.directions.find((d) => d.id === artifact.chosen_direction);
@@ -214,8 +217,8 @@ function SystemHeader({
     <header className="rounded-3xl bg-gradient-to-br from-accent via-surface-2 to-surface p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-accent-foreground">Design system</p>
-          <h2 className="mt-1 font-display text-2xl font-bold tracking-tight">{direction?.name ?? "Your style"}</h2>
+          <p className="text-xs font-medium text-accent-foreground">{t("Design system")}</p>
+          <h2 className="mt-1 font-display text-2xl font-bold tracking-tight">{direction?.name ?? t("Your style")}</h2>
           {artifact.tokens?.style_notes && (
             <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">{artifact.tokens.style_notes}</p>
           )}
@@ -226,7 +229,7 @@ function SystemHeader({
             className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-ink/85 active:scale-[0.98]"
           >
             <MagicWand size={16} weight="bold" />
-            Remix
+            {t("Remix")}
           </button>
         )}
       </div>
@@ -245,7 +248,7 @@ function SystemHeader({
           >
             <div className="mt-4 flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 focus-within:border-primary focus-within:ring-4 focus-within:ring-accent">
               <label htmlFor="remix" className="sr-only">
-                What should change in the whole design?
+                {t("What should change in the whole design?")}
               </label>
               <textarea
                 id="remix"
@@ -260,20 +263,20 @@ function SystemHeader({
                   if (e.key === "Escape") setRemixing(false);
                 }}
                 rows={2}
-                placeholder="Change the whole design, e.g. 'a bit more modern, with a deeper green accent'"
+                placeholder={t("Change the whole design, e.g. 'a bit more modern, with a deeper green accent'")}
                 className="flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-faint"
               />
               <button
                 type="button"
                 onClick={() => setRemixing(false)}
-                aria-label="Cancel"
+                aria-label={t("Cancel")}
                 className="grid size-9 place-items-center rounded-xl text-faint hover:bg-surface-2 hover:text-ink"
               >
                 <X size={16} />
               </button>
               <button
                 disabled={running || !text.trim()}
-                aria-label="Send remix"
+                aria-label={t("Send remix")}
                 className="grid size-9 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 disabled:bg-line-strong"
               >
                 {running ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={16} weight="bold" />}
@@ -287,6 +290,7 @@ function SystemHeader({
 }
 
 function TypeSpecimens({ fonts, palette }: { fonts: { display: string; body: string }; palette: DesignPalette }) {
+  const t = useT();
   const rows = [
     { label: "Display", family: fonts.display, size: 40, weight: 700, sample: "햇살 드는 오후, Good afternoon" },
     { label: "Heading", family: fonts.display, size: 26, weight: 700, sample: "다람쥐 헌 쳇바퀴에 타고파" },
@@ -308,7 +312,7 @@ function TypeSpecimens({ fonts, palette }: { fonts: { display: string; body: str
         >
           <div className="text-xs" style={{ color: palette.muted }}>
             <p className="font-semibold" style={{ color: palette.text }}>
-              {row.label}
+              {t(row.label)}
             </p>
             <p className="mt-0.5">
               {row.family} · {row.size}px
@@ -345,6 +349,7 @@ function ComponentGallery({
   refreshKey: number;
   onSelect: (id: string) => void;
 }) {
+  const t = useT();
   const messages = useMemo(
     () => [
       {
@@ -370,7 +375,7 @@ function ComponentGallery({
     <div className="rounded-3xl border border-line bg-surface-2 p-4 sm:p-5">
       <ScaledFrame
         src={api.previewUrl(projectId, `docs/03-design/${file}?gallery=1`)}
-        title="Component gallery"
+        title={t("Component gallery")}
         // deviceWidth 1: never scale down; cards show components at real size.
         deviceWidth={1}
         version={refreshKey}
@@ -410,6 +415,8 @@ function ComponentDetail({
   onPrev?: () => void;
   onNext?: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const reduce = useReducedMotion();
   // Point-and-comment: click a part of the component, say what should change, send them together.
   const [commenting, setCommenting] = useState(false);
@@ -461,7 +468,7 @@ function ComponentDetail({
           className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
           <ArrowLeft size={15} weight="bold" />
-          All components
+          {t("All components")}
         </button>
         <div className="flex gap-1">
           <button
@@ -469,20 +476,20 @@ function ComponentDetail({
             disabled={!onPrev}
             className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-30"
           >
-            Previous
+            {t("Previous")}
           </button>
           <button
             onClick={onNext}
             disabled={!onNext}
             className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-30"
           >
-            Next
+            {t("Next")}
           </button>
         </div>
       </div>
 
       <header>
-        <p className="text-xs font-medium text-accent-foreground">{component.group}</p>
+        <p className="text-xs font-medium text-accent-foreground">{tText(component.group)}</p>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3">
           <h3 className="font-display text-2xl font-bold tracking-tight">{component.name}</h3>
           <span className="font-mono text-xs text-faint">{component.id}</span>
@@ -490,7 +497,7 @@ function ComponentDetail({
         {component.description && <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{component.description}</p>}
         {component.used_on.length > 0 && (
           <p className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-faint">
-            Used on
+            {t("Used on")}
             {component.used_on.map((slug, i) => (
               <span key={`${slug}-${i}`} className="rounded-full bg-surface-2 px-2 py-0.5 text-muted-foreground">
                 {pageName(slug)}
@@ -565,6 +572,7 @@ function PartComment({
   onAdd: (text: string) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [text, setText] = useState("");
   const reduce = useReducedMotion();
   return (
@@ -583,17 +591,17 @@ function PartComment({
         <div className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
           <span className="mt-0.5 flex shrink-0 items-center gap-1.5 font-medium text-ink">
             <CursorClick size={13} weight="bold" className="text-primary" />
-            Commenting on
+            {t("Commenting on")}
           </span>
           <TargetChips chain={pick.chain} value={target} onChange={onTarget} />
         </div>
-        <button type="button" onClick={onCancel} aria-label="Cancel comment" className="shrink-0 text-faint hover:text-ink">
+        <button type="button" onClick={onCancel} aria-label={t("Cancel comment")} className="shrink-0 text-faint hover:text-ink">
           <X size={14} />
         </button>
       </div>
       <div className="mt-2 flex items-end gap-2">
         <label htmlFor="part-comment" className="sr-only">
-          What should change here?
+          {t("What should change here?")}
         </label>
         <textarea
           id="part-comment"
@@ -608,14 +616,14 @@ function PartComment({
             if (e.key === "Escape") onCancel();
           }}
           rows={2}
-          placeholder='What should change here? e.g. "make this button bigger"'
+          placeholder={t('What should change here? e.g. "make this button bigger"')}
           className="min-h-9 flex-1 resize-none rounded-xl border border-line-strong px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-primary"
         />
         <button
           disabled={!text.trim()}
           className="shrink-0 rounded-xl bg-primary px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
         >
-          Add comment
+          {t("Add comment")}
         </button>
       </div>
     </motion.form>
@@ -652,6 +660,7 @@ function ComponentPreview({
   onPick: (event: PickEvent) => void;
   focusSelector: string | null;
 }) {
+  const t = useT();
   const backgrounds = [
     { key: "page", label: "Page", value: palette.background },
     { key: "surface", label: "Surface", value: palette.surface },
@@ -672,14 +681,14 @@ function ComponentPreview({
   return (
     <div className="overflow-hidden rounded-2xl border border-line">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2">
-        <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Preview background">
+        <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t("Preview background")}>
           {backgrounds.map((b) => (
             <button
               key={b.key}
               role="radio"
               aria-checked={background.key === b.key}
               onClick={() => setBackground(b)}
-              title={`${b.label} background`}
+              title={t("{name} background", { name: t(b.label) })}
               className={`grid size-7 place-items-center rounded-full transition ${
                 background.key === b.key ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : "hover:scale-110"
               }`}
@@ -687,7 +696,7 @@ function ComponentPreview({
               <span className="size-5 rounded-full border border-line-strong" style={{ background: b.value }} />
             </button>
           ))}
-          <span className="ml-1 text-xs text-faint">{background.label}</span>
+          <span className="ml-1 text-xs text-faint">{t(background.label)}</span>
         </div>
         <div className="flex items-center gap-1">
           {canComment && (
@@ -701,7 +710,7 @@ function ComponentPreview({
               }`}
             >
               <CursorClick size={14} weight="bold" />
-              {commenting ? "Done commenting" : "Comment"}
+              {commenting ? t("Done commenting") : t("Comment")}
             </button>
           )}
           {PREVIEW_SIZES.map((s) => (
@@ -714,7 +723,7 @@ function ComponentPreview({
               }`}
             >
               <s.icon size={14} />
-              {s.label}
+              {t(s.label)}
             </button>
           ))}
         </div>
@@ -723,7 +732,7 @@ function ComponentPreview({
       {commenting && (
         <p className="flex items-center gap-2 border-b border-line bg-accent px-3 py-2 text-xs text-accent-foreground">
           <CursorClick size={14} weight="bold" />
-          Click any part of the component (a button, a link, a label) to comment on it.
+          {t("Click any part of the component (a button, a link, a label) to comment on it.")}
         </p>
       )}
 
@@ -735,7 +744,7 @@ function ComponentPreview({
         >
           <ScaledFrame
             src={api.previewUrl(projectId, `docs/03-design/${file}?isolate=1`)}
-            title="Component preview"
+            title={t("Component preview")}
             deviceWidth={1}
             version={refreshKey}
             messages={messages}
@@ -759,6 +768,7 @@ function ChangeBox({
   running: boolean;
   onAsk: (message: string) => Promise<boolean>;
 }) {
+  const t = useT();
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   const reduce = useReducedMotion();
@@ -787,7 +797,7 @@ function ChangeBox({
         className="flex items-end gap-2 rounded-2xl border border-line-strong bg-surface p-2 transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent"
       >
         <label htmlFor="component-change" className="sr-only">
-          Change this component
+          {t("Change this component")}
         </label>
         <textarea
           id="component-change"
@@ -803,12 +813,12 @@ function ChangeBox({
             }
           }}
           rows={1}
-          placeholder={`Change the ${component.name.toLowerCase()}, e.g. "make it more rounded"`}
+          placeholder={t('Change the {name}, e.g. "make it more rounded"', { name: component.name.toLowerCase() })}
           className="min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-faint"
         />
         <button
           disabled={running || !text.trim()}
-          aria-label="Send change"
+          aria-label={t("Send change")}
           className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 active:scale-95 disabled:bg-line-strong"
         >
           {running ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={16} weight="bold" />}
@@ -822,7 +832,7 @@ function ChangeBox({
             exit={{ opacity: 0 }}
             className="mt-2 text-xs text-accent-foreground"
           >
-            Sent. Stackee updates this component and every page that uses it.
+            {t("Sent. Stackee updates this component and every page that uses it.")}
           </motion.p>
         )}
       </AnimatePresence>
@@ -841,15 +851,16 @@ function LibraryMissing({
   hasPages: boolean;
   onCreate: () => void;
 }) {
+  const t = useT();
   return (
     <div className="grid min-h-[260px] place-items-center rounded-3xl border border-dashed border-line-strong bg-gradient-to-br from-surface-2 to-surface text-center">
       <div className="max-w-sm px-6 py-8">
         <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface text-primary shadow-sm">
           {running ? <CircleNotch size={26} className="animate-spin" /> : <Stack size={26} weight="duotone" />}
         </span>
-        <p className="mt-4 font-display text-lg font-bold">{running ? "Stackee is working..." : "Your component library"}</p>
+        <p className="mt-4 font-display text-lg font-bold">{running ? t("Stackee is working...") : t("Your component library")}</p>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          Every button, form, card and section your site uses, in one place. Change one and it changes on every page.
+          {t("Every button, form, card and section your site uses, in one place. Change one and it changes on every page.")}
         </p>
         {hasPages && !approved && !running && (
           <button
@@ -857,7 +868,7 @@ function LibraryMissing({
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98]"
           >
             <Stack size={16} weight="bold" />
-            Create component library
+            {t("Create component library")}
           </button>
         )}
       </div>

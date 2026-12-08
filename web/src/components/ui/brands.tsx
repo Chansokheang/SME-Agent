@@ -114,7 +114,8 @@ export type Brand =
   | "slack"
   | "kakao"
   | "resend"
-  | "obsidian";
+  | "obsidian"
+  | "telegram";
 
 /** A service's official logo on its own colour, as a square tile. */
 export function BrandTile({ brand, size = 40 }: { brand: Brand; size?: number }) {
@@ -135,6 +136,7 @@ export function BrandTile({ brand, size = 40 }: { brand: Brand; size?: number })
     kakao: { bg: "#3A1D1D", mark: <Mark brand="kakao" size={size} color="#FFCD00" /> },
     resend: { bg: "#000", mark: <Mark brand="resend" size={Math.round(icon * 0.85)} color="#fff" /> },
     obsidian: { bg: "#1e1e1e", mark: <Mark brand="obsidian" size={icon} /> },
+    telegram: { bg: "#e9f6fd", mark: <Mark brand="telegram" size={icon} /> },
   };
   const t = tiles[brand];
   return (

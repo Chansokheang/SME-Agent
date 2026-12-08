@@ -2,9 +2,11 @@
 
 import { ArrowSquareOut, CheckCircle, CircleNotch, Database, LockSimple } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
+import RepoPicker from "@/components/build/RepoPicker";
 import { BrandTile, NeonMark, SupabaseMark } from "@/components/ui/brands";
 import { Collapse } from "@/components/ui/motion";
 import { api, type ConnectedAccounts, type DbConnection, type DbProvider, type GitHubInfo, type VercelInfo } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const DB_SERVICES: { key: DbProvider; name: string; mark: React.ReactNode; link?: string; hint: string; placeholder: string }[] = [
   {
@@ -60,6 +62,7 @@ export default function AccountRows({
   onDatabaseChange: (database: DbConnection | null) => void;
   onVercelChange: (vercel: VercelInfo | null) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState<"github" | "database" | "vercel" | null>(null);
   // Every change is also told to the rest of the screen (the map's account nodes, the chat's cards).
   const tell = () => window.dispatchEvent(new Event(ACCOUNTS_CHANGED));
@@ -88,7 +91,7 @@ export default function AccountRows({
       <Row
         logo={<BrandTile brand="github" size={32} />}
         name="GitHub"
-        purpose="Keeps your website's code"
+        purpose={t("Keeps your website's code")}
         connected={github ? { label: github.repo, href: github.url } : null}
         open={open === "github"}
         locked={locked}
@@ -122,8 +125,8 @@ export default function AccountRows({
               )}
             </span>
           }
-          name={dbService && dbService.key !== "postgres" ? dbService.name : "Database"}
-          purpose="Keeps your orders, accounts and content"
+          name={dbService && dbService.key !== "postgres" ? dbService.name : t("Database")}
+          purpose={t("Keeps your orders, accounts and content")}
           connected={database ? { label: database.host } : null}
           open={open === "database"}
           locked={locked}
@@ -147,7 +150,7 @@ export default function AccountRows({
       <Row
         logo={<BrandTile brand="vercel" size={32} />}
         name="Vercel"
-        purpose="Runs your website online"
+        purpose={t("Runs your website online")}
         connected={vercel ? { label: vercel.username } : null}
         open={open === "vercel"}
         locked={locked}
@@ -169,7 +172,7 @@ export default function AccountRows({
 
       <p className="flex items-center gap-1.5 bg-surface-2/60 px-4 py-2 text-xs text-faint">
         <LockSimple size={13} className="shrink-0" />
-        These are your own free accounts. Keys are stored encrypted.
+        {t("These are your own free accounts. Keys are stored encrypted.")}
       </p>
     </section>
   );
@@ -198,6 +201,7 @@ function Row({
   onDisconnect: () => Promise<void>;
   children: React.ReactNode;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -245,10 +249,10 @@ function Row({
                 disabled={busy}
                 className="rounded-lg bg-danger px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50"
               >
-                Disconnect
+                {t("Disconnect")}
               </button>
               <button onClick={() => setConfirming(false)} className="px-2 py-1 text-xs text-muted-foreground hover:text-ink">
-                Keep
+                {t("Keep")}
               </button>
             </span>
           ) : (
@@ -257,7 +261,7 @@ function Row({
               disabled={busy || locked}
               className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-faint transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
             >
-              Disconnect
+              {t("Disconnect")}
             </button>
           )
         ) : (
@@ -268,7 +272,7 @@ function Row({
               open ? "border-transparent text-muted-foreground hover:text-ink" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
             }`}
           >
-            {open ? "Close" : "Connect"}
+            {open ? t("Close") : t("Connect")}
           </button>
         )}
       </div>
@@ -296,13 +300,14 @@ function Hint({ href, label, children }: { href?: string; label?: string; childr
 }
 
 function Submit({ busy, disabled, label }: { busy: boolean; disabled: boolean; label: string }) {
+  const t = useT();
   return (
     <button
       disabled={busy || disabled}
       className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md bg-ink px-3 text-[11.5px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.98] disabled:bg-line-strong"
     >
       {busy && <CircleNotch size={13} className="animate-spin" />}
-      {busy ? "Checking..." : label}
+      {busy ? t("Checking...") : label}
     </button>
   );
 }
@@ -313,6 +318,7 @@ function Failure({ text }: { text: string | null }) {
 
 /** A one-click button for an account already connected to another project. */
 function Reuse({ label, from, busy, onClick }: { label: string; from: string; busy: boolean; onClick: () => void }) {
+  const t = useT();
   return (
     <button
       type="button"
@@ -321,10 +327,10 @@ function Reuse({ label, from, busy, onClick }: { label: string; from: string; bu
       className="lift flex w-full items-center gap-2.5 rounded-md border border-line px-3 py-2 text-left disabled:opacity-50"
     >
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">Use {label}</span>
-        <span className="block truncate text-xs text-muted-foreground">Already connected on {from}</span>
+        <span className="block truncate text-sm font-semibold">{t("Use {name}", { name: label })}</span>
+        <span className="block truncate text-xs text-muted-foreground">{t("Already connected on {project}", { project: from })}</span>
       </span>
-      <span className="shrink-0 rounded-md bg-ink px-2.5 py-1 text-xs font-medium text-white">{busy ? "Connecting..." : "Connect"}</span>
+      <span className="shrink-0 rounded-md bg-ink px-2.5 py-1 text-xs font-medium text-white">{busy ? t("Connecting...") : t("Connect")}</span>
     </button>
   );
 }
@@ -365,13 +371,30 @@ function GitHubForm({
   accounts: ConnectedAccounts["github"];
   onDone: (github: GitHubInfo) => void;
 }) {
+  // The owner's GitHub account (from setup) first: each project picks a repository or makes a new one.
+  const tokenForm = <GitHubTokenForm projectId={projectId} suggestedName={suggestedName} accounts={accounts} onDone={onDone} />;
+  return <RepoPicker projectId={projectId} suggestedName={suggestedName} onDone={onDone} fallback={tokenForm} />;
+}
+
+function GitHubTokenForm({
+  projectId,
+  suggestedName,
+  accounts,
+  onDone,
+}: {
+  projectId: string;
+  suggestedName: string;
+  accounts: ConnectedAccounts["github"];
+  onDone: (github: GitHubInfo) => void;
+}) {
+  const t = useT();
   const [repo, setRepo] = useState(suggestedName || "my-website");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function connect(how: { token?: string; from?: string }, id: string) {
-    if (!repo.trim()) return setError("Give the repository a name.");
+    if (!repo.trim()) return setError(t("Give the repository a name."));
     setBusy(id);
     setError(null);
     try {
@@ -386,9 +409,9 @@ function GitHubForm({
   return (
     <div className="space-y-3">
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-muted-foreground">Repository for the code</span>
+        <span className="mb-1 block text-xs font-medium text-muted-foreground">{t("Repository for the code")}</span>
         <input value={repo} onChange={(e) => setRepo(e.target.value)} spellCheck={false} autoComplete="off" className={inputClass} />
-        <span className="mt-1 block text-xs text-faint">Private, in your GitHub account, and created for you if it&apos;s new. For an organisation, write org/name.</span>
+        <span className="mt-1 block text-xs text-faint">{t("Private, in your GitHub account, and created for you if it's new. For an organisation, write org/name.")}</span>
       </label>
 
       {accounts.map((a) => (
@@ -402,10 +425,10 @@ function GitHubForm({
           connect({ token: token.trim() }, "token");
         }}
       >
-        {accounts.length > 0 && <p className="text-xs font-medium text-faint">Or another GitHub account:</p>}
+        {accounts.length > 0 && <p className="text-xs font-medium text-faint">{t("Or another GitHub account:")}</p>}
         <Step n={1}>
-          <OpenLink href={GITHUB_TOKEN_URL}>Create a token on GitHub</OpenLink>
-          <p className="text-xs text-muted-foreground">Its name and permission are filled in. Scroll down, press Generate token, and copy it.</p>
+          <OpenLink href={GITHUB_TOKEN_URL}>{t("Create a token on GitHub")}</OpenLink>
+          <p className="text-xs text-muted-foreground">{t("Its name and permission are filled in. Scroll down, press Generate token, and copy it.")}</p>
         </Step>
         <Step n={2}>
           <div className="flex gap-2">
@@ -413,13 +436,13 @@ function GitHubForm({
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste the token (ghp_...)"
-              aria-label="GitHub token"
+              placeholder={t("Paste the token (ghp_...)")}
+              aria-label={t("GitHub token")}
               spellCheck={false}
               autoComplete="off"
               className={inputClass}
             />
-            <Submit busy={busy === "token"} disabled={!token.trim() || Boolean(busy)} label="Connect" />
+            <Submit busy={busy === "token"} disabled={!token.trim() || Boolean(busy)} label={t("Connect")} />
           </div>
         </Step>
       </form>
@@ -429,6 +452,7 @@ function GitHubForm({
 }
 
 function DatabaseForm({ projectId, onDone }: { projectId: string; onDone: (database: DbConnection) => void }) {
+  const t = useT();
   const [provider, setProvider] = useState<DbProvider>("supabase");
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -446,7 +470,7 @@ function DatabaseForm({ projectId, onDone }: { projectId: string; onDone: (datab
           // Test first, then save: only a working database is kept.
           const test = await api.testConnection(projectId, provider, url.trim());
           if (!test.ok) setError([test.error, test.hint].filter(Boolean).join(" "));
-          else if (test.can_create === false) setError("This database user can't create tables. Use the main database user.");
+          else if (test.can_create === false) setError(t("This database user can't create tables. Use the main database user."));
           else onDone(await api.saveConnection(projectId, provider, url.trim()));
         } catch (err) {
           setError((err as Error).message);
@@ -455,7 +479,7 @@ function DatabaseForm({ projectId, onDone }: { projectId: string; onDone: (datab
         }
       }}
     >
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Database service">
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t("Database service")}>
         {DB_SERVICES.map((s) => (
           <button
             key={s.key}
@@ -471,12 +495,12 @@ function DatabaseForm({ projectId, onDone }: { projectId: string; onDone: (datab
             }`}
           >
             {s.mark}
-            {s.name}
+            {t(s.name)}
           </button>
         ))}
       </div>
-      <Hint href={service.link} label={`Open ${service.name}`}>
-        {service.hint}
+      <Hint href={service.link} label={t("Open {name}", { name: t(service.name) })}>
+        {t(service.hint)}
       </Hint>
       <div className="flex gap-2">
         <input
@@ -484,12 +508,12 @@ function DatabaseForm({ projectId, onDone }: { projectId: string; onDone: (datab
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder={service.placeholder}
-          aria-label="Database address"
+          aria-label={t("Database address")}
           spellCheck={false}
           autoComplete="off"
           className={inputClass}
         />
-        <Submit busy={busy} disabled={!url.trim()} label="Connect" />
+        <Submit busy={busy} disabled={!url.trim()} label={t("Connect")} />
       </div>
       <Failure text={error} />
     </form>
@@ -505,6 +529,7 @@ function VercelForm({
   accounts: ConnectedAccounts["vercel"];
   onDone: (vercel: VercelInfo) => void;
 }) {
+  const t = useT();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -533,15 +558,16 @@ function VercelForm({
           connect({ token: token.trim() }, "token");
         }}
       >
-        {accounts.length > 0 && <p className="text-xs font-medium text-faint">Or another Vercel account:</p>}
+        {accounts.length > 0 && <p className="text-xs font-medium text-faint">{t("Or another Vercel account:")}</p>}
         <Step n={1}>
-          <OpenLink href="https://vercel.com/account/settings/tokens">Create a token on Vercel</OpenLink>
+          <OpenLink href="https://vercel.com/account/settings/tokens">{t("Create a token on Vercel")}</OpenLink>
           <p className="text-xs text-muted-foreground">
-            Name it Stackee, keep the scope on your account, press Create and copy it. No account yet?{" "}
+            {t("Name it Stackee, keep the scope on your account, press Create and copy it.")}{" "}
+            {t("No account yet? {signup}.").split("{signup}")[0]}
             <a href="https://vercel.com/signup" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
-              Sign up free
+              {t("Sign up free")}
             </a>
-            .
+            {t("No account yet? {signup}.").split("{signup}")[1]}
           </p>
         </Step>
         <Step n={2}>
@@ -550,13 +576,13 @@ function VercelForm({
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste the token"
-              aria-label="Vercel token"
+              placeholder={t("Paste the token")}
+              aria-label={t("Vercel token")}
               spellCheck={false}
               autoComplete="off"
               className={inputClass}
             />
-            <Submit busy={busy === "token"} disabled={!token.trim() || Boolean(busy)} label="Connect" />
+            <Submit busy={busy === "token"} disabled={!token.trim() || Boolean(busy)} label={t("Connect")} />
           </div>
         </Step>
       </form>

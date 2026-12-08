@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { api, type LandingStyle } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const SHOWPIECES: {
   key: LandingStyle;
@@ -58,6 +59,7 @@ export default function LandingBrief({
   projectName: string;
   onDone: () => void;
 }) {
+  const t = useT();
   const [form, setForm] = useState({
     business_name: projectName,
     offer: "",
@@ -127,8 +129,8 @@ export default function LandingBrief({
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setForm({ ...form, [key]: e.target.value });
   const missing = [
-    !form.business_name.trim() && "Business or product name",
-    !form.offer.trim() && "What you offer",
+    !form.business_name.trim() && t("Business or product name"),
+    !form.offer.trim() && t("What you offer"),
   ].filter(Boolean) as string[];
   const ready = missing.length === 0;
   // A long prompt pasted into "What you offer" belongs in "A prompt or brief to follow".
@@ -167,14 +169,14 @@ export default function LandingBrief({
           <Rocket size={22} weight="duotone" />
         </span>
         <h1 className="mt-4 font-display text-3xl font-bold tracking-tight">
-          Your landing page brief
+          {t("Your landing page brief")}
         </h1>
         <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
           {locked
-            ? "Your page is being built from this brief. To change something now, ask for it in Implementation."
+            ? t("Your page is being built from this brief. To change something now, ask for it in Implementation.")
             : saved
-              ? "Your brief. Change anything and press Update: the storyboard is then made again from it."
-              : "About two minutes. This replaces the plan, data and design steps: Stackee storyboards the page from it, you approve the storyboard, then it's built. Only the first two are needed."}
+              ? t("Your brief. Change anything and press Update: the storyboard is then made again from it.")
+              : t("About two minutes. This replaces the plan, data and design steps: Stackee storyboards the page from it, you approve the storyboard, then it's built. Only the first two are needed.")}
         </p>
 
         <fieldset
@@ -195,24 +197,23 @@ export default function LandingBrief({
               onChange={set("offer")}
               rows={3}
               maxLength={1500}
-              placeholder="e.g. A small roastery in Seoul selling single-origin beans by subscription, delivered every two weeks."
+              placeholder={t("e.g. A small roastery in Seoul selling single-origin beans by subscription, delivered every two weeks.")}
               className={`${FIELD} resize-y`}
             />
             {offerLooksLikePrompt && (
               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                This is long for a sentence or two
                 {form.offer.length >= 1500
-                  ? " and was cut at 1,500 characters"
-                  : ""}
-                . A full prompt fits better in{" "}
+                  ? t("This is long for a sentence or two and was cut at 1,500 characters.")
+                  : t("This is long for a sentence or two.")}{" "}
+                {t("A full prompt fits better in")}{" "}
                 <button
                   type="button"
                   onClick={() => setMore(true)}
                   className="font-medium text-accent-foreground underline underline-offset-2"
                 >
-                  More → A prompt or brief to follow
+                  {t("More → A prompt or brief to follow")}
                 </button>
-                ; keep a short description here.
+                {t("; keep a short description here.")}
               </p>
             )}
           </Field>
@@ -225,9 +226,9 @@ export default function LandingBrief({
               onChange={set("facts")}
               rows={4}
               maxLength={4000}
-              placeholder={
-                "e.g. 250 g bag 18,000 won\nFree delivery over 30,000 won\nRoasted every Monday"
-              }
+              placeholder={t(
+                "e.g. 250 g bag 18,000 won\nFree delivery over 30,000 won\nRoasted every Monday",
+              )}
               className={`${FIELD} resize-y`}
             />
           </Field>
@@ -253,10 +254,10 @@ export default function LandingBrief({
                   />
                   <span>
                     <span className="block text-sm font-semibold">
-                      {s.title}
+                      {t(s.title)}
                     </span>
                     <span className="block text-[10px] leading-snug text-muted-foreground">
-                      {s.text}
+                      {t(s.text)}
                     </span>
                   </span>
                 </button>
@@ -273,11 +274,10 @@ export default function LandingBrief({
             >
               <span>
                 <span className="block text-sm font-semibold">
-                  More (all optional)
+                  {t("More (all optional)")}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  Contact, languages, your current site, logo, colours, photos,
-                  a style note or a prompt to follow
+                  {t("Contact, languages, your current site, logo, colours, photos, a style note or a prompt to follow")}
                 </span>
               </span>
               <Plus
@@ -293,7 +293,7 @@ export default function LandingBrief({
                       value={form.contact}
                       onChange={set("contact")}
                       className={FIELD}
-                      placeholder="e.g. hello@... · 02-123-4567"
+                      placeholder={t("e.g. hello@... · 02-123-4567")}
                     />
                   </Field>
                   <Field label="Location">
@@ -301,7 +301,7 @@ export default function LandingBrief({
                       value={form.location}
                       onChange={set("location")}
                       className={FIELD}
-                      placeholder="e.g. Seoul"
+                      placeholder={t("e.g. Seoul")}
                     />
                   </Field>
                   <Field label="Languages">
@@ -309,7 +309,7 @@ export default function LandingBrief({
                       value={form.languages}
                       onChange={set("languages")}
                       className={FIELD}
-                      placeholder="e.g. English, Korean"
+                      placeholder={t("e.g. English, Korean")}
                     />
                   </Field>
                   <Field label="Your current website">
@@ -329,7 +329,7 @@ export default function LandingBrief({
                         onClick={() => logoInput.current?.click()}
                         className={SMALL}
                       >
-                        <UploadSimple size={14} /> {logo ? "Replace" : "Upload"}
+                        <UploadSimple size={14} /> {logo ? t("Replace") : t("Upload")}
                       </button>
                       {logo && (
                         <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -357,7 +357,7 @@ export default function LandingBrief({
                               type="color"
                               value={c}
                               className="sr-only"
-                              aria-label={`Colour ${i + 1}`}
+                              aria-label={t("Colour {n}", { n: i + 1 })}
                               onChange={(e) =>
                                 setColors(
                                   colors.map((x, j) =>
@@ -369,7 +369,7 @@ export default function LandingBrief({
                           </label>
                           <button
                             type="button"
-                            aria-label="Remove colour"
+                            aria-label={t("Remove colour")}
                             onClick={() =>
                               setColors(colors.filter((_, j) => j !== i))
                             }
@@ -385,7 +385,7 @@ export default function LandingBrief({
                           onClick={() => setColors([...colors, "#2266d4"])}
                           className={SMALL}
                         >
-                          <Plus size={14} /> Add
+                          <Plus size={14} /> {t("Add")}
                         </button>
                       )}
                     </div>
@@ -397,11 +397,11 @@ export default function LandingBrief({
                         onClick={() => photoInput.current?.click()}
                         className={SMALL}
                       >
-                        <UploadSimple size={14} /> Add
+                        <UploadSimple size={14} /> {t("Add")}
                       </button>
                       {photos.length > 0 && (
                         <span className="text-xs text-muted-foreground">
-                          {photos.length} added
+                          {t("{n} added", { n: photos.length })}
                         </span>
                       )}
                       <input
@@ -427,7 +427,7 @@ export default function LandingBrief({
                     value={form.style_note}
                     onChange={set("style_note")}
                     className={FIELD}
-                    placeholder="e.g. Calm and premium, lots of white space"
+                    placeholder={t("e.g. Calm and premium, lots of white space")}
                     maxLength={1000}
                   />
                 </Field>
@@ -450,7 +450,7 @@ export default function LandingBrief({
 
         {!locked && !ready && (
           <p className="mt-6 text-center text-xs text-muted-foreground">
-            To continue, fill in:{" "}
+            {t("To continue, fill in:")}{" "}
             <span className="font-medium text-ink">{missing.join(", ")}</span>
           </p>
         )}
@@ -468,7 +468,7 @@ export default function LandingBrief({
             onClick={onDone}
             className="group mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line-strong px-6 font-semibold transition hover:border-primary hover:text-accent-foreground"
           >
-            Go to Implementation
+            {t("Go to Implementation")}
             <ArrowRight
               size={18}
               weight="bold"
@@ -483,10 +483,10 @@ export default function LandingBrief({
           >
             {busy ? <CircleNotch size={18} className="animate-spin" /> : null}
             {busy
-              ? "Setting up your page..."
+              ? t("Setting up your page...")
               : saved
-                ? "Update the brief"
-                : "Continue to the storyboard"}
+                ? t("Update the brief")
+                : t("Continue to the storyboard")}
             <ArrowRight
               size={18}
               weight="bold"
@@ -513,13 +513,14 @@ function Field({
   required?: boolean;
   children: React.ReactNode;
 }) {
+  const t = useT();
   return (
     <div className="block">
       <span className="text-sm font-medium">
-        {label}
+        {t(label)}
         {required && <span className="ml-0.5 text-primary">*</span>}
       </span>
-      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      {hint && <span className="block text-xs text-muted-foreground">{t(hint)}</span>}
       <div className="mt-1.5">{children}</div>
     </div>
   );

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/motion";
 import { btn } from "@/components/ui/kit";
 import { api, type Connector } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import type { McpServer } from "@/components/team/agents";
 import { catalogFor } from "./catalog";
 import { ConnectorTile, missingKeys, stillNeeds } from "./ConnectorsPanel";
@@ -67,13 +68,14 @@ export default function AttachConnectors({
   /** The project's keys that have a value (for a key a connector doesn't hold itself). */
   setKeys: Set<string> | null;
 }) {
+  const t = useT();
   if (!connectors) return <div className="h-16 animate-pulse rounded-lg bg-surface-2" aria-hidden />;
   if (!connectors.length)
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-line-strong px-3 py-3">
-        <p className="text-[11.5px] text-muted-foreground">No connectors yet. Connect GitHub, Notion, Supabase and more once, then switch them on here.</p>
+        <p className="text-[11.5px] text-muted-foreground">{t("No connectors yet. Connect GitHub, Notion, Supabase and more once, then switch them on here.")}</p>
         <Link href="/settings/connectors" className={btn.secondary}>
-          Add connectors <ArrowRight size={13} />
+          {t("Add connectors")} <ArrowRight size={13} />
         </Link>
       </div>
     );
@@ -90,19 +92,19 @@ export default function AttachConnectors({
                 <span className={`block truncate text-sm font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{c.name}</span>
                 {lacking.length > 0 ? (
                   <span className="flex items-center gap-1 text-xs text-[#94570f]">
-                    <Warning size={11} weight="bold" /> Needs {lacking.join(", ")} on the Connectors page
+                    <Warning size={11} weight="bold" /> {t("Needs {keys} on the Connectors page", { keys: lacking.join(", ") })}
                   </span>
                 ) : (
                   <span className="block truncate font-mono text-[10px] text-faint">{c.url || c.command}</span>
                 )}
               </span>
-              <Toggle on={on} label={`Use ${c.name}`} onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])} />
+              <Toggle on={on} label={t("Use {name}", { name: c.name })} onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])} />
             </li>
           );
         })}
       </ul>
       <Link href="/settings/connectors" className="inline-flex items-center gap-1 text-xs font-medium text-accent-foreground hover:underline">
-        Manage connectors <ArrowRight size={11} />
+        {t("Manage connectors")} <ArrowRight size={11} />
       </Link>
     </div>
   );

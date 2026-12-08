@@ -3,6 +3,7 @@
 import { ArrowRight, ArrowsClockwise, Browser, Star, UsersThree } from "@phosphor-icons/react";
 import WorkflowFlowchart from "@/components/scope/WorkflowFlowchart";
 import type { Scope, ScopeFlow } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /*
  * The whole website on one screen. On top, the workflow flowchart Stackee generates on request once
@@ -24,6 +25,7 @@ export default function SiteMap({
   projectId?: string;
   onOpen: (anchor: string) => void;
 }) {
+  const t = useT();
   const flows = (scope.flows ?? []).filter((f) => f.name && f.steps.length);
   const lifecycles = (scope.lifecycles ?? []).filter((l) => l.thing);
   const pages = scope.pages.filter((p) => p.name);
@@ -46,15 +48,15 @@ export default function SiteMap({
     <div className="space-y-6 px-6 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-xl font-bold tracking-tight">How the whole site works</h3>
+          <h3 className="font-display text-xl font-bold tracking-tight">{t("How the whole site works")}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            From opening the website to leaving it, once your requirements are gathered.
+            {t("From opening the website to leaving it, once your requirements are gathered.")}
           </p>
         </div>
         {main && (
           <p className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-accent px-3 py-1.5 text-xs text-accent-foreground">
             <Star size={13} weight="fill" />
-            The one main thing: <span className="font-semibold">{main}</span>
+            {t("The one main thing:")} <span className="font-semibold">{main}</span>
           </p>
         )}
       </div>
@@ -68,7 +70,7 @@ export default function SiteMap({
               <>
                 <h4 className="flex items-center gap-1.5 pt-2 text-sm font-semibold">
                   <UsersThree size={16} className="text-faint" />
-                  Who does what
+                  {t("Who does what")}
                 </h4>
                 <div className="overflow-hidden rounded-xl border border-line">
                   {rows.map((role, i) => {
@@ -88,7 +90,7 @@ export default function SiteMap({
                           {description && <p className="mt-1 text-xs leading-snug text-faint">{description}</p>}
                           {reach.length > 0 && (
                             <p className="mt-1.5 text-xs text-faint" title={reach.map((p) => p.name).join(", ")}>
-                              Can open {reach.length} {reach.length === 1 ? "page" : "pages"}
+                              {reach.length === 1 ? t("Can open 1 page") : t("Can open {n} pages", { n: reach.length })}
                             </p>
                           )}
                         </div>
@@ -96,7 +98,10 @@ export default function SiteMap({
                           {own.map((flow) => (
                             <FlowCard key={flow.id} flow={flow} role={role} pageKey={pageKey} onOpen={onOpen} />
                           ))}
-                          {joins.map((flow) => (
+                          {joins.map((flow) => {
+                            // "Joins {name}": the task's name keeps its weight wherever the language puts it.
+                            const [joinsBefore, joinsAfter = ""] = t("Joins {name}").split("{name}");
+                            return (
                             <button
                               key={flow.id}
                               onClick={() => onOpen(`flow-${flow.id}`)}
@@ -104,16 +109,17 @@ export default function SiteMap({
                             >
                               <ArrowRight size={13} className="shrink-0" />
                               <span className="min-w-0">
-                                Joins <span className="font-medium text-ink">{flow.name}</span>
-                                <span className="text-faint"> (started by {flow.role})</span>
+                                {joinsBefore}<span className="font-medium text-ink">{flow.name}</span>{joinsAfter}
+                                <span className="text-faint"> {t("(started by {role})", { role: flow.role })}</span>
                               </span>
                             </button>
-                          ))}
+                            );
+                          })}
                           {own.length === 0 && joins.length === 0 && (
                             <p className="self-center text-xs text-faint">
                               {reach.length
-                                ? "Browses the pages; no task of their own yet."
-                                : "No task of their own yet."}
+                                ? t("Browses the pages; no task of their own yet.")
+                                : t("No task of their own yet.")}
                             </p>
                           )}
                         </div>
@@ -126,7 +132,7 @@ export default function SiteMap({
                   <div>
                     <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-faint">
                       <ArrowsClockwise size={13} />
-                      Things that change status as people use the site
+                      {t("Things that change status as people use the site")}
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {lifecycles.map((cycle) => (
@@ -153,7 +159,7 @@ export default function SiteMap({
                   <div>
                     <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-faint">
                       <Browser size={13} />
-                      Pages no task above uses yet
+                      {t("Pages no task above uses yet")}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {unused.map((p) => (
@@ -167,7 +173,7 @@ export default function SiteMap({
                       ))}
                     </div>
                     <p className="mt-1.5 text-xs text-faint">
-                      Fine for pages people just read (About, Privacy). If one should be part of a task, tell Stackee.
+                      {t("Fine for pages people just read (About, Privacy). If one should be part of a task, tell Stackee.")}
                     </p>
                   </div>
                 )}
@@ -191,10 +197,11 @@ function FlowCard({
   pageKey: (name: string) => string | undefined;
   onOpen: (anchor: string) => void;
 }) {
+  const t = useT();
   const steps = flow.steps;
   const pageNames = [...new Set(steps.map((s) => (s.page ? (pageKey(s.page) ?? s.page) : "")).filter(Boolean))];
   const others = [...new Set(steps.map((s) => s.actor.trim()).filter((a) => a && key(a) !== key(role)))].map((a) =>
-    key(a) === "system" ? "the site" : a,
+    key(a) === "system" ? t("the site") : a,
   );
   return (
     <button
@@ -214,8 +221,8 @@ function FlowCard({
         </span>
       )}
       <span className="text-[10px] text-faint">
-        {steps.length} {steps.length === 1 ? "step" : "steps"}
-        {others.length > 0 && <> · with {others.join(", ")}</>}
+        {steps.length === 1 ? t("1 step") : t("{n} steps", { n: steps.length })}
+        {others.length > 0 && <> · {t("with {names}", { names: others.join(", ") })}</>}
       </span>
     </button>
   );

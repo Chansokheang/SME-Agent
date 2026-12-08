@@ -1,4 +1,8 @@
 import type { DatabaseSchema } from "@/lib/api";
+import { translate } from "@/lib/i18n";
+
+type Translate = (text: string, vars?: Record<string, string | number>) => string;
+const english: Translate = (text, vars) => translate("en", text, vars);
 
 /** Kinds of field an owner can add, in their words, with the type Stackee should use. */
 export const FIELD_KINDS = [
@@ -42,21 +46,28 @@ function tableName(schema: DatabaseSchema | null, table: string) {
   return label && label !== table ? `${label} (${table})` : table;
 }
 
-/** One line per change, in plain words: shown in the tray and sent to Stackee. */
-export function describeChange(c: TableChange, schema: DatabaseSchema | null) {
-  const t = tableName(schema, c.table);
+/**
+ * One line per change, in plain words: shown in the tray (in the owner's language, pass `t`) and
+ * sent to Stackee (always English, the default).
+ */
+export function describeChange(c: TableChange, schema: DatabaseSchema | null, t: Translate = english) {
+  const table = tableName(schema, c.table);
   switch (c.kind) {
     case "rename-table":
-      return `${t}: call this list "${c.label}"`;
+      return t('{table}: call this list "{label}"', { table, label: c.label });
     case "rename-field":
-      return `${t}: rename the field "${c.field}" to "${c.to}"`;
+      return t('{table}: rename the field "{field}" to "{to}"', { table, field: c.field, to: c.to });
     case "remove-field":
-      return `${t}: remove the field "${c.field}"`;
+      return t('{table}: remove the field "{field}"', { table, field: c.field });
     case "required":
-      return `${t}: make the field "${c.field}" ${c.required ? "required" : "optional"}`;
+      return t(c.required ? '{table}: make the field "{field}" required' : '{table}: make the field "{field}" optional', {
+        table,
+        field: c.field,
+      });
     case "add-field": {
       const kind = FIELD_KINDS.find((k) => k.key === c.type);
-      return `${t}: add ${c.required ? "a required" : "an optional"} field "${c.name}" (${kind?.label.toLowerCase()}, ${kind?.type})${
+      const vars = { table, name: c.name, kind: kind ? t(kind.label).toLowerCase() : "", type: kind?.type ?? "" };
+      return `${t(c.required ? '{table}: add a required field "{name}" ({kind}, {type})' : '{table}: add an optional field "{name}" ({kind}, {type})', vars)}${
         c.note ? `: ${c.note}` : ""
       }`;
     }

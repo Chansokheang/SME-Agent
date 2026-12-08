@@ -24,6 +24,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Flowchart, type FlowchartInfo, type FlowchartNode } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 /*
  * Stage 1's workflow flowchart. The requirements come first (the chat); once the plan is ready the
@@ -53,11 +54,12 @@ function Handles() {
 }
 
 function StepNode({ data }: NodeProps<Node<NodeData>>) {
+  const t = useT();
   const { node } = data;
   const site = node.actor?.trim().toLowerCase() === "the site";
   return (
     <div
-      title={[node.label, node.page && `On: ${node.page}`].filter(Boolean).join("\n")}
+      title={[node.label, node.page && t("On: {page}", { page: node.page })].filter(Boolean).join("\n")}
       className="flex flex-col justify-center rounded-md border border-line-strong bg-surface px-3 py-2"
       style={{ width: SIZE.step.w, height: SIZE.step.h }}
     >
@@ -190,6 +192,7 @@ function Chart({ chart, tall }: { chart: Flowchart; tall?: boolean }) {
 
 /** The flowchart across the whole window: on a laptop the plan panel is too narrow for it. */
 function FullScreen({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const t = useT();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -199,18 +202,18 @@ function FullScreen({ onClose, children }: { onClose: () => void; children: Reac
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="How the whole site works"
+      aria-label={t("How the whole site works")}
       className="fixed inset-0 z-50 flex flex-col bg-canvas/95 p-4 backdrop-blur-sm sm:p-6"
     >
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h3 className="font-display text-lg font-bold tracking-tight">How the whole site works</h3>
+        <h3 className="font-display text-lg font-bold tracking-tight">{t("How the whole site works")}</h3>
         <button
           onClick={onClose}
           autoFocus
           className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium transition hover:border-primary hover:text-accent-foreground"
         >
           <X size={13} weight="bold" />
-          Close
+          {t("Close")}
         </button>
       </div>
       <div className="min-h-0 flex-1">{children}</div>
@@ -226,6 +229,8 @@ export default function WorkflowFlowchart({
   /** More of the site map (who does what...), shown under the flowchart once it has been generated. */
   details?: React.ReactNode;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [info, setInfo] = useState<FlowchartInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -257,7 +262,7 @@ export default function WorkflowFlowchart({
     }
   }
 
-  if (!info) return <div className="h-40 animate-pulse rounded-xl bg-surface-2" aria-label="Loading flowchart" />;
+  if (!info) return <div className="h-40 animate-pulse rounded-xl bg-surface-2" aria-label={t("Loading flowchart")} />;
   const chart = info.chart && Array.isArray(info.chart.nodes) && info.chart.nodes.length ? info.chart : null;
   const working = info.running || starting;
 
@@ -265,7 +270,7 @@ export default function WorkflowFlowchart({
     <button
       onClick={generate}
       disabled={!info.can_generate || working}
-      title={info.can_generate ? undefined : info.reason}
+      title={info.can_generate ? undefined : tText(info.reason)}
       className={
         quiet
           ? "inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-accent-foreground disabled:opacity-40"
@@ -282,10 +287,9 @@ export default function WorkflowFlowchart({
       <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2 px-5 py-6 text-sm">
         <CircleNotch size={20} className="shrink-0 animate-spin text-primary" />
         <div>
-          <p className="font-semibold">Stackee is analysing your requirements...</p>
+          <p className="font-semibold">{t("Stackee is analysing your requirements...")}</p>
           <p className="text-muted-foreground">
-            It works out every path through the website, including the decisions along the way. This takes a minute or
-            two.
+            {t("It works out every path through the website, including the decisions along the way. This takes a minute or two.")}
           </p>
         </div>
       </div>
@@ -300,19 +304,19 @@ export default function WorkflowFlowchart({
             <FlowArrow size={22} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">The whole website as one flowchart</p>
+            <p className="font-semibold">{t("The whole website as one flowchart")}</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {info.can_generate
-                ? "Your requirements are gathered. Stackee can now analyse them and draw every path through the website, from opening it to leaving, with the decisions along the way."
-                : info.reason}
+                ? t("Your requirements are gathered. Stackee can now analyse them and draw every path through the website, from opening it to leaving, with the decisions along the way.")
+                : tText(info.reason)}
             </p>
             {(info.failed || info.error || error) && (
               <p className="mt-2 flex items-center gap-1.5 text-sm text-danger">
                 <Warning size={14} weight="fill" />
-                {error || info.error || "The last try didn't finish. Try again."}
+                {tText(error || info.error || "") || t("The last try didn't finish. Try again.")}
               </p>
             )}
-            <div className="mt-3">{generateButton(info.failed ? "Try again" : "Generate flowchart")}</div>
+            <div className="mt-3">{generateButton(info.failed ? t("Try again") : t("Generate flowchart"))}</div>
           </div>
         </div>
       </div>
@@ -325,30 +329,30 @@ export default function WorkflowFlowchart({
       {info.stale && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950">
           <Warning size={16} weight="fill" className="shrink-0 text-amber-500" />
-          <p className="min-w-0 flex-1">The plan changed after this flowchart was made.</p>
-          {generateButton("Make it again", true)}
+          <p className="min-w-0 flex-1">{t("The plan changed after this flowchart was made.")}</p>
+          {generateButton(t("Make it again"), true)}
         </div>
       )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         {chart.summary && <p className="min-w-0 max-w-[48rem] flex-1 text-sm text-muted-foreground">{chart.summary}</p>}
         <div className="flex shrink-0 gap-2">
-          {!info.stale && generateButton("Make it again", true)}
+          {!info.stale && generateButton(t("Make it again"), true)}
           <button
             onClick={() => setFull(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-accent-foreground"
           >
             <ArrowsOut size={13} weight="bold" />
-            Full screen
+            {t("Full screen")}
           </button>
         </div>
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && <p className="text-sm text-danger">{tText(error)}</p>}
       <Chart chart={chart} />
       {gaps.length > 0 && (
         <div className="rounded-xl border border-line bg-surface-2 px-4 py-3">
           <p className="flex items-center gap-1.5 text-sm font-semibold">
             <Question size={16} className="text-primary" />
-            Questions the flowchart raised
+            {t("Questions the flowchart raised")}
           </p>
           <ul className="mt-2 space-y-1.5 text-sm">
             {gaps.map((g) => (
@@ -358,7 +362,7 @@ export default function WorkflowFlowchart({
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-faint">Answer them in the chat, then make the flowchart again.</p>
+          <p className="mt-2 text-xs text-faint">{t("Answer them in the chat, then make the flowchart again.")}</p>
         </div>
       )}
       {details && <div className="space-y-6 pt-3">{details}</div>}

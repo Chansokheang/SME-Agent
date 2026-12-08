@@ -4,6 +4,7 @@ import { ArrowCounterClockwise } from "@phosphor-icons/react";
 import { useState } from "react";
 import ConfirmDialog from "@/components/stage/ConfirmDialog";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /**
  * "Start over" for any stage: clears what the stage made and its conversation, so the next message
@@ -31,25 +32,26 @@ export default function StartOverButton({
   /** Reload the stage after clearing. */
   onDone: () => void | Promise<void>;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   return (
     <>
       {open && (
         <ConfirmDialog
-          title={`Start ${stageName} over?`}
+          title={t("Start {name} over?", { name: stageName })}
           description={
             <>
-              Stackee starts this step again from the beginning, without the current version.
-              {approved && " The step is approved, so it is reopened first and later steps wait for it again."} This
-              can&apos;t be undone.
+              {t("Stackee starts this step again from the beginning, without the current version.")}
+              {approved && ` ${t("The step is approved, so it is reopened first and later steps wait for it again.")}`}{" "}
+              {t("This can't be undone.")}
             </>
           }
           rows={[
-            ["Cleared", cleared],
-            ["Kept", kept],
+            [t("Cleared"), cleared],
+            [t("Kept"), kept],
           ]}
-          confirmLabel="Start over"
-          busyLabel="Clearing..."
+          confirmLabel={t("Start over")}
+          busyLabel={t("Clearing...")}
           danger
           onConfirm={async () => {
             await api.resetStage(projectId, stageKey);
@@ -68,12 +70,13 @@ export default function StartOverButton({
  * 32px, soft hover). Hover physics from gpt-taste: the arrow turns back, a "rewind" cue.
  */
 export function StartOverTrigger({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  const t = useT();
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      title="Clear this step and start it again"
+      title={t("Clear this step and start it again")}
       className="group inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-200 hover:bg-surface-2 hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40"
     >
       <ArrowCounterClockwise
@@ -81,7 +84,7 @@ export function StartOverTrigger({ onClick, disabled }: { onClick: () => void; d
         weight="bold"
         className="transition-transform duration-700 ease-out group-hover:-rotate-[360deg] motion-reduce:transition-none motion-reduce:group-hover:rotate-0"
       />
-      Start over
+      {t("Start over")}
     </button>
   );
 }

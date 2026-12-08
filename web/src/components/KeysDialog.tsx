@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, type ProjectKey, type ProjectKeys } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 type Draft = { name: string; purpose: string; secret: boolean; value: string };
 const EMPTY: Draft = { name: "", purpose: "", secret: true, value: "" };
@@ -23,6 +24,7 @@ const ICON = `${buttonVariants({ variant: "ghost", size: "icon" })} text-muted-f
  * last 4 characters), and only the running website gets them; the AI building it sees names only.
  */
 export default function KeysDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const t = useT();
   const [data, setData] = useState<ProjectKeys | null>(null);
   const [open, setOpen] = useState<{ kind: "value" | "edit"; name: string } | null>(null);
   const [value, setValue] = useState("");
@@ -89,7 +91,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
     if (await act(`edit-${from}`, () => api.editKey(projectId, from, draft))) setOpen(null);
   }
   async function add() {
-    if (!draft.name.trim()) return setError("Give the key a name, e.g. MODEL_API_KEY.");
+    if (!draft.name.trim()) return setError(t("Give the key a name, e.g. MODEL_API_KEY."));
     if (await act("add", () => api.addKey(projectId, draft))) setAdding(false);
   }
 
@@ -109,21 +111,21 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
         className="flex max-h-[min(720px,calc(100vh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[560px]"
       >
         <DialogHeader className="border-b px-6 py-4">
-          <DialogTitle>Keys & settings</DialogTitle>
-          <DialogDescription className="sr-only">The keys your website uses to reach other services.</DialogDescription>
+          <DialogTitle>{t("Keys & settings")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("The keys your website uses to reach other services.")}</DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
           <p className="text-sm leading-relaxed text-muted-foreground">
-            The keys your website uses to reach other services, named however you like.
+            {t("The keys your website uses to reach other services, named however you like.")}
           </p>
 
           {data === null ? (
-            <div className="h-28 animate-pulse rounded-xl bg-surface-2" aria-label="Loading keys" />
+            <div className="h-28 animate-pulse rounded-xl bg-surface-2" aria-label={t("Loading keys")} />
           ) : (
             <div className="divide-y divide-line overflow-hidden rounded-xl border border-line">
               {keys.length === 0 && !adding && (
-                <p className="px-4 py-6 text-center text-sm text-muted-foreground">No keys yet.</p>
+                <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("No keys yet.")}</p>
               )}
               {keys.map((k) => {
                 const own = k.source === "owner";
@@ -137,7 +139,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                           onChange={setDraft}
                           withValue={false}
                           busy={busy === `edit-${k.name}`}
-                          submitLabel="Save changes"
+                          submitLabel={t("Save changes")}
                           onSubmit={() => saveEdit(k.name)}
                           onCancel={() => setOpen(null)}
                         />
@@ -148,10 +150,10 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                           <div className="min-w-0 flex-1">
                             <p className="flex items-center gap-1.5">
                               <code className="truncate font-mono text-[11.5px] font-semibold text-ink">{k.name}</code>
-                              {k.secret && <LockSimple size={12} className="shrink-0 text-faint" aria-label="Secret" />}
+                              {k.secret && <LockSimple size={12} className="shrink-0 text-faint" aria-label={t("Secret")} />}
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
-                              {k.purpose || (own ? "No description" : "Needed by the website to go online")}
+                              {k.purpose || (own ? t("No description") : t("Needed by the website to go online"))}
                             </p>
                           </div>
                           <Status k={k} />
@@ -162,15 +164,15 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                               disabled={!!busy}
                               className="h-8 rounded-lg px-2.5 text-sm font-medium text-accent-foreground transition hover:bg-accent disabled:opacity-40"
                             >
-                              {k.set ? "Replace" : "Set value"}
+                              {k.set ? t("Replace") : t("Set value")}
                             </button>
                             {own && (
                               <button
                                 type="button"
                                 onClick={() => openEdit(k)}
                                 disabled={!!busy}
-                                aria-label={`Rename or describe ${k.name}`}
-                                title="Rename or describe"
+                                aria-label={t("Rename or describe {name}", { name: k.name })}
+                                title={t("Rename or describe")}
                                 className={ICON}
                               >
                                 <PencilSimple size={15} />
@@ -181,8 +183,8 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                                 type="button"
                                 onClick={() => act(`rm-${k.name}`, () => api.removeKey(projectId, k.name))}
                                 disabled={!!busy}
-                                aria-label={own ? `Remove ${k.name}` : `Clear ${k.name}`}
-                                title={own ? "Remove this key" : "Clear the value"}
+                                aria-label={own ? t("Remove {name}", { name: k.name }) : t("Clear {name}", { name: k.name })}
+                                title={own ? t("Remove this key") : t("Clear the value")}
                                 className={`${ICON} hover:bg-danger-soft hover:text-danger`}
                               >
                                 {busy === `rm-${k.name}` ? <CircleNotch size={15} className="animate-spin" /> : <Trash size={15} />}
@@ -205,13 +207,13 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                               type="password"
                               autoComplete="off"
                               spellCheck={false}
-                              placeholder={k.set ? "Paste the new value" : "Paste the value"}
-                              aria-label={`Value for ${k.name}`}
+                              placeholder={k.set ? t("Paste the new value") : t("Paste the value")}
+                              aria-label={t("Value for {name}", { name: k.name })}
                               className={`${FIELD} font-mono`}
                             />
                             <button type="submit" disabled={!value.trim() || !!busy} className={PRIMARY}>
                               {busy === `value-${k.name}` && <CircleNotch size={14} className="animate-spin" />}
-                              Save
+                              {t("Save")}
                             </button>
                           </form>
                         )}
@@ -227,7 +229,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                     onChange={setDraft}
                     withValue
                     busy={busy === "add"}
-                    submitLabel="Add key"
+                    submitLabel={t("Add key")}
                     onSubmit={add}
                     onCancel={() => setAdding(false)}
                   />
@@ -239,7 +241,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
                   className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-muted-foreground transition hover:bg-surface-2/60 hover:text-accent-foreground"
                 >
                   <Plus size={14} weight="bold" />
-                  Add a key
+                  {t("Add a key")}
                 </button>
               )}
             </div>
@@ -247,7 +249,7 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
 
           {suggestions.length > 0 && (
             <div>
-              <p className="text-xs text-muted-foreground">Suggested by your plan</p>
+              <p className="text-xs text-muted-foreground">{t("Suggested by your plan")}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {suggestions.map((s) => (
                   <button
@@ -273,19 +275,20 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
 
           <p className="flex items-start gap-2 text-xs leading-relaxed text-faint">
             <ShieldCheck size={14} weight="fill" className="mt-0.5 shrink-0 text-emerald-600" />
-            Encrypted and never shown again. Only your running website gets the values; Stackee&apos;s AI builds with the
-            names alone, and values never go into the code, GitHub or the download.
+            {t("Encrypted and never shown again. Only your running website gets the values; Stackee's AI builds with the names alone, and values never go into the code, GitHub or the download.")}
           </p>
         </div>
 
         <footer className="flex items-center justify-between gap-3 border-t border-line bg-surface-2/50 px-6 py-4">
           <p className="text-xs text-muted-foreground">
             {missing > 0
-              ? `${missing} ${missing === 1 ? "key needs" : "keys need"} a value before going online.`
-              : "Demo answers until a key is set. Saving restarts the preview."}
+              ? missing === 1
+                ? t("1 key needs a value before going online.")
+                : t("{n} keys need a value before going online.", { n: missing })
+              : t("Demo answers until a key is set. Saving restarts the preview.")}
           </p>
           <Button ref={doneRef} variant="outline" onClick={onClose} disabled={!!busy}>
-            Done
+            {t("Done")}
           </Button>
         </footer>
       </DialogContent>
@@ -295,9 +298,10 @@ export default function KeysDialog({ projectId, onClose }: { projectId: string; 
 
 /** Set (dots and the last 4 characters, never more) or not. */
 function Status({ k }: { k: ProjectKey }) {
+  const t = useT();
   if (k.set) {
     return (
-      <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex" title="Set">
+      <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex" title={t("Set")}>
         <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
         {/* Never more than the last 4 characters, even if the server sent more. */}
         <span className="font-mono tracking-wider">••••&#8202;{k.hint.slice(-4)}</span>
@@ -309,7 +313,7 @@ function Status({ k }: { k: ProjectKey }) {
       className={`hidden shrink-0 items-center gap-1.5 text-xs sm:inline-flex ${k.required ? "text-amber-700" : "text-faint"}`}
     >
       <span className={`size-1.5 rounded-full ${k.required ? "bg-amber-500" : "bg-line-strong"}`} aria-hidden />
-      {k.required ? "Needed" : "Not set"}
+      {k.required ? t("Needed") : t("Not set")}
     </span>
   );
 }
@@ -331,6 +335,7 @@ function KeyForm({
   onSubmit: () => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   return (
     <form
       className="space-y-2.5"
@@ -344,15 +349,15 @@ function KeyForm({
           autoFocus
           value={draft.name}
           onChange={(e) => onChange({ ...draft, name: toName(e.target.value) })}
-          placeholder="NAME, e.g. MODEL_API_KEY"
-          aria-label="Key name"
+          placeholder={t("NAME, e.g. MODEL_API_KEY")}
+          aria-label={t("Key name")}
           className={`${FIELD} font-mono`}
         />
         <input
           value={draft.purpose}
           onChange={(e) => onChange({ ...draft, purpose: e.target.value })}
-          placeholder="What it's for"
-          aria-label="What it's for"
+          placeholder={t("What it's for")}
+          aria-label={t("What it's for")}
           maxLength={200}
           className={FIELD}
         />
@@ -364,8 +369,8 @@ function KeyForm({
           type="password"
           autoComplete="off"
           spellCheck={false}
-          placeholder="Value (optional, add it later if you like)"
-          aria-label="Value"
+          placeholder={t("Value (optional, add it later if you like)")}
+          aria-label={t("Value")}
           className={`${FIELD} font-mono`}
         />
       )}
@@ -377,11 +382,11 @@ function KeyForm({
             onChange={(e) => onChange({ ...draft, secret: e.target.checked })}
             className="size-3.5 accent-[var(--color-primary)]"
           />
-          Secret (a key or password)
+          {t("Secret (a key or password)")}
         </label>
         <div className="flex gap-2">
           <button type="button" onClick={onCancel} className={SECONDARY}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button type="submit" disabled={busy} className={PRIMARY}>
             {busy && <CircleNotch size={14} className="animate-spin" />}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, type ProjectBot } from "@/lib/api";
 import type { SavedAgent } from "@/components/team/library";
+import { tr } from "@/lib/i18n";
 
 /** A bot that can run on its own: one saved to Bots, or one made in a project. */
 export interface SoloSource {
@@ -96,7 +97,7 @@ export function openSolo(id: string, library: SavedAgent[]): Promise<{ project_i
             // Taken out of the library or its project, but its own workspace is still here: use that.
             const chat = (await api.soloChats()).find((c) => c.bot_id === id);
             if (chat) return { project_id: chat.project_id, bot: id };
-            throw new Error("That bot isn't in your Bots or projects any more.");
+            throw new Error(tr("That bot isn't in your Bots or projects any more."));
           }
           return api.openSoloBot({
             bot_id: bot.id,

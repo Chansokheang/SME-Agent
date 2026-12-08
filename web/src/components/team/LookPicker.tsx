@@ -4,6 +4,7 @@ import { Eyedropper } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { AGENT_COLORS } from "./agents";
 import { CHARACTERS, OrbFace } from "./Orb";
+import { useT } from "@/lib/i18n";
 
 /**
  * Any colour, past the team's set: a rainbow swatch that opens the system colour picker. It shows
@@ -11,6 +12,7 @@ import { CHARACTERS, OrbFace } from "./Orb";
  * so a bot that saves its look saves once, not on every drag step.
  */
 export function AnyColour({ color, size, ring, onColor }: { color: string; size: number; ring: number; onColor: (color: string) => void }) {
+  const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [live, setLive] = useState<string | null>(null);
   const custom = !(AGENT_COLORS as readonly string[]).includes(color.toLowerCase());
@@ -27,7 +29,7 @@ export function AnyColour({ color, size, ring, onColor }: { color: string; size:
   }, [onColor]);
   return (
     <label
-      title="Pick any colour"
+      title={t("Pick any colour")}
       className="relative grid shrink-0 cursor-pointer place-items-center rounded-full transition-transform duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary hover:scale-110 active:scale-95"
       style={{
         width: size,
@@ -42,7 +44,7 @@ export function AnyColour({ color, size, ring, onColor }: { color: string; size:
         type="color"
         value={shown ?? "#5b6cff"}
         onChange={(e) => setLive(e.target.value)}
-        aria-label="Pick any colour"
+        aria-label={t("Pick any colour")}
         className="absolute inset-0 size-full cursor-pointer opacity-0"
       />
     </label>
@@ -65,11 +67,12 @@ export default function LookPicker({
   onColor: (color: string) => void;
   onCharacter: (character: string) => void;
 }) {
+  const t = useT();
   const current = character ?? "fuzz";
   return (
     <div className="space-y-3.5">
-      <Row label="Colour" pad="pt-[3px]">
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Colour">
+      <Row label={t("Colour")} pad="pt-[3px]">
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("Colour")}>
           {AGENT_COLORS.map((c) => {
             const on = color === c;
             return (
@@ -78,7 +81,7 @@ export default function LookPicker({
                 type="button"
                 role="radio"
                 onClick={() => onColor(c)}
-                aria-label={`Colour ${c}`}
+                aria-label={t("Colour {c}", { c })}
                 aria-checked={on}
                 className="size-6 rounded-full transition-transform duration-150 hover:scale-110 active:scale-95"
                 style={{ background: c, boxShadow: on ? `0 0 0 2px var(--color-surface), 0 0 0 3.5px ${c}` : undefined }}
@@ -88,8 +91,8 @@ export default function LookPicker({
           <AnyColour color={color} size={24} ring={3.5} onColor={onColor} />
         </div>
       </Row>
-      <Row label="Character" pad="pt-2">
-        <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Character">
+      <Row label={t("Character")} pad="pt-2">
+        <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={t("Character")}>
           {CHARACTERS.map((c) => {
             const on = current === c.id;
             return (
@@ -106,7 +109,7 @@ export default function LookPicker({
               >
                 <OrbFace color={color} character={c.id} state="idle" size={30} />
                 <span className="text-[10.5px] font-medium" style={on ? { color } : undefined}>
-                  {c.name}
+                  {t(c.name)}
                 </span>
               </button>
             );

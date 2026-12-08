@@ -52,6 +52,8 @@ MAX_AUTO_ANSWERS = 3  # bot questions the lead answers in a row before it asks t
 MAX_TASKS = 6  # tasks in one plan
 # Bots that never work at the same time, whatever the wiring: the code mustn't change while it goes online.
 APART = {"04-build": {"05-deploy"}, "05-deploy": {"04-build"}}
+# A task closed without the owner's review because a newer task for the same bot was queued (_supersede).
+SUPERSEDED = "Finished before your newer request"
 _tasks: dict[str, asyncio.Task] = {}  # the lead's loop, per project
 _inbox: dict[str, list[tuple[str, list[str]]]] = {}  # the owner's messages the loop hasn't taken in yet
 _kick: dict[str, asyncio.Event] = {}  # wakes the loop: a new message, an approval
@@ -358,7 +360,105 @@ def info(project_id: str) -> dict:
         if not project:
             return {}
         return {"config": config(project), "state": state(project), "tasks": tasks(project_id),
-                "busy": project_id in _tasks and not _tasks[project_id].done()}
+                "asks": asks(project_id), "busy": project_id in _tasks and not _tasks[project_id].done()}
+
+
+# ---------- what each bot waits on the owner for (the "Needs you" list) ----------
+
+_QUOTE = "\"“”"
+
+
+def _choices(question: str) -> tuple[str, list[str], str]:
+    """A question split for buttons: its words, its common answers ("A) no break, B) lunch 13:00-14:00",
+    the styles to pick from, or one quoted example), and what it says after the question."""
+    q = " ".join(question.split())
+    marks = list(re.finditer(r"(?:^|(?<=[\s(:;,]))([A-D])\)\s+", q))
+    options: list[str] = []
+    if len(marks) >= 2 and "".join(m.group(1) for m in marks) == "ABCD"[:len(marks)]:
+        for n, m in enumerate(marks):
+            part = q[m.end():marks[n + 1].start() if n + 1 < len(marks) else len(q)]
+            part = re.sub(r"[\s,;.?]*(\bor\b)?[\s,;.?]*$", "", part).strip()
+            if part:
+                options.append(part[:1].upper() + part[1:])
+        q = re.sub(r"[\s(]*(for example|e\.g\.|such as)?[\s:,(]*$", "", q[:marks[0].start()], flags=re.I).strip()
+        return (q if q.endswith("?") else q.rstrip(".:,") + "?"), options[:4], ""
+    styles = re.findall(rf"Style (\d+)\s*[{_QUOTE}]([^{_QUOTE}]+)[{_QUOTE}]", q)
+    if len(styles) >= 2:
+        rest = q.split("?", 1)[1].strip() if "?" in q else ""
+        return re.split(r"[:?]", q, maxsplit=1)[0].strip() + "?", [f"Style {n}: {name}" for n, name in styles][:4], rest
+    head, mark, rest = q.partition("?")
+    example = re.search(rf"(?:for example|many \w+ say|e\.g\.):?\s*[{_QUOTE}]([^{_QUOTE}]{{3,80}})[{_QUOTE}]", rest, re.I)
+    if example:
+        said = example.group(1).strip().rstrip(".")
+        options = [said[:1].upper() + said[1:]]
+        rest = rest[:example.start()].strip()
+    return (head + mark).strip() or q, options, rest.strip()
+
+
+def _parse_ask(text: str) -> tuple[list[str], list[str]]:
+    """The owner's questions in the lead's ask (its numbered list under "Only you can answer these"), and
+    what the lead settled itself."""
+    listed = OWNER_ONLY in text
+    body = text.split(OWNER_ONLY, 1)[1].lstrip("\n").split("\n\n", 1)[0] if listed else text
+    questions: list[str] = []
+    for line in body.splitlines():
+        found = re.match(r"^\s*\d+[.)]\s+(.*)", line)
+        if found:
+            questions.append(found.group(1).strip())
+        elif questions and line.strip() and listed:
+            questions[-1] += " " + line.strip()
+    if not questions:  # one question in its own words: the sentences that ask
+        questions = [x.strip() for x in re.findall(r"[^.?!\n]*\?", text) if len(x.strip()) > 8][:3]
+    settled: list[str] = []
+    if SETTLED in text:
+        for line in text.split(SETTLED, 1)[1].splitlines()[1:]:
+            if not line.strip():
+                if settled:
+                    break
+                continue
+            if line.strip().startswith("- "):
+                settled.append(line.strip()[2:].strip())
+    return questions, settled
+
+
+def asks(project_id: str) -> list[dict]:
+    """Every bot waiting on the owner, in the team's order (its step, then its place on the team): the
+    questions only the owner can answer, each with its common answers to tap, or its work to review."""
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        if not project:
+            return []
+        bots = config(project)["bots"]
+        order = {b["key"]: ((b.get("wave") or 99) if b.get("connected") else 99, n) for n, b in enumerate(bots)}
+        rows = session.exec(select(LeadTask).where(LeadTask.project_id == project_id, LeadTask.status == "waiting")
+                            .order_by(LeadTask.id.desc())).all()
+        out: dict[str, dict] = {}
+        for t in rows:
+            if t.bot in out:
+                continue
+            review = t.note in ("Ready for your review", "Ready to save to GitHub", "Couldn't save to GitHub")
+            questions: list[str] = []
+            settled: list[str] = []
+            if not review:
+                asked = session.exec(select(Message).where(
+                    Message.project_id == project_id, Message.stage_key == LEAD,
+                    Message.steps.contains(f'"kind": "ask", "bot": "{t.bot}"'),
+                ).order_by(Message.id.desc())).first()
+                if asked:
+                    questions, settled = _parse_ask(asked.content)
+                if not questions:  # the lead hasn't passed them on: the bot's own numbered questions
+                    said = session.exec(select(Message).where(
+                        Message.project_id == project_id, Message.stage_key == t.bot, Message.role == "assistant",
+                    ).order_by(Message.id.desc())).first()
+                    if said:
+                        questions = [m.group(1).strip() for m in re.finditer(r"(?m)^\s*\d+[.)]\s+(.*\?.*)$", said.content)][:5]
+            items = []
+            for q in questions:
+                text, options, more = _choices(q)
+                items.append({"text": text, "options": options, "more": more[:240]})
+            out[t.bot] = {"bot": t.bot, "task": t.id, "title": t.title, "review": review,
+                          "questions": items, "settled": settled}
+    return sorted(out.values(), key=lambda a: order.get(a["bot"], (99, 99)))
 
 
 # ---------- the tasks board ----------
@@ -638,7 +738,7 @@ What just happened:
 
 Decide your one next action. Answer with JSON only, one object:
 {{"action": "send_to_bot", "bot": "<key>", "message": "<what the bot should do or know, complete and specific>"}}
-{{"action": "ask_owner", "message": "<one short question for the owner, saying which bot needs it and why>", "bot": "<key, when a bot needs it>", "permission": <true when it asks the owner's OK for something that matters (below), else false>}}
+{{"action": "ask_owner", "message": "<one short question for the owner, saying which bot needs it and why; when it has a few common answers, end with them as choices: A) ..., B) ...>", "bot": "<key, when a bot needs it>", "permission": <true when it asks the owner's OK for something that matters (below), else false>}}
 {{"action": "tell_owner", "message": "<a short update or answer for the owner>"}}
 {{"action": "approve", "bot": "<key>", "message": "<one line on what was finished>"}}
 Any of them may also carry {remember}, and tell_owner or ask_owner may carry {cards}.
@@ -732,7 +832,12 @@ def _brain(project: Project, prompt: str, research: bool = False, memo: str = ""
     if isinstance(told, str) and told.strip():
         prompt = (f"<owner-instructions-for-the-project>\n{told.strip()[:4000]}\n</owner-instructions-for-the-project>\n"
                   "Follow these in every decision, and pass on what concerns a bot when you brief it.\n\n" + prompt)
-    account = claude_accounts.bot_accounts(project).get("lead")
+    from . import owner_lang
+
+    if owner_lang.prompt_part():  # the language the owner uses Stackee in
+        prompt = owner_lang.prompt_part() + "\n\n" + prompt
+    # An OpenAI account that can't run now (signed out, no Codex here): the lead thinks with Claude instead.
+    account = claude_accounts.usable(claude_accounts.bot_accounts(project).get("lead"))
     claude_model, openai_model = picked_models(project, "lead")  # the owner's pick in the lead's settings
     if openai_accounts.is_openai(account):  # the lead set to an OpenAI account thinks with Codex
         from . import codex_runner
@@ -824,6 +929,12 @@ def _images_text(project: Project | None, key: str, switches: dict) -> str:
         return ""
     from . import image_tool
 
+    from . import custom_bots
+
+    if not custom_bots.image_account(project, key)[0]:
+        return (" Its job includes making images, but it can't make any right now (no ChatGPT sign-in or OpenAI "
+                "API key is set up). Don't hand it image work: tell the owner it needs one, set up in Settings, "
+                "under AI accounts.")
     model = image_tool.model_for(view(project) or {}, key)
     return (f" It makes images with OpenAI's image model ({model or 'the newest open to its account'}): hand it "
             "every picture, illustration, banner or icon the work needs.")
@@ -848,7 +959,7 @@ def _account(project: Project | None, key: str, session: Session) -> tuple[str, 
     """(the lock key, the name) of the account the bot runs on: runs on one account take turns."""
     from .db import ClaudeAccount, OpenAIAccount
 
-    chosen = claude_accounts.effective(project, key)  # its own, else the lead's
+    chosen = claude_accounts.usable(claude_accounts.effective(project, key))  # its own, else the lead's; runnable
     if openai_accounts.is_openai(chosen):
         found = session.get(OpenAIAccount, chosen[len(openai_accounts.PREFIX):]) \
             if chosen != openai_accounts.COMPUTER_ID else None
@@ -1327,10 +1438,10 @@ The project memory (the team's shared notes; the number in brackets is a note's 
 {lean}
 
 Answer with JSON only:
-{{"note": "<to the owner: 1 to 3 short, plain sentences on what {name} made and anything worth a look before approving. No markdown, no lists. Don't repeat button names from the report (like \"Approve design\"): the owner approves right here in the chat.>",
+{{"note": "<to the owner: 1 to 3 short, plain sentences on what {name} made and anything worth a look before approving. No markdown, no lists, no technical terms (say \"email sending\", not \"transactional email\"). Don't repeat button names from the report (like \"Approve design\"): the owner approves right here in the chat.>",
   "open": "<every question the report says the bot still needs answered before its work is really finished, short and numbered, one per line. Empty when there are none.>",
   "answer": "<your answers to the open questions you can settle yourself, numbered like them, complete enough for the bot to finish with: options, defaults, wording, layout, structure and small trade-offs (pick the sensible choice), anything the owner's words, the plan or the conversation above already answer, and anything Stackee already gave the bot (a web page Stackee opened for it, with its screenshots, is something it can look at itself). Empty when you can settle none.>",
-  "questions": "<only the open questions only the owner can answer, short and numbered like the open ones, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Empty otherwise.>",
+  "questions": "<only the open questions only the owner can answer, numbered like the open ones, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Each one short and plain (at most about 20 words, no explanation before it). When a question has a few common answers, end its line with them as choices, the simplest first: \"A) no break, B) lunch 13:00-14:00\" (2 to 4, a few words each; the owner taps one). A fact only they know (a price, an address) gets no choices. At most 3 questions: keep the rest for later. Empty otherwise.>",
   {remember}}}
 
 Each open question goes in "answer" or in "questions", never both: if you ask the owner, don't also answer it.
@@ -1434,6 +1545,11 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
     with Session(engine) as session:
         project = session.get(Project, project_id)
     rows = _open_rows(project_id)
+    # Closed without the owner's review (a newer task for the bot took over): that bot's work isn't
+    # settled yet, so the later tasks of the same request still wait for it.
+    with Session(engine) as session:
+        skipped = list(session.exec(select(LeadTask).where(LeadTask.project_id == project_id, LeadTask.status == "done",
+                                                            LeadTask.note == SUPERSEDED)).all())
     busy = set(running) | {r.bot for r in rows if r.status in ("doing", "waiting")}
     working = set(running) | {r.bot for r in rows if r.status == "doing"}
     start: list[LeadTask] = []
@@ -1456,6 +1572,11 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
         apart = next((k for k in APART.get(t.bot, ()) if k in working), None)
         # The task before it in the same request, still open: being done, asking the owner, or in review.
         prior = next((r for r in reversed(rows[:i]) if r.request == t.request and r.bot != t.bot), None)
+        # An earlier task of the same request that was closed early: its bot's newer task, or its approval.
+        early = next((r for r in skipped if r.request == t.request and r.bot != t.bot
+                      and (r.position, r.id) < (t.position, t.id) and stages.get(r.bot) not in (None, "approved")), None)
+        if early and not prior:
+            prior = next((r for r in rows if r.bot == early.bot and r.id != t.id), None)
         if before:
             waits[t.id] = f"Waits for {names.get(before.bot, before.bot)}"
         elif prior:
@@ -1463,6 +1584,8 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
             waits[t.id] = (f"Waits for your answer to {who}" if prior.status == "waiting" and prior.note != "Ready for your review"
                            else f"Waits for {who}'s work to be approved" if prior.status == "waiting"
                            else f"Waits for {who}")
+        elif early:
+            waits[t.id] = f"Waits for {names.get(early.bot, early.bot)}'s work to be approved"
         elif unapproved:
             waits[t.id] = f"Waits for {names[unapproved]}'s work to be approved"
         elif apart:
@@ -1808,7 +1931,7 @@ def _supersede(project_id: str, task_id: int, reply: str = "", ask: bool = False
             newer.detail = (head.rstrip() + "\n\nStill open from your last task (the owner hasn't answered yet; "
                             "leave those parts clearly marked to fill in):\n" + questions + sep + tail)
             session.add(newer)
-        task.status, task.note, task.finished_at = "done", "Finished before your newer request", utcnow()
+        task.status, task.note, task.finished_at = "done", SUPERSEDED, utcnow()
         session.add(task)
         session.commit()
         title, next_title = task.title, newer.title

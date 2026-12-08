@@ -1,4 +1,5 @@
 import { API_URL, api, type Connector } from "@/lib/api";
+import { tr } from "@/lib/i18n";
 import { CONNECTORS_CHANGED } from "./AttachConnectors";
 
 /** The service signs in (OAuth) and the owner hasn't yet: bots can't use it until they do. */
@@ -21,7 +22,7 @@ const WAIT = 10 * 60_000;
  * can't be watched: Stackee asks the server whether the sign-in arrived instead.
  */
 export async function signInToService(id: string, win: Window | null, cancel?: AbortSignal): Promise<boolean> {
-  if (!win) throw new Error("Your browser blocked the sign-in window. Allow pop-ups for Stackee and try again.");
+  if (!win) throw new Error(tr("Your browser blocked the sign-in window. Allow pop-ups for Stackee and try again."));
   let url: string;
   try {
     url = (await api.signInService(id)).url;

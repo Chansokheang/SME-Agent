@@ -271,7 +271,11 @@ async def prepare(project_id: str, key: str) -> str:
         if not account:
             note = ("\n\n[Your \"Generate images\" switch is on, but you can't make images in this run: "
                     f"{problem} "
-                    "Do the rest of your task, and say this plainly in your reply and your report.]")
+                    "Don't try to make images or look for another way to. If the owner asked for images, answer "
+                    "in a few short lines: that you can't make images yet, why, and the one step that fixes it "
+                    "(as above). Then offer what you can do now instead: a ready-to-use image prompt they can "
+                    "paste anywhere, or a simple drawing as an SVG file. Do any other part of the task as usual, "
+                    "and say this plainly in your report too.]")
     if allowed["browser"] and not bot_browser.problem():
         note += website_note(project_id)
     if browser_problem(project, key):

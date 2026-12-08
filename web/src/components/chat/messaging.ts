@@ -4,6 +4,8 @@
  * from one side grouped (one avatar, at the group's foot), and a time between messages far apart.
  */
 
+import { tr } from "@/lib/i18n";
+
 /** Messages further apart than this start a new group, with the time between them. */
 export const GROUP_GAP = 20 * 60_000;
 
@@ -33,7 +35,7 @@ export function chatTime(at: number): string {
   today.setHours(0, 0, 0, 0);
   const days = Math.floor((today.getTime() - new Date(d).setHours(0, 0, 0, 0)) / 86_400_000);
   if (days <= 0) return time;
-  if (days === 1) return `Yesterday ${time}`;
+  if (days === 1) return tr("Yesterday {time}", { time });
   if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
   return `${d.toLocaleDateString([], { month: "short", day: "numeric", ...(days > 300 ? { year: "numeric" } : {}) })}, ${time}`;
 }

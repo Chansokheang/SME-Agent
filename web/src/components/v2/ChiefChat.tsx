@@ -11,6 +11,7 @@ import {
   Handshake,
   Microphone,
   PaperPlaneTilt,
+  Phone,
   Warning,
   WarningCircle,
 } from "@phosphor-icons/react";
@@ -33,8 +34,11 @@ import { BrowserPeek, Bubble, PageShot, useRunSteps } from "@/components/team/Wo
 import { chatTime, clock, GROUP_GAP, MINE, sentAt, THEIRS } from "@/components/chat/messaging";
 import { popClass, TypingBubble, useBeat, useReveal } from "@/components/chat/reveal";
 import { useDictation } from "@/components/team/useDictation";
+import { CallBar, useCall } from "@/components/chat/call";
 import { loadLibrary } from "@/components/team/library";
 import { openSolo } from "@/components/v2/bots";
+import MenuButton from "@/components/v2/MenuButton";
+import { useT, useTText } from "@/lib/i18n";
 
 const CHIEF_COLOR = "#ff6a3d";
 /** A bot's key in its own workspace (main.SOLO_KEY): its browser is keyed by it. */
@@ -88,24 +92,26 @@ export function useChief() {
 }
 
 /** The Chief's last words, for its row in the chat list. */
-export function chiefPreview(chat: Chat | null): string {
-  if (!chat) return "Looks after all your teams";
-  if (chat.busy) return "Thinking…";
+export function chiefPreview(chat: Chat | null, tx: (text: string) => string = (text) => text): string {
+  if (!chat) return tx("Looks after all your teams");
+  if (chat.busy) return tx("Thinking…");
   const last = [...chat.messages].reverse().find((m) => m.role === "chief");
-  return last ? last.content.replace(/[*_#`>]/g, "").replace(/\s+/g, " ").trim() : "Looks after all your teams";
+  return last ? tx(last.content).replace(/[*_#`>]/g, "").replace(/\s+/g, " ").trim() : tx("Looks after all your teams");
 }
 
 /** The Chief at the top of the chat list, above the search: its face in a tile, centred. */
 export function ChiefTile({ selected, onOpen }: { selected: boolean; onOpen: () => void }) {
   const { chat } = useChief();
+  const tText = useTText();
+  const name = tText(chat?.name || "Chief");
   return (
     <div className="flex shrink-0 justify-center px-3 pb-3 pt-1">
       <button
         type="button"
         onClick={onOpen}
         aria-current={selected || undefined}
-        aria-label={`${chat?.name || "Chief"}: ${chiefPreview(chat)}`}
-        title={chiefPreview(chat)}
+        aria-label={`${name}: ${chiefPreview(chat, tText)}`}
+        title={chiefPreview(chat, tText)}
         className="group flex flex-col items-center gap-1.5 rounded-2xl px-3 pb-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         {/* No box around it: open, a ring around the face says so. */}
@@ -116,7 +122,7 @@ export function ChiefTile({ selected, onOpen }: { selected: boolean; onOpen: () 
         >
           <ChiefAvatar size={52} busy={chat?.busy} />
         </span>
-        <span className="max-w-[120px] truncate text-[13px] font-semibold text-ink">{chat?.name || "Chief"}</span>
+        <span className="max-w-[120px] truncate text-[13px] font-semibold text-ink">{name}</span>
       </button>
     </div>
   );
@@ -146,6 +152,9 @@ export default function ChiefChat({
   detailsOpen?: boolean;
 }) {
   const { chat, setChat, problem, reload } = useChief();
+  const t = useT();
+  const tText = useTText();
+  const chiefName = tText(chat?.name || "Chief");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -189,6 +198,36 @@ export default function ChiefChat({
     }
   };
 
+  // A hands-free call: what the owner says goes to the Chief, and its new replies are read out.
+  const call = useCall({
+    who: "the Chief",
+    send: async (words) => {
+      try {
+        setChat(await api.tellChief(words));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
+  const spoken = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!call.active) {
+      spoken.current = null;
+      return;
+    }
+    // What was in the chat when the call began isn't read out; each reply shown after it is, once.
+    if (!spoken.current) {
+      spoken.current = new Set(visible.map((m) => String(m.id)));
+      return;
+    }
+    for (const m of visible) {
+      if (spoken.current.has(String(m.id))) continue;
+      spoken.current.add(String(m.id));
+      if (m.role === "chief" && m.content.trim()) call.reply(tText(m.content));
+    }
+  }, [call, visible, tText]);
+
   const press = async (m: ChiefMessage, index: number, go: boolean, choice?: "designed" | "ready") => {
     setError(null);
     try {
@@ -217,37 +256,36 @@ export default function ChiefChat({
 
   const latest = chat?.messages[chat.messages.length - 1];
   return (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label="Chat with the Chief">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
-        {onBack && (
-          <button type="button" onClick={onBack} className="text-[12.5px] text-muted-foreground hover:text-ink md:hidden">
-            Back
-          </button>
-        )}
+    <section className="flex min-h-0 flex-1 flex-col" aria-label={t("Chat with the Chief")}>
+      {/* On a phone: no bar, a round menu button at the left and the Chief in the middle. */}
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 max-md:h-[76px] max-md:border-0 max-md:px-3">
+        {onBack && <MenuButton onClick={onBack} />}
         <button
           type="button"
           onClick={onDetails}
           disabled={!onDetails}
           aria-expanded={onDetails ? detailsOpen : undefined}
-          title={onDetails ? (detailsOpen ? "Hide details" : "Show details") : undefined}
-          className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 text-left transition-colors enabled:hover:bg-surface-2"
+          title={onDetails ? (detailsOpen ? t("Hide details") : t("Show details")) : undefined}
+          className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 text-left transition-colors enabled:hover:bg-surface-2 max-md:mx-0 max-md:flex-col max-md:gap-0.5 max-md:py-0 max-md:text-center max-md:enabled:hover:bg-transparent"
         >
           <ChiefAvatar size={34} busy={chat?.busy} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14.5px] font-semibold text-ink">{chat?.name || "Chief"}</span>
-            <span className="block truncate text-[11.5px] text-muted-foreground">Looks after all your teams</span>
+          <span className="min-w-0 flex-1 max-md:flex-none">
+            <span className="block truncate text-[14.5px] font-semibold text-ink max-md:text-[13px]">{chiefName}</span>
+            <span className="block truncate text-[11.5px] text-muted-foreground max-md:hidden">{t("Looks after all your teams")}</span>
           </span>
         </button>
+        {/* Balances the menu button, so the Chief sits in the middle. */}
+        {onBack && <span aria-hidden className="size-10 shrink-0 md:hidden" />}
       </header>
 
       <div ref={feed} className="min-h-0 flex-1 overflow-y-auto px-4 py-5" aria-live="polite">
         <div className="mx-auto max-w-[820px] space-y-1">
           {!chat && !problem && (
             <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-              <CircleNotch size={14} className="animate-spin" /> Opening the Chief…
+              <CircleNotch size={14} className="animate-spin" /> {t("Opening the Chief…")}
             </p>
           )}
-          {problem && !chat && <p className="text-[12.5px] text-danger">{problem}</p>}
+          {problem && !chat && <p className="text-[12.5px] text-danger">{tText(problem)}</p>}
           {/* As in a messaging app: messages in a row from one side group together (one avatar, at the
               group's foot), and a time sits between messages far apart. */}
           {chat &&
@@ -268,7 +306,7 @@ export default function ChiefChat({
                   title={time}
                   className={`${MINE} ${first ? "" : "rounded-tr-[6px]"}`}
                 >
-                  {m.content}
+                  {tText(m.content)}
                 </p>
               </div>
             ) : (
@@ -282,7 +320,7 @@ export default function ChiefChat({
                         first ? "" : "rounded-tl-[6px]"
                       }`}
                     >
-                      <ReactMarkdown>{m.content}</ReactMarkdown>
+                      <ReactMarkdown>{tText(m.content)}</ReactMarkdown>
                     </div>
                   )}
                   {m.cards.length > 0 && (
@@ -299,7 +337,7 @@ export default function ChiefChat({
                                   onClick={() => send(o)}
                                   className="h-8 rounded-full border border-line bg-surface px-3 text-[12px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
                                 >
-                                  {o}
+                                  {tText(o)}
                                 </button>
                               ))}
                             </div>
@@ -313,12 +351,12 @@ export default function ChiefChat({
                             title={card.title}
                             steps={card.steps}
                             frames={card.frames}
-                            name={chat.name || "Chief"}
+                            name={chiefName}
                           />
                         ) : card.type === "handover" ? (
                           <HandoverCard key={i} card={card} onPress={(go, choice) => press(m, i, go, choice)} />
                         ) : card.type === "ask_bot" ? (
-                          <AskBotCard key={i} card={card} chiefName={chat.name || "Chief"} onPress={(go) => press(m, i, go)} />
+                          <AskBotCard key={i} card={card} chiefName={chiefName} onPress={(go) => press(m, i, go)} />
                         ) : card.type === "bot_reply" ? null : (
                           <ActionCard key={i} card={card} onPress={(go) => press(m, i, go)} />
                         ),
@@ -334,11 +372,11 @@ export default function ChiefChat({
           {chat && (chat.busy || typing) && (
             <div className="pt-3">
               {/* Typing, as in a messaging app: while it thinks, and before each reply still in line. */}
-              <TypingBubble avatar={<ChiefAvatar size={28} busy />} label={chat.busy ? "The Chief is thinking" : "The Chief is typing"} />
+              <TypingBubble avatar={<ChiefAvatar size={28} busy />} label={chat.busy ? t("The Chief is thinking") : t("The Chief is typing")} />
               {/* Its own browser, live, while it uses it (shows only once it's open). */}
               {chat.busy && (
                 <div className="max-w-[560px] pl-9">
-                  <BrowserPeek projectId="chief" botKey="chief" name={chat.name || "Chief"} fresh />
+                  <BrowserPeek projectId="chief" botKey="chief" name={chiefName} fresh />
                 </div>
               )}
             </div>
@@ -350,7 +388,8 @@ export default function ChiefChat({
       <div className="relative shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 lg:px-6 lg:pb-4">
         <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-canvas to-transparent" />
         <div className="mx-auto max-w-[820px]">
-          {error && <p className="mb-1.5 px-4 text-[12px] text-danger">{error}</p>}
+          {error && <p className="mb-1.5 px-4 text-[12px] text-danger">{tText(error)}</p>}
+          <CallBar call={call} who="The Chief" />
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -376,8 +415,8 @@ export default function ChiefChat({
                     send(text);
                   }
                 }}
-                placeholder="Ask the Chief, or tell it what to set up"
-                aria-label="Your message to the Chief"
+                placeholder={t("Ask the Chief, or tell it what to set up")}
+                aria-label={t("Your message to the Chief")}
                 className={`block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[13px] leading-6 text-ink outline-none [grid-area:text] placeholder:text-faint ${
                   tall ? "px-2.5 pb-1" : "pl-3.5 pr-2"
                 }`}
@@ -387,8 +426,8 @@ export default function ChiefChat({
                   type="button"
                   onClick={dictation.toggle}
                   aria-pressed={dictation.listening}
-                  aria-label={dictation.listening ? "Stop dictating" : "Dictate a message"}
-                  title={dictation.listening ? "Stop dictating" : "Speak your message"}
+                  aria-label={dictation.listening ? t("Stop dictating") : t("Dictate a message")}
+                  title={dictation.listening ? t("Stop dictating") : t("Speak your message")}
                   className={`relative grid size-10 place-items-center rounded-full transition [grid-area:mic] ${
                     dictation.listening ? "bg-danger-soft text-danger" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
                   }`}
@@ -397,13 +436,25 @@ export default function ChiefChat({
                   <Microphone size={19} weight={dictation.listening ? "fill" : "regular"} className="relative" />
                 </button>
               )}
-              <button
-                disabled={!text.trim() || sending}
-                aria-label="Send message"
-                className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
-              >
-                {sending ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={17} weight="bold" />}
-              </button>
+              {call.supported && !call.active && !text.trim() && !sending ? (
+                <button
+                  type="button"
+                  onClick={call.start}
+                  aria-label={t("Start a call with the Chief")}
+                  title={t("Talk with the Chief hands-free")}
+                  className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95"
+                >
+                  <Phone size={18} weight="fill" />
+                </button>
+              ) : (
+                <button
+                  disabled={!text.trim() || sending}
+                  aria-label={t("Send message")}
+                  className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
+                >
+                  {sending ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={17} weight="bold" />}
+                </button>
+              )}
             </div>
           </form>
         </div>
@@ -439,6 +490,8 @@ function HandoverCard({
   card: Handover;
   onPress: (go: boolean, choice: "designed" | "ready") => Promise<void>;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [choice, setChoice] = useState<"designed" | "ready">(card.choice);
   const [busy, setBusy] = useState<"go" | "no" | null>(null);
   const [whole, setWhole] = useState(false);
@@ -450,9 +503,13 @@ function HandoverCard({
   };
   const options: { key: "designed" | "ready"; title: string; sub: string }[] = [];
   if (card.bots.length)
-    options.push({ key: "designed", title: "The team I designed", sub: `${card.bots.length} bot${card.bots.length === 1 ? "" : "s"} picked for this team` });
+    options.push({
+      key: "designed",
+      title: t("The team I designed"),
+      sub: card.bots.length === 1 ? t("1 bot picked for this team") : t("{n} bots picked for this team", { n: card.bots.length }),
+    });
   if (card.team && card.team_name)
-    options.push({ key: "ready", title: card.team_name, sub: "A ready-made Stackee team" });
+    options.push({ key: "ready", title: card.team_name, sub: t("A ready-made Stackee team") });
   // Once pressed, only the team that took it.
   const shown = waiting ? options : options.filter((o) => o.key === (card.choice ?? choice));
   const long = card.brief.split("\n").length > 6 || card.brief.length > 420;
@@ -464,13 +521,13 @@ function HandoverCard({
           <Handshake size={19} weight="duotone" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11.5px] font-medium text-muted-foreground">{waiting ? "Ready to hand over" : "Handed over"}</p>
+          <p className="text-[11.5px] font-medium text-muted-foreground">{waiting ? t("Ready to hand over") : t("Handed over")}</p>
           <p className="truncate text-[14px] font-semibold leading-tight text-ink">{card.project_name || card.name}</p>
         </div>
       </div>
 
       <div className="border-t border-line px-4 py-3">
-        <p className="text-[11.5px] font-medium text-muted-foreground">What the team will make</p>
+        <p className="text-[11.5px] font-medium text-muted-foreground">{t("What the team will make")}</p>
         <div
           className={`chief-words relative mt-1 text-[12.5px] leading-relaxed text-ink [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-1.5 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 ${
             long && !whole ? "max-h-[132px] overflow-hidden" : ""
@@ -486,15 +543,15 @@ function HandoverCard({
             aria-expanded={whole}
             className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground hover:text-ink"
           >
-            {whole ? "Show less" : "Show all"}
+            {whole ? t("Show less") : t("Show all")}
             <CaretDown size={11} weight="bold" className={`transition-transform ${whole ? "rotate-180" : ""}`} />
           </button>
         )}
       </div>
 
       <div className="border-t border-line px-4 py-3">
-        <p className="text-[11.5px] font-medium text-muted-foreground">{waiting ? "Who takes it" : "Taken by"}</p>
-        <div role={waiting ? "radiogroup" : undefined} aria-label="Who takes it" className="mt-2 flex flex-col gap-2">
+        <p className="text-[11.5px] font-medium text-muted-foreground">{waiting ? t("Who takes it") : t("Taken by")}</p>
+        <div role={waiting ? "radiogroup" : undefined} aria-label={t("Who takes it")} className="mt-2 flex flex-col gap-2">
           {shown.map((o) => {
             const on = waiting ? choice === o.key : true;
             return (
@@ -543,7 +600,7 @@ function HandoverCard({
                           <span className="font-semibold text-ink">{b.name}</span>
                           {b.new && (
                             <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-px align-[1px] text-[10.5px] font-medium text-muted-foreground">
-                              new
+                              {t("new")}
                             </span>
                           )}
                           <span className="block truncate text-muted-foreground" title={b.job}>
@@ -576,7 +633,7 @@ function HandoverCard({
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink px-3.5 text-[12.5px] font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
             >
               {busy === "go" ? <CircleNotch size={14} className="animate-spin" /> : <Handshake size={15} weight="bold" />}
-              Hand over to {choice === "ready" && card.team_name ? card.team_name : "this team"}
+              {choice === "ready" && card.team_name ? t("Hand over to {team}", { team: card.team_name }) : t("Hand over to this team")}
             </button>
             <button
               type="button"
@@ -584,9 +641,9 @@ function HandoverCard({
               onClick={() => press(false)}
               className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-[12.5px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
             >
-              Not now
+              {t("Not now")}
             </button>
-            <span className="text-[11.5px] text-muted-foreground">Makes the team and gives its lead this brief.</span>
+            <span className="text-[11.5px] text-muted-foreground">{t("Makes the team and gives its lead this brief.")}</span>
           </div>
         )}
         {card.status === "done" && (
@@ -597,24 +654,24 @@ function HandoverCard({
               ) : (
                 <CheckCircle size={15} weight="fill" className="shrink-0 text-[#16714a]" />
               )}
-              {card.result ?? "Handed over."}
+              {tText(card.result ?? "Handed over.")}
             </span>
             {card.project && (
               <Link
                 href={`/${card.project}`}
                 className="font-medium underline underline-offset-2 hover:no-underline"
               >
-                Open it
+                {t("Open it")}
               </Link>
             )}
           </p>
         )}
         {card.status === "failed" && (
           <p className="flex items-start gap-1.5 text-[12px] text-danger">
-            <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {card.result ?? "That didn't work."}
+            <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {tText(card.result ?? "That didn't work.")}
           </p>
         )}
-        {card.status === "dismissed" && <p className="text-[11.5px] text-faint">Set aside.</p>}
+        {card.status === "dismissed" && <p className="text-[11.5px] text-faint">{t("Set aside.")}</p>}
       </div>
     </div>
   );
@@ -622,6 +679,8 @@ function HandoverCard({
 
 /** One action: what it does, and its button; afterwards, how it went. */
 function ActionCard({ card, onPress }: { card: Exclude<ChiefCard, { type: "options" } | { type: "page" } | Handover | AskBot | { type: "bot_reply" }>; onPress: (go: boolean) => Promise<void> }) {
+  const t = useT();
+  const tText = useTText();
   const [busy, setBusy] = useState<"go" | "no" | null>(null);
   const press = async (go: boolean) => {
     setBusy(go ? "go" : "no");
@@ -632,13 +691,13 @@ function ActionCard({ card, onPress }: { card: Exclude<ChiefCard, { type: "optio
   const openable = card.project && card.status !== "failed" && card.type !== "remove_project";
   return (
     <div className="rounded-xl border border-line bg-surface px-3.5 py-3 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
-      <p className="text-[12.5px] font-semibold text-ink">{card.label}</p>
+      <p className="text-[12.5px] font-semibold text-ink">{tText(card.label)}</p>
       {card.type === "tell_lead" && card.message && (
         <p className="mt-1 line-clamp-4 whitespace-pre-wrap border-l-2 border-line pl-2.5 text-[12px] leading-relaxed text-muted-foreground">
           {card.message}
         </p>
       )}
-      {card.note && card.status === "waiting" && <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{card.note}</p>}
+      {card.note && card.status === "waiting" && <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{tText(card.note)}</p>}
 
       {card.status === "waiting" && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -649,7 +708,7 @@ function ActionCard({ card, onPress }: { card: Exclude<ChiefCard, { type: "optio
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold text-white transition active:scale-[0.97] disabled:opacity-60 ${danger ? "bg-danger hover:bg-danger/85" : "bg-ink hover:bg-ink/85"}`}
           >
             {busy === "go" && <CircleNotch size={13} className="animate-spin" />}
-            {GO[card.type] ?? "Do it"}
+            {t(GO[card.type] ?? "Do it")}
           </button>
           <button
             type="button"
@@ -657,34 +716,34 @@ function ActionCard({ card, onPress }: { card: Exclude<ChiefCard, { type: "optio
             onClick={() => press(false)}
             className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-[12px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
           >
-            Not now
+            {t("Not now")}
           </button>
         </div>
       )}
       {card.status === "done" && (
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink">
           <span className="inline-flex items-center gap-1.5">
-            <CheckCircle size={15} weight="fill" className="text-[#16714a]" /> {card.result ?? "Done."}
+            <CheckCircle size={15} weight="fill" className="text-[#16714a]" /> {tText(card.result ?? "Done.")}
           </span>
           {openable && (
             <Link href={`/${card.project}`} className="font-medium underline underline-offset-2 hover:no-underline">
-              Open it
+              {t("Open it")}
             </Link>
           )}
         </p>
       )}
       {card.status === "failed" && (
         <p className="mt-2 flex items-start gap-1.5 text-[12px] text-danger">
-          <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {card.result ?? "That didn't work."}
+          <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {tText(card.result ?? "That didn't work.")}
         </p>
       )}
-      {card.status === "dismissed" && <p className="mt-1.5 text-[11.5px] text-faint">Set aside.</p>}
+      {card.status === "dismissed" && <p className="mt-1.5 text-[11.5px] text-faint">{t("Set aside.")}</p>}
       {card.status === "link" && card.project && (
         <Link
           href={`/${card.project}`}
           className="mt-2.5 inline-flex h-8 items-center rounded-lg bg-ink px-3 text-[12px] font-semibold text-white transition hover:bg-ink/85"
         >
-          Open
+          {t("Open")}
         </Link>
       )}
     </div>
@@ -728,6 +787,8 @@ const ASK_STATUS: Record<AskState, { label: string; tone: string }> = {
  * the owner and the Chief: the Chief tells the owner what the bot said, in its own words, below.
  */
 function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: string; onPress: (go: boolean) => Promise<void> }) {
+  const t = useT();
+  const tText = useTText();
   const [busy, setBusy] = useState<"go" | "no" | null>(null);
   const press = async (go: boolean) => {
     setBusy(go ? "go" : "no");
@@ -747,12 +808,13 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
           : working
             ? "working"
             : "done";
+  const who = { name: card.bot_name };
   const heading = {
-    ask: `Pass this to ${card.bot_name}?`,
-    working: `Working with ${card.bot_name}`,
-    done: card.waiting ? `${card.bot_name} needs you` : `${card.bot_name} reported back`,
-    stopped: card.status === "failed" ? `Not sent to ${card.bot_name}` : `${card.bot_name} stopped`,
-    aside: `Not passed to ${card.bot_name}`,
+    ask: t("Pass this to {name}?", who),
+    working: t("Working with {name}", who),
+    done: card.waiting ? t("{name} needs you", who) : t("{name} reported back", who),
+    stopped: card.status === "failed" ? t("Not sent to {name}", who) : t("{name} stopped", who),
+    aside: t("Not passed to {name}", who),
   }[state];
   const color = botColor(card.color);
   const face = (size: number, live = false) => (
@@ -785,7 +847,7 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
             </div>
             {!quiet && (
               <span
-                title={ASK_STATUS[state].label}
+                title={t(ASK_STATUS[state].label)}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium max-sm:py-1 ${
                   card.waiting && state === "done" ? ASK_STATUS.ask.tone : ASK_STATUS[state].tone
                 }`}
@@ -793,7 +855,7 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
                 {state === "working" && <CircleNotch size={10} className="animate-spin" />}
                 {(state === "ask" || (state === "done" && card.waiting)) && <HandPointing size={10} weight="fill" />}
                 {state === "stopped" && <Warning size={10} weight="fill" />}
-                <span className="max-sm:sr-only">{card.waiting && state === "done" ? "Needs you" : ASK_STATUS[state].label}</span>
+                <span className="max-sm:sr-only">{card.waiting && state === "done" ? t("Needs you") : t(ASK_STATUS[state].label)}</span>
               </span>
             )}
             {sent && <CaretRight size={12} weight="bold" className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />}
@@ -802,7 +864,7 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
         return sent ? (
           <Link
             href={botHref(card.bot)}
-            title={`Open ${card.bot_name}'s chat`}
+            title={t("Open {name}'s chat", who)}
             className="group -m-1.5 flex items-center gap-2.5 rounded-xl p-1.5 transition hover:bg-surface-2/70"
           >
             {inner}
@@ -814,27 +876,29 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
 
       {/* The exchange: the Chief and the bot, until the task is done */}
       <div ref={thread} className="mt-2.5 max-h-[400px] space-y-2.5 overflow-y-auto overscroll-contain rounded-xl border border-line bg-white p-3">
-        {turns.map((t, n) => {
-          const chief = t.who === "chief";
-          const text = gist(t.text, chief && n === 0 ? 160 : 220);
+        {turns.map((turn, n) => {
+          const chief = turn.who === "chief";
+          // A bot's fixed lines ("It stopped without an answer.") in the owner's language; the rest is its own words.
+          const said = chief ? turn.text : tText(turn.text);
+          const text = gist(said, chief && n === 0 ? 160 : 220);
           return (
             <Bubble
               key={n}
               side={chief ? "right" : "left"}
               tint={chief ? CHIEF_COLOR : color}
               avatar={chief ? <ChiefAvatar size={18} /> : face(18)}
-              label={chief ? `${chiefName} to ${card.bot_name}` : `${card.bot_name} to ${chiefName}`}
-              talk={{ at: 0, text: t.failed ? `Stopped: ${text}` : text, full: text !== t.text.trim() ? t.text : undefined }}
-              more={chief ? (n === 0 ? "Full task" : "Full message") : "Full report"}
+              label={chief ? t("{from} to {to}", { from: chiefName, to: card.bot_name }) : t("{from} to {to}", { from: card.bot_name, to: chiefName })}
+              talk={{ at: 0, text: turn.failed ? t("Stopped: {text}", { text }) : text, full: text !== said.trim() ? said : undefined }}
+              more={chief ? (n === 0 ? t("Full task") : t("Full message")) : t("Full report")}
             >
-              {t.shot && card.project && (
+              {turn.shot && card.project && (
                 <PageShot
-                  src={api.botBrowserShotUrl(card.project, SOLO_KEY, t.shot.run)}
-                  frameSrc={(f) => api.botBrowserShotUrl(card.project!, SOLO_KEY, `${t.shot!.run}-${f}`)}
-                  url={t.shot.url}
-                  title={t.shot.title}
-                  steps={t.shot.steps}
-                  frames={t.shot.frames}
+                  src={api.botBrowserShotUrl(card.project, SOLO_KEY, turn.shot.run)}
+                  frameSrc={(f) => api.botBrowserShotUrl(card.project!, SOLO_KEY, `${turn.shot!.run}-${f}`)}
+                  url={turn.shot.url}
+                  title={turn.shot.title}
+                  steps={turn.shot.steps}
+                  frames={turn.shot.frames}
                   name={card.bot_name}
                 />
               )}
@@ -849,7 +913,7 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
               style={{ background: `${color}1c` }}
             >
               <CircleNotch size={11} className="shrink-0 animate-spin" />
-              <span className="min-w-0 truncate">{run.now ?? "Getting started"}</span>
+              <span className="min-w-0 truncate">{run.now ? tText(run.now) : t("Getting started")}</span>
             </p>
           </div>
         )}
@@ -867,7 +931,7 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12px] font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
           >
             {busy === "go" ? <CircleNotch size={13} className="animate-spin" /> : <PaperPlaneTilt size={14} weight="bold" />}
-            Ask {card.bot_name}
+            {t("Ask {name}", who)}
           </button>
           <button
             type="button"
@@ -875,13 +939,13 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
             onClick={() => press(false)}
             className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-[12px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
           >
-            Not now
+            {t("Not now")}
           </button>
         </div>
       )}
       {card.status === "failed" && (
         <p className="mt-2 flex items-start gap-1.5 text-[12px] text-danger">
-          <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {card.result ?? "That didn't work."}
+          <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {tText(card.result ?? "That didn't work.")}
         </p>
       )}
     </div>

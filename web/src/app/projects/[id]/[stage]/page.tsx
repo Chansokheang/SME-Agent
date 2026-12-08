@@ -162,16 +162,20 @@ export default function StagePage() {
           <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-sm text-amber-950">
             <WarningCircle size={18} weight="fill" className="shrink-0 text-amber-500" />
             <p className="min-w-0 flex-1">
-              <span className="font-semibold">{reopened.title}</span> was reopened. Finish and approve it first: this step
-              builds on it.
+              {/* By the bot's name, as the team screen calls it. */}
+              <span className="font-semibold">{AGENTS[reopened.key]?.name ?? reopened.title}</span>&apos;s work was reopened.
+              Approve it again first: this step builds on it.
             </p>
+            {/* Inside the team screen the bot is one click away in its list; the old full-page step isn't. */}
+            {!embedded && (
             <Link
               href={`/projects/${id}/${reopened.key}`}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-950"
             >
-              Go to {reopened.title}
+              Go to {AGENTS[reopened.key]?.name ?? reopened.title}
               <ArrowRight size={13} weight="bold" />
             </Link>
+            )}
           </div>
         )}
         {fromSetup && stage === "02-database" && current.status !== "approved" && (

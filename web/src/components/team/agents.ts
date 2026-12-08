@@ -567,10 +567,35 @@ export function planWaves(keys: string[], needs: Record<string, string[]>): { ne
   });
 }
 
-/** "A", "A and B", "A, B and C". */
-export function joinNames(names: string[]): string {
+/** "A", "A and B", "A, B and C" (`and`: the word in the owner's language). */
+export function joinNames(names: string[], and = "and"): string {
   if (names.length < 2) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${names.slice(0, -1).join(", ")} ${and} ${names[names.length - 1]}`;
+}
+
+/**
+ * The built-in bots' names inside text the server wrote (the lead's fixed lines, task notes), in the
+ * owner's language: `t` gives each name's translation. An @tag keeps its name, so it still matches.
+ */
+export function localNames(text: string, t: (text: string) => string): string {
+  if (!text) return text;
+  let out = text;
+  for (const name of [...Object.values(AGENTS).map((a) => a.name), "Stackee lead"]) {
+    const local = t(name);
+    if (local === name || !out.includes(name)) continue;
+    // Whole names only (not inside a longer English word), and never right after "@".
+    const parts = out.split(name);
+    out = parts.reduce((done, next, i) => {
+      if (i === 0) return next;
+      const before = done.slice(-1);
+      const after = next.slice(0, 1);
+      const whole = before !== "@" && !/[A-Za-z0-9_]/.test(before) && !/[A-Za-z0-9_]/.test(after);
+      return done + (whole ? local : name) + next;
+    }, "");
+    // "Scope analyst and UI designer" (the lead joins names in English): the joining word too.
+    if (t("and") !== "and") out = out.split(`${local} and `).join(`${local} ${t("and")} `);
+  }
+  return out;
 }
 
 /** The first readable line of a chat message, without Markdown marks. */

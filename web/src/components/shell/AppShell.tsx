@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import BrandMark from "@/components/BrandMark";
 import { QUICK, SPRING } from "@/components/ui/motion";
+import { useT } from "@/lib/i18n";
 import { ChatRows, useLeadChats } from "./ChatList";
 
 export { CHATS_EVENT, ChatAvatar } from "./ChatList";
@@ -60,6 +61,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
  * slides between items; "More" opens a small card above the pill with the rest.
  */
 function FloatingMenu({ pathname }: { pathname: string }) {
+  const tt = useT(); // `t` is a menu item below
   const chats = useLeadChats();
   const waiting = chats?.filter((c) => c.needs_you).length ?? 0;
   const [more, setMore] = useState(false);
@@ -81,10 +83,10 @@ function FloatingMenu({ pathname }: { pathname: string }) {
   }, [more]);
 
   const items: { href?: string; label: string; icon: Icon; active: boolean; badge?: number }[] = [
-    { href: "/chats", label: "Chats", icon: ChatsCircle, active: pathname === "/chats", badge: waiting },
-    { href: "/projects", label: "Teams", icon: Folders, active: pathname === "/projects" },
-    { href: "/bots", label: "Bots", icon: Sparkle, active: pathname === "/bots" },
-    { label: "More", icon: DotsThreeOutline, active: inMore || more },
+    { href: "/chats", label: tt("Chats"), icon: ChatsCircle, active: pathname === "/chats", badge: waiting },
+    { href: "/projects", label: tt("Teams"), icon: Folders, active: pathname === "/projects" },
+    { href: "/bots", label: tt("Bots"), icon: Sparkle, active: pathname === "/bots" },
+    { label: tt("More"), icon: DotsThreeOutline, active: inMore || more },
   ];
 
   return (
@@ -95,7 +97,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
       <AnimatePresence>
         {more && (
           <motion.nav
-            aria-label="More"
+            aria-label={tt("More")}
             initial={{ opacity: 0, y: 12, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
@@ -115,7 +117,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
                     }`}
                   >
                     <m.icon size={19} weight={active ? "fill" : "regular"} />
-                    {m.label}
+                    {tt(m.label)}
                   </Link>
                 </motion.div>
               );
@@ -125,7 +127,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
       </AnimatePresence>
 
       <motion.nav
-        aria-label="Sections"
+        aria-label={tt("Sections")}
         initial={{ y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={SPRING}
@@ -180,6 +182,7 @@ function FloatingMenu({ pathname }: { pathname: string }) {
 }
 
 function SidebarBody() {
+  const t = useT();
   const pathname = usePathname();
   const chats = useLeadChats();
   const waiting = chats?.filter((c) => c.needs_you).length ?? 0;
@@ -191,7 +194,7 @@ function SidebarBody() {
         <BrandMark />
       </div>
 
-      <nav className="space-y-0.5 px-2" aria-label="Console">
+      <nav className="space-y-0.5 px-2" aria-label={t("Console")}>
         <NavLink href="/projects" icon={Folders} label="Teams" active={pathname === "/projects" || inProject} />
         <NavLink href="/bots" icon={Sparkle} label="Bots" active={pathname === "/bots"} />
         <NavLink href="/templates" icon={Stack} label="Templates" active={pathname === "/templates"} />
@@ -199,10 +202,10 @@ function SidebarBody() {
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2">
         <p className="flex items-center justify-between px-2.5 pb-1.5 text-[10.5px] font-medium text-faint">
-          Lead chats
+          {t("Lead chats")}
           {waiting > 0 && (
             <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">
-              {waiting} need{waiting === 1 ? "s" : ""} you
+              {waiting === 1 ? t("1 needs you") : t("{n} need you", { n: waiting })}
             </span>
           )}
         </p>
@@ -213,7 +216,7 @@ function SidebarBody() {
             ))}
           </div>
         ) : chats.length === 0 ? (
-          <p className="px-2.5 text-xs text-faint">No teams yet</p>
+          <p className="px-2.5 text-xs text-faint">{t("No teams yet")}</p>
         ) : (
           <ChatRows chats={chats} activeId={pathname.startsWith("/chats/") ? pathname.slice(7) : undefined} variant="sidebar" />
         )}
@@ -233,6 +236,7 @@ function SidebarBody() {
 }
 
 function NavLink({ href, icon: IconMark, label, active }: { href: string; icon: Icon; label: string; active: boolean }) {
+  const t = useT();
   return (
     <Link
       href={href}
@@ -242,7 +246,7 @@ function NavLink({ href, icon: IconMark, label, active }: { href: string; icon: 
       }`}
     >
       <IconMark size={18} weight={active ? "fill" : "regular"} />
-      {label}
+      {t(label)}
     </Link>
   );
 }

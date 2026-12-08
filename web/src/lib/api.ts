@@ -1012,7 +1012,8 @@ export interface ClaudeAccount {
 export interface ClaudeAccounts {
   /** null: runs use this computer's own Claude Code login. */
   active_id: string | null;
-  computer: { logged_in: boolean; email: string | null; plan: string | null };
+  /** `installed`: Claude Code is on this computer (older servers leave it out). */
+  computer: { installed?: boolean; logged_in: boolean; email: string | null; plan: string | null };
   accounts: ClaudeAccount[];
 }
 
@@ -1271,7 +1272,22 @@ export interface LeadInfo {
   busy: boolean;
   /** The Tasks board: the owner's requests broken into tasks, one bot each. */
   tasks?: LeadTask[];
+  /** Every bot waiting on the owner, in the team's order: its questions, or its work to review. */
+  asks?: OwnerAsk[];
   messages?: Message[];
+}
+
+/** What one bot waits on the owner for (lead.py asks). */
+export interface OwnerAsk {
+  bot: string;
+  task: number;
+  title: string;
+  /** Its work is finished and waits for the owner's OK (no questions). */
+  review: boolean;
+  /** The questions only the owner can answer, each with the common answers to tap. */
+  questions: { text: string; options: string[]; more: string }[];
+  /** What the lead settled itself instead of asking. */
+  settled: string[];
 }
 
 export interface LeadTask {
@@ -1503,13 +1519,35 @@ function errorText(detail: unknown): string | undefined {
 export const OFFLINE_MESSAGE =
   "Can't reach Stackee right now. Check that it's running, then try again. Nothing you did was lost.";
 
+/** Sent when Stackee's server stops answering (detail false) and when it answers again (true). */
+export const CONNECTION_EVENT = "stackee:connection";
+let reachable = true;
+function connection(up: boolean) {
+  if (up === reachable || typeof window === "undefined") return;
+  reachable = up;
+  window.dispatchEvent(new CustomEvent(CONNECTION_EVENT, { detail: up }));
+}
+
 /** fetch, with a plain message instead of "Failed to fetch" when the backend can't be reached. */
 async function safeFetch(input: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init);
+    const response = await fetch(input, init);
+    connection(true);
+    return response;
   } catch (e) {
     if ((e as Error)?.name === "AbortError") throw e;
+    connection(false);
     throw new Error(OFFLINE_MESSAGE);
+  }
+}
+
+/** Whether Stackee's server answers now (for the reconnecting notice's own retries). */
+export async function checkConnection(): Promise<boolean> {
+  try {
+    await safeFetch(`${API_URL}/api/ping`, { cache: "no-store" });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1810,6 +1848,22 @@ export interface BuildCheck {
   problems: { page: string; as: string; problem: string }[];
 }
 
+export interface GitHubRepo {
+  repo: string;
+  url: string;
+  private: boolean;
+  pushed_at: string | null;
+}
+
+export interface GitHubAccount {
+  connected: boolean;
+  login?: string;
+  repos?: GitHubRepo[];
+  /** The project the account was connected in, when it isn't the one from setup. */
+  from_project?: string | null;
+  error?: string;
+}
+
 export interface GitHubInfo {
   repo: string;
   url: string;
@@ -1962,6 +2016,10 @@ export interface Template {
 }
 
 export const api = {
+  /** The language the owner uses Stackee in; the AI writes in it too (backend owner_lang.py). */
+  getLanguage: () => request<{ language: "en" | "ko" }>("/api/language"),
+  setLanguage: (language: "en" | "ko") =>
+    request<{ language: "en" | "ko" }>("/api/language", { method: "PUT", body: JSON.stringify({ language }) }),
   listProjects: () => request<Project[]>("/api/projects"),
   createProject: (
     name: string,
@@ -2379,12 +2437,18 @@ export const api = {
     }),
   getGitHub: (id: string) =>
     request<GitHubInfo | null>(`/api/projects/${id}/github`),
-  /** `token` or `fromProject` (reuse the account connected there). `repo` may be just a name. */
-  connectGitHub: (id: string, repo: string, token: string, fromProject?: string) =>
+  /** `token`, `fromProject` (reuse the account connected there) or `opts.account` (the owner's GitHub
+   * account from setup). `repo` may be just a name. `opts.new`: refuse a repository that already exists. */
+  connectGitHub: (id: string, repo: string, token: string, fromProject?: string, opts?: { account?: boolean; new?: boolean }) =>
     request<GitHubInfo>(`/api/projects/${id}/github`, {
       method: "PUT",
-      body: JSON.stringify({ repo, token, from_project: fromProject ?? null }),
+      body: JSON.stringify({ repo, token, from_project: fromProject ?? null, from_account: !!opts?.account, new: !!opts?.new }),
     }),
+  /** The owner's GitHub account (from setup, else the newest project's) and the repositories it can save to. */
+  getGitHubAccount: () => request<GitHubAccount>("/api/github/account"),
+  /** Setup: GitHub checks the token first; then bots and every project use this account. */
+  saveGitHubAccount: (token: string) =>
+    request<GitHubAccount>("/api/github/account", { method: "PUT", body: JSON.stringify({ token }) }),
   getConnectors: () => request<ConnectedAccounts>("/api/connectors"),
   disconnectGitHub: (id: string) =>
     request<null>(`/api/projects/${id}/github`, { method: "DELETE" }),
@@ -2750,6 +2814,9 @@ export const api = {
     }),
   clearChief: () => request<ChiefChat>("/api/chief/messages", { method: "DELETE" }),
   getChiefSettings: () => request<ChiefSettings>("/api/chief/settings"),
+  /** The setup page after signing in (AI sign-in, GitHub, channels): shown once, until finished or skipped. */
+  getSetup: () => request<{ done: boolean }>("/api/setup"),
+  setSetup: (done: boolean) => request<{ done: boolean }>("/api/setup", { method: "PUT", body: JSON.stringify({ done }) }),
   /** The owner's saved bots (kept in this browser), by name and job, so the lead can suggest adding one. */
   saveLibraryBots: (bots: { id: string; name: string; does: string; images: boolean }[]) =>
     request<{ saved: number }>("/api/library/bots", { method: "PUT", body: JSON.stringify({ bots }) }),

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import ImportDialog, { providerName } from "@/components/database/ImportDialog";
 import EmptyCard from "@/components/stage/EmptyCard";
 import { api, type DataOverview, type DataPage } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 type Source = { kind: "db" } | { kind: "file"; file: string; sheet: string };
 const PAGE_SIZES = [100, 200];
@@ -47,10 +48,12 @@ export default function DataBrowser({
   error: string | null;
   onImported: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [tableName, setTableName] = useState<string | null>(null);
 
-  if (error) return <p className="rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>;
-  if (!overview) return <div className="h-80 animate-pulse rounded-3xl bg-surface-2" aria-label="Loading data" />;
+  if (error) return <p className="rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">{tText(error)}</p>;
+  if (!overview) return <div className="h-80 animate-pulse rounded-3xl bg-surface-2" aria-label={t("Loading data")} />;
 
   // With a database connected every table is listed, so the owner can import into empty ones.
   const dbOpen = overview.database.connected && !overview.database.error;
@@ -67,17 +70,21 @@ export default function DataBrowser({
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
             <span className="size-1.5 rounded-full bg-emerald-500" />
-            Connected
+            {t("Connected")}
           </span>
-          Your {providerName(overview.database.provider)} database: {totalRows.toLocaleString()} row{totalRows === 1 ? "" : "s"} in{" "}
-          {overview.tables.length} tables. Pick a table to see its rows or import more.
+          {t(
+            totalRows === 1
+              ? "Your {provider} database: 1 row in {tables} tables. Pick a table to see its rows or import more."
+              : "Your {provider} database: {rows} rows in {tables} tables. Pick a table to see its rows or import more.",
+            { provider: providerName(overview.database.provider), rows: totalRows.toLocaleString(), tables: overview.tables.length },
+          )}
         </p>
       )}
       {(warnings.length > 0 || overview.not_imported.length > 0) && <ImportNotes overview={overview} />}
 
       <div className="grid gap-4 @3xl:grid-cols-[13rem_minmax(0,1fr)]">
         {/* Table list: a column when there is room, a row of chips when narrow */}
-        <nav aria-label="Tables" className="flex gap-1.5 overflow-x-auto @3xl:flex-col @3xl:overflow-visible @3xl:border-r @3xl:border-line @3xl:pr-4">
+        <nav aria-label={t("Tables")} className="flex gap-1.5 overflow-x-auto @3xl:flex-col @3xl:overflow-visible @3xl:border-r @3xl:border-line @3xl:pr-4">
           {withData.map((t) => {
             const active = t.name === table.name;
             const fileRows = t.sources.reduce((n, s) => n + (s.rows ?? 0), 0);
@@ -103,7 +110,7 @@ export default function DataBrowser({
 
       <p className="flex items-center gap-1.5 text-xs text-faint">
         <LockSimple size={13} />
-        Only you see these rows. Stackee only ever sees column names and masked samples. Passwords and keys are never shown.
+        {t("Only you see these rows. Stackee only ever sees column names and masked samples. Passwords and keys are never shown.")}
       </p>
     </div>
   );
@@ -120,6 +127,8 @@ function TableData({
   table: DataOverview["tables"][number];
   onImported: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [importing, setImporting] = useState(false);
   const fileSources = table.sources.filter((s) => s.available);
   const dbReady = overview.database.connected && !overview.database.error && table.db_rows !== null;
@@ -172,7 +181,7 @@ function TableData({
 
   const options = useMemo(
     () => [
-      ...(dbReady ? [{ key: "db", label: `Your ${providerName(overview.database.provider) || "database"}`, icon: Database, value: { kind: "db" } as Source }] : []),
+      ...(dbReady ? [{ key: "db", label: t("Your {name}", { name: providerName(overview.database.provider) || t("database") }), icon: Database, value: { kind: "db" } as Source }] : []),
       ...fileSources.map((s) => ({
         key: `${s.file}>${s.sheet}`,
         label: s.sheet ? `${s.file} > ${s.sheet}` : s.file,
@@ -180,7 +189,7 @@ function TableData({
         value: { kind: "file", file: s.file, sheet: s.sheet } as Source,
       })),
     ],
-    [dbReady, fileSources, overview.database.provider],
+    [dbReady, fileSources, overview.database.provider, t],
   );
 
   return (
@@ -192,7 +201,7 @@ function TableData({
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
         {options.length > 1 && (
-          <div className="flex shrink-0 rounded-lg bg-surface-2 p-0.5" role="radiogroup" aria-label="Show rows from">
+          <div className="flex shrink-0 rounded-lg bg-surface-2 p-0.5" role="radiogroup" aria-label={t("Show rows from")}>
             {options.map((o) => (
               <button
                 key={o.key}
@@ -215,7 +224,7 @@ function TableData({
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-10px_rgba(34,102,212,0.8)] transition duration-200 hover:-translate-y-0.5 hover:bg-primary/90 active:scale-[0.98]"
           >
             <DownloadSimple size={15} weight="bold" />
-            Import
+            {t("Import")}
           </button>
         )}
         </div>
@@ -235,7 +244,7 @@ function TableData({
       {!source ? (
         <EmptyRows overview={overview} table={table} onImport={dbReady ? () => setImporting(true) : undefined} />
       ) : error ? (
-        <p className="mt-3 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{error}</p>
+        <p className="mt-3 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{tText(error)}</p>
       ) : !page ? (
         <div className="mt-3 h-64 animate-pulse rounded-xl bg-surface-2" />
       ) : page.total === 0 ? (
@@ -270,7 +279,7 @@ function TableData({
                           title={hidden || cell === null ? "" : String(cell)}
                         >
                           {hidden ? (
-                            <span className="rounded bg-surface-2 px-1.5 py-px text-[10px] text-faint">Hidden</span>
+                            <span className="rounded bg-surface-2 px-1.5 py-px text-[10px] text-faint">{t("Hidden")}</span>
                           ) : cell === null || cell === "" ? (
                             <span className="text-line-strong">&ndash;</span>
                           ) : (
@@ -287,12 +296,15 @@ function TableData({
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
             <span className="tabular-nums">
-              Rows {(offset + 1).toLocaleString()}–{Math.min(offset + pageSize, page.total).toLocaleString()} of{" "}
-              {page.total.toLocaleString()}
+              {t("Rows {from}–{to} of {total}", {
+                from: (offset + 1).toLocaleString(),
+                to: Math.min(offset + pageSize, page.total).toLocaleString(),
+                total: page.total.toLocaleString(),
+              })}
             </span>
             <div className="flex items-center gap-2">
               <label className="flex items-center gap-1.5">
-                Per page
+                {t("Per page")}
                 <select
                   value={pageSize}
                   onChange={(e) => {
@@ -311,7 +323,7 @@ function TableData({
               <button
                 onClick={() => setOffset(Math.max(0, offset - pageSize))}
                 disabled={offset === 0 || loading}
-                aria-label="Previous page"
+                aria-label={t("Previous page")}
                 className="grid size-7 place-items-center rounded-md border border-line-strong transition hover:border-primary disabled:opacity-40"
               >
                 <CaretLeft size={13} weight="bold" />
@@ -319,7 +331,7 @@ function TableData({
               <button
                 onClick={() => setOffset(offset + pageSize)}
                 disabled={offset + pageSize >= page.total || loading}
-                aria-label="Next page"
+                aria-label={t("Next page")}
                 className="grid size-7 place-items-center rounded-md border border-line-strong transition hover:border-primary disabled:opacity-40"
               >
                 <CaretRight size={13} weight="bold" />
@@ -338,11 +350,12 @@ const SAMPLE_NOTE =
 
 /** Nothing to browse yet: a plain page, no table names. */
 function NoData({ connected }: { connected: boolean }) {
+  const t = useT();
   return (
     <EmptyCard
       icon={Database}
-      title="No data yet"
-      text={`${connected ? "Your database has no rows yet." : "Your real data shows here once you upload files or connect your database."} ${SAMPLE_NOTE}`}
+      title={t("No data yet")}
+      text={`${connected ? t("Your database has no rows yet.") : t("Your real data shows here once you upload files or connect your database.")} ${t(SAMPLE_NOTE)}`}
     />
   );
 }
@@ -357,13 +370,16 @@ function SourceNote({
   table: DataOverview["tables"][number];
   source: Source | null;
 }) {
+  const t = useT();
   const feed = table.sources[0];
   let text = "";
   if (source?.kind === "db") {
-    text = `Rows in your ${providerName(overview.database.provider)} database, the one your website uses. Import adds new rows; nothing here changes or deletes any.`;
-    if (feed) text += ` ${feed.sheet || feed.file} from your upload is copied in when the site launches.`;
+    text = t("Rows in your {provider} database, the one your website uses. Import adds new rows; nothing here changes or deletes any.", {
+      provider: providerName(overview.database.provider),
+    });
+    if (feed) text += ` ${t("{sheet} from your upload is copied in when the site launches.", { sheet: feed.sheet || feed.file })}`;
   } else if (source?.kind === "file") {
-    text = `From your upload. These rows are copied into your database when the site launches.`;
+    text = t("From your upload. These rows are copied into your database when the site launches.");
   }
   if (!text) return null;
   return <p className="mt-2 text-xs text-faint">{text}</p>;
@@ -378,16 +394,26 @@ function EmptyRows({
   table: DataOverview["tables"][number];
   onImport?: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const deleted = table.sources.find((s) => !s.available);
   const db = overview.database;
   const lines: string[] = [];
-  if (!db.connected) lines.push("No database connected yet. Connect one to see and import rows here.", SAMPLE_NOTE);
-  else if (db.error) lines.push(`Couldn't reach your database: ${db.error}`);
-  else if (table.db_rows === null) lines.push("This table isn't in your database yet. Create the tables from the Connect panel.");
-  else lines.push(`No ${table.label.toLowerCase()} in your ${providerName(db.provider)} database yet.`, SAMPLE_NOTE);
+  if (!db.connected) lines.push(t("No database connected yet. Connect one to see and import rows here."), t(SAMPLE_NOTE));
+  else if (db.error) lines.push(t("Couldn't reach your database: {error}", { error: tText(db.error) }));
+  else if (table.db_rows === null) lines.push(t("This table isn't in your database yet. Create the tables from the Connect panel."));
+  else
+    lines.push(
+      t("No {label} in your {provider} database yet.", { label: table.label.toLowerCase(), provider: providerName(db.provider) }),
+      t(SAMPLE_NOTE),
+    );
   if (deleted) {
     lines.push(
-      `${deleted.sheet || deleted.file} (${deleted.rows ?? "?"} rows) from ${deleted.file} will fill it at launch. The file itself was removed after the design step, for privacy.`,
+      t("{sheet} ({rows} rows) from {file} will fill it at launch. The file itself was removed after the design step, for privacy.", {
+        sheet: deleted.sheet || deleted.file,
+        rows: deleted.rows ?? "?",
+        file: deleted.file,
+      }),
     );
   }
   return (
@@ -405,7 +431,7 @@ function EmptyRows({
             className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition duration-200 hover:-translate-y-0.5 hover:bg-primary/90 active:scale-[0.98]"
           >
             <DownloadSimple size={15} weight="bold" />
-            Import {table.label.toLowerCase()} from a spreadsheet
+            {t("Import {label} from a spreadsheet", { label: table.label.toLowerCase() })}
           </button>
         )}
       </div>
@@ -415,6 +441,7 @@ function EmptyRows({
 
 /** What was the Import tab: problems to fix before the rows are copied, and sheets left out. */
 function ImportNotes({ overview }: { overview: DataOverview }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const warnings = overview.issues.filter((i) => i.severity === "warning");
   return (
@@ -424,11 +451,12 @@ function ImportNotes({ overview }: { overview: DataOverview }) {
         <span className="flex-1">
           {warnings.length > 0 && (
             <span className="font-semibold">
-              {warnings.length} thing{warnings.length === 1 ? "" : "s"} to fix before import
+              {warnings.length === 1 ? t("1 thing to fix before import") : t("{n} things to fix before import", { n: warnings.length })}
             </span>
           )}
           {warnings.length > 0 && overview.not_imported.length > 0 && ", "}
-          {overview.not_imported.length > 0 && `${overview.not_imported.length} sheet${overview.not_imported.length === 1 ? "" : "s"} not imported`}
+          {overview.not_imported.length > 0 &&
+            (overview.not_imported.length === 1 ? t("1 sheet not imported") : t("{n} sheets not imported", { n: overview.not_imported.length }))}
         </span>
         <CaretDown size={12} weight="bold" className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -443,8 +471,8 @@ function ImportNotes({ overview }: { overview: DataOverview }) {
           )}
           {overview.not_imported.map((s) => (
             <p key={`${s.file}>${s.sheet}`} className="text-amber-900/80">
-              <span className="font-medium">Not imported: {s.sheet || s.file}</span>
-              {s.rows !== null && ` (${s.rows} rows)`}
+              <span className="font-medium">{t("Not imported: {name}", { name: s.sheet || s.file })}</span>
+              {s.rows !== null && ` (${t("{n} rows", { n: s.rows })})`}
               {s.notes && `. ${s.notes}`}
             </p>
           ))}

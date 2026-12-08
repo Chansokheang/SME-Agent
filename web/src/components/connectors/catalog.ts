@@ -33,6 +33,8 @@ export const CATALOG: CatalogItem[] = [
   { brand: "neon", name: "Neon", does: "Postgres databases and branches", category: "Data", transport: "http", url: "https://mcp.neon.tech/mcp", keys: ["NEON_API_KEY"] },
   { brand: "notion", name: "Notion", does: "Pages, docs and databases", category: "Work", transport: "http", url: "https://mcp.notion.com/mcp", signin: true },
   { brand: "slack", name: "Slack", does: "Channels, messages and threads", category: "Work", transport: "http", url: "https://mcp.slack.com/mcp" },
+  // Stackee's own small server for the Bot API (backend/app/telegram_mcp.py): nothing to download.
+  { brand: "telegram", name: "Telegram", does: "Messages from your own Telegram bot", category: "Work", transport: "stdio", command: "stackee-telegram", keys: ["TELEGRAM_BOT_TOKEN"] },
   { brand: "kakao", name: "Kakao (PlayMCP)", does: "KakaoTalk messages to yourself, and Kakao's other tools", category: "Work", transport: "http", url: "https://playmcp.kakao.com/mcp", signin: true },
   { brand: "resend", name: "Resend", does: "Send emails, and manage contacts and domains", category: "Work", transport: "http", url: "https://mcp.resend.com/mcp", signin: true },
   // No official Obsidian server: MCPVault (MIT) reads and writes the vault's files; Obsidian needn't be open.

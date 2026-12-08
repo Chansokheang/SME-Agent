@@ -3,6 +3,7 @@
 import { CircleNotch, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /**
  * Where a new project's files go, when Stackee runs on your own computer. It suggests a folder
@@ -46,6 +47,7 @@ export default function FolderField({
   state: ReturnType<typeof useProjectFolder>;
   tone?: "light" | "dark" | "popup";
 }) {
+  const t = useT();
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!state.local) return null;
@@ -68,7 +70,7 @@ export default function FolderField({
   return (
     <div>
       <label htmlFor="project-folder" className={popup ? "text-[12px] font-medium text-ink" : `text-[11.5px] font-medium ${dark ? "text-white/85" : ""}`}>
-        Folder on this PC
+        {t("Folder on this PC")}
       </label>
       <div className="mt-1.5 flex gap-2">
         <input
@@ -97,11 +99,11 @@ export default function FolderField({
               : "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-[11.5px] font-medium hover:bg-surface-2 disabled:opacity-60"
           }
         >
-          {picking ? <CircleNotch size={14} className="animate-spin" /> : <FolderOpen size={15} />} Browse
+          {picking ? <CircleNotch size={14} className="animate-spin" /> : <FolderOpen size={15} />} {t("Browse")}
         </button>
       </div>
       <p className={`mt-1.5 text-xs ${dark ? "text-white/60" : "text-faint"}`}>
-        {picking ? "The folder picker is open on this PC. It may be behind this window." : "The bots write the team's files here. Use a new or empty folder."}
+        {picking ? t("The folder picker is open on this PC. It may be behind this window.") : t("The bots write the team's files here. Use a new or empty folder.")}
       </p>
       {error && <p className={`mt-1.5 text-xs ${dark ? "text-white" : "text-danger"}`}>{error}</p>}
     </div>

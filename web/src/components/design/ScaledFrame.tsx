@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 // On a public address API_URL is "" (same origin as this page): new URL("") would throw on load.
 const PREVIEW_ORIGIN = API_URL
@@ -73,6 +74,7 @@ export default function ScaledFrame({
   /** Let the page's own (transparent) background show through, e.g. for the component gallery. */
   transparent?: boolean;
 }) {
+  const t = useT();
   const boxRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -151,7 +153,7 @@ export default function ScaledFrame({
         />
       )}
       {autoHeight && contentHeight === 0 && (
-        <div className="absolute inset-0 animate-pulse bg-surface-2/80" aria-label="Loading preview" />
+        <div className="absolute inset-0 animate-pulse bg-surface-2/80" aria-label={t("Loading preview")} />
       )}
     </div>
   );

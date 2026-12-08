@@ -146,6 +146,28 @@ def for_run(account_id: str) -> tuple[str, str, None]:
     return COMPUTER_ID, COMPUTER, None
 
 
+def problem(account_id: str | None) -> str | None:
+    """Why a bot set to this OpenAI account can't run on it now, in plain words; None when it can. A removed
+    account means this computer's Codex login (for_run), so that one is checked instead."""
+    if not is_openai(account_id):
+        return None
+    if account_id != COMPUTER_ID:
+        with Session(engine) as session:
+            account = session.get(OpenAIAccount, account_id[len(PREFIX):])
+        if account and (account.kind or "api_key") == "api_key":
+            return None
+        if account:
+            if _cached_status(account.id, home(account.id))["logged_in"]:
+                return None
+            return f'The ChatGPT sign-in "{account.name}" has signed out. Sign in again in Settings, under AI accounts.'
+    found = codex_login()
+    if not found["installed"]:
+        return "No ChatGPT or OpenAI account is set up: the Codex CLI isn't installed on this computer."
+    if not found["logged_in"]:
+        return "No ChatGPT or OpenAI account is set up: this computer's Codex isn't signed in."
+    return None
+
+
 def run_env(env: dict[str, str], key: str) -> None:
     """Point a Codex run at its account: its own Codex folder, and for an API key the key itself.
     Nothing from Stackee's own environment may take its place."""

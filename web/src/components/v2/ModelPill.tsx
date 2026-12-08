@@ -4,8 +4,10 @@ import { Asterisk, CaretDown, Check, OpenAiLogo } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 type Engine = "claude" | "openai";
+type T = ReturnType<typeof useT>;
 
 const CLAUDE: { id: string; name: string; note: string }[] = [
   { id: "opus", name: "Claude Opus", note: "Most careful, for planning and code" },
@@ -14,26 +16,26 @@ const CLAUDE: { id: string; name: string; note: string }[] = [
 ];
 
 /** "max" -> "Claude Max": the plan this computer's Claude login is on. */
-function planName(plan: string | null): string {
-  if (!plan) return "Claude subscription";
+function planName(plan: string | null, t: T): string {
+  if (!plan) return t("Claude subscription");
   return `Claude ${plan.charAt(0).toUpperCase()}${plan.slice(1)}`;
 }
 
 /** The account a bot runs on, as two short lines: the plan or kind, and whose it is. */
-function describe(account: string, claude: ClaudeAccounts | null, openai: OpenAIAccounts | null): { plan: string; who: string } {
-  if (account === OPENAI_COMPUTER) return { plan: "ChatGPT (Codex)", who: "This computer's Codex login" };
+function describe(account: string, claude: ClaudeAccounts | null, openai: OpenAIAccounts | null, t: T): { plan: string; who: string } {
+  if (account === OPENAI_COMPUTER) return { plan: "ChatGPT (Codex)", who: t("This computer's Codex login") };
   if (account.startsWith("openai:")) {
     const a = openai?.accounts.find((x) => `openai:${x.id}` === account);
-    return a ? { plan: a.kind === "chatgpt" ? "ChatGPT plan" : "OpenAI API key", who: a.name } : { plan: "OpenAI", who: "" };
+    return a ? { plan: a.kind === "chatgpt" ? t("ChatGPT plan") : t("OpenAI API key"), who: a.name } : { plan: "OpenAI", who: "" };
   }
   // "" is the default: the active Claude account, else this computer's own login.
   const id = account === "computer" ? null : account || claude?.active_id || null;
   const a = id ? claude?.accounts.find((x) => x.id === id) : undefined;
-  if (a) return { plan: a.kind === "token" ? "Claude subscription" : "Claude API key", who: a.name };
+  if (a) return { plan: a.kind === "token" ? t("Claude subscription") : t("Claude API key"), who: a.name };
   if (!claude) return { plan: "", who: "" };
   return claude.computer.logged_in
-    ? { plan: planName(claude.computer.plan), who: claude.computer.email ?? "This computer's login" }
-    : { plan: "No Claude account", who: "Sign in under Settings" };
+    ? { plan: planName(claude.computer.plan, t), who: claude.computer.email ?? t("This computer's login") }
+    : { plan: t("No Claude account"), who: t("Sign in under Settings") };
 }
 
 /**
@@ -61,6 +63,7 @@ export default function ModelPicker({
   fallback: string;
   onModel: (engine: Engine, id: string) => void;
 }) {
+  const t = useT();
   const [accounts, setAccounts] = useState<{
     claude: ClaudeAccounts | null;
     openai: OpenAIAccounts | null;
@@ -151,12 +154,14 @@ export default function ModelPicker({
             const a = o?.accounts.find((x) => x.kind === "chatgpt" && x.logged_in) ?? o?.accounts.find((x) => x.kind === "api_key");
             return a ? `openai:${a.id}` : null;
           })();
-  const account = describe(mine, accounts?.claude ?? null, o ?? null);
+  const account = describe(mine, accounts?.claude ?? null, o ?? null, t);
   const claudeNow = engine === "claude" ? claude || fallback : "";
   const openaiNow = engine === "openai" ? openai : null;
-  const openaiList = [{ id: "", name: "Codex default", note: "Whatever Codex picks" }, ...(models ?? []).map((m) => ({ id: m.id, name: m.name || m.id, note: m.note }))];
-  const shown = engine === "claude" ? (CLAUDE.find((m) => m.id === claudeNow)?.name ?? "Claude") : (openaiList.find((m) => m.id === openaiNow)?.name ?? openaiNow ?? "Codex default");
+  const openaiList = [{ id: "", name: t("Codex default"), note: t("Whatever Codex picks") }, ...(models ?? []).map((m) => ({ id: m.id, name: m.name || m.id, note: m.note }))];
+  const shown = engine === "claude" ? (CLAUDE.find((m) => m.id === claudeNow)?.name ?? "Claude") : (openaiList.find((m) => m.id === openaiNow)?.name ?? openaiNow ?? t("Codex default"));
   const Mark = engine === "claude" ? Asterisk : OpenAiLogo;
+  // The sentence around the Settings link, in the owner's language: the link goes where {link} is.
+  const noOpenAI = t("No OpenAI account yet. {link} to use these models.").split("{link}");
 
   const choose = async (to: Engine, id: string) => {
     setOpen(false);
@@ -170,7 +175,7 @@ export default function ModelPicker({
         window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
         await load();
       } catch (e) {
-        setProblem(e instanceof Error ? e.message : "Couldn't switch the account");
+        setProblem(e instanceof Error ? e.message : t("Couldn't switch the account"));
         return;
       }
     }
@@ -188,7 +193,7 @@ export default function ModelPicker({
     >
       <span className="min-w-0 flex-1">
         <span className="block text-[12px] font-medium text-ink">{m.name}</span>
-        {m.note && <span className="block truncate text-[11px] text-muted-foreground">{m.note}</span>}
+        {m.note && <span className="block truncate text-[11px] text-muted-foreground">{t(m.note)}</span>}
       </span>
       {on && <Check size={14} weight="bold" className="mt-1 shrink-0 text-ink" />}
     </button>
@@ -203,7 +208,7 @@ export default function ModelPicker({
   return (
     // Model: who it is beside the model button, then the account it runs on, across the full width.
     <section>
-      <p className="text-[12px] font-medium text-faint">Model</p>
+      <p className="text-[12px] font-medium text-faint">{t("Model")}</p>
       <div className="mt-1 flex items-center justify-between gap-3">
         <p className="min-w-0 truncate text-[13px] text-ink">{name}</p>
         <div ref={box} className="relative shrink-0">
@@ -212,7 +217,7 @@ export default function ModelPicker({
             onClick={() => setOpen(!open)}
             aria-haspopup="menu"
             aria-expanded={open}
-            aria-label={`${name}: ${shown}. Change the model`}
+            aria-label={t("{name}: {model}. Change the model", { name, model: shown })}
             className="inline-flex h-9 items-center gap-2 rounded-full bg-ink pl-3 pr-2.5 text-[12px] font-medium text-white shadow-sm transition hover:bg-ink/85 active:scale-[0.98]"
           >
             <Mark size={16} weight="bold" className={engine === "claude" ? "text-[#e8845c]" : "text-white"} />
@@ -222,25 +227,25 @@ export default function ModelPicker({
           {open && (
             <div
               role="menu"
-              aria-label={`${name}'s model`}
+              aria-label={t("{name}'s model", { name })}
               className="absolute right-0 top-[calc(100%+6px)] z-30 max-h-[min(460px,70vh)] w-[280px] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)] [animation:rise-in_140ms_ease-out]"
             >
-              {heading("Claude", engine === "claude" ? account.plan : describe("", accounts?.claude ?? null, null).plan)}
+              {heading("Claude", engine === "claude" ? account.plan : describe("", accounts?.claude ?? null, null, t).plan)}
               {CLAUDE.map((m) => item("claude", m, m.id === claudeNow))}
               <div className="my-1 border-t border-line" />
-              {heading("OpenAI", openaiAccount ? describe(openaiAccount, null, o ?? null).plan : "")}
+              {heading("OpenAI", openaiAccount ? describe(openaiAccount, null, o ?? null, t).plan : "")}
               {openaiAccount ? (
                 <>
-                  {models === null && <p className="px-3 py-1.5 text-[11.5px] text-muted-foreground">Loading models…</p>}
+                  {models === null && <p className="px-3 py-1.5 text-[11.5px] text-muted-foreground">{t("Loading models…")}</p>}
                   {openaiList.map((m) => item("openai", m, m.id === openaiNow))}
                 </>
               ) : (
                 <p className="px-3 pb-2 text-[11.5px] leading-snug text-muted-foreground">
-                  No OpenAI account yet.{" "}
+                  {noOpenAI[0]}
                   <Link href="/settings" className="font-medium text-ink underline underline-offset-2">
-                    Add one in Settings
-                  </Link>{" "}
-                  to use these models.
+                    {t("Add one in Settings")}
+                  </Link>
+                  {noOpenAI[1]}
                 </p>
               )}
             </div>
@@ -253,7 +258,7 @@ export default function ModelPicker({
             claude={accounts.claude}
             openai={accounts.openai}
             own={accounts.own}
-            lead={isLead ? null : describe(accounts.lead, accounts.claude, o ?? null)}
+            lead={isLead ? null : describe(accounts.lead, accounts.claude, o ?? null, t)}
             limited={accounts.limited}
             name={name}
             current={account}
@@ -266,7 +271,7 @@ export default function ModelPicker({
                 window.postMessage({ type: "gagesite:stage-changed" }, window.location.origin);
                 await load();
               } catch (e) {
-                setProblem(e instanceof Error ? e.message : "Couldn't switch the account");
+                setProblem(e instanceof Error ? e.message : t("Couldn't switch the account"));
                 return;
               }
               // The lead moved: bots that follow it moved too, but bots set to the old account stay on it.
@@ -274,18 +279,18 @@ export default function ModelPicker({
                 const keys = Object.entries(accounts.all)
                   .filter(([k, v]) => k !== "lead" && v === before)
                   .map(([k]) => k);
-                if (keys.length) setLeft({ keys, who: describe(before, accounts.claude, o ?? null).who || "the old account" });
+                if (keys.length) setLeft({ keys, who: describe(before, accounts.claude, o ?? null, t).who || t("the old account") });
               }
             }}
           />
         )}
         {atLimit !== undefined && (
-          <p className="mt-0.5 text-[11.5px] text-[#94570f]">Reached its usage limit{atLimit ? `, resets ${atLimit}` : ""}.</p>
+          <p className="mt-0.5 text-[11.5px] text-[#94570f]">{atLimit ? t("Reached its usage limit, resets {when}.", { when: atLimit }) : t("Reached its usage limit.")}</p>
         )}
         {left && (
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
             <span>
-              {left.keys.length === 1 ? "1 bot still runs" : `${left.keys.length} bots still run`} on {left.who}.
+              {left.keys.length === 1 ? t("1 bot still runs on {who}.", { who: left.who }) : t("{n} bots still run on {who}.", { n: left.keys.length, who: left.who })}
             </span>
             <button
               type="button"
@@ -299,14 +304,14 @@ export default function ModelPicker({
                   setLeft(null);
                   await load();
                 } catch (e) {
-                  setProblem(e instanceof Error ? e.message : "Couldn't move them");
+                  setProblem(e instanceof Error ? e.message : t("Couldn't move them"));
                 } finally {
                   setMoving(false);
                 }
               }}
               className="font-medium text-ink underline underline-offset-2 hover:no-underline disabled:opacity-60"
             >
-              {moving ? "Moving…" : "Move them too"}
+              {moving ? t("Moving…") : t("Move them too")}
             </button>
           </p>
         )}
@@ -343,6 +348,7 @@ function AccountSwitch({
   current: { plan: string; who: string };
   onPick: (id: string | null) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -368,16 +374,16 @@ function AccountSwitch({
   const now = lead ? own : own || fallback;
   type Row = { id: string; plan: string; who: string; off?: string };
   const claudeRows: Row[] = [
-    ...(claude?.computer.logged_in ? [{ id: "computer", plan: planName(claude.computer.plan), who: claude.computer.email ?? "This computer's login" }] : []),
-    ...(claude?.accounts ?? []).map((a) => ({ id: a.id, plan: a.kind === "token" ? "Claude subscription" : "Claude API key", who: a.name })),
+    ...(claude?.computer.logged_in ? [{ id: "computer", plan: planName(claude.computer.plan, t), who: claude.computer.email ?? t("This computer's login") }] : []),
+    ...(claude?.accounts ?? []).map((a) => ({ id: a.id, plan: a.kind === "token" ? t("Claude subscription") : t("Claude API key"), who: a.name })),
   ];
   const openaiRows: Row[] = [
-    ...(openai?.computer.logged_in ? [{ id: OPENAI_COMPUTER, plan: "ChatGPT (Codex)", who: "This computer's Codex login" }] : []),
+    ...(openai?.computer.logged_in ? [{ id: OPENAI_COMPUTER, plan: "ChatGPT (Codex)", who: t("This computer's Codex login") }] : []),
     ...(openai?.accounts ?? []).map((a) => ({
       id: `openai:${a.id}`,
-      plan: a.kind === "chatgpt" ? "ChatGPT plan" : "OpenAI API key",
+      plan: a.kind === "chatgpt" ? t("ChatGPT plan") : t("OpenAI API key"),
       who: a.name,
-      off: a.kind === "chatgpt" && a.logged_in === false ? "Signed out" : undefined,
+      off: a.kind === "chatgpt" && a.logged_in === false ? t("Signed out") : undefined,
     })),
   ];
 
@@ -400,8 +406,8 @@ function AccountSwitch({
         <span className="min-w-0 flex-1">
           <span className="block break-all text-[12px] font-medium text-ink">{r.who}</span>
           <span className={`block truncate text-[11px] ${r.id in limited ? "text-[#94570f]" : "text-muted-foreground"}`}>
-            {r.off ?? (r.id in limited ? `At its limit${limited[r.id] ? ` · resets ${limited[r.id]}` : ""}` : r.plan)}
-            {!r.off && !(r.id in limited) && r.id === fallback && " · default"}
+            {r.off ?? (r.id in limited ? (limited[r.id] ? t("At its limit · resets {when}", { when: limited[r.id] }) : t("At its limit")) : r.plan)}
+            {!r.off && !(r.id in limited) && r.id === fallback && ` · ${t("default")}`}
           </span>
         </span>
         {on && <Check size={14} weight="bold" className="mt-1 shrink-0 text-ink" />}
@@ -417,7 +423,7 @@ function AccountSwitch({
         onClick={() => setOpen(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${name} runs on ${current.who || current.plan}. Switch the account`}
+        aria-label={t("{name} runs on {account}. Switch the account", { name, account: current.who || current.plan })}
         className="group inline-flex max-w-full items-center gap-1 text-left text-[11.5px] text-muted-foreground transition-colors hover:text-ink"
       >
         {/* The plan and the whole account; a long address wraps after the dot, never mid-word. */}
@@ -430,7 +436,7 @@ function AccountSwitch({
       {open && (
         <div
           role="menu"
-          aria-label={`${name}'s account`}
+          aria-label={t("{name}'s account", { name })}
           className="absolute left-0 top-[calc(100%+4px)] z-30 max-h-[min(420px,65vh)] w-[300px] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)] [animation:rise-in_140ms_ease-out]"
         >
           {lead && (
@@ -446,9 +452,9 @@ function AccountSwitch({
                 className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${!own ? "bg-surface-2" : "hover:bg-surface-2"}`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[12px] font-medium text-ink">Same as the lead</span>
+                  <span className="block text-[12px] font-medium text-ink">{t("Same as the lead")}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {lead.who || lead.plan} · moves when the lead switches
+                    {t("{account} · moves when the lead switches", { account: lead.who || lead.plan })}
                   </span>
                 </span>
                 {!own && <Check size={14} weight="bold" className="mt-1 shrink-0 text-ink" />}
@@ -457,7 +463,7 @@ function AccountSwitch({
             </>
           )}
           {heading("Claude")}
-          {claudeRows.length ? claudeRows.map(row) : <p className="px-3 pb-1.5 text-[11.5px] text-muted-foreground">None signed in.</p>}
+          {claudeRows.length ? claudeRows.map(row) : <p className="px-3 pb-1.5 text-[11.5px] text-muted-foreground">{t("None signed in.")}</p>}
           {openaiRows.length > 0 && (
             <>
               <div className="my-1 border-t border-line" />
@@ -467,7 +473,7 @@ function AccountSwitch({
           )}
           <div className="my-1 border-t border-line" />
           <Link href="/settings" className="block rounded-lg px-3 py-2 text-[11.5px] font-medium text-ink transition hover:bg-surface-2">
-            Add another account in Settings
+            {t("Add another account in Settings")}
           </Link>
         </div>
       )}

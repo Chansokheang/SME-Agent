@@ -3,6 +3,7 @@
 import { Eye, FolderOpen, PencilSimple, Plus, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { api, type ChatAccess } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const MODES = [
   { id: "edit", icon: PencilSimple, title: "Edit files", text: "Reads and changes the team's files." },
@@ -15,6 +16,7 @@ const MODES = [
  * run, including work the lead hands it.
  */
 export default function FileAccess({ projectId, bot, color }: { projectId: string; bot: string; color: string }) {
+  const t = useT();
   const [access, setAccess] = useState<ChatAccess | null>(null);
   const [path, setPath] = useState("");
   const [saving, setSaving] = useState(false);
@@ -56,7 +58,7 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
 
   return (
     <div className="space-y-3">
-      <div role="radiogroup" aria-label="Files" className="grid grid-cols-2 gap-2">
+      <div role="radiogroup" aria-label={t("Files")} className="grid grid-cols-2 gap-2">
         {MODES.map(({ id, icon: Mark, title, text }) => {
           const on = access.mode === id;
           return (
@@ -73,9 +75,9 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
               <Mark size={15} className="mt-0.5 shrink-0" style={{ color: on ? color : "var(--color-muted-foreground)" }} />
               <span className="min-w-0">
                 <span className="block text-sm font-semibold" style={{ color: on ? color : "var(--color-ink)" }}>
-                  {title}
+                  {t(title)}
                 </span>
-                <span className="block text-[10px] leading-snug text-muted-foreground">{text}</span>
+                <span className="block text-[10px] leading-snug text-muted-foreground">{t(text)}</span>
               </span>
             </button>
           );
@@ -83,7 +85,7 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
       </div>
 
       <div>
-        <p className="text-xs font-medium text-muted-foreground">Folder outside the team's folder it may read</p>
+        <p className="text-xs font-medium text-muted-foreground">{t("Folder outside the team's folder it may read")}</p>
         {shared ? (
           <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-line bg-surface-2/60 py-1 pl-2.5 pr-1">
             <FolderOpen size={14} className="shrink-0 text-muted-foreground" />
@@ -94,8 +96,8 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
               type="button"
               disabled={saving}
               onClick={() => save({ ...access, folders: [] })}
-              aria-label={`Stop sharing ${shared}`}
-              title="Stop sharing it"
+              aria-label={t("Stop sharing {folder}", { folder: shared })}
+              title={t("Stop sharing it")}
               className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-surface hover:text-danger"
             >
               <X size={12} weight="bold" />
@@ -111,8 +113,8 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
                 e.preventDefault();
                 void share();
               }}
-              placeholder="D:\Projects\shop (optional)"
-              aria-label="Folder path"
+              placeholder={t("D:\\Projects\\shop (optional)")}
+              aria-label={t("Folder path")}
               spellCheck={false}
               className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 font-mono text-xs outline-none focus:border-primary"
             />
@@ -123,11 +125,11 @@ export default function FileAccess({ projectId, bot, color }: { projectId: strin
               className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium transition hover:bg-surface-2 active:scale-[0.97] disabled:opacity-50"
             >
               <Plus size={12} weight="bold" />
-              Share
+              {t("Share")}
             </button>
           </div>
         )}
-        <p className="mt-1.5 text-[10px] text-faint">Never changed. Key and password files stay off-limits.</p>
+        <p className="mt-1.5 text-[10px] text-faint">{t("Never changed. Key and password files stay off-limits.")}</p>
         {error && <p className="mt-1 text-xs leading-snug text-danger">{error}</p>}
       </div>
     </div>

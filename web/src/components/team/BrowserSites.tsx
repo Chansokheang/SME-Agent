@@ -3,6 +3,7 @@
 import { WarningCircle, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 const HOST = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/;
 
@@ -26,6 +27,8 @@ export default function BrowserSites({
   value: string[];
   onChange: (sites: string[]) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -53,7 +56,7 @@ export default function BrowserSites({
       {problem ? (
         <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2.5 py-2 text-xs leading-snug text-amber-900">
           <WarningCircle size={14} weight="fill" className="mt-px shrink-0" />
-          <span>{problem}</span>
+          <span>{tText(problem)}</span>
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 focus-within:border-primary">
@@ -62,7 +65,7 @@ export default function BrowserSites({
             {site}
             <button
               type="button"
-              aria-label={`Remove ${site}`}
+              aria-label={t("Remove {site}", { site })}
               onClick={() => onChange(value.filter((s) => s !== site))}
               className="text-muted-foreground hover:text-foreground"
             >
@@ -80,15 +83,15 @@ export default function BrowserSites({
             }
           }}
           onBlur={add}
-          placeholder={value.length ? "Add a site" : "Any site. Add one to limit it, e.g. shop.com"}
-          aria-label="Sites the bot may open"
+          placeholder={value.length ? t("Add a site") : t("Any site. Add one to limit it, e.g. shop.com")}
+          aria-label={t("Sites the bot may open")}
           className="h-6 min-w-[10rem] flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-faint"
         />
       </div>
       <p className={`text-[10px] ${bad ? "text-amber-700" : "text-faint"}`}>
         {bad
-          ? "That isn't a site address. Type one like shop.com or *.shop.com."
-          : "It runs its own Chrome, which you can watch and take over in its work. It asks you before anything it can't undo, and hands you the browser to sign in."}
+          ? t("That isn't a site address. Type one like shop.com or *.shop.com.")
+          : t("It runs its own Chrome, which you can watch and take over in its work. It asks you before anything it can't undo, and hands you the browser to sign in.")}
       </p>
     </div>
   );

@@ -39,6 +39,7 @@ import {
   type TeamInfo,
 } from "@/lib/api";
 import StoryboardPanel from "@/components/build/StoryboardPanel";
+import { useT, useTText } from "@/lib/i18n";
 import { useStageRun } from "@/lib/useStageRun";
 import { useTeamLive } from "@/lib/useTeamLive";
 
@@ -75,6 +76,8 @@ export default function BuildStage({
   /** Earlier stages that were reopened (the build waits for them). */
   earlierOpen?: { key: string; title: string }[];
 }) {
+  const t = useT();
+  const tText = useTText();
   const [artifact, setArtifact] = useState<BuildArtifact | null>(null);
   const [github, setGitHub] = useState<GitHubInfo | null>(null);
   const [pages, setPages] = useState<Scope["pages"]>([]);
@@ -290,14 +293,18 @@ export default function BuildStage({
     <>
       {confirmReset && (
         <ConfirmDialog
-          title="Start the build over?"
-          description={`Stackee builds your website again from your approved plan, data and design.${approved ? " The step is approved, so it is reopened first and later steps wait for it again." : ""} This can't be undone.`}
+          title={t("Start the build over?")}
+          description={
+            approved
+              ? t("Stackee builds your website again from your approved plan, data and design. The step is approved, so it is reopened first and later steps wait for it again. This can't be undone.")
+              : t("Stackee builds your website again from your approved plan, data and design. This can't be undone.")
+          }
           rows={[
-            ["Cleared", "The website built so far and this conversation"],
-            ["Kept", "Your plan, data design, UI design and database rows"],
+            [t("Cleared"), t("The website built so far and this conversation")],
+            [t("Kept"), t("Your plan, data design, UI design and database rows")],
           ]}
-          confirmLabel="Start over"
-          busyLabel="Clearing..."
+          confirmLabel={t("Start over")}
+          busyLabel={t("Clearing...")}
           danger
           onConfirm={startOver}
           onClose={() => setConfirmReset(false)}
@@ -306,20 +313,20 @@ export default function BuildStage({
       <StageLayout
         wide
         chatBusy={run.running}
-        panelLabel="Website"
+        panelLabel={t("Website")}
         panelIcon={Browsers}
         chat={
           <ChatColumn
             projectId={projectId}
-            title="Implementation"
-            subtitle="Stackee builds your real website. Try it on the right while it works."
+            title={t("Implementation")}
+            subtitle={t("Stackee builds your real website. Try it on the right while it works.")}
             messages={run.messages}
             live={run.live}
             liveGroups={liveGroups}
             tasks={team?.tasks}
             error={run.error}
             approved={approved}
-            placeholder="Ask for changes, e.g. 'Show the newest proteins first'..."
+            placeholder={t("Ask for changes, e.g. 'Show the newest proteins first'...")}
             onSend={run.send}
             onStop={run.stop}
             stopping={run.stopping}
@@ -330,15 +337,14 @@ export default function BuildStage({
             }
             emptyState={
               setup?.setup === "landing" ? (
-                <ChatGreeting title="Now let's build your landing page.">
+                <ChatGreeting title={t("Now let's build your landing page.")}>
                   <p>
-                    Press Storyboard my landing page on the right. Stackee first plans the scroll story (the big idea and
-                    what moves in each section) for you to read and change; then it builds the page and checks how it moves.
+                    {t("Press Storyboard my landing page on the right. Stackee first plans the scroll story (the big idea and what moves in each section) for you to read and change; then it builds the page and checks how it moves.")}
                   </p>
                 </ChatGreeting>
               ) : (
-                <ChatGreeting title="Now let's build your real website.">
-                  <p>Press Build my website on the right when you&apos;re ready. A small team builds it and tests each part as it goes.</p>
+                <ChatGreeting title={t("Now let's build your real website.")}>
+                  <p>{t("Press Build my website on the right when you're ready. A small team builds it and tests each part as it goes.")}</p>
                 </ChatGreeting>
               )
             }
@@ -347,7 +353,7 @@ export default function BuildStage({
         startOnPanel={(!started && !approved) || storyboardPhase}
         panel={
           !started && !approved ? (
-            <StartPanel title="Website" wide>
+            <StartPanel title={t("Website")} wide>
               <BuildStart
                 projectId={projectId}
                 pages={pages}
@@ -371,14 +377,14 @@ export default function BuildStage({
                 blocked={
                   earlierOpen
                     ? {
-                        text: `${earlierOpen.title} was reopened, so building waits until you finish and approve it.`,
-                        label: `Go to ${earlierOpen.title}`,
+                        text: t("{stage} was reopened, so building waits until you finish and approve it.", { stage: tText(earlierOpen.title) }),
+                        label: t("Go to {stage}", { stage: tText(earlierOpen.title) }),
                         href: `/projects/${projectId}/${earlierOpen.key}`,
                       }
                     : setup?.needs_database && !setup.database_ready
                       ? {
-                          text: "This setup needs a database. Finish Database Design with a database first.",
-                          label: "Go to Database Design",
+                          text: t("This setup needs a database. Finish Database Design with a database first."),
+                          label: t("Go to Database Design"),
                           href: `/projects/${projectId}/02-database?from=setup`,
                         }
                       : null
@@ -477,6 +483,7 @@ function BuildStart({
   /** "How should it be built?" */
   setupChoice?: React.ReactNode;
 }) {
+  const t = useT();
   // The GitHub form only opens when asked for: building never waits on it.
   const [connecting, setConnecting] = useState(false);
   const apiPages = new Set(["/api-docs", "/settings/access-keys"]);
@@ -488,53 +495,62 @@ function BuildStart({
   const landing = kind === "landing";
   const facts: { icon: Icon; label: string; value: string; tone?: "on" | "off" }[] = landing
     ? [
-        { icon: Browsers, label: "Pages", value: "One landing page: your plan's pages become its sections" },
+        { icon: Browsers, label: t("Pages"), value: t("One landing page: your plan's pages become its sections") },
         {
           icon: PaintBrush,
-          label: "Design",
+          label: t("Design"),
           value: setup?.design_skipped
-            ? `Designed here, with ${LANDING_SHOWPIECE[setup?.landing_style ?? "modern"]}`
-            : `Your approved design, with ${LANDING_SHOWPIECE[setup?.landing_style ?? "modern"]}`,
+            ? t("Designed here, with {showpiece}", { showpiece: t(LANDING_SHOWPIECE[setup?.landing_style ?? "modern"]) })
+            : t("Your approved design, with {showpiece}", { showpiece: t(LANDING_SHOWPIECE[setup?.landing_style ?? "modern"]) }),
         },
-        { icon: Database, label: "Data", value: "No database: your content kept in a file, forms sent by email" },
-        { icon: SealCheck, label: "Testing", value: "The builder checks every section on desktop and phone" },
-        { icon: Timer, label: "Time", value: "Quicker than a full website" },
+        { icon: Database, label: t("Data"), value: t("No database: your content kept in a file, forms sent by email") },
+        { icon: SealCheck, label: t("Testing"), value: t("The builder checks every section on desktop and phone") },
+        { icon: Timer, label: t("Time"), value: t("Quicker than a full website") },
       ]
     : [
     {
       icon: Browsers,
-      label: "Pages",
-      value: `${sitePages} page${sitePages === 1 ? "" : "s"} from your plan${kind === "static_external" ? ", with no server of our own" : ""}`,
+      label: t("Pages"),
+      value:
+        kind === "static_external"
+          ? sitePages === 1
+            ? t("1 page from your plan, with no server of our own")
+            : t("{n} pages from your plan, with no server of our own", { n: sitePages })
+          : sitePages === 1
+            ? t("1 page from your plan")
+            : t("{n} pages from your plan", { n: sitePages }),
     },
     {
       icon: Database,
-      label: "Data",
+      label: t("Data"),
       value:
         kind === "static_external"
-          ? "Sample data for now; another service's data once you connect it"
+          ? t("Sample data for now; another service's data once you connect it")
           : noDatabase
-            ? "Your own content, kept in files"
-            : "Your database design, filled with sample data",
+            ? t("Your own content, kept in files")
+            : t("Your database design, filled with sample data"),
     },
     {
       icon: PlugsConnected,
       label: "API",
       value:
         kind === "static_external"
-          ? "None of our own: the pages call another service"
+          ? t("None of our own: the pages call another service")
           : kind === "api_service"
-            ? `Its own service in ${setup?.api_language === "python" ? "Python (FastAPI)" : "TypeScript (Hono)"}`
-            : `In the same app (Next.js + Prisma)${otherPrograms ? "; other programs can use it with access keys" : ""}`,
+            ? t("Its own service in {language}", { language: setup?.api_language === "python" ? "Python (FastAPI)" : "TypeScript (Hono)" })
+            : otherPrograms
+              ? t("In the same app (Next.js + Prisma); other programs can use it with access keys")
+              : t("In the same app (Next.js + Prisma)"),
     },
-    { icon: SealCheck, label: "Testing", value: "A tester checks each part, then the whole site at the end" },
-    { icon: Timer, label: "Time", value: "Longer than a quick build; try each page as soon as it's ready" },
+    { icon: SealCheck, label: t("Testing"), value: t("A tester checks each part, then the whole site at the end") },
+    { icon: Timer, label: t("Time"), value: t("Longer than a quick build; try each page as soon as it's ready") },
   ];
 
   return (
     <div className="pb-2">
       <div>
-        <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">Ready to build your website</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Choose how it&apos;s built, then start. Everything comes from your approved plan, data and design.</p>
+        <h2 className="font-display text-2xl font-bold leading-tight tracking-tight">{t("Ready to build your website")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t("Choose how it's built, then start. Everything comes from your approved plan, data and design.")}</p>
       </div>
 
       <div className="mt-5 grid items-stretch gap-4 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
@@ -542,7 +558,7 @@ function BuildStart({
 
         <aside className="flex min-w-0 flex-col">
           <section className="flex flex-1 flex-col rounded-3xl border border-primary/40 bg-accent/40 p-5">
-            <h3 className="font-display text-[15px] font-bold tracking-tight">Your build</h3>
+            <h3 className="font-display text-[15px] font-bold tracking-tight">{t("Your build")}</h3>
             <dl className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface text-sm">
               {facts.map((fact) => (
                 <div key={fact.label} className="flex items-start gap-3 px-3.5 py-2.5">
@@ -562,13 +578,13 @@ function BuildStart({
               className="group mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-3 font-semibold text-white shadow-[0_12px_32px_-12px_rgba(34,102,212,0.7)] transition duration-200 hover:-translate-y-0.5 hover:bg-primary/90 active:scale-[0.98] disabled:translate-y-0 disabled:bg-line-strong disabled:shadow-none"
             >
               <Hammer size={18} weight="bold" />
-              {landing ? "Storyboard my landing page" : "Build my website"}
+              {landing ? t("Storyboard my landing page") : t("Build my website")}
               <ArrowRight size={18} weight="bold" className="transition group-hover:translate-x-0.5" />
             </button>
             <p className="mt-2 text-center text-xs leading-relaxed text-muted-foreground">
               {landing
-                ? "First a motion director storyboards the scroll story for you to approve; then one builder builds it and checks how it moves."
-                : "Built by a team: an advisor plans the tasks, a builder makes each one, a tester checks it before the next."}
+                ? t("First a motion director storyboards the scroll story for you to approve; then one builder builds it and checks how it moves.")
+                : t("Built by a team: an advisor plans the tasks, a builder makes each one, a tester checks it before the next.")}
             </p>
             {/* The faster single-builder route, at the bottom so both columns end together. */}
             <ul className={`mt-auto border-t border-primary/20 pt-1 ${landing ? "hidden" : ""}`}>
@@ -579,10 +595,10 @@ function BuildStart({
                   className="inline-flex h-9 w-36 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface text-[11.5px] font-semibold transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:opacity-50"
                 >
                   <Lightning size={15} weight="duotone" />
-                  Quick build
+                  {t("Quick build")}
                 </button>
                 <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-                  One builder makes every page, then checks the whole site. Faster, but nobody else tests its work.
+                  {t("One builder makes every page, then checks the whole site. Faster, but nobody else tests its work.")}
                 </p>
               </li>
             </ul>
@@ -609,21 +625,21 @@ function BuildStart({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <GithubLogo size={17} weight="fill" className="shrink-0" />
             <p className="min-w-0 flex-1 text-sm">
-              <span className="font-semibold">{github ? "Saved to your GitHub" : "Save your code to GitHub"}</span>
+              <span className="font-semibold">{github ? t("Saved to your GitHub") : t("Save your code to GitHub")}</span>
               <span className="ml-2 text-muted-foreground">
                 {github ? (
                   <a href={github.url} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
                     {github.repo}
                   </a>
                 ) : (
-                  "A copy in your own account. Optional."
+                  t("A copy in your own account. Optional.")
                 )}
               </span>
             </p>
             {github ? (
               <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
                 <CheckCircle size={16} weight="fill" />
-                Connected
+                {t("Connected")}
               </span>
             ) : (
               <button
@@ -632,7 +648,7 @@ function BuildStart({
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold transition duration-200 hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
               >
                 <GithubLogo size={14} weight="fill" />
-                {connecting ? "Close" : "Connect GitHub"}
+                {connecting ? t("Close") : t("Connect GitHub")}
               </button>
             )}
           </div>

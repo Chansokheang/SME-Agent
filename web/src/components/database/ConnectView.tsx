@@ -19,6 +19,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import CreateTables from "@/components/database/CreateTables";
 import { api, type ConnectionTest, type DbConnection, type DbProvider } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 const PROVIDERS: {
   key: DbProvider;
@@ -78,6 +79,7 @@ export default function ConnectView({
   connection: DbConnection | null;
   onChange: (connection: DbConnection | null) => void;
 }) {
+  const t = useT();
   const [replacing, setReplacing] = useState(false);
 
   if (!approved) {
@@ -87,9 +89,9 @@ export default function ConnectView({
           <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-surface-2 text-faint">
             <LockSimple size={26} />
           </span>
-          <p className="mt-4 font-display text-lg font-bold">Approve the design first</p>
+          <p className="mt-4 font-display text-lg font-bold">{t("Approve the design first")}</p>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            Once the design is approved, you choose where your website will keep its data.
+            {t("Once the design is approved, you choose where your website will keep its data.")}
           </p>
         </div>
       </div>
@@ -99,10 +101,11 @@ export default function ConnectView({
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <header>
-        <h3 className="font-display text-2xl font-bold tracking-tight">Where will your website&apos;s data live?</h3>
+        <h3 className="font-display text-2xl font-bold tracking-tight">{t("Where will your website's data live?")}</h3>
         <p className="mt-2 max-w-[60ch] text-[13px] leading-relaxed text-muted-foreground">
-          Bookings, menus and customer details are stored in a database you own. We don&apos;t keep your website&apos;s data on
-          our platform, so you stay in control even if you leave.
+          {t(
+            "Bookings, menus and customer details are stored in a database you own. We don't keep your website's data on our platform, so you stay in control even if you leave.",
+          )}
         </p>
       </header>
 
@@ -129,8 +132,9 @@ export default function ConnectView({
 
       <p className="flex items-start gap-2 rounded-2xl bg-surface-2 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
         <ShieldCheck size={16} className="mt-px shrink-0 text-primary" />
-        The connection string is stored encrypted and is never shown to Stackee, written into your code or displayed
-        again. It is only used to set up your tables and import your data when the site goes live.
+        {t(
+          "The connection string is stored encrypted and is never shown to Stackee, written into your code or displayed again. It is only used to set up your tables and import your data when the site goes live.",
+        )}
       </p>
     </div>
   );
@@ -147,6 +151,8 @@ export function ConnectForm({
   onCancel: () => void;
   onSaved: (connection: DbConnection) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [provider, setProvider] = useState<DbProvider>("supabase");
   const [url, setUrl] = useState("");
   const [visible, setVisible] = useState(false);
@@ -189,7 +195,7 @@ export function ConnectForm({
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-2" role="radiogroup" aria-label="Database service">
+      <div className="grid gap-2" role="radiogroup" aria-label={t("Database service")}>
         {PROVIDERS.map((p) => {
           const selected = p.key === provider;
           return (
@@ -214,12 +220,12 @@ export function ConnectForm({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
-                  <span className={`font-semibold ${selected ? "text-accent-foreground" : ""}`}>{p.title}</span>
+                  <span className={`font-semibold ${selected ? "text-accent-foreground" : ""}`}>{t(p.title)}</span>
                   {p.key === "supabase" && (
-                    <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-white">Recommended</span>
+                    <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-white">{t("Recommended")}</span>
                   )}
                 </span>
-                <span className="block text-sm text-muted-foreground">{p.text}</span>
+                <span className="block text-sm text-muted-foreground">{t(p.text)}</span>
               </span>
               <span
                 aria-hidden
@@ -234,7 +240,7 @@ export function ConnectForm({
 
       <div className="rounded-2xl border border-line p-5">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-semibold">How to get your connection string</p>
+          <p className="text-sm font-semibold">{t("How to get your connection string")}</p>
           {guide.link && (
             <a
               href={guide.link.href}
@@ -242,7 +248,7 @@ export function ConnectForm({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/90"
             >
-              {guide.link.label}
+              {t(guide.link.label)}
               <ArrowSquareOut size={14} />
             </a>
           )}
@@ -253,13 +259,13 @@ export function ConnectForm({
               <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground">
                 {i + 1}
               </span>
-              {step}
+              {t(step)}
             </li>
           ))}
         </ol>
 
         <label htmlFor="connection-string" className="mt-5 block text-sm font-medium">
-          Connection string
+          {t("Connection string")}
         </label>
         <div className="mt-2 flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-3 transition focus-within:border-primary focus-within:ring-4 focus-within:ring-accent">
           <input
@@ -275,13 +281,13 @@ export function ConnectForm({
           <button
             type="button"
             onClick={() => setVisible((v) => !v)}
-            aria-label={visible ? "Hide connection string" : "Show connection string"}
+            aria-label={visible ? t("Hide connection string") : t("Show connection string")}
             className="text-faint transition hover:text-ink"
           >
             {visible ? <EyeSlash size={18} /> : <Eye size={18} />}
           </button>
         </div>
-        <p className="mt-2 text-xs text-faint">Starts with postgresql://. Your password is part of it.</p>
+        <p className="mt-2 text-xs text-faint">{t("Starts with postgresql://. Your password is part of it.")}</p>
 
         <AnimatePresence>
           {result && (
@@ -301,33 +307,35 @@ export function ConnectForm({
               <div className="space-y-0.5">
                 {result.ok ? (
                   <>
-                    <p className="font-medium">Connected to {result.host}</p>
+                    <p className="font-medium">{t("Connected to {host}", { host: result.host ?? "" })}</p>
                     <p className="text-xs opacity-80">
                       PostgreSQL {result.server_version}.{" "}
                       {result.table_count
-                        ? `It already has ${result.table_count} table${result.table_count === 1 ? "" : "s"}; your website's tables will be added next to them.`
-                        : "The database is empty and ready."}
+                        ? result.table_count === 1
+                          ? t("It already has 1 table; your website's tables will be added next to it.")
+                          : t("It already has {n} tables; your website's tables will be added next to them.", { n: result.table_count })
+                        : t("The database is empty and ready.")}
                     </p>
                     {result.can_create === false && (
-                      <p className="text-xs text-danger">This user can&apos;t create tables. Use the main database user.</p>
+                      <p className="text-xs text-danger">{t("This user can't create tables. Use the main database user.")}</p>
                     )}
                   </>
                 ) : (
                   <>
-                    <p className="font-medium">{result.error}</p>
-                    {result.hint && <p className="text-xs opacity-80">{result.hint}</p>}
+                    <p className="font-medium">{tText(result.error ?? "")}</p>
+                    {result.hint && <p className="text-xs opacity-80">{tText(result.hint)}</p>}
                   </>
                 )}
               </div>
             </motion.div>
           )}
         </AnimatePresence>
-        {saveError && <p className="mt-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger">{saveError}</p>}
+        {saveError && <p className="mt-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger">{tText(saveError)}</p>}
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
           {canCancel && (
             <button onClick={onCancel} className="rounded-xl px-4 py-2.5 text-sm font-medium text-muted-foreground hover:text-ink">
-              Cancel
+              {t("Cancel")}
             </button>
           )}
           <button
@@ -336,16 +344,16 @@ export function ConnectForm({
             className="inline-flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2.5 text-sm font-medium transition hover:border-primary hover:text-accent-foreground active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
           >
             {testing && <CircleNotch size={16} className="animate-spin" />}
-            {testing ? "Testing..." : "Test connection"}
+            {testing ? t("Testing...") : t("Test connection")}
           </button>
           <button
             onClick={save}
             disabled={!testedOk || result?.can_create === false || saving}
-            title={testedOk ? "" : "Test the connection first"}
+            title={testedOk ? "" : t("Test the connection first")}
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-line-strong"
           >
             {saving && <CircleNotch size={16} className="animate-spin" />}
-            Save connection
+            {t("Save connection")}
           </button>
         </div>
       </div>
@@ -364,6 +372,8 @@ export function ConnectedCard({
   onReplace: () => void;
   onChange: (connection: DbConnection | null) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<ConnectionTest | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -389,14 +399,14 @@ export function ConnectedCard({
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 font-semibold text-accent-foreground">
             <CheckCircle size={18} weight="fill" className="text-primary" />
-            Connected to {provider.title}
+            {t("Connected to {name}", { name: t(provider.title) })}
           </p>
           <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
-            <dt className="text-muted-foreground">Server</dt>
+            <dt className="text-muted-foreground">{t("Server")}</dt>
             <dd className="truncate font-mono text-xs leading-5">{connection.host}</dd>
-            <dt className="text-muted-foreground">Database</dt>
+            <dt className="text-muted-foreground">{t("Database")}</dt>
             <dd className="truncate font-mono text-xs leading-5">{connection.database}</dd>
-            <dt className="text-muted-foreground">Checked</dt>
+            <dt className="text-muted-foreground">{t("Checked")}</dt>
             <dd className="text-xs leading-5 text-muted-foreground">
               {new Date(connection.tested_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}, PostgreSQL{" "}
               {connection.server_version}
@@ -407,10 +417,10 @@ export function ConnectedCard({
 
       {result && !result.ok && (
         <p className="mx-5 mb-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger">
-          {result.error} {result.hint}
+          {tText(result.error ?? "")} {result.hint ? tText(result.hint) : ""}
         </p>
       )}
-      {result?.ok && <p className="mx-5 mb-3 text-sm text-accent-foreground">Still connected.</p>}
+      {result?.ok && <p className="mx-5 mb-3 text-sm text-accent-foreground">{t("Still connected.")}</p>}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-primary/20 bg-surface/60 px-5 py-3">
         <button
@@ -419,18 +429,18 @@ export function ConnectedCard({
           className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-accent-foreground transition hover:bg-accent disabled:opacity-50"
         >
           {checking ? <CircleNotch size={15} className="animate-spin" /> : <ArrowsClockwise size={15} />}
-          Test again
+          {t("Test again")}
         </button>
         <button
           onClick={onReplace}
           className="rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
-          Use a different database
+          {t("Use a different database")}
         </button>
         <span className="flex-1" />
         {confirming ? (
           <span className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Disconnect?</span>
+            <span className="text-muted-foreground">{t("Disconnect?")}</span>
             <button
               onClick={async () => {
                 await api.deleteConnection(projectId);
@@ -438,10 +448,10 @@ export function ConnectedCard({
               }}
               className="rounded-lg bg-danger px-3 py-1.5 font-medium text-white"
             >
-              Disconnect
+              {t("Disconnect")}
             </button>
             <button onClick={() => setConfirming(false)} className="px-2 py-1.5 text-muted-foreground hover:text-ink">
-              Keep
+              {t("Keep")}
             </button>
           </span>
         ) : (
@@ -449,7 +459,7 @@ export function ConnectedCard({
             onClick={() => setConfirming(true)}
             className="rounded-lg px-3 py-1.5 text-sm text-faint transition hover:text-danger"
           >
-            Disconnect
+            {t("Disconnect")}
           </button>
         )}
       </div>

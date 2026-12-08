@@ -1,10 +1,7 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useParams } from "next/navigation";
-import TeamBoard from "@/components/team/TeamBoard";
-
-/** The Studio screen (preview): the same project as /v2/<id>, with projects as folders and every bot a chat. */
-export default function ProjectV3Page() {
-  const { id } = useParams<{ id: string }>();
-  return <TeamBoard key={id} projectId={id} v3 />;
+/** The /v3 Studio preview is retired: old /v3/<project> links land on the project at /<project>. */
+export default async function ProjectV3Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  redirect(`/${id}`);
 }

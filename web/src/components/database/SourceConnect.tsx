@@ -3,6 +3,7 @@
 import { CheckCircle, CircleNotch, Database, LockSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 import { api, type DbProvider, type FileProfile, type SourceDb } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 const PROVIDERS: { key: DbProvider; label: string; hint: string }[] = [
   {
@@ -30,6 +31,8 @@ export default function SourceConnect({
   tables: FileProfile["sheets"];
   onChange: (source: SourceDb | null, uploads: FileProfile[]) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [provider, setProvider] = useState<DbProvider>("supabase");
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,9 +70,9 @@ export default function SourceConnect({
         <div className="flex items-start gap-3">
           <CheckCircle size={22} weight="fill" className="mt-0.5 shrink-0 text-emerald-500" />
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">{source.label} connected</p>
+            <p className="font-semibold">{t("{name} connected", { name: source.label })}</p>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
-              {source.database} on {source.host}
+              {t("{database} on {host}", { database: source.database, host: source.host })}
             </p>
           </div>
           <button
@@ -77,22 +80,22 @@ export default function SourceConnect({
             disabled={busy}
             className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
           >
-            Disconnect
+            {t("Disconnect")}
           </button>
         </div>
         {tables.length > 0 && (
           <ul className="mt-4 grid gap-x-4 gap-y-1 border-t border-line pt-3 text-sm @lg:grid-cols-2">
-            {tables.map((t) => (
-              <li key={t.name} className="flex items-baseline justify-between gap-3">
-                <span className="truncate">{t.name}</span>
-                <span className="shrink-0 text-xs tabular-nums text-faint">{t.rows.toLocaleString()} rows</span>
+            {tables.map((tb) => (
+              <li key={tb.name} className="flex items-baseline justify-between gap-3">
+                <span className="truncate">{tb.name}</span>
+                <span className="shrink-0 text-xs tabular-nums text-faint">{t("{n} rows", { n: tb.rows.toLocaleString() })}</span>
               </li>
             ))}
           </ul>
         )}
         <p className="mt-4 flex items-start gap-1.5 text-xs leading-relaxed text-faint">
           <LockSimple size={13} className="mt-px shrink-0" />
-          Read only: nothing in this database changes. Stackee only sees its structure, row counts and masked samples.
+          {t("Read only: nothing in this database changes. Stackee only sees its structure, row counts and masked samples.")}
         </p>
       </div>
     );
@@ -107,7 +110,7 @@ export default function SourceConnect({
       }}
       className="rounded-3xl border border-line bg-surface p-5"
     >
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Where your database is">
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t("Where your database is")}>
         {PROVIDERS.map((p) => (
           <button
             key={p.key}
@@ -119,12 +122,12 @@ export default function SourceConnect({
               provider === p.key ? "bg-primary text-white" : "bg-surface-2 text-muted-foreground hover:text-ink"
             }`}
           >
-            {p.label}
+            {t(p.label)}
           </button>
         ))}
       </div>
       <label htmlFor="source-url" className="mt-4 block text-sm font-medium">
-        Connection string
+        {t("Connection string")}
       </label>
       <textarea
         id="source-url"
@@ -136,19 +139,19 @@ export default function SourceConnect({
         placeholder="postgresql://..."
         className="mt-1.5 w-full resize-none rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
       />
-      {hint && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
-      {error && <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+      {hint && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{t(hint)}</p>}
+      {error && <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{tText(error)}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-start gap-1.5 text-xs leading-relaxed text-faint">
           <LockSimple size={13} className="mt-px shrink-0" />
-          Read only. Stored encrypted and never shown to Stackee.
+          {t("Read only. Stored encrypted and never shown to Stackee.")}
         </p>
         <button
           disabled={busy || !url.trim()}
           className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
         >
           {busy ? <CircleNotch size={15} className="animate-spin" /> : <Database size={15} weight="bold" />}
-          {busy ? "Reading your database..." : "Connect and read it"}
+          {busy ? t("Reading your database...") : t("Connect and read it")}
         </button>
       </div>
     </form>

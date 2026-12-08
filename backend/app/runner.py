@@ -18,7 +18,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import bot_browser, child_env, codex_runner, openai_accounts, work_view
+from . import bot_browser, child_env, codex_runner, openai_accounts, owner_lang, work_view
 from .config import settings
 from .stages import Stage
 
@@ -108,7 +108,9 @@ def stage_prompt_file(stage: Stage) -> Path:
     combined.write_text(
         "\n\n".join([*((folder / name).read_text(encoding="utf-8") for name in stage.prompt_files),
                     *([ask_first.read_text(encoding="utf-8")] if ask_first.exists() else []),
-                    *([stage.extra_prompt] if stage.extra_prompt else [])]),
+                    *([stage.extra_prompt] if stage.extra_prompt else []),
+                    # The language the owner uses Stackee in (owner_lang.py): nothing for English.
+                    *([owner_lang.prompt_part()] if owner_lang.prompt_part() else [])]),
         encoding="utf-8",
     )
     return combined
@@ -352,6 +354,7 @@ class RunManager:
         with Session(engine) as session:
             run = session.get(Run, run_id)
             bot_account = claude_accounts.account_for(run.project_id, run.stage_key) if run else None
+        bot_account = claude_accounts.usable(bot_account)  # an OpenAI account that can't run: Claude instead
         if openai_accounts.is_openai(bot_account):
             return openai_accounts.for_run(bot_account)
         return claude_accounts.for_run(bot_account)

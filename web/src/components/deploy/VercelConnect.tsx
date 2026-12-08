@@ -3,6 +3,7 @@
 import { ArrowSquareOut, CheckCircle, CircleNotch, LockSimple, Triangle } from "@phosphor-icons/react";
 import { useState } from "react";
 import { api, type VercelInfo } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 const SIGNUP_URL = "https://vercel.com/signup";
 const TOKEN_URL = "https://vercel.com/account/settings/tokens";
@@ -20,6 +21,7 @@ export default function VercelConnect({
   /** True while the website is going online (the account can't change mid-way). */
   disabled?: boolean;
 }) {
+  const t = useT();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,14 +54,16 @@ export default function VercelConnect({
       <div className="flex flex-wrap items-center gap-3">
         <CheckCircle size={20} weight="fill" className="shrink-0 text-emerald-500" />
         <p className="min-w-0 flex-1 text-sm">
-          Connected to <span className="font-semibold">{vercel.username}</span> on Vercel
+          {t("Connected to {name} on Vercel").split("{name}")[0]}
+          <span className="font-semibold">{vercel.username}</span>
+          {t("Connected to {name} on Vercel").split("{name}")[1]}
         </p>
         <button
           onClick={disconnect}
           disabled={busy || disabled}
           className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
         >
-          Disconnect
+          {t("Disconnect")}
         </button>
       </div>
     );
@@ -73,35 +77,37 @@ export default function VercelConnect({
       }}
     >
       <p className="text-sm leading-relaxed text-muted-foreground">
-        Vercel is the service that keeps your website online. It runs in <span className="font-medium text-ink">your own</span>{" "}
-        account, so the website stays yours even without Stackee.
+        {t("Vercel is the service that keeps your website online. It runs in {own} account, so the website stays yours even without Stackee.").split("{own}")[0]}
+        <span className="font-medium text-ink">{t("your own")}</span>
+        {t("Vercel is the service that keeps your website online. It runs in {own} account, so the website stays yours even without Stackee.").split("{own}")[1]}
       </p>
       <ol className="mt-3 space-y-2.5 text-sm leading-relaxed">
         <Step n="a">
-          No account yet?{" "}
+          {t("No account yet? {signup}. Continuing with GitHub is quickest.").split("{signup}")[0]}
           <a href={SIGNUP_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
-            Sign up at Vercel <ArrowSquareOut size={11} className="inline" />
+            {t("Sign up at Vercel")} <ArrowSquareOut size={11} className="inline" />
           </a>
-          . Continuing with GitHub is quickest.
+          {t("No account yet? {signup}. Continuing with GitHub is quickest.").split("{signup}")[1]}
         </Step>
         <Step n="b">
           <a href={TOKEN_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-foreground hover:underline">
-            Open Vercel&apos;s token page <ArrowSquareOut size={11} className="inline" />
+            {t("Open Vercel's token page")} <ArrowSquareOut size={11} className="inline" />
           </a>{" "}
-          and create a token: name it <span className="font-medium text-ink">Stackee</span>, choose your own account as the
-          scope, and an expiry you&apos;re comfortable with.
+          {t("and create a token: name it {name}, choose your own account as the scope, and an expiry you're comfortable with.").split("{name}")[0]}
+          <span className="font-medium text-ink">Stackee</span>
+          {t("and create a token: name it {name}, choose your own account as the scope, and an expiry you're comfortable with.").split("{name}")[1]}
         </Step>
         <Step n="c">
-          Copy the token and paste it here:
+          {t("Copy the token and paste it here:")}
           <div className="mt-2 flex flex-wrap gap-2">
             <input
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="Vercel token"
+              placeholder={t("Vercel token")}
               spellCheck={false}
               autoComplete="off"
-              aria-label="Vercel token"
+              aria-label={t("Vercel token")}
               className="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
             />
             <button
@@ -109,7 +115,7 @@ export default function VercelConnect({
               className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink/85 active:scale-[0.98] disabled:bg-line-strong"
             >
               {busy ? <CircleNotch size={15} className="animate-spin" /> : <Triangle size={13} weight="fill" />}
-              {busy ? "Checking..." : "Connect Vercel"}
+              {busy ? t("Checking...") : t("Connect Vercel")}
             </button>
           </div>
         </Step>
@@ -117,7 +123,7 @@ export default function VercelConnect({
       {error && <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
       <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-faint">
         <LockSimple size={13} className="mt-px shrink-0" />
-        The token is stored encrypted and only used to put this website online. You can delete it on Vercel any time.
+        {t("The token is stored encrypted and only used to put this website online. You can delete it on Vercel any time.")}
       </p>
     </form>
   );

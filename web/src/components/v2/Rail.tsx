@@ -3,6 +3,8 @@
 import { ChatCircleDots, GearSix, Graph } from "@phosphor-icons/react";
 import Link from "next/link";
 import Logo from "@/components/Logo";
+import { LanguageToggle } from "@/components/LanguageSwitch";
+import { useT } from "@/lib/i18n";
 
 /** The project screen's sections, one click apart on the rail. */
 export type Section = "chat" | "bots" | "workflows";
@@ -10,7 +12,7 @@ export type Section = "chat" | "bots" | "workflows";
 type Mark = React.ComponentType<{ size?: number; weight?: "regular" | "fill" }>;
 
 /** Bots: a character's face (a soft blob with two eyes), as the bots look, not a robot box. */
-function BotFace({ size = 22, weight = "regular" }: { size?: number; weight?: "regular" | "fill" }) {
+export function BotFace({ size = 22, weight = "regular" }: { size?: number; weight?: "regular" | "fill" }) {
   const fill = weight === "fill";
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
@@ -69,24 +71,26 @@ export default function Rail({
   onSettings: () => void;
   settingsOpen: boolean;
 }) {
+  const t = useT();
   return (
-    <nav aria-label="Sections" className="relative z-30 flex w-[64px] shrink-0 flex-col items-center border-r border-line/70 pb-3 max-md:hidden">
-      <Link href="/" aria-label="Stackee home" className="grid h-14 shrink-0 place-items-center">
+    <nav aria-label={t("Sections")} className="relative z-30 flex w-[64px] shrink-0 flex-col items-center border-r border-line/70 pb-3 max-md:hidden">
+      <Link href="/" aria-label={t("Stackee home")} className="grid h-14 shrink-0 place-items-center">
         <Logo size={32} />
       </Link>
       <div className="mt-3 flex flex-col items-center gap-2">
         {ITEMS.map(([key, mark, label]) => (
-          <RailButton key={key} on={section === key} label={label} mark={mark} onClick={() => onSection(key)} current />
+          <RailButton key={key} on={section === key} label={t(label)} mark={mark} onClick={() => onSection(key)} current />
         ))}
       </div>
-      <div className="mt-auto">
-        <RailButton on={settingsOpen} label="Settings" mark={GearSix} onClick={onSettings} />
+      <div className="mt-auto flex flex-col items-center gap-2">
+        <LanguageToggle />
+        <RailButton on={settingsOpen} label={t("Settings")} mark={GearSix} onClick={onSettings} />
       </div>
     </nav>
   );
 }
 
-/** On a phone, in place of the rail: Chat, Bots, Workflows and Settings along the bottom. */
+/** On a phone, in place of the rail: Chat, Bots, Workflows and Settings in a pill floating over the bottom. */
 export function MobileTabs({
   section,
   onSection,
@@ -98,6 +102,36 @@ export function MobileTabs({
   onSettings: () => void;
   settingsOpen: boolean;
 }) {
+  const t = useT();
+  const tab =(key: string, Mark: Mark, label: string, on: boolean, onClick: () => void, current = true) => (
+    <button
+      key={key}
+      type="button"
+      onClick={onClick}
+      aria-current={current && on ? "page" : undefined}
+      aria-label={label}
+      title={label}
+      className={`grid h-11 w-[60px] place-items-center rounded-full transition-colors active:scale-95 ${
+        on ? "bg-ink text-white" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
+      }`}
+    >
+      <Mark size={21} weight={on ? "fill" : "regular"} />
+    </button>
+  );
+  return (
+    <nav
+      aria-label={t("Sections")}
+      className="fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 gap-1 rounded-full border border-line bg-surface/90 p-1 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.4)] backdrop-blur-md md:hidden"
+    >
+      {ITEMS.map(([key, mark, label]) => tab(key, mark, t(label), section === key && !settingsOpen, () => onSection(key)))}
+      {tab("settings", GearSix, t("Settings"), settingsOpen, onSettings, false)}
+    </nav>
+  );
+
+  /* Old version: a flat, full-width bar along the bottom with a label under each icon.
+     To bring it back, use this in place of the tab and return above, and set the
+     max-md:pb-24 in ProjectV2.tsx (main, and the list aside) back to max-md:pb-16.
+
   const tab = (key: string, Mark: Mark, label: string, on: boolean, onClick: () => void, current = true) => (
     <button
       key={key}
@@ -114,11 +148,12 @@ export function MobileTabs({
   );
   return (
     <nav
-      aria-label="Sections"
+      aria-label={t("Sections")}
       className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
-      {ITEMS.map(([key, mark, label]) => tab(key, mark, label, section === key && !settingsOpen, () => onSection(key)))}
-      {tab("settings", GearSix, "Settings", settingsOpen, onSettings, false)}
+      {ITEMS.map(([key, mark, label]) => tab(key, mark, t(label), section === key && !settingsOpen, () => onSection(key)))}
+      {tab("settings", GearSix, t("Settings"), settingsOpen, onSettings, false)}
     </nav>
   );
+  */
 }

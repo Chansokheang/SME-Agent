@@ -31,6 +31,7 @@ import {
   runsOn,
   type TeamInfo,
 } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 import AgentsTable from "./AgentsTable";
 import { SlidingTabs } from "@/components/ui/motion";
 import TaskBoard from "./TaskBoard";
@@ -45,7 +46,6 @@ import {
   emptyCanvas,
   emptyPrefs,
   firstLine,
-  joinNames,
   LEAD,
   loadPrefs,
   lookFor,
@@ -83,6 +83,12 @@ import TeamCanvas, { type DropItem, type Engine } from "./TeamCanvas";
 import ProjectV2 from "@/components/v2/ProjectV2";
 import LogoLoader from "@/components/LogoLoader";
 import ProjectV3 from "@/components/v3/ProjectV3";
+
+/** "A", "A and B", "A, B and C", in the owner's language. */
+function joinNames(names: string[], t: ReturnType<typeof useT>): string {
+  if (names.length < 2) return names[0] ?? "";
+  return t("{list} and {last}", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] });
+}
 
 /** Is a stage's work ready for approval? Asked only of the step that's waiting for the owner. */
 async function stageReady(projectId: string, key: string): Promise<boolean> {
@@ -123,6 +129,8 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
   /** In /v2: this project only runs one saved bot on its own (the saved bot's id). */
   solo?: string;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   /** The bot has a conversation already (so its work matters even when it's off the team). */
@@ -199,6 +207,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
     try {
       const d = await api.getProject(projectId);
       setDetail(d);
+      setError(null); // back after a failed try: the team shows again
       api
         .getLead(projectId)
         .then(setLead)
@@ -260,9 +269,11 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       );
       setReady(Object.fromEntries(candidates.filter((_, i) => checked[i]).map((key) => [key, true])));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load the team");
+      // A team already on screen stays (the reconnecting notice says what's going on); the polling
+      // below tries again, and the first answer brings it back.
+      setError(e instanceof Error ? e.message : t("Couldn't load the team"));
     }
-  }, [projectId]);
+  }, [projectId, t]);
 
   useEffect(() => {
     refresh();
@@ -347,9 +358,13 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       .then(({ name, view }) => {
         const { added } = mergeTeam(prefs, view as Partial<Prefs>);
         update((p) => mergeTeam(p, view as Partial<Prefs>).next);
-        note(added.length ? `Added ${name}: ${added.join(", ")}.` : `${name}: its bots are already on this team.`);
+        note(
+          added.length
+            ? t("Added {team}: {bots}.", { team: name, bots: added.map((b) => t(b)).join(", ") })
+            : t("{team}: its bots are already on this team.", { team: name }),
+        );
       })
-      .catch((e) => note(e instanceof Error ? e.message : "Couldn't add that team", "error"));
+      .catch((e) => note(e instanceof Error ? e.message : t("Couldn't add that team"), "error"));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the layout has loaded
   }, [layoutLoaded]);
 
@@ -376,11 +391,11 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       if (stage.key === "04-build") {
         const pages = build?.pages ?? [];
         const built = pages.filter((p) => p.status === "done").length;
-        if (pages.length) log.push(`${built}/${pages.length} pages built`);
+        if (pages.length) log.push(t("{done}/{total} pages built", { done: built, total: pages.length }));
         if (team?.tasks.length) {
           const passed = team.tasks.filter((t) => t.status === "passed").length;
           badge = `+${passed} tasks`;
-          log.push(`${passed}/${team.tasks.length} tasks passed`);
+          log.push(t("{done}/{total} tasks passed", { done: passed, total: team.tasks.length }));
           if (team.current?.title)
             log.push(
               `${team.current.role ?? "team"}: ${firstLine(team.current.title, 30)}`,
@@ -397,9 +412,9 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
         if (line && log.length < 3) log.push(line);
       }
       if (state === "done")
-        log.push(`approved ${shortDate(stage.approved_at)}`);
-      else if (state === "working") log.push("working");
-      else if (state === "skipped") log.push("covered by the landing brief");
+        log.push(t("approved {date}", { date: shortDate(stage.approved_at) }));
+      else if (state === "working") log.push(t("working"));
+      else if (state === "skipped") log.push(t("covered by the landing brief"));
       return {
         stage,
         look,
@@ -421,8 +436,8 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
         else state = replies.length || ready[custom.id] ? "your_turn" : "idle";
       }
       const log = replies.slice(-2).map((m) => firstLine(m.content)).filter(Boolean);
-      if (state === "done") log.push(`approved ${shortDate(saved?.approved_at ?? null)}`);
-      else if (state === "working") log.push("working");
+      if (state === "done") log.push(t("approved {date}", { date: shortDate(saved?.approved_at ?? null) }));
+      else if (state === "working") log.push(t("working"));
       return {
         stage: {
           key: custom.id,
@@ -464,7 +479,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       .map((a, i) => ({ ...a, stage: { ...a.stage, order: i + 1 } }));
     return { bots: withPlan, agents: onTeam };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, messages, ready, team, build, prefs.custom, prefs.canvas]);
+  }, [detail, messages, ready, team, build, prefs.custom, prefs.canvas, t]);
 
   const onTeam = useMemo(
     () => new Set(agents.map((a) => a.stage.key)),
@@ -572,8 +587,10 @@ ${layout}`;
     `agent-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   // A saved bot joins with the settings it was saved with, as this project's own copy.
   // A bot added from the chat joins it: a line from the lead, unless something already hands it work.
-  const wireFromLead = (key: string) =>
-    setCanvas((c) => (c.edges.some((e) => e.to === key) ? c : { ...c, edges: [...c.edges, { from: LEAD, to: key }] }));
+  /** Wires a bot that nothing feeds yet: from the lead, or after the bot it waits for. */
+  const wireTo = (key: string, from: string = LEAD) =>
+    setCanvas((c) => (c.edges.some((e) => e.to === key) ? c : { ...c, edges: [...c.edges, { from, to: key }] }));
+  const wireFromLead = (key: string) => wireTo(key);
   // "Create a new bot" from the chat's picker: the new bot joins the chat too.
   const wireNew = useRef(false);
   const addFromLibrary = (saved: SavedAgent, at?: { x: number; y: number }) => {
@@ -592,13 +609,15 @@ ${layout}`;
     });
     return id;
   };
-  const addItem = (item: DropItem, at?: { x: number; y: number }, wire = false) => {
+  /** Puts a bot on the team. wire: from the lead (true), or after that bot (its key). Returns its key. */
+  const addItem = (item: DropItem, at?: { x: number; y: number }, wire: boolean | string = false): string | undefined => {
+    const from = typeof wire === "string" ? wire : LEAD;
     if (item.kind === "saved") {
       const saved = library.find((s) => s.id === item.id);
-      if (saved) {
-        const id = addFromLibrary(saved, at);
-        if (wire) wireFromLead(id);
-      }
+      if (!saved) return undefined;
+      const id = addFromLibrary(saved, at);
+      if (wire) wireTo(id, from);
+      return id;
     } else if (item.kind === "template") {
       // A ready-made bot: its settings and skills as in its team, wired to the bots here that feed it there.
       api
@@ -610,26 +629,29 @@ ${layout}`;
             return next;
           }),
         )
-        .then(() => wire && wireFromLead(item.id))
+        .then(() => wire && wireTo(item.id, from))
         .catch(() => undefined);
+      return item.id;
     } else {
       if (!canvas.nodes[item.key] || at) place(item.key, at);
-      if (wire) wireFromLead(item.key);
+      if (wire) wireTo(item.key, from);
+      return item.key;
     }
   };
   // A bot the lead suggested (its "add_bot" card): "bot:<key>", "ready:<template>:<id>" or "saved:<id>"
   // (backend bot_catalog). It joins wired from the lead, ready for work. False: it can't be found here.
-  const addSuggested = (id: string) => {
+  const addSuggested = (id: string) => !!addCatalogued(id);
+  /** The same, wired after `from` (a bot's key, or the lead); returns its key, or undefined. */
+  const addCatalogued = (id: string, from: string = LEAD) => {
     const [kind, ...rest] = id.split(":");
     const tail = rest.join(":");
-    if (kind === "bot" && tail) addItem({ kind: "bot", key: tail }, undefined, true);
-    else if (kind === "ready" && rest.length >= 2) addItem({ kind: "template", template: rest[0], id: rest.slice(1).join(":") }, undefined, true);
-    else if (kind === "saved" && library.some((s) => s.id === tail)) addItem({ kind: "saved", id: tail }, undefined, true);
-    else return false;
-    return true;
+    if (kind === "bot" && tail) return addItem({ kind: "bot", key: tail }, undefined, from);
+    if (kind === "ready" && rest.length >= 2) return addItem({ kind: "template", template: rest[0], id: rest.slice(1).join(":") }, undefined, from);
+    if (kind === "saved" && library.some((s) => s.id === tail)) return addItem({ kind: "saved", id: tail }, undefined, from);
+    return undefined;
   };
-  // A bot the Chief designed for a handover that no bot in the catalogue covers: made here, wired from the lead.
-  const addDesigned = (name: string, job: string, n: number) => {
+  // A bot the Chief designed for a handover that no bot in the catalogue covers: made here, wired after `from`.
+  const addDesigned = (name: string, job: string, n: number, from: string = LEAD) => {
     const id = `${newId()}${n}`;
     update((p) => {
       const c = p.canvas ?? emptyCanvas();
@@ -640,7 +662,8 @@ ${layout}`;
         canvas: { ...c, nodes: { ...c.nodes, [id]: freeSpot(c) } },
       };
     });
-    wireFromLead(id);
+    wireTo(id, from);
+    return id;
   };
   const createBot = (agent: Omit<CustomAgent, "id">, notes = "") => {
     const id = newId();
@@ -725,7 +748,7 @@ ${layout}`;
   /** Your message goes to the lead (on the server): it hands the work to the bots you wired. */
   const send = async (text: string, files: ChatFile[]): Promise<boolean> => {
     if (!agents.some((a) => a.connected)) {
-      note("Your team is empty, or no bot is connected to me. Wire the bots on the canvas, then I can hand them work.");
+      note(t("Your team is empty, or no bot is connected to me. Wire the bots on the canvas, then I can hand them work."));
       return false;
     }
     try {
@@ -740,7 +763,7 @@ ${layout}`;
       window.dispatchEvent(new Event(CHATS_EVENT));
       return true;
     } catch (e) {
-      note(`Couldn't reach the lead: ${e instanceof Error ? e.message : "it didn't go through"}`, "error");
+      note(t("Couldn't reach the lead: {error}", { error: e instanceof Error ? e.message : t("it didn't go through") }), "error");
       return false;
     }
   };
@@ -763,18 +786,23 @@ ${layout}`;
       .then((chat) => {
         const card = chat.messages.find((m) => m.id === message)?.cards[index];
         if (!card || card.type !== "handover" || card.handover !== "pending" || card.project !== projectId) return;
+        // In a row, in the Chief's order, as the built-in team: each bot waits for the one before it
+        // (its work done and approved). The GitHub bot hangs off the lead beside the row: the lead calls
+        // it when it's needed, and nothing waits for it (as in a ready-made team, main.py _GITHUB).
         let expect = 0;
+        let prev = LEAD;
         card.bots.forEach((b, n) => {
-          if (b.new) {
-            addDesigned(b.name, b.job, n);
-            expect++;
-          } else if (addSuggested(b.id)) expect++;
+          const aside = b.id.endsWith(":agent-github");
+          const key = b.new ? addDesigned(b.name, b.job, n, prev) : addCatalogued(b.id, aside ? LEAD : prev);
+          if (!key) return;
+          expect++;
+          if (!aside) prev = key;
         });
-        note(`The Chief put your team together: ${joinNames(card.bots.map((b) => b.name))}.`);
+        note(t("The Chief put your team together: {names}.", { names: joinNames(card.bots.map((b) => t(b.name)), t) }));
         handover.current = { message, index, brief: card.brief, expect, since: Date.now() };
         setHandoverTick((t) => t + 1);
       })
-      .catch((e) => note(e instanceof Error ? e.message : "Couldn't read the Chief's handover", "error"));
+      .catch((e) => note(e instanceof Error ? e.message : t("Couldn't read the Chief's handover"), "error"));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the layout has loaded
   }, [layoutLoaded]);
   useEffect(() => {
@@ -800,30 +828,30 @@ ${layout}`;
       setLead(await api.leadDecide(projectId));
       refresh();
     } catch (e) {
-      note(`The lead couldn't decide: ${e instanceof Error ? e.message : "it didn't go through"}`, "error");
+      note(t("The lead couldn't decide: {error}", { error: e instanceof Error ? e.message : t("it didn't go through") }), "error");
     }
   };
 
   const approve = useCallback(
     async (key: string, auto = false) => {
-      const name = byKey[key]?.look.name ?? key;
+      const name = t(byKey[key]?.look.name ?? key);
       try {
         await api.approve(projectId, key);
         note(
           auto
-            ? `${name} finished, and I approved it automatically, as you set.`
-            : `Approved ${name}'s work.`,
+            ? t("{name} finished, and I approved it automatically, as you set.", { name })
+            : t("Approved {name}'s work.", { name }),
         );
         refresh();
       } catch (e) {
         note(
-          `Couldn't approve ${name}'s work: ${e instanceof Error ? e.message : "it didn't go through"}`,
+          t("Couldn't approve {name}'s work: {error}", { name, error: e instanceof Error ? e.message : t("it didn't go through") }),
           "error",
         );
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [byKey, projectId, refresh],
+    [byKey, projectId, refresh, t],
   );
 
   // Bots set to approve automatically: the lead approves their finished work once. While the lead
@@ -857,10 +885,10 @@ ${layout}`;
   if (!error && !detail && (v2 || v3))
     return (
       <div className="grid h-[100dvh] place-items-center bg-sidebar">
-        <LogoLoader label="Opening the team" />
+        <LogoLoader label={t("Opening the team")} />
       </div>
     );
-  if (error || !detail) {
+  if (!detail) {
     return (
       <div className="flex h-[100dvh] flex-col bg-canvas">
         {error ? (
@@ -872,7 +900,7 @@ ${layout}`;
         ) : (
           <div
             className="animate-pulse px-6 py-4"
-            aria-label="Loading the team"
+            aria-label={t("Loading the team")}
           >
             <div className="h-6 w-64 rounded bg-surface-2" />
             <div className="mt-6 h-[70dvh] rounded-lg bg-surface-2" />
@@ -918,10 +946,10 @@ ${layout}`;
     <div className="flex max-w-[min(720px,90vw)] items-center gap-2.5 rounded-full border border-amber-200 bg-surface py-1 pl-3 pr-1 shadow-[0_12px_28px_-18px_rgba(14,27,44,0.45)]">
       <span className="size-2 shrink-0 animate-pulse rounded-full bg-amber-500" aria-hidden />
       <p className="min-w-0 truncate text-[11.5px]">
-        <span className="font-semibold">The lead needs you</span>
+        <span className="font-semibold">{t("The lead needs you")}</span>
         <span className="text-muted-foreground">
-          {lead.state.bot && byKey[lead.state.bot] ? ` for ${byKey[lead.state.bot].look.name}` : ""}:{" "}
-          {lead.state.question === "more" ? "a bot keeps asking for more." : lead.state.question}
+          {lead.state.bot && byKey[lead.state.bot] ? t(" for {name}", { name: t(byKey[lead.state.bot].look.name) }) : ""}:{" "}
+          {lead.state.question === "more" ? t("a bot keeps asking for more.") : tText(lead.state.question ?? "")}
         </span>
       </p>
       <button
@@ -929,7 +957,7 @@ ${layout}`;
         onClick={openLead}
         className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 text-xs font-medium text-white hover:bg-ink/85"
       >
-        <ChatCircleDots size={13} /> Reply
+        <ChatCircleDots size={13} /> {t("Reply")}
       </button>
     </div>
   ) : needsYou ? (
@@ -942,13 +970,13 @@ ${layout}`;
         size={28}
       />
       <p className="text-[11.5px]">
-        <span className="font-semibold">{needsYou.look.name}</span>{" "}
+        <span className="font-semibold">{t(needsYou.look.name)}</span>{" "}
         <span className="text-muted-foreground">
-          {approvable[needsYou.stage.key] ? "finished" : "needs you"}
+          {approvable[needsYou.stage.key] ? t("finished") : t("needs you")}
           <span className="hidden sm:inline">
             {approvable[needsYou.stage.key]
-              ? ". The lead is waiting for your approval."
-              : ": it's waiting for your reply."}
+              ? t(". The lead is waiting for your approval.")
+              : t(": it's waiting for your reply.")}
           </span>
         </span>
       </p>
@@ -962,7 +990,7 @@ ${layout}`;
         ) : (
           <ChatCircleDots size={13} />
         )}
-        {approvable[needsYou.stage.key] ? "Review" : "Reply"}
+        {approvable[needsYou.stage.key] ? t("Review") : t("Reply")}
       </button>
     </div>
   ) : working.length ? (
@@ -975,10 +1003,10 @@ ${layout}`;
         size={28}
       />
       <span className="font-semibold">
-        {joinNames(working.map((w) => w.look.name))}
+        {joinNames(working.map((w) => t(w.look.name)), t)}
       </span>
       <span className="text-muted-foreground">
-        {working.length > 1 ? "are" : "is"} working
+        {working.length > 1 ? t("are working") : t("is working")}
       </span>
     </div>
   ) : null;
@@ -1064,7 +1092,7 @@ ${layout}`;
                   const next = await api.cancelLeadTask(projectId, id);
                   setLead((l) => (l ? { ...l, ...next, messages: l.messages } : l));
                 } catch (e) {
-                  window.alert(e instanceof Error ? e.message : "Couldn't remove the task");
+                  window.alert(e instanceof Error ? e.message : t("Couldn't remove the task"));
                 }
               }}
             />
@@ -1133,7 +1161,9 @@ ${layout}`;
             const { name, view } = await api.getTemplateView(templateId);
             const { added } = mergeTeam(prefs, view as Partial<Prefs>);
             update((p) => mergeTeam(p, view as Partial<Prefs>).next);
-            return added.length ? `Added ${added.join(", ")}.` : `${name}: its bots are already on this team.`;
+            return added.length
+              ? t("Added {bots}.", { bots: added.map((b) => t(b)).join(", ") })
+              : t("{team}: its bots are already on this team.", { team: name });
           }}
           createBot={() => {
             wireNew.current = false;
@@ -1178,7 +1208,7 @@ ${layout}`;
               }}
               onDelete={deleteBot}
               onClose={close}
-              hint={chat ? "Pick a bot to add it to this chat. The lead can hand it work right away." : undefined}
+              hint={chat ? t("Pick a bot to add it to this chat. The lead can hand it work right away.") : undefined}
             />
           )}
         />
@@ -1204,7 +1234,7 @@ ${layout}`;
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur-md max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:gap-2.5 max-lg:pl-1.5 max-lg:pt-[env(safe-area-inset-top)] max-lg:h-[calc(3.5rem+env(safe-area-inset-top))]">
           <Link
             href="/chats"
-            aria-label="Back to chats"
+            aria-label={t("Back to chats")}
             className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-transform duration-150 active:scale-90 lg:hidden"
           >
             <CaretLeft size={22} weight="bold" />
@@ -1213,22 +1243,27 @@ ${layout}`;
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold">{detail.project.name}</h1>
             <p className="truncate text-xs text-muted-foreground">
-              Stackee lead and {connected.length} bot
-              {connected.length === 1 ? "" : "s"}
-              {working.length ? ` · ${joinNames(working.map((w) => w.look.name))} ${working.length > 1 ? "are" : "is"} working` : ""}
+              {connected.length === 1 ? t("Stackee lead and 1 bot") : t("Stackee lead and {n} bots", { n: connected.length })}
+              {working.length
+                ? ` · ${
+                    working.length > 1
+                      ? t("{names} are working", { names: joinNames(working.map((w) => t(w.look.name)), t) })
+                      : t("{names} is working", { names: t(working[0].look.name) })
+                  }`
+                : ""}
             </p>
           </div>
           <span className="hidden sm:block">
             <Badge tone={status.tone} pulse={status.tone === "blue"}>
-              {status.label}
+              {t(status.label)}
             </Badge>
           </span>
           <Link href={`/projects/${projectId}`} className={`${btn.secondary} max-lg:hidden`}>
-            Open team
+            {t("Open team")}
           </Link>
           <Link
             href={`/projects/${projectId}`}
-            aria-label="Open team"
+            aria-label={t("Open team")}
             className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-transform duration-150 active:scale-90 lg:hidden"
           >
             <SquaresFour size={21} />
@@ -1271,14 +1306,14 @@ ${layout}`;
             </span>
             <span className="hidden h-5 w-px shrink-0 bg-line sm:block" aria-hidden />
             <nav
-              aria-label="Breadcrumb"
+              aria-label={t("Breadcrumb")}
               className="flex min-w-0 items-center gap-0.5 rounded-full border border-line bg-surface-2/70 p-0.5 text-[11.5px]"
             >
               <Link
                 href="/projects"
                 className="flex h-7 shrink-0 items-center rounded-full px-2.5 text-muted-foreground transition hover:bg-surface hover:text-ink"
               >
-                Teams
+                {t("Teams")}
               </Link>
               <span className="shrink-0 text-line-strong" aria-hidden>
                 /
@@ -1295,13 +1330,13 @@ ${layout}`;
           <div className="hidden md:block">
             <SlidingTabs
               group="project-view"
-              label="Team sections"
+              label={t("Team sections")}
               value={view}
               onChange={setView}
               tabs={[
-                ["team", "Team"],
-                ["agents", `Bots · ${agents.length}`],
-                ["tasks", `Tasks · ${(lead?.tasks ?? []).filter((t) => t.status !== "done").length}`],
+                ["team", t("Team")],
+                ["agents", t("Bots · {n}", { n: agents.length })],
+                ["tasks", t("Tasks · {n}", { n: (lead?.tasks ?? []).filter((x) => x.status !== "done").length })],
               ]}
             />
           </div>
@@ -1310,7 +1345,7 @@ ${layout}`;
             {status.label !== "Working" && (
               <span className="mr-1.5 hidden sm:block">
                 <Badge tone={status.tone} pulse={status.tone === "blue"}>
-                  {status.label}
+                  {t(status.label)}
                 </Badge>
               </span>
             )}
@@ -1329,22 +1364,22 @@ ${layout}`;
               }
             >
               <Plus size={14} weight="bold" />{" "}
-              <span className="hidden sm:inline">Add bot</span>
+              <span className="hidden sm:inline">{t("Add bot")}</span>
             </button>
             <button type="button" onClick={openLead} className={btn.primary}>
-              <ChatCircleDots size={14} weight="fill" /> Lead
+              <ChatCircleDots size={14} weight="fill" /> {t("Lead")}
               {needsYou && (
                 <span
                   className="size-1.5 rounded-full bg-amber-300"
-                  aria-label="needs you"
+                  aria-label={t("needs you")}
                 />
               )}
             </button>
             <RowMenu
-              label="Team actions"
+              label={t("Team actions")}
               items={[
                 {
-                  label: "Open stage view",
+                  label: t("Open stage view"),
                   icon: Rows,
                   onClick: () =>
                     router.push(`/projects/${projectId}/${classic.key}`),
@@ -1352,7 +1387,7 @@ ${layout}`;
                 ...(detail.project.folder
                   ? [
                       {
-                        label: "Open folder on this PC",
+                        label: t("Open folder on this PC"),
                         icon: FolderOpen,
                         onClick: () =>
                           api.openFolder(projectId).catch((e: Error) => window.alert(e.message)),
@@ -1360,17 +1395,17 @@ ${layout}`;
                     ]
                   : []),
                 {
-                  label: copied ? "Copied" : "Copy team ID",
+                  label: copied ? t("Copied") : t("Copy team ID"),
                   icon: Copy,
                   onClick: copyId,
                 },
                 {
-                  label: "Save as template",
+                  label: t("Save as template"),
                   icon: Stack,
                   onClick: () => setSavingTemplate(true),
                 },
                 {
-                  label: "Clear the team",
+                  label: t("Clear the team"),
                   icon: ArrowCounterClockwise,
                   danger: true,
                   onClick: () =>
@@ -1427,7 +1462,7 @@ ${layout}`;
                     a.state !== "skipped" &&
                     !(lead?.tasks ?? []).some((t) => t.bot === a.stage.key && ["todo", "doing", "waiting", "done"].includes(t.status)),
                 )
-                .map((a) => ({ key: a.stage.key, after: a.needs.map((k) => byKey[k]?.look.name ?? k) }))}
+                .map((a) => ({ key: a.stage.key, after: a.needs.map((k) => t(byKey[k]?.look.name ?? k)) }))}
               who={who}
               onOpenBot={(key) => setOpen({ key, tab: "chat" })}
               onLead={openLead}
@@ -1436,7 +1471,7 @@ ${layout}`;
                   const next = await api.cancelLeadTask(projectId, id);
                   setLead((l) => (l ? { ...l, ...next, messages: l.messages } : l));
                 } catch (e) {
-                  window.alert(e instanceof Error ? e.message : "Couldn't remove the task");
+                  window.alert(e instanceof Error ? e.message : t("Couldn't remove the task"));
                 }
               }}
             />
@@ -1463,9 +1498,9 @@ ${layout}`;
               }}
             />
             <p className="mt-3 text-xs text-faint">
-              Bots you make run like Stackee&apos;s own: the lead hands them
-              work along the lines you drew, and each keeps a report and a task
-              board you can download from its chat.
+              {t(
+                "Bots you make run like Stackee's own: the lead hands them work along the lines you drew, and each keeps a report and a task board you can download from its chat.",
+              )}
             </p>
           </div>
         )}
@@ -1586,6 +1621,7 @@ ${layout}`;
 
 /** The project's name in the header. Click it (or press Enter on it) to rename the project. */
 function ProjectTitle({ name, onRename }: { name: string; onRename: (name: string) => Promise<void> }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const [saving, setSaving] = useState(false);
@@ -1604,7 +1640,7 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
       setEditing(false);
       setError("");
     } catch (e) {
-      setError((e as Error).message || "Couldn't rename the team");
+      setError((e as Error).message || t("Couldn't rename the team"));
     } finally {
       setSaving(false);
     }
@@ -1618,7 +1654,7 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
           setDraft(name);
           setEditing(true);
         }}
-        title="Rename team"
+        title={t("Rename team")}
         className="group flex h-7 min-w-0 items-center gap-1.5 rounded-full px-2.5 font-semibold text-ink transition hover:bg-surface hover:shadow-[0_1px_3px_rgba(14,27,44,0.12)]"
       >
         <span className="truncate">{name}</span>
@@ -1632,14 +1668,14 @@ function ProjectTitle({ name, onRename }: { name: string; onRename: (name: strin
   return (
     <span className="relative flex min-w-0 items-center">
       <span className="pointer-events-none absolute right-2 z-10 hidden items-center gap-1 text-[10px] text-faint sm:flex" aria-hidden>
-        <kbd className="rounded border border-line bg-surface-2 px-1 font-sans">Enter</kbd> to save
+        <kbd className="rounded border border-line bg-surface-2 px-1 font-sans">Enter</kbd>{t(" to save")}
       </span>
       <input
         autoFocus
         value={draft}
         maxLength={120}
         disabled={saving}
-        aria-label="Team name"
+        aria-label={t("Team name")}
         aria-invalid={!!error}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.target.select()}

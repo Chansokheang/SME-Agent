@@ -697,7 +697,10 @@ def _brain(prompt: str, on: dict | None = None) -> str:
     """One answer on the default account (Settings), with Sonnet. `on`: the tools it may use (its
     switches: web, its own browser, the owner's services); none (one turn, no tools) without it, as for
     compacting. Never files or commands."""
-    from . import bot_mcp
+    from . import bot_mcp, owner_lang
+
+    if owner_lang.prompt_part():  # the language the owner uses Stackee in
+        prompt = owner_lang.prompt_part() + "\n\n" + prompt
     from .runner import NESTED_SESSION_VARS, claude_binary
 
     env = {k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS}

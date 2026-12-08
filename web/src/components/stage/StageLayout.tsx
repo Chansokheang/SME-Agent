@@ -3,6 +3,7 @@
 import { ChatCircleText, type Icon } from "@phosphor-icons/react";
 import { createContext, useCallback, useContext, useState } from "react";
 import EdgeToggle, { usePersistentFlag, useShortcut } from "@/components/stage/EdgeToggle";
+import { useT } from "@/lib/i18n";
 
 /** Set by the stage page for "?view=output": only the stage's output, for the lead chat's review panel. */
 export const OutputOnly = createContext(false);
@@ -39,6 +40,7 @@ export default function StageLayout({
   /** Open with the panel folded away (the chat gets the full width until it's opened). */
   startPanelClosed?: boolean;
 }) {
+  const t = useT();
   const outputOnly = useContext(OutputOnly);
   const chatFirst = useContext(ChatFirst);
   const chatOnly = useContext(ChatOnly);
@@ -64,7 +66,7 @@ export default function StageLayout({
   useShortcut("/", togglePanel);
 
   const tabs = [
-    { key: "chat" as const, label: "Chat", icon: ChatCircleText },
+    { key: "chat" as const, label: t("Chat"), icon: ChatCircleText },
     { key: "panel" as const, label: panelLabel, icon: PanelIcon },
   ];
   // The chat keeps a comfortable reading width; the stage's output gets the rest of the screen.
@@ -79,7 +81,7 @@ export default function StageLayout({
     <EdgeToggle
       collapsed={collapsed}
       onToggle={toggle}
-      label={collapsed ? "Show chat" : "Hide chat"}
+      label={collapsed ? t("Show chat") : t("Hide chat")}
       shortcut="."
       className="-right-3.5 top-[22px] hidden lg:grid"
     />
@@ -116,7 +118,7 @@ export default function StageLayout({
         <div className="relative hidden border-r border-line bg-surface/70 lg:block">
           <button
             onClick={toggle}
-            aria-label="Show chat"
+            aria-label={t("Show chat")}
             className="group flex h-full w-full flex-col items-center gap-3 pt-16"
           >
             <span className="relative grid size-9 place-items-center rounded-xl text-primary transition group-hover:bg-accent">
@@ -129,7 +131,7 @@ export default function StageLayout({
               )}
             </span>
             <span className="text-[10px] font-medium tracking-wide text-faint [writing-mode:vertical-rl] group-hover:text-accent-foreground">
-              {chatBusy ? "Stackee is working" : "Chat"}
+              {chatBusy ? t("Stackee is working") : t("Chat")}
             </span>
           </button>
           {handle}
@@ -153,7 +155,7 @@ export default function StageLayout({
           <EdgeToggle
             collapsed={false}
             onToggle={togglePanel}
-            label={`Hide ${panelLabel.toLowerCase()}`}
+            label={t("Hide {name}", { name: panelLabel.toLowerCase() })}
             shortcut="/"
             side="left"
             className="-left-3.5 top-[22px] hidden lg:grid"
@@ -166,7 +168,7 @@ export default function StageLayout({
         <div className="relative hidden border-l border-line bg-surface/70 lg:block">
           <button
             onClick={togglePanel}
-            aria-label={`Show ${panelLabel.toLowerCase()}`}
+            aria-label={t("Show {name}", { name: panelLabel.toLowerCase() })}
             className="group flex h-full w-full flex-col items-center gap-3 pt-16"
           >
             <span
@@ -188,13 +190,13 @@ export default function StageLayout({
                 startOnPanel ? "text-accent-foreground" : "text-faint"
               }`}
             >
-              {startOnPanel ? `Open ${panelLabel.toLowerCase()} to continue` : panelLabel}
+              {startOnPanel ? t("Open {name} to continue", { name: panelLabel.toLowerCase() }) : panelLabel}
             </span>
           </button>
           <EdgeToggle
             collapsed
             onToggle={togglePanel}
-            label={`Show ${panelLabel.toLowerCase()}`}
+            label={t("Show {name}", { name: panelLabel.toLowerCase() })}
             shortcut="/"
             side="left"
             className="-left-3.5 top-[22px] hidden lg:grid"

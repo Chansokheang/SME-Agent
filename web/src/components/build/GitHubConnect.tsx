@@ -3,6 +3,8 @@
 import { ArrowSquareOut, CheckCircle, CircleNotch, CloudArrowUp, GithubLogo, LockSimple, Warning } from "@phosphor-icons/react";
 import { useState } from "react";
 import { api, type GitHubInfo } from "@/lib/api";
+import { useT } from "@/lib/i18n";
+import RepoPicker from "./RepoPicker";
 
 const TOKEN_URL = "https://github.com/settings/personal-access-tokens/new";
 
@@ -34,6 +36,7 @@ export default function GitHubConnect({
   /** False while Stackee is working (saving waits until it's done). */
   canPush?: boolean;
 }) {
+  const t = useT();
   const [repo, setRepo] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState<"connect" | "push" | "disconnect" | null>(null);
@@ -65,7 +68,7 @@ export default function GitHubConnect({
         <div className="flex items-start gap-3">
           <CheckCircle size={22} weight="fill" className="mt-0.5 shrink-0 text-emerald-500" />
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">Saved to your GitHub</p>
+            <p className="font-semibold">{t("Saved to your GitHub")}</p>
             <a
               href={github.url}
               target="_blank"
@@ -76,8 +79,10 @@ export default function GitHubConnect({
             </a>
             <p className="mt-1 text-xs text-muted-foreground">
               {github.last_push_at
-                ? `Last saved ${when(github.last_push_at)}${github.last_commit ? ` (version ${github.last_commit})` : ""}`
-                : "Nothing saved yet: Stackee saves the code after each building round."}
+                ? github.last_commit
+                  ? t("Last saved {when} (version {commit})", { when: when(github.last_push_at), commit: github.last_commit })
+                  : t("Last saved {when}", { when: when(github.last_push_at) })
+                : t("Nothing saved yet: Stackee saves the code after each building round.")}
             </p>
           </div>
         </div>
@@ -91,51 +96,35 @@ export default function GitHubConnect({
           <button
             onClick={() => act("push")}
             disabled={!!busy || !canPush}
-            title={canPush ? "Save the current code to GitHub now" : "Stackee saves when it finishes this round"}
+            title={canPush ? t("Save the current code to GitHub now") : t("Stackee saves when it finishes this round")}
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
           >
             {busy === "push" ? <CircleNotch size={15} className="animate-spin" /> : <CloudArrowUp size={15} weight="bold" />}
-            Save now
+            {t("Save now")}
           </button>
           <button
             onClick={() => act("disconnect")}
             disabled={!!busy}
             className="rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground transition hover:bg-danger-soft hover:text-danger disabled:opacity-40"
           >
-            Disconnect
+            {t("Disconnect")}
           </button>
         </div>
       </div>
     );
   }
 
-  return (
+  const tokenForm = (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         if (repo.trim() && token.trim()) act("connect");
       }}
-      className={bare ? "" : "rounded-3xl border border-line bg-surface p-5"}
     >
-      {!bare && (
-        <div className="mb-4 flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-ink text-white">
-            <GithubLogo size={22} weight="fill" />
-          </span>
-          <div className="min-w-0">
-            <p className="font-semibold">Connect your GitHub</p>
-            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-              Your website&apos;s code is saved in your own GitHub account after every building round, so it&apos;s yours and you
-              can put it online anywhere.
-            </p>
-          </div>
-        </div>
-      )}
-
       <p className="text-sm leading-relaxed text-muted-foreground">
-        GitHub keeps your website&apos;s code in a <span className="font-medium text-ink">repository</span>: a folder in your
-        GitHub account that only you can see. After every building round, Stackee saves a new version there, so you always have
-        the latest code and its full history.
+        {t("GitHub keeps your website's code in a {repository}: a folder in your GitHub account that only you can see. After every building round, Stackee saves a new version there, so you always have the latest code and its full history.").split("{repository}")[0]}
+        <span className="font-medium text-ink">{t("repository")}</span>
+        {t("GitHub keeps your website's code in a {repository}: a folder in your GitHub account that only you can see. After every building round, Stackee saves a new version there, so you always have the latest code and its full history.").split("{repository}")[1]}
       </p>
 
       <ol className="mt-5 space-y-5">
@@ -143,17 +132,16 @@ export default function GitHubConnect({
           <StepNumber n="a" />
           <div>
             <label htmlFor="gh-repo" className="block text-sm font-semibold">
-              Name the folder for your code
+              {t("Name the folder for your code")}
             </label>
             <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-              Your GitHub username, a slash, then a name for the website. If it doesn&apos;t exist yet, Stackee creates it for
-              you, as private.
+              {t("Your GitHub username, a slash, then a name for the website. If it doesn't exist yet, Stackee creates it for you, as private.")}
             </p>
             <input
               id="gh-repo"
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
-              placeholder={`your-github-name/${suggestedName || "my-website"}`}
+              placeholder={`${t("your-github-name")}/${suggestedName || "my-website"}`}
               spellCheck={false}
               autoComplete="off"
               className="mt-2 w-full max-w-md rounded-xl border border-line-strong bg-surface px-3 py-2 font-mono text-xs outline-none transition placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
@@ -165,34 +153,38 @@ export default function GitHubConnect({
           <StepNumber n="b" />
           <div>
             <label htmlFor="gh-token" className="block text-sm font-semibold">
-              Give Stackee a key to save there
+              {t("Give Stackee a key to save there")}
             </label>
             <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-              GitHub calls this key a <span className="font-medium text-ink">token</span>.{" "}
+              {t("GitHub calls this key a {token}.").split("{token}")[0]}
+              <span className="font-medium text-ink">{t("token")}</span>
+              {t("GitHub calls this key a {token}.").split("{token}")[1]}{" "}
               <a
                 href={TOKEN_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-medium text-accent-foreground hover:underline"
               >
-                Open GitHub&apos;s token page <ArrowSquareOut size={11} className="inline" />
+                {t("Open GitHub's token page")} <ArrowSquareOut size={11} className="inline" />
               </a>{" "}
-              and fill it in like this:
+              {t("and fill it in like this:")}
             </p>
             <ul className="mt-2 space-y-1 rounded-xl bg-surface px-3.5 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground ring-1 ring-line">
               <li>
                 <span className="font-medium text-ink">Token name:</span> Stackee
               </li>
               <li>
-                <span className="font-medium text-ink">Repository access:</span> All repositories (or, if the folder already
-                exists, only that one)
+                <span className="font-medium text-ink">Repository access:</span>{" "}
+                {t("All repositories (or, if the folder already exists, only that one)")}
               </li>
               <li>
-                <span className="font-medium text-ink">Permissions:</span> Contents: Read and write, and Administration: Read and
-                write (only needed so Stackee can create the folder)
+                <span className="font-medium text-ink">Permissions:</span>{" "}
+                {t("Contents: Read and write, and Administration: Read and write (only needed so Stackee can create the folder)")}
               </li>
               <li>
-                Press <span className="font-medium text-ink">Generate token</span>, copy it and paste it here:
+                {t("Press {button}, copy it and paste it here:").split("{button}")[0]}
+                <span className="font-medium text-ink">Generate token</span>
+                {t("Press {button}, copy it and paste it here:").split("{button}")[1]}
               </li>
             </ul>
             <input
@@ -213,17 +205,36 @@ export default function GitHubConnect({
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-start gap-1.5 text-xs leading-relaxed text-faint">
           <LockSimple size={13} className="mt-px shrink-0" />
-          The key is stored encrypted and only used to save your code. You can delete it on GitHub any time.
+          {t("The key is stored encrypted and only used to save your code. You can delete it on GitHub any time.")}
         </p>
         <button
           disabled={!!busy || !repo.trim() || !token.trim()}
           className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink/85 active:scale-[0.98] disabled:bg-line-strong"
         >
           {busy === "connect" ? <CircleNotch size={15} className="animate-spin" /> : <GithubLogo size={15} weight="fill" />}
-          {busy === "connect" ? "Checking..." : "Connect GitHub"}
+          {busy === "connect" ? t("Checking...") : t("Connect GitHub")}
         </button>
       </div>
     </form>
+  );
+
+  return (
+    <div className={bare ? "" : "rounded-3xl border border-line bg-surface p-5"}>
+      {!bare && (
+        <div className="mb-4 flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-ink text-white">
+            <GithubLogo size={22} weight="fill" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-semibold">{t("Connect your GitHub")}</p>
+            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
+              {t("Your website's code is saved in your own GitHub account after every building round, so it's yours and you can put it online anywhere.")}
+            </p>
+          </div>
+        </div>
+      )}
+      <RepoPicker projectId={projectId} suggestedName={suggestedName} onDone={onChange} fallback={tokenForm} />
+    </div>
   );
 }
 

@@ -22,6 +22,7 @@ import AccountRows from "@/components/deploy/AccountRows";
 import ApiServerCard from "@/components/deploy/ApiServerCard";
 import ApprovalBar from "@/components/stage/ApprovalBar";
 import { api, type DbConnection, type DeployArtifact, type DeployStep, type GitHubInfo, type VercelInfo } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 type Owner = { email: string; name: string; password: string };
 
@@ -63,6 +64,7 @@ export default function DeployPanel({
   onApprove: () => void;
   onReopen: () => void;
 }) {
+  const t = useT();
   const deployment = artifact.deployment;
   const going = deployment.status === "running";
   const [owner, setOwner] = useState<Owner>({ email: "", name: "", password: "" });
@@ -119,7 +121,7 @@ export default function DeployPanel({
   return (
     <section className="flex h-full min-h-0 w-full flex-col border-line bg-surface lg:border-l">
       <header className="px-6 pb-3 pt-5">
-        <h2 className="font-display text-lg font-bold tracking-tight">Go online</h2>
+        <h2 className="font-display text-lg font-bold tracking-tight">{t("Go online")}</h2>
       </header>
       <div className="@container min-h-0 flex-1 overflow-y-auto px-6 pb-8">
         <div className="mx-auto w-full max-w-2xl space-y-4 pt-2">
@@ -130,7 +132,7 @@ export default function DeployPanel({
           {(going || deployment.status === "failed") && (
             <section className="rounded-3xl border border-line bg-surface p-5">
               <h3 className="font-display text-[13px] font-bold tracking-tight">
-                {going ? "Putting your website online..." : "Your website didn't go online"}
+                {going ? t("Putting your website online...") : t("Your website didn't go online")}
               </h3>
               <ol className="mt-3 space-y-2.5">
                 {deployment.steps.map((step) => (
@@ -150,7 +152,7 @@ export default function DeployPanel({
                     className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-surface px-3.5 py-2 font-semibold text-ink shadow-sm transition hover:bg-surface-2 disabled:opacity-50"
                   >
                     <Wrench size={15} weight="bold" />
-                    {running ? "Stackee is working on it..." : "Ask Stackee to fix it"}
+                    {running ? t("Stackee is working on it...") : t("Ask Stackee to fix it")}
                   </button>
                 </div>
               )}
@@ -164,14 +166,14 @@ export default function DeployPanel({
               {artifact.status !== "ready" && (
                 <p className="rounded-2xl bg-accent/60 px-4 py-3 text-sm text-accent-foreground">
                   {running
-                    ? "Stackee is getting your website ready to go online. Meanwhile, you can connect your accounts below."
-                    : "Stackee hasn't finished getting your website ready. Ask it to continue in the chat."}
+                    ? t("Stackee is getting your website ready to go online. Meanwhile, you can connect your accounts below.")
+                    : t("Stackee hasn't finished getting your website ready. Ask it to continue in the chat.")}
                 </p>
               )}
 
               <div>
                 <h3 className="mb-2 flex items-center gap-2 px-1 text-sm font-semibold text-muted-foreground">
-                  Connect your accounts
+                  {t("Connect your accounts")}
                   <span className="font-normal text-faint">
                     {accountsDone}/{accountTotal}
                   </span>
@@ -194,11 +196,11 @@ export default function DeployPanel({
                 <Item
                   n={number("account")}
                   done={ownerOk}
-                  title="Your login online"
-                  subtitle="Stackee creates it for you when the website goes online and shows it here, so you can sign in straight away."
+                  title={t("Your login online")}
+                  subtitle={t("Stackee creates it for you when the website goes online and shows it here, so you can sign in straight away.")}
                 >
                   <label className="block text-sm">
-                    <span className="mb-1 block font-medium">Sign-in email</span>
+                    <span className="mb-1 block font-medium">{t("Sign-in email")}</span>
                     <input
                       type="email"
                       value={loginEmail}
@@ -208,9 +210,7 @@ export default function DeployPanel({
                     />
                   </label>
                   <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                    The same email as your test account in the preview. Change it to your own if you like. Stackee
-                    makes a strong password and shows it here once the website is online; you can change it later in
-                    your website.
+                    {t("The same email as your test account in the preview. Change it to your own if you like. Stackee makes a strong password and shows it here once the website is online; you can change it later in your website.")}
                   </p>
                 </Item>
               )}
@@ -222,8 +222,8 @@ export default function DeployPanel({
                 <Item
                   n={number("settings")}
                   done={settingsOk}
-                  title="Settings your website needs"
-                  subtitle="Kept encrypted and given only to your website."
+                  title={t("Settings your website needs")}
+                  subtitle={t("Kept encrypted and given only to your website.")}
                   keepOpen
                 >
                   <SettingsGroups
@@ -246,21 +246,21 @@ export default function DeployPanel({
                   ) : (
                     <RocketLaunch size={18} weight="bold" />
                   )}
-                  {deployment.status === "live" ? "Put my changes online" : "Put my website online"}
+                  {deployment.status === "live" ? t("Put my changes online") : t("Put my website online")}
                 </button>
-                {!allDone && <span className="text-sm text-muted-foreground">Complete the steps above first.</span>}
+                {!allDone && <span className="text-sm text-muted-foreground">{t("Complete the steps above first.")}</span>}
                 {allDone && deployment.status === "live" && !going && (
                   <span className="text-sm text-muted-foreground">
                     {nothingNew
-                      ? "Everything is online. Changes you make with Stackee show up here."
-                      : "You have changes that aren't online yet."}
+                      ? t("Everything is online. Changes you make with Stackee show up here.")
+                      : t("You have changes that aren't online yet.")}
                   </span>
                 )}
               </div>
 
               {artifact.markdown && (
                 <details className="rounded-2xl border border-line px-4 py-3">
-                  <summary className="cursor-pointer text-sm font-semibold">About going online</summary>
+                  <summary className="cursor-pointer text-sm font-semibold">{t("About going online")}</summary>
                   <div className="prose-doc mt-3 text-[12px]">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
                   </div>
@@ -277,14 +277,14 @@ export default function DeployPanel({
         openCount={0}
         running={running || going}
         busy={busy}
-        approveLabel="Finish"
-        approvedLabel={deployment.offline_at ? "Your website is offline" : "Your website is online"}
+        approveLabel={t("Finish")}
+        approvedLabel={deployment.offline_at ? t("Your website is offline") : t("Your website is online")}
         readyHint={
           deployment.offline_at
-            ? "Your website is offline. Press Finish when you're done, or put it back online first."
-            : "Your website is online. Press Finish when you're happy with it."
+            ? t("Your website is offline. Press Finish when you're done, or put it back online first.")
+            : t("Your website is online. Press Finish when you're happy with it.")
         }
-        draftHint="Put your website online first."
+        draftHint={t("Put your website online first.")}
         onApprove={onApprove}
         onReopen={onReopen}
       />
@@ -303,6 +303,7 @@ function LiveCard({
   canChange: boolean;
   onChange: (artifact: DeployArtifact) => void;
 }) {
+  const t = useT();
   const d = artifact.deployment;
   const offline = !!d.offline_at;
   const [confirming, setConfirming] = useState(false);
@@ -337,12 +338,13 @@ function LiveCard({
         className={`flex items-center gap-2 font-display text-[15px] font-bold tracking-tight ${offline ? "text-ink" : "text-emerald-900"}`}
       >
         {offline ? <MoonStars size={20} weight="duotone" /> : <Globe size={20} weight="duotone" />}
-        {offline ? "Your website is offline" : "Your website is online"}
+        {offline ? t("Your website is offline") : t("Your website is online")}
       </p>
       {offline ? (
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Since {since}. Visitors to <span className="break-all font-medium text-ink">{d.url}</span> see a &ldquo;paused&rdquo;
-          page. Nothing is deleted: your website, its data and its address are kept, and it comes back exactly as it was.
+          {t("Since {since}. Visitors to {url} see a “paused” page. Nothing is deleted: your website, its data and its address are kept, and it comes back exactly as it was.", { since }).split("{url}")[0]}
+          <span className="break-all font-medium text-ink">{d.url}</span>
+          {t("Since {since}. Visitors to {url} see a “paused” page. Nothing is deleted: your website, its data and its address are kept, and it comes back exactly as it was.", { since }).split("{url}")[1]}
         </p>
       ) : (
         <>
@@ -355,18 +357,17 @@ function LiveCard({
             {d.url} <ArrowSquareOut size={14} />
           </a>
           <p className="mt-2 text-sm leading-relaxed text-emerald-900/80">
-            {d.first_account_email ? `Sign in with ${d.first_account_email}. ` : ""}
-            To use your own address (like www.yourbakery.com), add it in Vercel under Settings, then Domains.
+            {d.first_account_email ? `${t("Sign in with {email}.", { email: d.first_account_email })} ` : ""}
+            {t("To use your own address (like www.yourbakery.com), add it in Vercel under Settings, then Domains.")}
           </p>
         </>
       )}
 
       {confirming && !offline && (
         <div className="mt-4 rounded-2xl border border-line bg-surface p-4 text-sm">
-          <p className="font-semibold">Take your website offline?</p>
+          <p className="font-semibold">{t("Take your website offline?")}</p>
           <p className="mt-1 leading-relaxed text-muted-foreground">
-            Visitors see a &ldquo;paused&rdquo; page until you put it back online. Your website, its data, accounts and
-            address are all kept.
+            {t("Visitors see a “paused” page until you put it back online. Your website, its data, accounts and address are all kept.")}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -375,14 +376,14 @@ function LiveCard({
               className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3.5 py-2 font-semibold text-white transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
             >
               {busy ? <CircleNotch size={15} className="animate-spin" /> : <Power size={15} weight="bold" />}
-              Take it offline
+              {t("Take it offline")}
             </button>
             <button
               onClick={() => setConfirming(false)}
               disabled={busy}
               className="rounded-xl border border-line-strong px-3.5 py-2 font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
             >
-              Keep it online
+              {t("Keep it online")}
             </button>
           </div>
         </div>
@@ -399,7 +400,7 @@ function LiveCard({
               className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
             >
               {busy ? <CircleNotch size={16} className="animate-spin" /> : <PlayCircle size={16} weight="bold" />}
-              Put it back online
+              {t("Put it back online")}
             </button>
           ) : (
             <button
@@ -408,7 +409,7 @@ function LiveCard({
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white/70 px-3.5 py-2 text-sm font-semibold text-emerald-900 transition hover:border-ink hover:text-ink active:scale-[0.98] disabled:opacity-50"
             >
               <Power size={15} weight="bold" />
-              Take offline
+              {t("Take offline")}
             </button>
           )}
         </div>
@@ -418,6 +419,7 @@ function LiveCard({
 }
 
 export function StepRow({ step }: { step: Pick<DeployStep, "label" | "status" | "detail"> }) {
+  const tText = useTText();
   const icon =
     step.status === "done" ? (
       <CheckCircle size={18} weight="fill" className="text-emerald-500" />
@@ -434,8 +436,8 @@ export function StepRow({ step }: { step: Pick<DeployStep, "label" | "status" | 
     <li className="flex items-start gap-2.5">
       <span className="mt-px shrink-0">{icon}</span>
       <div className="min-w-0">
-        <p className={`text-sm font-medium ${step.status === "pending" ? "text-faint" : ""}`}>{step.label}</p>
-        {step.detail && step.status !== "failed" && <p className="truncate text-xs text-muted-foreground">{step.detail}</p>}
+        <p className={`text-sm font-medium ${step.status === "pending" ? "text-faint" : ""}`}>{tText(step.label)}</p>
+        {step.detail && step.status !== "failed" && <p className="truncate text-xs text-muted-foreground">{tText(step.detail)}</p>}
       </div>
     </li>
   );
@@ -493,6 +495,7 @@ export function FirstLogin({
   kept: boolean;
   note?: string;
 }) {
+  const t = useT();
   const [password, setPassword] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -518,36 +521,36 @@ export function FirstLogin({
     <div className="rounded-2xl border border-line bg-surface-2 px-4 py-3">
       <p className="flex items-center gap-2 text-sm font-semibold">
         <CheckCircle size={16} weight="fill" className="text-emerald-500" />
-        Your login online
+        {t("Your login online")}
       </p>
       <div className="mt-2 space-y-1.5 pl-6">
         <div className={row}>
-          <span className="w-20 text-muted-foreground">Email</span>
+          <span className="w-20 text-muted-foreground">{t("Email")}</span>
           <span className="font-medium">{email}</span>
           <button type="button" className={button} onClick={() => copy("email", email)}>
-            {copied === "email" ? "Copied" : "Copy"}
+            {copied === "email" ? t("Copied") : t("Copy")}
           </button>
         </div>
         {kept ? (
           <div className={row}>
-            <span className="w-20 text-muted-foreground">Password</span>
+            <span className="w-20 text-muted-foreground">{t("Password")}</span>
             <span className="font-mono font-medium">{password ?? "••••-••••-••••-••••"}</span>
             {password === null ? (
               <button type="button" className={button} onClick={reveal}>
-                Show
+                {t("Show")}
               </button>
             ) : (
               <button type="button" className={button} onClick={() => copy("password", password)}>
-                {copied === "password" ? "Copied" : "Copy"}
+                {copied === "password" ? t("Copied") : t("Copy")}
               </button>
             )}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">You chose this password yourself, so Stackee didn&apos;t keep it.</p>
+          <p className="text-xs text-muted-foreground">{t("You chose this password yourself, so Stackee didn't keep it.")}</p>
         )}
         {error && <p className="text-xs text-danger">{error}</p>}
         <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
-          {note}
+          {t(note)}
         </p>
       </div>
     </div>
@@ -571,6 +574,7 @@ function SettingsGroups({
   values: Record<string, string>;
   onChange: (name: string, value: string) => void;
 }) {
+  const t = useT();
   const needs = (s: DeployArtifact["settings"][number]) => !!s.problem || (s.required && !s.filled);
   const rank = (s: DeployArtifact["settings"][number]) => (needs(s) ? 0 : s.filled ? 1 : 2);
   const rows = [...settings].sort((a, b) => rank(a) - rank(b));
@@ -594,14 +598,18 @@ function SettingsGroups({
           {left ? (
             <>
               <strong>
-                {left} {left === 1 ? "setting needs" : "settings need"} you.
+                {left === 1 ? t("1 setting needs you.") : t("{n} settings need you.", { n: left })}
               </strong>{" "}
-              Fill in the {left === 1 ? "one" : "ones"} marked below, then press the button.
+              {left === 1
+                ? t("Fill in the one marked below, then press the button.")
+                : t("Fill in the ones marked below, then press the button.")}
             </>
           ) : (
             <>
-              <strong className="text-ink">Nothing to do here.</strong> {saved} saved
-              {empty ? `, ${empty} left empty on purpose (the website uses its defaults)` : ""}.
+              <strong className="text-ink">{t("Nothing to do here.")}</strong>{" "}
+              {empty
+                ? t("{saved} saved, {empty} left empty on purpose (the website uses its defaults).", { saved, empty })
+                : t("{saved} saved.", { saved })}
             </>
           )}
         </span>
@@ -626,6 +634,7 @@ function SettingRow({
   value: string;
   onChange: (name: string, value: string) => void;
 }) {
+  const t = useT();
   const s = setting;
   const [open, setOpen] = useState(needsYou);
   const typed = !!value.trim();
@@ -647,13 +656,13 @@ function SettingRow({
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">
             {s.label}
-            {!s.required && <span className="font-normal text-faint"> · optional</span>}
+            {!s.required && <span className="font-normal text-faint"> · {t("optional")}</span>}
           </p>
           <code className="font-mono text-[10px] text-faint">{s.name}</code>
         </div>
         <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${status.tone}`}>
           {status.text === "Saved" && <CheckCircle size={12} weight="fill" />}
-          {status.text}
+          {t(status.text)}
         </span>
         <button
           type="button"
@@ -661,7 +670,7 @@ function SettingRow({
           aria-expanded={open}
           className="rounded-lg px-2.5 py-1 text-xs font-semibold text-primary transition hover:bg-accent active:scale-[0.97]"
         >
-          {open ? "Close" : s.filled ? "Change" : "Add"}
+          {open ? t("Close") : s.filled ? t("Change") : t("Add")}
         </button>
       </div>
       {open && (
@@ -669,7 +678,7 @@ function SettingRow({
           {s.problem && !typed && (
             <p className="flex gap-1.5 rounded-lg bg-danger-soft px-2.5 py-1.5 text-xs leading-relaxed text-danger">
               <WarningCircle size={14} weight="bold" className="mt-px shrink-0" />
-              <span>The saved value doesn&apos;t work: {s.problem}</span>
+              <span>{t("The saved value doesn't work: {problem}", { problem: s.problem })}</span>
             </p>
           )}
           <input
@@ -677,12 +686,12 @@ function SettingRow({
             value={value}
             placeholder={
               s.problem
-                ? "Paste the right value here"
+                ? t("Paste the right value here")
                 : s.filled
-                  ? "Type a new value to replace the saved one"
+                  ? t("Type a new value to replace the saved one")
                   : PLAIN.test(s.name)
-                    ? "Leave empty to use the default"
-                    : "Paste it here"
+                    ? t("Leave empty to use the default")
+                    : t("Paste it here")
             }
             aria-label={s.label}
             onChange={(e) => onChange(s.name, e.target.value)}

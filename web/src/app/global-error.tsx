@@ -1,10 +1,13 @@
 "use client";
 
+import { useT } from "@/lib/i18n";
+
 /**
  * The last safety net: the whole app (its layout included) failed to show. Kept free of the app's
  * styles and components, since those may be what broke.
  */
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  const t = useT();
   return (
     <html lang="en">
       <body style={{ margin: 0, fontFamily: "system-ui, sans-serif", background: "#fafafa", color: "#171717" }}>
@@ -17,9 +20,9 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
               <rect x="14" y="27" width="28" height="10" rx="5" fill="#A1A1A1" />
               <rect x="22" y="40" width="28" height="10" rx="5" fill="#FFFFFF" />
             </svg>
-            <h1 style={{ fontSize: 15.5, margin: 0 }}>Stackee ran into a problem</h1>
+            <h1 style={{ fontSize: 15.5, margin: 0 }}>{t("Stackee ran into a problem")}</h1>
             <p style={{ fontSize: 12, color: "#6b6b6b", lineHeight: 1.5 }}>
-              Your teams and their files are safe. Reload to carry on.
+              {t("Your teams and their files are safe. Reload to carry on.")}
               {error.digest ? ` (ref ${error.digest})` : ""}
             </p>
             <button
@@ -27,7 +30,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
               onClick={reset}
               style={{ marginTop: 8, height: 34, padding: "0 14px", borderRadius: 8, border: 0, background: "#171717", color: "#fff", fontWeight: 600, cursor: "pointer" }}
             >
-              Try again
+              {t("Try again")}
             </button>
           </div>
         </main>

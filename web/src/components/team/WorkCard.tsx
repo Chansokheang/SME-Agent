@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import LiveBrowser, { useBotBrowser } from "@/components/bots/LiveBrowser";
 import { api, type LeadTask, type Message, messageSteps, type ReplyStep, type RunEvent } from "@/lib/api";
-import { type AgentView, BROWSER_BOTS, browserKeys, joinNames } from "./agents";
+import { tr, useT, useTText } from "@/lib/i18n";
+import { type AgentView, BROWSER_BOTS, browserKeys, joinNames, localNames } from "./agents";
 import { LeadOrb, OrbFace } from "./Orb";
 import { ReplyImages } from "@/components/stage/ReplySteps";
 import WorkScreen, { type WorkStep } from "./WorkScreen";
@@ -124,14 +125,15 @@ export function useRunSteps(runId: string | null) {
 /** A tool step in words, for the line under a working bot. */
 function nowLine(name: string, summary: string): string {
   const rest = summary.replace(new RegExp(`^${name}\\s*`), "");
-  if (name === "WebSearch") return `Searching the web for "${rest}"`;
-  if (name === "WebFetch") return `Reading ${domain(rest) ?? "a page"}`;
+  // Called as the run's events come in: the words in the language picked now.
+  if (name === "WebSearch") return tr('Searching the web for "{query}"', { query: rest });
+  if (name === "WebFetch") return tr("Reading {what}", { what: domain(rest) ?? tr("a page") });
   if (name.startsWith("mcp__browser__")) return summary;
-  if (name === "Read") return `Reading ${rest}`;
-  if (name === "Write" || name === "Edit") return `Writing ${rest}`;
-  if (name === "Bash" || name === "PowerShell") return "Running a command";
-  if (name === "Glob" || name === "Grep") return "Looking through the files";
-  return "Working on it";
+  if (name === "Read") return tr("Reading {what}", { what: rest });
+  if (name === "Write" || name === "Edit") return tr("Writing {what}", { what: rest });
+  if (name === "Bash" || name === "PowerShell") return tr("Running a command");
+  if (name === "Glob" || name === "Grep") return tr("Looking through the files");
+  return tr("Working on it");
 }
 
 /** Pages a bot's browser shows that the chat keeps blurred: sign-ins, accounts and payments. */
@@ -171,9 +173,11 @@ const uniqueBots = (bots: AgentView[]) => bots.filter((b, i) => bots.findIndex((
  * read, and (for a bot with "Use a browser") a small live view of its browser.
  */
 export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces: WorkPiece[]; ctx: WorkContext; leadName?: string }) {
+  const t = useT();
+  const tText = useTText();
   const states = pieces.map((piece) => ({ piece, ...workStatus(piece, ctx) }));
   const by = (status: Status) => states.filter((s) => s.status === status);
-  const names = (list: typeof states) => joinNames(uniqueBots(list.map((s) => s.piece.bot)).map((b) => b.look.name));
+  const names = (list: typeof states) => joinNames(uniqueBots(list.map((s) => s.piece.bot)).map((b) => t(b.look.name)), t("and"));
   const newest = states[states.length - 1];
   // The panel's headline: who needs you first, then who's working, else how the newest task ended.
   const [status, focus]: [Status, typeof states] = by("waiting").length
@@ -187,14 +191,18 @@ export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces
   const several = uniqueBots(focus.map((s) => s.piece.bot)).length > 1;
   const heading =
     status === "working"
-      ? `Working with ${who}`
+      ? t("Working with {who}", { who })
       : status === "waiting"
-        ? `${who} ${several ? "need" : "needs"} you`
+        ? several
+          ? t("{who} need you", { who })
+          : t("{who} needs you", { who })
         : status === "done"
-          ? `${who} reported back`
+          ? t("{who} reported back", { who })
           : status === "queued"
-            ? `${who} ${several ? "are" : "is"} up next`
-            : `${who} stopped`;
+            ? several
+              ? t("{who} are up next", { who })
+              : t("{who} is up next", { who })
+            : t("{who} stopped", { who });
   const lead = focus[focus.length - 1];
   const faces = uniqueBots(states.map((s) => s.piece.bot)).slice(0, 3);
 
@@ -204,7 +212,7 @@ export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces
       <button
         type="button"
         onClick={() => ctx.openBot(lead.piece.bot.stage.key)}
-        title={`Open ${lead.piece.bot.look.name}'s chat`}
+        title={t("Open {name}'s chat", { name: t(lead.piece.bot.look.name) })}
         className="group -m-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-surface-2/70"
       >
         <span className="flex shrink-0 items-center">
@@ -223,16 +231,16 @@ export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces
         </span>
         <span className="block min-w-0 flex-1">
           <span className="block truncate text-[12.5px] font-semibold leading-tight text-ink">{heading}</span>
-          <span className="block truncate text-[11px] leading-tight text-muted-foreground">{lead.title}</span>
+          <span className="block truncate text-[11px] leading-tight text-muted-foreground">{localNames(tText(lead.title), t)}</span>
         </span>
         {/* Finished work needs no flag; the rest says where it stands. */}
         {status !== "done" && (
-          <span title={STATUS[status].label}
+          <span title={t(STATUS[status].label)}
             className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 max-sm:py-1 text-[10px] font-medium ${STATUS[status].tone}`}>
             {status === "working" && <CircleNotch size={10} className="animate-spin" />}
             {status === "waiting" && <HandPointing size={10} weight="fill" />}
             {status === "stopped" && <Warning size={10} weight="fill" />}
-            <span className="max-sm:sr-only">{STATUS[status].label}</span>
+            <span className="max-sm:sr-only">{t(STATUS[status].label)}</span>
           </span>
         )}
         <CaretRight size={12} weight="bold" className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
@@ -250,6 +258,7 @@ export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces
 
 /** One task in the panel: the lead's message to the bot (@ it), the bot's answer or typing, and its extras. */
 function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: boolean; ctx: WorkContext; leadName: string }) {
+  const t = useT();
   const { bot, task, reply } = piece;
   const key = bot.stage.key;
   const { look } = bot;
@@ -283,9 +292,9 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
           <Bubble
             side="right"
             avatar={<LeadOrb projectId={ctx.projectId} state="idle" size={18} />}
-            label={`${leadName} to ${look.name}`}
+            label={t("{from} to {to}", { from: t(leadName), to: t(look.name) })}
             talk={task}
-            more="Full task"
+            more={t("Full task")}
             to={{ name: look.name, color: look.color, onClick: () => ctx.openBot(key) }}
           />
         </motion.div>
@@ -301,9 +310,9 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
               <Bubble
                 side="left"
                 avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={18} />}
-                label={`${look.name} to ${leadName}`}
+                label={t("{from} to {to}", { from: t(look.name), to: t(leadName) })}
                 talk={reply}
-                more="Full report"
+                more={t("Full report")}
               />
             </motion.div>
           ) : live ? (
@@ -338,7 +347,7 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
                     className="min-w-0 truncate"
                     aria-live="polite"
                   >
-                    {run.now ?? `${look.name} is getting started`}
+                    {run.now ?? t("{name} is getting started", { name: t(look.name) })}
                   </motion.span>
                 </AnimatePresence>
               </div>
@@ -359,7 +368,7 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
         (bot.custom || BROWSER_BOTS.has(key)) &&
         browserKeys(key).map((k) => (
           // Only once it uses its browser in this piece of work: its browser starts with every run, blank.
-          <BrowserPeek key={k} projectId={ctx.projectId} botKey={k} name={k.endsWith("-ui") ? `${look.name} (UI)` : k.endsWith("-api") ? `${look.name} (API)` : look.name} fresh />
+          <BrowserPeek key={k} projectId={ctx.projectId} botKey={k} name={k.endsWith("-ui") ? `${t(look.name)} (UI)` : k.endsWith("-api") ? `${t(look.name)} (API)` : t(look.name)} fresh />
         ))}
     </div>
   );
@@ -387,6 +396,7 @@ export function Bubble({
   /** Who the message is for: an @ chip before it (the lead's task to a bot). */
   to?: { name: string; color: string; onClick?: () => void };
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const right = side === "right";
   return (
@@ -405,11 +415,11 @@ export function Bubble({
               type="button"
               onClick={to.onClick}
               disabled={!to.onClick}
-              title={to.onClick ? `Open ${to.name}'s chat` : undefined}
+              title={to.onClick ? t("Open {name}'s chat", { name: t(to.name) }) : undefined}
               className="mention mr-1 inline rounded-md px-1 py-px font-semibold transition enabled:hover:brightness-95"
               style={{ color: to.color, background: `${to.color}1f` }}
             >
-              @{to.name}
+              @{t(to.name)}
             </button>
           )}
           {talk.text}
@@ -422,7 +432,7 @@ export function Bubble({
               aria-expanded={open}
               className="mt-0.5 text-[11px] font-medium text-muted-foreground/80 underline-offset-2 transition hover:text-ink hover:underline"
             >
-              {open ? "Hide" : more}
+              {open ? t("Hide") : more}
             </button>
             <AnimatePresence initial={false}>
               {open && (
@@ -461,15 +471,19 @@ function plain(text: string): string {
  * What the computer did, in one line, as an agent app narrates it: the step going on now while it works,
  * or its first steps joined ("Opened pickle.com, read the page and took a screenshot") once it's done.
  */
-function narrate(steps: TrailStep[], live: boolean): string {
+function narrate(steps: TrailStep[], live: boolean, tx: (text: string, vars?: Record<string, string | number>) => string): string {
   if (live) return steps.length ? plain(steps[steps.length - 1].text) : "";
   const said = steps.map((s) => plain(s.text)).filter((t, i, all) => t && all.indexOf(t) === i);
   if (!said.length) return "";
   const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
   const head = said.slice(0, 3).map((t, i) => (i ? lower(t) : t));
   const rest = said.length - head.length;
-  const joined = head.length === 1 ? head[0] : `${head.slice(0, -1).join(", ")} and ${head[head.length - 1]}`;
-  return `${joined}${rest > 0 ? `, then ${rest} more step${rest === 1 ? "" : "s"}` : ""}.`;
+  const joined = head.length === 1 ? head[0] : `${head.slice(0, -1).join(", ")} ${tx("and")} ${head[head.length - 1]}`;
+  return rest > 0
+    ? rest === 1
+      ? tx("{steps}, then 1 more step.", { steps: joined })
+      : tx("{steps}, then {n} more steps.", { steps: joined, n: rest })
+    : `${joined}.`;
 }
 
 type ComputerState = "working" | "needs" | "done";
@@ -500,19 +514,20 @@ function ComputerFrame({
   aside?: React.ReactNode;
   children?: React.ReactNode;
 }) {
+  const t = useT();
   const pill = state && state !== "done" ? COMPUTER_STATE[state] : null;
   return (
     <div className="w-full max-w-[460px] overflow-hidden rounded-[18px] border border-line bg-surface text-left">
       <div className="flex items-start gap-3 px-3.5 pt-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-semibold text-ink">{name}&apos;s computer</p>
+          <p className="text-[12.5px] font-semibold text-ink">{t("{name}'s computer", { name: t(name) })}</p>
           {headline && <p className="mt-0.5 line-clamp-2 break-words text-[12.5px] leading-snug text-muted-foreground">{headline}</p>}
         </div>
         {pill ? (
           <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${pill.tone}`}>
             {state === "working" && <CircleNotch size={10} className="animate-spin" />}
             {state === "needs" && <HandPointing size={10} weight="fill" />}
-            {pill.label}
+            {t(pill.label)}
           </span>
         ) : (
           aside
@@ -564,6 +579,7 @@ export function PageShot({
   frames?: TrailFrame[];
   frameSrc?: (n: number) => string;
 }) {
+  const t = useT();
   const shots = frameSrc && frames.length ? frames.map((f) => ({ ...f, src: frameSrc(f.n) })) : [{ n: 0, step: "", url, title, src }];
   const [at, setAt] = useState(shots.length - 1);
   const [full, setFull] = useState(false);
@@ -583,10 +599,10 @@ export function PageShot({
   }, [full, shots.length]);
   if (gone) return null;
   const hidden = PRIVATE.test(pick.url);
-  const site = domain(pick.url) ?? (pick.title || "a page");
-  const headline = narrate(steps, false) || `Looked at ${domain(url) ?? (title || "a page")}.`;
+  const site = domain(pick.url) ?? (pick.title || t("a page"));
+  const headline = narrate(steps, false, t) || t("Looked at {site}.", { site: domain(url) ?? (title || t("a page")) });
   const count = steps.length || shots.length;
-  const unit = steps.length ? "step" : "picture";
+  const unit = steps.length ? (count === 1 ? t("1 step") : t("{n} steps", { n: count })) : count === 1 ? t("1 picture") : t("{n} pictures", { n: count });
   if (!open) {
     const last = shots[shots.length - 1];
     return (
@@ -607,12 +623,11 @@ export function PageShot({
           />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[12.5px] font-semibold leading-tight text-ink">{name}&apos;s computer</span>
+          <span className="block text-[12.5px] font-semibold leading-tight text-ink">{t("{name}'s computer", { name: t(name) })}</span>
           <span className="mt-0.5 block truncate text-[12px] leading-tight text-muted-foreground">{headline}</span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition group-hover:text-ink">
-          {count} {unit}
-          {count === 1 ? "" : "s"}
+          {unit}
           <CaretDown size={10} weight="bold" />
         </span>
       </button>
@@ -628,8 +643,8 @@ export function PageShot({
           type="button"
           onClick={() => setOpen(false)}
           aria-expanded
-          aria-label="Hide the computer"
-          title="Hide"
+          aria-label={t("Hide the computer")}
+          title={t("Hide")}
           className="-mr-1 shrink-0 rounded-md p-1 text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
           <CaretUp size={12} weight="bold" />
@@ -640,14 +655,14 @@ export function PageShot({
           type="button"
           disabled={hidden}
           onClick={() => setFull(true)}
-          title={hidden ? "Hidden here: a sign-in or account page" : pick.step ? `${pick.step}: see it full size` : "See it full size"}
+          title={hidden ? t("Hidden here: a sign-in or account page") : pick.step ? t("{step}: see it full size", { step: pick.step }) : t("See it full size")}
           className="group relative block w-full overflow-hidden bg-surface-2"
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- a picture the backend kept */}
           <img
             key={pick.src}
             src={pick.src}
-            alt={`${name}'s computer: ${pick.title || site}`}
+            alt={t("{name}'s computer: {page}", { name: t(name), page: pick.title || site })}
             onError={() => shots.length === 1 && setGone(true)}
             draggable={false}
             className={`block aspect-[16/10] w-full select-none object-cover object-top transition duration-500 group-enabled:group-hover:scale-[1.02] ${hidden ? "scale-105 blur-md" : ""}`}
@@ -655,7 +670,7 @@ export function PageShot({
           {hidden && (
             <span className="absolute inset-0 grid place-items-center">
               <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-[10.5px] font-medium text-ink shadow-xs">
-                <LockSimple size={11} weight="bold" /> Sign-in page, hidden
+                <LockSimple size={11} weight="bold" /> {t("Sign-in page, hidden")}
               </span>
             </span>
           )}
@@ -665,7 +680,7 @@ export function PageShot({
       <div className="px-3.5 pb-3 pt-2.5">
         {/* The pictures in order: one after each step (or burst of steps). */}
         {shots.length > 1 && (
-          <div className="mb-2 flex gap-1.5 overflow-x-auto" role="tablist" aria-label="Pictures, in order">
+          <div className="mb-2 flex gap-1.5 overflow-x-auto" role="tablist" aria-label={t("Pictures, in order")}>
             {shots.map((s, i) => (
               <button
                 key={s.src}
@@ -694,7 +709,7 @@ export function PageShot({
               className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition hover:text-ink"
             >
               <CaretRight size={10} weight="bold" className={`transition ${list ? "rotate-90" : ""}`} />
-              {list ? "Hide the steps" : `${steps.length} step${steps.length === 1 ? "" : "s"}`}
+              {list ? t("Hide the steps") : steps.length === 1 ? t("1 step") : t("{n} steps", { n: steps.length })}
             </button>
             {list && (
               <ol className="mt-1.5 space-y-1">
@@ -725,7 +740,7 @@ export function PageShot({
       {full &&
         createPortal(
           <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3 sm:p-8" onClick={() => setFull(false)}>
-            <div role="dialog" aria-label={`${name}'s computer`} className="w-full max-w-5xl overflow-hidden rounded-2xl bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div role="dialog" aria-label={t("{name}'s computer", { name: t(name) })} className="w-full max-w-5xl overflow-hidden rounded-2xl bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
                 <Globe size={15} className="shrink-0 text-muted-foreground" />
                 <p className="min-w-0 flex-1 truncate text-[12.5px]">
@@ -734,21 +749,21 @@ export function PageShot({
                 </p>
                 {shots.length > 1 && (
                   <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground">
-                    <button type="button" aria-label="Previous picture" disabled={at === 0} onClick={() => setAt(at - 1)} className="rounded-md p-1 hover:bg-surface-2 hover:text-ink disabled:opacity-40">
+                    <button type="button" aria-label={t("Previous picture")} disabled={at === 0} onClick={() => setAt(at - 1)} className="rounded-md p-1 hover:bg-surface-2 hover:text-ink disabled:opacity-40">
                       <CaretLeft size={14} weight="bold" />
                     </button>
-                    {at + 1} of {shots.length}
-                    <button type="button" aria-label="Next picture" disabled={at === shots.length - 1} onClick={() => setAt(at + 1)} className="rounded-md p-1 hover:bg-surface-2 hover:text-ink disabled:opacity-40">
+                    {t("{n} of {total}", { n: at + 1, total: shots.length })}
+                    <button type="button" aria-label={t("Next picture")} disabled={at === shots.length - 1} onClick={() => setAt(at + 1)} className="rounded-md p-1 hover:bg-surface-2 hover:text-ink disabled:opacity-40">
                       <CaretRight size={14} weight="bold" />
                     </button>
                   </span>
                 )}
-                <button type="button" aria-label="Close" onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
+                <button type="button" aria-label={t("Close")} onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
                   <X size={16} />
                 </button>
               </div>
               {/* eslint-disable-next-line @next/next/no-img-element -- a picture the backend kept */}
-              <img src={pick.src} alt={`${name}'s computer: ${pick.title || site}`} className="block max-h-[80dvh] w-full object-contain object-top" />
+              <img src={pick.src} alt={t("{name}'s computer: {page}", { name: t(name), page: pick.title || site })} className="block max-h-[80dvh] w-full object-contain object-top" />
             </div>
           </div>,
           document.body,
@@ -759,6 +774,7 @@ export function PageShot({
 
 /** What the bot looked up: its searches in words, then the sites it read. */
 function WebRow({ searches, sites, live }: { searches: string[]; sites: string[]; live: boolean }) {
+  const t = useT();
   const [all, setAll] = useState(false);
   const shownSites = all ? sites : sites.slice(0, 4);
   return (
@@ -766,7 +782,7 @@ function WebRow({ searches, sites, live }: { searches: string[]; sites: string[]
       {searches.length > 0 && (
         <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
           <MagnifyingGlass size={12} className="shrink-0" />
-          <span className="shrink-0">{live ? "Searching" : `Searched ${searches.length} time${searches.length === 1 ? "" : "s"}`}</span>
+          <span className="shrink-0">{live ? t("Searching") : searches.length === 1 ? t("Searched 1 time") : t("Searched {n} times", { n: searches.length })}</span>
           <span className="min-w-0 truncate text-ink" title={searches.join("\n")}>
             &ldquo;{searches[searches.length - 1]}&rdquo;
           </span>
@@ -775,7 +791,7 @@ function WebRow({ searches, sites, live }: { searches: string[]; sites: string[]
       {sites.length > 0 && (
         <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
           <Globe size={12} className="shrink-0" />
-          <span className="mr-0.5">{live ? "Reading" : `Read ${sites.length} site${sites.length === 1 ? "" : "s"}`}</span>
+          <span className="mr-0.5">{live ? t("Reading") : sites.length === 1 ? t("Read 1 site") : t("Read {n} sites", { n: sites.length })}</span>
           {shownSites.map((s) => (
             <span key={s} className="inline-flex max-w-[220px] items-center rounded-full border border-line bg-surface-2 px-2 py-px text-[10.5px] text-muted-foreground">
               <span className="truncate">{s}</span>
@@ -783,7 +799,7 @@ function WebRow({ searches, sites, live }: { searches: string[]; sites: string[]
           ))}
           {sites.length > shownSites.length && (
             <button type="button" onClick={() => setAll(true)} className="rounded-full px-1.5 text-[10.5px] font-medium text-faint hover:text-primary">
-              +{sites.length - shownSites.length} more
+              {t("+{n} more", { n: sites.length - shownSites.length })}
             </button>
           )}
         </div>
@@ -810,6 +826,7 @@ export function BrowserPeek({
   /** Only once it takes a step in this piece of work (its browser may still be open on an older page). */
   fresh?: boolean;
 }) {
+  const t = useT();
   const { status, reload } = useBotBrowser(projectId, botKey, true);
   // Its steps from this piece of work on (the browser's log keeps earlier ones too).
   const [since] = useState(() => Date.now() - 10_000);
@@ -831,12 +848,12 @@ export function BrowserPeek({
   if (!open || !status || (fresh && did.length === 0 && !status.ask)) return null;
   const ask = status.ask;
   const hidden = ask?.kind === "take_over" || PRIVATE.test(status.url ?? "");
-  const site = domain(status.url ?? "") ?? status.title ?? "a page";
+  const site = domain(status.url ?? "") ?? status.title ?? t("a page");
   const headline = ask
     ? ask.kind === "approve"
-      ? `Waiting for your OK: ${ask.message}`
-      : `Your turn: ${ask.message}`
-    : narrate(did, true) || "Opening its browser";
+      ? t("Waiting for your OK: {message}", { message: ask.message })
+      : t("Your turn: {message}", { message: ask.message })
+    : narrate(did, true, t) || t("Opening its browser");
   return (
     <div className="mt-2.5">
       <ComputerFrame
@@ -850,7 +867,7 @@ export function BrowserPeek({
             <img
               key={poll ? `p${n}` : `s${n}`}
               src={poll ? api.botBrowserFrameUrl(projectId, botKey, n) : api.botBrowserStreamUrl(projectId, botKey, n)}
-              alt={`${name}'s computer: ${status.title ?? site}`}
+              alt={t("{name}'s computer: {page}", { name: t(name), page: status.title ?? site })}
               draggable={false}
               onLoad={() => {
                 if (poll) timer.current = window.setTimeout(() => setN((v) => v + 1), 2500);
@@ -865,7 +882,7 @@ export function BrowserPeek({
               <p className="absolute inset-0 grid place-items-center bg-surface/40 px-4 text-center text-[11px] font-medium text-ink">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 shadow-xs">
                   <LockSimple size={12} weight="bold" />
-                  {ask?.kind === "take_over" ? `${name} handed you the browser` : "Hidden here: a sign-in or account page"}
+                  {ask?.kind === "take_over" ? t("{name} handed you the browser", { name: t(name) }) : t("Hidden here: a sign-in or account page")}
                 </span>
               </p>
             )}
@@ -899,7 +916,7 @@ export function BrowserPeek({
             }`}
           >
             <Browser size={13} weight="bold" />
-            {ask ? (ask.kind === "approve" ? "Review the step" : "Take over") : "Watch full size"}
+            {ask ? (ask.kind === "approve" ? t("Review the step") : t("Take over")) : t("Watch full size")}
           </button>
         </div>
       </ComputerFrame>
@@ -910,11 +927,11 @@ export function BrowserPeek({
             className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6"
             onClick={(e) => e.target === e.currentTarget && setFull(false)}
           >
-            <div role="dialog" aria-label={`${name}'s computer`} className="max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-surface p-4 shadow-xl">
+            <div role="dialog" aria-label={t("{name}'s computer", { name: t(name) })} className="max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-surface p-4 shadow-xl">
               <div className="flex items-center gap-2">
                 <Browser size={16} className="text-muted-foreground" />
-                <p className="flex-1 text-[13px] font-semibold">{name}&apos;s computer</p>
-                <button type="button" aria-label="Close" onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
+                <p className="flex-1 text-[13px] font-semibold">{t("{name}'s computer", { name: t(name) })}</p>
+                <button type="button" aria-label={t("Close")} onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
                   <X size={16} />
                 </button>
               </div>

@@ -4,6 +4,7 @@ import { ArrowUp, CaretRight, ChatCenteredText, Trash, X } from "@phosphor-icons
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { PickEvent, PickTarget } from "@/components/design/ScaledFrame";
+import { useT, useTText } from "@/lib/i18n";
 
 export interface SectionComment {
   n: number;
@@ -47,8 +48,10 @@ export function TargetChips({
   value: PickTarget;
   onChange: (target: PickTarget) => void;
 }) {
+  const tr = useT();
+  const tText = useTText();
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1" role="radiogroup" aria-label="What this comment is about">
+    <div className="flex min-w-0 flex-wrap items-center gap-1" role="radiogroup" aria-label={tr("What this comment is about")}>
       {chain.map((t, i) => {
         const active = t.selector === value.selector;
         return (
@@ -64,7 +67,7 @@ export function TargetChips({
                 active ? "bg-primary text-white" : "bg-surface-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
               }`}
             >
-              <span className="shrink-0 font-semibold">{t.kind}</span>
+              <span className="shrink-0 font-semibold">{tText(t.kind)}</span>
               {t.label && <span className="truncate opacity-80">· {t.label}</span>}
             </button>
           </span>
@@ -92,6 +95,7 @@ export function CommentPopover({
   onAdd: (text: string) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   const reduce = useReducedMotion();
@@ -110,11 +114,11 @@ export function CommentPopover({
       className="absolute z-30 rounded-2xl border border-line bg-surface p-3 shadow-[0_24px_60px_-20px_rgba(14,42,87,0.45)]"
       style={{ left, top, width }}
       role="dialog"
-      aria-label="Comment on this part"
+      aria-label={t("Comment on this part")}
     >
       <div className="flex items-start justify-between gap-2">
         <TargetChips chain={pick.chain} value={target} onChange={onTarget} />
-        <button onClick={onCancel} aria-label="Cancel" className="mt-0.5 shrink-0 text-faint hover:text-ink">
+        <button onClick={onCancel} aria-label={t("Cancel")} className="mt-0.5 shrink-0 text-faint hover:text-ink">
           <X size={14} />
         </button>
       </div>
@@ -126,7 +130,7 @@ export function CommentPopover({
         className="mt-2"
       >
         <label htmlFor="section-comment" className="sr-only">
-          What should change here?
+          {t("What should change here?")}
         </label>
         <textarea
           id="section-comment"
@@ -141,7 +145,7 @@ export function CommentPopover({
             if (e.key === "Escape") onCancel();
           }}
           rows={3}
-          placeholder="What should change here? e.g. make this photo bigger"
+          placeholder={t("What should change here? e.g. make this photo bigger")}
           className="w-full resize-none rounded-xl border border-line-strong px-3 py-2 text-sm outline-none placeholder:text-faint focus:border-primary focus:ring-4 focus:ring-accent"
         />
         <div className="mt-2 flex justify-end">
@@ -149,7 +153,7 @@ export function CommentPopover({
             disabled={!text.trim()}
             className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary/90 disabled:bg-line-strong"
           >
-            Add comment
+            {t("Add comment")}
           </button>
         </div>
       </form>
@@ -169,6 +173,8 @@ export function CommentTray({
   onRemove: (n: number) => void;
   onSend: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const reduce = useReducedMotion();
   return (
     <AnimatePresence initial={false}>
@@ -188,14 +194,14 @@ export function CommentTray({
                 <span className="min-w-0 flex-1">
                   <span className="text-xs text-faint">
                     {c.pageName}
-                    {c.kind ? ` · ${c.kind}` : ""}
+                    {c.kind ? ` · ${tText(c.kind)}` : ""}
                     {c.label ? `: ${c.label}` : ""}
                   </span>
                   <span className="block leading-snug">{c.text}</span>
                 </span>
                 <button
                   onClick={() => onRemove(c.n)}
-                  aria-label={`Remove comment ${c.n}`}
+                  aria-label={t("Remove comment {n}", { n: c.n })}
                   className="text-faint hover:text-danger"
                 >
                   <Trash size={14} />
@@ -206,14 +212,14 @@ export function CommentTray({
           <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-line pt-2.5">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <ChatCenteredText size={14} className="text-primary" />
-              {running ? "Stackee is working. Send when it finishes." : "Stackee changes only these sections."}
+              {running ? t("Stackee is working. Send when it finishes.") : t("Stackee changes only these sections.")}
             </p>
             <button
               onClick={onSend}
               disabled={running}
               className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98] disabled:bg-line-strong"
             >
-              Send {comments.length} change{comments.length === 1 ? "" : "s"}
+              {comments.length === 1 ? t("Send 1 change") : t("Send {n} changes", { n: comments.length })}
               <ArrowUp size={14} weight="bold" />
             </button>
           </div>

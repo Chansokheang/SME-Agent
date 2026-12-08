@@ -3,11 +3,14 @@
 import { ArrowSquareOut, CaretDown, CheckCircle, CircleNotch, Code, Table, WarningCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 type Status = Awaited<ReturnType<typeof api.getConnectionTables>>;
 
 /** Creates the approved design's tables in the owner's connected database (optional before launch). */
 export default function CreateTables({ projectId, onCreated }: { projectId: string; onCreated: () => void }) {
+  const t = useT();
+  const tText = useTText();
   const [status, setStatus] = useState<Status | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [sql, setSql] = useState<string | null>(null);
@@ -48,8 +51,8 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
     }
   }
 
-  if (statusError) return <p className="rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">{statusError}</p>;
-  if (!status) return <div className="h-28 animate-pulse rounded-2xl bg-surface-2" aria-label="Checking tables" />;
+  if (statusError) return <p className="rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">{tText(statusError)}</p>;
+  if (!status) return <div className="h-28 animate-pulse rounded-2xl bg-surface-2" aria-label={t("Checking tables")} />;
 
   const total = status.design.length;
   const done = status.existing.length;
@@ -67,12 +70,12 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-semibold">
-            {allCreated ? "Your tables are in your database" : `${done} of ${total} tables created`}
+            {allCreated ? t("Your tables are in your database") : t("{done} of {total} tables created", { done, total })}
           </p>
           <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
             {allCreated
-              ? "They are empty for now. Your spreadsheet rows are imported when the site launches."
-              : "Optional now, required before launch. Creating them early lets you see the structure in your database."}
+              ? t("They are empty for now. Your spreadsheet rows are imported when the site launches.")
+              : t("Optional now, required before launch. Creating them early lets you see the structure in your database.")}
           </p>
         </div>
       </div>
@@ -94,11 +97,12 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
       {partial && (
         <p className="mt-4 flex gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
           <WarningCircle size={16} weight="fill" className="mt-px shrink-0 text-amber-500" />
-          Some tables with these names already exist, so nothing will be created automatically. Rename or remove them
-          in your database first.
+          {t(
+            "Some tables with these names already exist, so nothing will be created automatically. Rename or remove them in your database first.",
+          )}
         </p>
       )}
-      {error && <p className="mt-4 rounded-xl bg-danger-soft px-3 py-2.5 text-sm text-danger">{error}</p>}
+      {error && <p className="mt-4 rounded-xl bg-danger-soft px-3 py-2.5 text-sm text-danger">{tText(error)}</p>}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!allCreated && !partial && !confirming && (
@@ -107,7 +111,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 active:scale-[0.98]"
           >
             <Table size={16} weight="bold" />
-            Create tables now
+            {t("Create tables now")}
           </button>
         )}
         {editorUrl && allCreated && (
@@ -117,7 +121,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong px-4 py-2.5 text-sm font-medium transition hover:border-primary hover:text-accent-foreground"
           >
-            Open Supabase Table Editor
+            {t("Open Supabase Table Editor")}
             <ArrowSquareOut size={14} />
           </a>
         )}
@@ -126,7 +130,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
           className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
         >
           <Code size={15} />
-          {showSql ? "Hide SQL" : "Preview SQL"}
+          {showSql ? t("Hide SQL") : t("Preview SQL")}
           <CaretDown size={12} className={`transition ${showSql ? "rotate-180" : ""}`} />
         </button>
       </div>
@@ -134,11 +138,12 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
       {confirming && (
         <div className="mt-4 rounded-2xl bg-accent p-4">
           <p className="text-sm font-medium text-accent-foreground">
-            Create {total} new tables in your database?
+            {t("Create {total} new tables in your database?", { total })}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-accent-foreground/80">
-            It runs as one step: either every table is created or nothing changes. Nothing that is already in your
-            database is changed or deleted.
+            {t(
+              "It runs as one step: either every table is created or nothing changes. Nothing that is already in your database is changed or deleted.",
+            )}
           </p>
           <div className="mt-3 flex gap-2">
             <button
@@ -147,14 +152,14 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 disabled:opacity-60"
             >
               {creating && <CircleNotch size={15} className="animate-spin" />}
-              {creating ? "Creating..." : "Yes, create tables"}
+              {creating ? t("Creating...") : t("Yes, create tables")}
             </button>
             <button
               onClick={() => setConfirming(false)}
               disabled={creating}
               className="rounded-xl px-3 py-2 text-sm font-medium text-accent-foreground hover:bg-surface/60"
             >
-              Cancel
+              {t("Cancel")}
             </button>
           </div>
         </div>
@@ -162,7 +167,7 @@ export default function CreateTables({ projectId, onCreated }: { projectId: stri
 
       {showSql && (
         <pre className="mt-4 max-h-80 overflow-auto rounded-2xl bg-[#0e1b2c] p-4 font-mono text-[10px] leading-relaxed text-sky-100">
-          {sql ?? "Generating..."}
+          {sql ?? t("Generating...")}
         </pre>
       )}
     </section>

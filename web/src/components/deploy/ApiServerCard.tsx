@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FirstLogin, StepRow } from "@/components/deploy/DeployPanel";
 import { Toggle } from "@/components/ui/motion";
 import { api, type ApiServerInfo } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /** "UI + dedicated API": the API alone, in Docker on a server the owner controls, using the
  *  Stage 2 database. Once online, Stackee's changes to the API go there by themselves. */
@@ -27,6 +28,7 @@ export default function ApiServerCard({
   running: boolean;
   onAskFix: (message: string) => void;
 }) {
+  const t = useT();
   const [info, setInfo] = useState<ApiServerInfo | null>(null);
   const [port, setPort] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,16 +75,20 @@ export default function ApiServerCard({
   // Always open while it's going online or something needs the owner.
   const open = going || failed || smokeFailed || (openChoice ?? !live);
   const summary = going
-    ? "Going online..."
+    ? t("Going online...")
     : failed
-      ? "Didn't go online"
+      ? t("Didn't go online")
       : live
-        ? `Online${info.smoke ? ` · ${info.smoke.passed}/${info.smoke.total} checks passed` : ""}${
-            info.out_of_date ? " · changes waiting" : ""
-          }`
+        ? [
+            t("Online"),
+            info.smoke ? t("{passed}/{total} checks passed", { passed: info.smoke.passed, total: info.smoke.total }) : "",
+            info.out_of_date ? t("changes waiting") : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : info.status === "stopped"
-          ? "Stopped"
-          : "Not online yet";
+          ? t("Stopped")
+          : t("Not online yet");
 
   async function act(work: () => Promise<ApiServerInfo>) {
     setBusy(true);
@@ -117,11 +123,11 @@ export default function ApiServerCard({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-display text-[13px] font-bold tracking-tight">
-            Your API on your own server
+            {t("Your API on your own server")}
           </span>
           <span className="block text-sm text-muted-foreground">
             {open
-              ? "Only your API, running in Docker with the database you connected in Stage 2."
+              ? t("Only your API, running in Docker with the database you connected in Stage 2.")
               : summary}
           </span>
         </span>
@@ -136,7 +142,7 @@ export default function ApiServerCard({
         <div className="mt-4 space-y-3 pl-12">
           <div>
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-faint">
-              Where
+              {t("Where")}
             </p>
             <div className="inline-flex rounded-xl bg-surface-2 p-1 text-sm">
               {(
@@ -154,7 +160,7 @@ export default function ApiServerCard({
                   disabled={busy || going || (live && key !== info.target)}
                   title={
                     live && key !== info.target
-                      ? "Stop your API first, then move it"
+                      ? t("Stop your API first, then move it")
                       : undefined
                   }
                   className={`rounded-lg px-3 py-1.5 transition disabled:cursor-not-allowed ${
@@ -163,7 +169,7 @@ export default function ApiServerCard({
                       : "text-muted-foreground hover:text-ink disabled:opacity-50"
                   }`}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
@@ -182,12 +188,11 @@ export default function ApiServerCard({
             <Database size={16} className="shrink-0 text-muted-foreground" />
             {info.database ? (
               <span className="min-w-0 truncate">
-                {info.database.database} on {info.database.host}
+                {t("{database} on {host}", { database: info.database.database, host: info.database.host })}
               </span>
             ) : (
               <span className="text-danger">
-                Connect your database in Stage 2 first: your API keeps its data
-                there.
+                {t("Connect your database in Stage 2 first: your API keeps its data there.")}
               </span>
             )}
           </p>
@@ -196,8 +201,8 @@ export default function ApiServerCard({
             <label className="flex items-center gap-2 text-sm">
               <span className="text-muted-foreground">
                 {info.target === "ssh"
-                  ? "Port on your server (not opened to the internet)"
-                  : "Answers on port"}
+                  ? t("Port on your server (not opened to the internet)")
+                  : t("Answers on port")}
               </span>
               <input
                 value={port}
@@ -218,7 +223,7 @@ export default function ApiServerCard({
             <span className="mt-0.5 inline-flex shrink-0">
               <Toggle
                 on={info.auto_update}
-                label="Update automatically"
+                label={t("Update automatically")}
                 disabled={busy || going}
                 onClick={() =>
                   act(() =>
@@ -230,10 +235,9 @@ export default function ApiServerCard({
               />
             </span>
             <span>
-              <span className="block font-medium">Update automatically</span>
+              <span className="block font-medium">{t("Update automatically")}</span>
               <span className="block text-muted-foreground">
-                When Stackee finishes a change to your API, the new version
-                goes online by itself.
+                {t("When Stackee finishes a change to your API, the new version goes online by itself.")}
               </span>
             </span>
           </label>
@@ -241,7 +245,7 @@ export default function ApiServerCard({
           {live && info.url && (
             <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
               <p className="font-semibold">
-                Online at{" "}
+                {t("Online at {address}").split("{address}")[0]}
                 {/* The API has nothing at its bare address (404): the link opens its docs. */}
                 <a
                   href={info.docs_url ?? info.url}
@@ -251,6 +255,7 @@ export default function ApiServerCard({
                 >
                   {info.url.replace(/^https?:\/\//, "")}
                 </a>
+                {t("Online at {address}").split("{address}")[1]}
               </p>
               {info.docs_url && (
                 <a
@@ -259,27 +264,27 @@ export default function ApiServerCard({
                   rel="noreferrer"
                   className="mt-1 inline-flex items-center gap-1 font-medium underline underline-offset-2"
                 >
-                  Try it in the API docs <ArrowSquareOut size={13} />
+                  {t("Try it in the API docs")} <ArrowSquareOut size={13} />
                 </a>
               )}
               {info.target === "ssh" && (
                 <p className="mt-1 text-xs opacity-80">
                   {info.website_live
-                    ? "Your website online uses this address. If it changes (when your server restarts), Stackee updates your website."
-                    : "When your website goes online, it uses this address instead of putting a copy of your API on Vercel."}
+                    ? t("Your website online uses this address. If it changes (when your server restarts), Stackee updates your website.")
+                    : t("When your website goes online, it uses this address instead of putting a copy of your API on Vercel.")}
                 </p>
               )}
               {info.reason === "change" && info.live_at && (
                 <p className="mt-1 text-xs opacity-80">
-                  Updated by itself after a change, {when(info.live_at)}.
+                  {t("Updated by itself after a change, {when}.", { when: when(info.live_at) })}
                 </p>
               )}
               {info.out_of_date && (
                 <p className="mt-1 text-xs">
-                  Stackee changed your API since this version went online.
+                  {t("Stackee changed your API since this version went online.")}{" "}
                   {info.auto_update
-                    ? " It goes online when Stackee finishes."
-                    : " Press Update now to put it online."}
+                    ? t("It goes online when Stackee finishes.")
+                    : t("Press Update now to put it online.")}
                 </p>
               )}
             </div>
@@ -301,12 +306,9 @@ export default function ApiServerCard({
           )}
           {!info.account_script && !going && (
             <div className="rounded-2xl border border-line px-4 py-3 text-sm">
-              <p className="font-medium">No first login yet</p>
+              <p className="font-medium">{t("No first login yet")}</p>
               <p className="mt-0.5 text-muted-foreground">
-                Your database starts with no accounts, so nobody can sign in.
-                Stackee writes a small script that creates your first login;
-                after that, it&apos;s made each time your API goes online, if
-                it&apos;s missing.
+                {t("Your database starts with no accounts, so nobody can sign in. Stackee writes a small script that creates your first login; after that, it's made each time your API goes online, if it's missing.")}
               </p>
               <button
                 onClick={() =>
@@ -319,14 +321,14 @@ export default function ApiServerCard({
               >
                 <Wrench size={15} weight="bold" />
                 {running
-                  ? "Stackee is working..."
-                  : "Ask Stackee to write it"}
+                  ? t("Stackee is working...")
+                  : t("Ask Stackee to write it")}
               </button>
             </div>
           )}
           {info.status === "stopped" && (
             <p className="text-sm text-muted-foreground">
-              Your API is stopped. Its data stays in your database.
+              {t("Your API is stopped. Its data stays in your database.")}
             </p>
           )}
 
@@ -335,9 +337,9 @@ export default function ApiServerCard({
               <p className="mb-2 text-sm font-semibold">
                 {going
                   ? info.reason === "change"
-                    ? "Putting Stackee's change online..."
-                    : "Putting your API online..."
-                  : "Your API didn't go online"}
+                    ? t("Putting Stackee's change online...")
+                    : t("Putting your API online...")
+                  : t("Your API didn't go online")}
               </p>
               <ol className="space-y-2.5">
                 {info.steps.map((step) => (
@@ -352,7 +354,7 @@ export default function ApiServerCard({
               {info.log && (
                 <details className="mt-2">
                   <summary className="cursor-pointer text-xs font-semibold">
-                    What it said
+                    {t("What it said")}
                   </summary>
                   <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-surface p-2 text-[10px] text-ink">
                     {info.log}
@@ -372,8 +374,8 @@ export default function ApiServerCard({
               >
                 <Wrench size={15} weight="bold" />
                 {running
-                  ? "Stackee is working on it..."
-                  : "Ask Stackee to fix it"}
+                  ? t("Stackee is working on it...")
+                  : t("Ask Stackee to fix it")}
               </button>
             </div>
           )}
@@ -401,7 +403,7 @@ export default function ApiServerCard({
               ) : (
                 <RocketLaunch size={16} weight="bold" />
               )}
-              {live ? "Update now" : "Put my API online"}
+              {live ? t("Update now") : t("Put my API online")}
             </button>
             {(live || failed) && (
               <button
@@ -410,12 +412,12 @@ export default function ApiServerCard({
                 className="inline-flex items-center gap-1.5 rounded-full border border-line-strong px-4 py-2.5 text-sm font-semibold transition hover:bg-surface-2 disabled:opacity-50"
               >
                 <Power size={15} weight="bold" />
-                Stop
+                {t("Stop")}
               </button>
             )}
             {running && !going && (
               <span className="text-sm text-muted-foreground">
-                Wait for Stackee to finish first.
+                {t("Wait for Stackee to finish first.")}
               </span>
             )}
           </div>
@@ -436,6 +438,7 @@ function SmokeResult({
   running: boolean;
   onAskFix: (message: string) => void;
 }) {
+  const t = useT();
   const failed = result.checks.filter((c) => !c.ok);
   const ok = failed.length === 0;
   return (
@@ -445,15 +448,14 @@ function SmokeResult({
     >
       <summary className="cursor-pointer font-semibold">
         {ok
-          ? `Tested after going online: all ${result.total} checks passed`
-          : `Tested after going online: ${failed.length} of ${result.total} checks failed`}
+          ? t("Tested after going online: all {total} checks passed", { total: result.total })
+          : t("Tested after going online: {failed} of {total} checks failed", { failed: failed.length, total: result.total })}
         {!result.signed_in && (
-          <span className="font-normal text-muted-foreground"> (without signing in)</span>
+          <span className="font-normal text-muted-foreground"> {t("(without signing in)")}</span>
         )}
       </summary>
       <p className="mt-1.5 text-xs opacity-80">
-        Only reads: signs in with your first login and opens each simple
-        address. Nothing in your database is changed.
+        {t("Only reads: signs in with your first login and opens each simple address. Nothing in your database is changed.")}
       </p>
       <ul className="mt-2 space-y-1 text-xs">
         {(ok ? result.checks : failed).map((c) => (
@@ -466,7 +468,7 @@ function SmokeResult({
               {!c.ok && (
                 <span className="text-ink/80">
                   {" "}
-                  &middot; {c.status || "no answer"} {c.detail}
+                  &middot; {c.status || t("no answer")} {c.detail}
                 </span>
               )}
             </span>
@@ -490,7 +492,7 @@ function SmokeResult({
           className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-surface px-3.5 py-2 font-semibold text-ink shadow-sm transition hover:bg-surface-2 disabled:opacity-50"
         >
           <Wrench size={15} weight="bold" />
-          {running ? "Stackee is working on it..." : "Ask Stackee to fix it"}
+          {running ? t("Stackee is working on it...") : t("Ask Stackee to fix it")}
         </button>
       )}
     </details>
@@ -509,6 +511,7 @@ function ServerDetails({
   locked: boolean;
   onChange: (info: ApiServerInfo) => void;
 }) {
+  const t = useT();
   const server = info.server;
   const [host, setHost] = useState(server?.host ?? "");
   const [sshPort, setSshPort] = useState(String(server?.ssh_port ?? 22));
@@ -549,7 +552,7 @@ function ServerDetails({
     <div className="space-y-2.5 rounded-2xl bg-surface-2/60 p-3.5 text-sm">
       <div className="flex flex-wrap items-end gap-2">
         <label className="min-w-0 flex-1 basis-36">
-          <span className="mb-1 block text-xs text-muted-foreground">Server address</span>
+          <span className="mb-1 block text-xs text-muted-foreground">{t("Server address")}</span>
           <input
             value={host}
             onChange={(e) => setHost(e.target.value)}
@@ -559,7 +562,7 @@ function ServerDetails({
           />
         </label>
         <label className="w-20">
-          <span className="mb-1 block text-xs text-muted-foreground">SSH port</span>
+          <span className="mb-1 block text-xs text-muted-foreground">{t("SSH port")}</span>
           <input
             value={sshPort}
             onChange={(e) =>
@@ -571,7 +574,7 @@ function ServerDetails({
           />
         </label>
         <label className="w-32">
-          <span className="mb-1 block text-xs text-muted-foreground">User</span>
+          <span className="mb-1 block text-xs text-muted-foreground">{t("User")}</span>
           <input
             value={user}
             onChange={(e) => setUser(e.target.value)}
@@ -586,7 +589,7 @@ function ServerDetails({
             disabled={locked || saving || !host.trim() || !user.trim()}
             className="rounded-lg bg-ink px-3 py-1.5 text-sm font-semibold text-surface transition hover:opacity-90 disabled:opacity-40"
           >
-            {saving ? "Saving..." : "Save"}
+            {saving ? t("Saving...") : t("Save")}
           </button>
         )}
       </div>
@@ -594,13 +597,13 @@ function ServerDetails({
       {server?.public_key && (
         <div>
           <p className="text-xs text-muted-foreground">
-            Stackee signs in with its own key, never a password.{" "}
+            {t("Stackee signs in with its own key, never a password.")}{" "}
             {server.connected ? (
               <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                Your server accepts it.
+                {t("Your server accepts it.")}
               </span>
             ) : (
-              <>Once, sign in to your server as {server.user} and run:</>
+              <>{t("Once, sign in to your server as {user} and run:", { user: server.user ?? "" })}</>
             )}
           </p>
           {!server.connected && (
@@ -617,16 +620,14 @@ function ServerDetails({
                 }}
                 className="shrink-0 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-semibold transition hover:bg-surface"
               >
-                {copied ? "Copied" : "Copy"}
+                {copied ? t("Copied") : t("Copy")}
               </button>
             </div>
           )}
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Your server needs Docker. Your API gets a free public HTTPS address
-        through a Cloudflare tunnel, so no ports need opening. The address
-        changes if your server restarts; Stackee follows it.
+        {t("Your server needs Docker. Your API gets a free public HTTPS address through a Cloudflare tunnel, so no ports need opening. The address changes if your server restarts; Stackee follows it.")}
       </p>
     </div>
   );

@@ -14,13 +14,15 @@ export default function ClaudeLogo({ size = 16, weight, ...rest }: { size?: numb
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden {...rest}>
       {RAYS.map(([deg, len]) => {
         const a = (deg * Math.PI) / 180;
+        // Rounded: the server and the browser can differ in the last digits, and React then flags the page.
+        const at = (r: number, f: (x: number) => number) => Math.round((12 + f(a) * r) * 1000) / 1000;
         return (
           <line
             key={deg}
-            x1={12 + Math.cos(a) * 1.4}
-            y1={12 + Math.sin(a) * 1.4}
-            x2={12 + Math.cos(a) * len}
-            y2={12 + Math.sin(a) * len}
+            x1={at(1.4, Math.cos)}
+            y1={at(1.4, Math.sin)}
+            x2={at(len, Math.cos)}
+            y2={at(len, Math.sin)}
             strokeWidth={width}
           />
         );

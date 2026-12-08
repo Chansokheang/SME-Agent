@@ -3,9 +3,11 @@
 import { Browser, Globe, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import AttachConnectors, { useConnectors } from "@/components/connectors/AttachConnectors";
+import ConfirmDialog from "@/components/stage/ConfirmDialog";
 import Skills, { useLibrarySkills } from "@/components/team/Skills";
 import { Toggle } from "@/components/ui/motion";
 import { api, type ChiefSettings } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 import { ChiefAvatar, CHIEF_EVENT, useChief } from "./ChiefChat";
 import PanelCard from "./PanelCard";
 
@@ -34,6 +36,8 @@ function Section({ title, description, hint, children }: { title: string; descri
 
 /** part: settings (its name, instructions, skills and tools) or details (what it remembers, its history). */
 export default function ChiefDetails({ part = "settings" }: { part?: "details" | "settings" }) {
+  const t = useT();
+  const tText = useTText();
   const [me, setMe] = useState<ChiefSettings | null>(null);
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
@@ -87,9 +91,9 @@ export default function ChiefDetails({ part = "settings" }: { part?: "details" |
 
   if (!me)
     return problem ? (
-      <p className="p-4 text-[12px] text-danger">{problem}</p>
+      <p className="p-4 text-[12px] text-danger">{tText(problem)}</p>
     ) : (
-      <div className="m-4 h-40 animate-pulse rounded-lg bg-surface-2" aria-label="Loading the Chief's settings" />
+      <div className="m-4 h-40 animate-pulse rounded-lg bg-surface-2" aria-label={t("Loading the Chief's settings")} />
     );
 
   const skillsOn = me.skills.filter((s) => s.enabled).length + library.filter((s) => !me.library_off.includes(s.id)).length;
@@ -97,7 +101,7 @@ export default function ChiefDetails({ part = "settings" }: { part?: "details" |
   if (part === "details")
     return (
       <div className="flex flex-col gap-6">
-        <Section title="Memory" description="What the Chief keeps for every team: your preferences, picked up as you talk.">
+        <Section title={t("Memory")} description={t("What the Chief keeps for every team: your preferences, picked up as you talk.")}>
           {memory.length ? (
             <ul className="divide-y divide-line rounded-lg border border-line">
               {memory.map((n) => (
@@ -106,8 +110,8 @@ export default function ChiefDetails({ part = "settings" }: { part?: "details" |
                   <button
                     type="button"
                     onClick={async () => setMemory((await api.forgetChiefNote(n.id)).notes)}
-                    aria-label="Forget this"
-                    title="Forget this"
+                    aria-label={t("Forget this")}
+                    title={t("Forget this")}
                     className="grid size-7 shrink-0 place-items-center rounded-md text-faint transition hover:bg-danger-soft hover:text-danger"
                   >
                     <X size={13} weight="bold" />
@@ -116,7 +120,7 @@ export default function ChiefDetails({ part = "settings" }: { part?: "details" |
               ))}
             </ul>
           ) : (
-            <p className="text-[11.5px] text-muted-foreground">Nothing yet.</p>
+            <p className="text-[11.5px] text-muted-foreground">{t("Nothing yet.")}</p>
           )}
         </Section>
 
@@ -128,7 +132,7 @@ export default function ChiefDetails({ part = "settings" }: { part?: "details" |
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-4">
         <label className="block">
-          <span className={label}>Name</span>
+          <span className={label}>{t("Name")}</span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -139,22 +143,22 @@ export default function ChiefDetails({ part = "settings" }: { part?: "details" |
           />
         </label>
         <label className="block">
-          <span className={label}>Instructions</span>
+          <span className={label}>{t("Instructions")}</span>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             onBlur={saveNotes}
             rows={4}
             maxLength={4000}
-            placeholder="How the Chief works for you, e.g. Answer in Korean. Keep answers to a few lines. Start new teams with the developer bots."
+            placeholder={t("How the Chief works for you, e.g. Answer in Korean. Keep answers to a few lines. Start new teams with the developer bots.")}
             className={`${field} resize-y py-2 leading-relaxed`}
           />
-          <span className="mt-1 block text-[11.5px] text-faint">The Chief follows these in every answer, across all your teams.</span>
+          <span className="mt-1 block text-[11.5px] text-faint">{t("The Chief follows these in every answer, across all your teams.")}</span>
         </label>
-        {problem && <p className="text-[11.5px] text-danger">{problem}</p>}
+        {problem && <p className="text-[11.5px] text-danger">{tText(problem)}</p>}
       </section>
 
-      <Section title="Skills" description="Know-how the Chief reads with every answer." hint={`${skillsOn} on`}>
+      <Section title={t("Skills")} description={t("Know-how the Chief reads with every answer.")} hint={t("{n} on", { n: skillsOn })}>
         <Skills
           value={me.skills}
           onChange={(skills) => save({ skills })}
@@ -164,24 +168,24 @@ export default function ChiefDetails({ part = "settings" }: { part?: "details" |
         />
       </Section>
 
-      <Section title="Tools" description="What the Chief can use when it answers you. It never opens files or runs commands." hint={`${toolsOn} on`}>
+      <Section title={t("Tools")} description={t("What the Chief can use when it answers you. It never opens files or runs commands.")} hint={t("{n} on", { n: toolsOn })}>
         <ul className="divide-y divide-line rounded-lg border border-line">
           <ToolRow
             icon={<Globe size={16} />}
-            name="Search the web"
-            does="Looks things up and reads pages, for current facts and your links."
+            name={t("Search the web")}
+            does={t("Looks things up and reads pages, for current facts and your links.")}
             on={me.tools.web}
             onToggle={() => save({ tools: { ...me.tools, web: !me.tools.web } })}
           />
           <ToolRow
             icon={<Browser size={16} />}
-            name="Use a browser"
-            does="A browser of its own you can watch in its chat. It hands it to you for sign-ins and asks before anything it can't undo."
+            name={t("Use a browser")}
+            does={t("A browser of its own you can watch in its chat. It hands it to you for sign-ins and asks before anything it can't undo.")}
             on={me.tools.browser}
             onToggle={() => save({ tools: { ...me.tools, browser: !me.tools.browser } })}
           />
         </ul>
-        <p className="mb-1.5 mt-4 text-[12px] font-medium text-faint">Services</p>
+        <p className="mb-1.5 mt-4 text-[12px] font-medium text-faint">{t("Services")}</p>
         <AttachConnectors connectors={connectors} value={me.tools.connectors} onChange={(ids) => save({ tools: { ...me.tools, connectors: ids } })} setKeys={null} />
       </Section>
     </div>
@@ -203,6 +207,8 @@ function ToolRow({ icon, name, does, on, onToggle }: { icon: React.ReactNode; na
 
 /** Compact context and Delete history, as a project's details have them. */
 function History({ compacted, onCompacted }: { compacted: boolean; onCompacted: () => void }) {
+  const t = useT();
+  const tText = useTText();
   const [compacting, setCompacting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -221,6 +227,7 @@ function History({ compacted, onCompacted }: { compacted: boolean; onCompacted: 
       setCompacting(false);
     }
   };
+  // Runs inside the confirmation dialog: an error keeps the dialog open and shows there.
   const remove = async () => {
     setDeleting(true);
     setNote(null);
@@ -228,11 +235,8 @@ function History({ compacted, onCompacted }: { compacted: boolean; onCompacted: 
       await api.clearChief();
       window.dispatchEvent(new Event(CHIEF_EVENT));
       setNote({ text: "Chat cleared. The Chief starts fresh with its welcome." });
-    } catch (e) {
-      setNote({ text: e instanceof Error ? e.message : "Couldn't delete the history", bad: true });
     } finally {
       setDeleting(false);
-      setConfirming(false);
     }
   };
 
@@ -241,43 +245,45 @@ function History({ compacted, onCompacted }: { compacted: boolean; onCompacted: 
       <div className="divide-y divide-line rounded-xl border border-line">
         <div className="flex items-center gap-3 px-3.5 py-3">
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-semibold text-ink">Compact context</span>
+            <span className="block text-[13px] font-semibold text-ink">{t("Compact context")}</span>
             <span className="block text-[11.5px] leading-snug text-muted-foreground">
               {compacted
-                ? "The older chat is a short summary now. Compact again to fold in what came since."
-                : "The Chief keeps a short summary of the chat so far and uses fewer tokens."}
+                ? t("The older chat is a short summary now. Compact again to fold in what came since.")
+                : t("The Chief keeps a short summary of the chat so far and uses fewer tokens.")}
             </span>
           </span>
           <button type="button" onClick={compact} disabled={compacting || deleting} className={`${button} border border-line bg-surface text-ink hover:bg-surface-2`}>
-            {compacting ? "Compacting..." : "Compact now"}
+            {compacting ? t("Compacting...") : t("Compact now")}
           </button>
         </div>
         <div className="flex items-center gap-3 px-3.5 py-3">
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-semibold text-ink">Delete history</span>
+            <span className="block text-[13px] font-semibold text-ink">{t("Delete history")}</span>
             <span className="block text-[11.5px] leading-snug text-muted-foreground">
-              {confirming
-                ? "Delete the whole chat? You can't undo this."
-                : "Clears the Chief's chat. Its memory and your teams stay."}
+              {t("Clears the Chief's chat. Its memory and your teams stay.")}
             </span>
           </span>
-          {confirming ? (
-            <span className="flex shrink-0 gap-1.5">
-              <button type="button" onClick={() => setConfirming(false)} disabled={deleting} className={`${button} text-muted-foreground hover:bg-surface-2`}>
-                Cancel
-              </button>
-              <button type="button" onClick={remove} disabled={deleting} className={`${button} bg-danger text-white hover:bg-danger/90`}>
-                {deleting ? "Deleting..." : "Delete"}
-              </button>
-            </span>
-          ) : (
-            <button type="button" onClick={() => setConfirming(true)} disabled={compacting} className={`${button} bg-danger-soft text-danger hover:bg-danger/15`}>
-              Delete
-            </button>
-          )}
+          <button type="button" onClick={() => setConfirming(true)} disabled={compacting || deleting} className={`${button} bg-danger-soft text-danger hover:bg-danger/15`}>
+            {t("Delete")}
+          </button>
         </div>
       </div>
-      {note && <p className={`mt-2 text-[11.5px] ${note.bad ? "text-danger" : "text-muted-foreground"}`}>{note.text}</p>}
+      {confirming && (
+        <ConfirmDialog
+          title={t("Delete the Chief's chat?")}
+          description={t("Every message in the Chief's chat is deleted. You can't undo this.")}
+          rows={[
+            [t("Deleted"), t("The whole chat with the Chief")],
+            [t("Kept"), t("The Chief's memory, your teams and their work")],
+          ]}
+          confirmLabel={t("Delete chat")}
+          busyLabel={t("Deleting...")}
+          danger
+          onConfirm={remove}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+      {note && <p className={`mt-2 text-[11.5px] ${note.bad ? "text-danger" : "text-muted-foreground"}`}>{tText(note.text)}</p>}
     </section>
   );
 }
@@ -285,18 +291,20 @@ function History({ compacted, onCompacted }: { compacted: boolean; onCompacted: 
 /** The Chief's right panel: its card (face, name), then Details (memory, history) or Settings. */
 export function ChiefPanel({ close }: { close: React.ReactNode }) {
   const { chat } = useChief();
+  const t = useT();
+  const tText = useTText();
   const [tab, setTab] = useState<"details" | "settings">("details");
   return (
     <>
       <PanelCard
         color="#ff6a3d"
         face={<ChiefAvatar size={74} busy={chat?.busy} />}
-        name={chat?.name || "Chief"}
-        does="Looks after all your teams, and starts new ones for you."
+        name={tText(chat?.name || "Chief")}
+        does={t("Looks after all your teams, and starts new ones for you.")}
         close={close}
         tabs={[
-          { id: "details", label: "Details" },
-          { id: "settings", label: "Settings" },
+          { id: "details", label: t("Details") },
+          { id: "settings", label: t("Settings") },
         ]}
         tab={tab}
         onTab={setTab}

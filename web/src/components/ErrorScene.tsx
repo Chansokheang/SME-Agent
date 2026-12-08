@@ -6,6 +6,7 @@ import { useGSAP } from "@gsap/react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import Logo from "@/components/Logo";
+import { useT } from "@/lib/i18n";
 
 gsap.registerPlugin(useGSAP);
 
@@ -40,6 +41,7 @@ export default function ErrorScene({
   /** The technical message, kept folded away for support. */
   detail?: string;
 }) {
+  const t = useT();
   const root = useRef<HTMLElement>(null);
   const copy = COPY[variant];
 
@@ -85,13 +87,13 @@ export default function ErrorScene({
             {copy.title.map((line) => (
               <span key={line} className="block overflow-hidden pb-[0.06em]">
                 <span data-line className="block">
-                  {line}
+                  {t(line)}
                 </span>
               </span>
             ))}
           </h1>
           <p data-fade className="mt-6 max-w-[46ch] text-[13px] leading-relaxed text-muted-foreground md:text-base">
-            {copy.body}
+            {t(copy.body)}
           </p>
 
           <div data-fade className="mt-9 flex flex-wrap items-center gap-3">
@@ -102,7 +104,7 @@ export default function ErrorScene({
                 className="group inline-flex h-12 items-center gap-2 rounded-full bg-ink pl-5 pr-6 text-sm font-semibold text-white shadow-[0_14px_30px_-14px_rgba(14,27,44,0.6)] transition hover:bg-ink/90 active:scale-[0.98]"
               >
                 <ArrowClockwise size={16} weight="bold" className="transition-transform duration-500 group-hover:rotate-180" />
-                Try again
+                {t("Try again")}
               </button>
             )}
             <Link
@@ -114,7 +116,7 @@ export default function ErrorScene({
               }`}
             >
               <ArrowLeft size={16} weight="bold" className="transition-transform duration-300 group-hover:-translate-x-0.5" />
-              Back to your teams
+              {t("Back to your teams")}
             </Link>
           </div>
 
@@ -123,7 +125,7 @@ export default function ErrorScene({
 
         <div data-scene className="mx-auto w-full max-w-[420px]">
           <div data-float>
-            <StackMark variant={variant} sign={copy.sign} />
+            <StackMark variant={variant} sign={t(copy.sign)} />
           </div>
         </div>
       </section>
@@ -133,11 +135,12 @@ export default function ErrorScene({
 
 /** The technical message, folded away, with a copy button for sending it on. */
 function Details({ text }: { text: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   return (
     <details data-fade className="group mt-10 max-w-[52ch] rounded-2xl border border-line bg-surface/70 backdrop-blur open:shadow-[0_18px_40px_-28px_rgba(14,27,44,0.4)]">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[11.5px] font-medium text-muted-foreground transition hover:text-ink">
-        Details for support
+        {t("Details for support")}
         <span className="text-faint transition-transform duration-300 group-open:rotate-90">›</span>
       </summary>
       <div className="flex items-start gap-3 border-t border-line px-4 py-3">
@@ -152,7 +155,7 @@ function Details({ text }: { text: string }) {
           }}
           className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition hover:border-line-strong"
         >
-          {copied ? <Check size={12} weight="bold" /> : <Copy size={12} />} {copied ? "Copied" : "Copy"}
+          {copied ? <Check size={12} weight="bold" /> : <Copy size={12} />} {copied ? t("Copied") : t("Copy")}
         </button>
       </div>
     </details>
@@ -164,6 +167,7 @@ function Details({ text }: { text: string }) {
  * middle brick has fallen out and lies below, the sign's words on it. Nothing here: its slot is empty.
  */
 function StackMark({ variant, sign }: { variant: Variant; sign: string }) {
+  const t = useT();
   // Logo.tsx's 64-unit mark, scaled: the tile is 300 wide at (50, 10).
   const s = 300 / 56;
   const at = (x: number, y: number) => ({ x: 50 + (x - 4) * s, y: 10 + (y - 4) * s });
@@ -172,7 +176,7 @@ function StackMark({ variant, sign }: { variant: Variant; sign: string }) {
   const middle = at(14, 27);
   const bottom = at(22, 40);
   return (
-    <svg viewBox="0 0 400 400" className="h-auto w-full drop-shadow-[0_40px_50px_rgba(23,23,23,0.22)]" role="img" aria-label={`The Stackee mark with its middle brick ${variant === "error" ? "fallen out" : "missing"}: "${sign}"`}>
+    <svg viewBox="0 0 400 400" className="h-auto w-full drop-shadow-[0_40px_50px_rgba(23,23,23,0.22)]" role="img" aria-label={variant === "error" ? t('The Stackee mark with its middle brick fallen out: "{sign}"', { sign }) : t('The Stackee mark with its middle brick missing: "{sign}"', { sign })}>
       <rect x="50" y="10" width="300" height="300" rx={14 * s} fill="#171717" />
       <rect data-brick {...top} {...brick} fill="#ffffff" />
       {/* the middle brick's slot, left empty */}

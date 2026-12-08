@@ -6,6 +6,8 @@ import { useState } from "react";
 import { SPRING } from "@/components/ui/motion";
 import { btn } from "@/components/ui/kit";
 import type { LeadTask } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
+import { localNames } from "./agents";
 
 type Who = (key: string) => { name: string; color: string };
 
@@ -24,14 +26,14 @@ const COLUMNS: { id: string; title: string; dot: string; has: LeadTask["status"]
 ];
 const DONE_SHOWN = 12;
 
-function ago(iso: string | null): string {
+function ago(iso: string | null, t: (text: string, vars?: Record<string, number>) => string): string {
   if (!iso) return "";
   const at = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`).getTime();
   const min = Math.round((Date.now() - at) / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min}m ago`;
+  if (min < 1) return t("just now");
+  if (min < 60) return t("{n}m ago", { n: min });
   const h = Math.round(min / 60);
-  return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+  return h < 24 ? t("{n}h ago", { n: h }) : t("{n}d ago", { n: Math.round(h / 24) });
 }
 
 /**
@@ -56,30 +58,30 @@ export default function TaskBoard({
   onLead: () => void;
   onCancel: (id: number) => Promise<void>;
 }) {
+  const t = useT();
   const [allDone, setAllDone] = useState(false);
 
   if (!tasks.length && !upNext.length)
     return (
       <div className="mx-auto mt-16 max-w-md text-center">
-        <h2 className="text-base font-semibold">No tasks yet</h2>
+        <h2 className="text-base font-semibold">{t("No tasks yet")}</h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          Tell the lead what you want. It splits the work into small tasks, gives each to the right bot, and you follow them here.
+          {t("Tell the lead what you want. It splits the work into small tasks, gives each to the right bot, and you follow them here.")}
         </p>
         <button type="button" onClick={onLead} className={`${btn.primary} mt-4`}>
-          <ChatCircleDots size={14} weight="fill" /> Message the lead
+          <ChatCircleDots size={14} weight="fill" /> {t("Message the lead")}
         </button>
       </div>
     );
 
-  const done = tasks.filter((t) => t.status === "done").length;
-  const total = tasks.filter((t) => t.status !== "failed").length + upNext.length;
+  const done = tasks.filter((task) => task.status === "done").length;
+  const total = tasks.filter((task) => task.status !== "failed").length + upNext.length;
 
   return (
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="text-sm text-muted-foreground">
-          <span className="font-semibold text-ink tabular-nums">{done}</span> of{" "}
-          <span className="tabular-nums">{total}</span> done
+          {t("{done} of {total} done", { done, total })}
         </p>
         <div className="h-1.5 min-w-[160px] max-w-[320px] flex-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
           <motion.div
@@ -94,7 +96,7 @@ export default function TaskBoard({
       <LayoutGroup>
         <div className={`grid items-start gap-3 ${compact ? "" : "md:grid-cols-2 xl:grid-cols-4"}`}>
           {COLUMNS.map((col) => {
-            let list = tasks.filter((t) => col.has.includes(t.status));
+            let list = tasks.filter((task) => col.has.includes(task.status));
             // Newest finished first; the others in the order the lead works through them.
             if (col.id === "done") list = [...list].sort((a, b) => (b.finished_at ?? "").localeCompare(a.finished_at ?? ""));
             else list = [...list].sort((a, b) => a.position - b.position);
@@ -103,23 +105,23 @@ export default function TaskBoard({
             if (hidden) list = list.slice(0, DONE_SHOWN);
             if (compact && count === 0) return null;
             return (
-              <section key={col.id} className={`flex flex-col rounded-xl border border-line bg-surface-2/40 ${compact ? "" : "min-h-[180px]"}`} aria-label={col.title}>
+              <section key={col.id} className={`flex flex-col rounded-xl border border-line bg-surface-2/40 ${compact ? "" : "min-h-[180px]"}`} aria-label={t(col.title)}>
                 <header className="flex h-11 items-center gap-2 border-b border-line/70 px-3.5">
                   <span className="size-2 rounded-full" style={{ background: col.dot }} aria-hidden />
-                  <h2 className="text-[11.5px] font-semibold">{col.title}</h2>
+                  <h2 className="text-[11.5px] font-semibold">{t(col.title)}</h2>
                   <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-surface px-1.5 text-[10px] font-medium tabular-nums text-muted-foreground">
                     {count}
                   </span>
                 </header>
                 <ol className="flex-1 space-y-2 p-2.5">
                   <AnimatePresence initial={false}>
-                    {list.map((t) => (
-                      <Card key={t.id} task={t} who={who} onOpenBot={onOpenBot} onCancel={onCancel} />
+                    {list.map((task) => (
+                      <Card key={task.id} task={task} who={who} onOpenBot={onOpenBot} onCancel={onCancel} />
                     ))}
                     {col.id === "todo" &&
                       upNext.map((u) => <Upcoming key={`next-${u.key}`} item={u} who={who} onOpenBot={onOpenBot} />)}
                   </AnimatePresence>
-                  {count === 0 && <li className="px-1 py-6 text-center text-xs text-faint">{col.empty}</li>}
+                  {count === 0 && <li className="px-1 py-6 text-center text-xs text-faint">{t(col.empty)}</li>}
                   {hidden > 0 && (
                     <li>
                       <button
@@ -127,7 +129,7 @@ export default function TaskBoard({
                         onClick={() => setAllDone(true)}
                         className="w-full rounded-md py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface hover:text-ink"
                       >
-                        Show {hidden} more
+                        {t("Show {n} more", { n: hidden })}
                       </button>
                     </li>
                   )}
@@ -151,19 +153,21 @@ function BotTag({ name, color, onClick }: { name: string; color: string; onClick
 }
 
 function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; onOpenBot: (key: string) => void; onCancel: (id: number) => Promise<void> }) {
+  const t = useT();
+  const tText = useTText();
   const bot = who(task.bot);
   const [busy, setBusy] = useState(false);
   const badge =
     task.status === "doing"
-      ? { text: "Working", cls: "bg-accent text-accent-foreground", icon: <CircleNotch size={10} className="animate-spin" /> }
+      ? { text: t("Working"), cls: "bg-accent text-accent-foreground", icon: <CircleNotch size={10} className="animate-spin" /> }
       : task.status === "waiting"
         ? task.note === "Ready for your review"
-          ? { text: "Review", cls: "bg-[#fdf3e4] text-[#94570f]", icon: <SealCheck size={10} weight="bold" /> }
-          : { text: "Needs you", cls: "bg-[#fdf3e4] text-[#94570f]", icon: <Warning size={10} weight="bold" /> }
+          ? { text: t("Review"), cls: "bg-[#fdf3e4] text-[#94570f]", icon: <SealCheck size={10} weight="bold" /> }
+          : { text: t("Needs you"), cls: "bg-[#fdf3e4] text-[#94570f]", icon: <Warning size={10} weight="bold" /> }
         : task.status === "failed"
-          ? { text: "Stopped", cls: "bg-danger-soft text-danger", icon: <Warning size={10} weight="bold" /> }
+          ? { text: t("Stopped"), cls: "bg-danger-soft text-danger", icon: <Warning size={10} weight="bold" /> }
           : null;
-  const when = task.status === "done" ? ago(task.finished_at) : task.status === "todo" ? ago(task.created_at) : ago(task.started_at);
+  const when = task.status === "done" ? ago(task.finished_at, t) : task.status === "todo" ? ago(task.created_at, t) : ago(task.started_at, t);
   // A note that only repeats the badge isn't worth a line.
   const note = task.note && task.status !== "done" && task.note !== "Ready for your review" ? task.note : null;
 
@@ -183,13 +187,13 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
           className={`min-w-0 flex-1 break-words text-[11.5px] font-medium leading-snug ${task.status === "done" ? "text-muted-foreground" : "text-ink"}`}
           title={task.detail}
         >
-          {task.title}
+          {localNames(tText(task.title), t)}
         </p>
         {task.status === "todo" && (
           <button
             type="button"
-            aria-label={`Remove "${task.title}"`}
-            title="Remove"
+            aria-label={t("Remove \"{title}\"", { title: task.title })}
+            title={t("Remove")}
             disabled={busy}
             onClick={async () => {
               setBusy(true);
@@ -205,9 +209,9 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
           </button>
         )}
       </div>
-      {note && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{note}</p>}
+      {note && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{localNames(tText(note), t)}</p>}
       <div className="mt-2.5 flex items-center gap-2">
-        <BotTag name={bot.name} color={bot.color} onClick={() => onOpenBot(task.bot)} />
+        <BotTag name={t(bot.name)} color={bot.color} onClick={() => onOpenBot(task.bot)} />
         {badge && (
           <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
             {badge.icon}
@@ -222,6 +226,7 @@ function Card({ task, who, onOpenBot, onCancel }: { task: LeadTask; who: Who; on
 
 /** A bot still to come: the lead gives it its task when the bots it starts after are approved. */
 function Upcoming({ item, who, onOpenBot }: { item: UpNext; who: Who; onOpenBot: (key: string) => void }) {
+  const t = useT();
   const bot = who(item.key);
   return (
     <motion.li
@@ -233,13 +238,15 @@ function Upcoming({ item, who, onOpenBot }: { item: UpNext; who: Who; onOpenBot:
       transition={SPRING}
       className="rounded-lg border border-dashed border-line-strong/80 bg-surface/50 px-3.5 py-3"
     >
-      <p className="text-[11.5px] font-medium leading-snug text-muted-foreground">{bot.name}&apos;s turn</p>
+      <p className="text-[11.5px] font-medium leading-snug text-muted-foreground">{t("{name}'s turn", { name: t(bot.name) })}</p>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-faint">
         <Clock size={12} />
-        {item.after.length ? `Starts after ${item.after.join(" and ")}` : "Starts when the lead hands it work"}
+        {item.after.length
+          ? t("Starts after {names}", { names: item.after.map((n) => t(n)).join(` ${t("and")} `) })
+          : t("Starts when the lead hands it work")}
       </p>
       <div className="mt-2.5">
-        <BotTag name={bot.name} color={bot.color} onClick={() => onOpenBot(item.key)} />
+        <BotTag name={t(bot.name)} color={bot.color} onClick={() => onOpenBot(item.key)} />
       </div>
     </motion.li>
   );

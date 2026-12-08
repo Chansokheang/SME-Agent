@@ -15,6 +15,7 @@ import { Badge, RowMenu, SearchBox } from "@/components/ui/kit";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Template } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 
 /** A template's bots as they look on the canvas: the built-in ones in run order, then the owner's own. */
 export function membersOf(t: Template): { key: string; name: string; look: AgentLook; asks: boolean }[] {
@@ -31,6 +32,8 @@ export function membersOf(t: Template): { key: string; name: string; look: Agent
  * team (bots, wiring, settings, skills, accounts), so it doesn't have to be set up again.
  */
 export default function TemplatesPage() {
+  const t = useT();
+  const tText = useTText();
   const router = useRouter();
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,11 +64,11 @@ export default function TemplatesPage() {
     <AppShell>
       <main className="mx-auto w-full max-w-[1280px] px-4 py-6 md:px-8">
         <PageHeader
-          title="Templates"
-          description="A team's pipeline, saved: start a new team with the same bots, already set up."
+          title={t("Templates")}
+          description={t("A team's pipeline, saved: start a new team with the same bots, already set up.")}
           actions={
             <Button onClick={() => setSaving(true)}>
-              <Plus weight="bold" /> Save a team
+              <Plus weight="bold" /> {t("Save a team")}
             </Button>
           }
         />
@@ -74,7 +77,7 @@ export default function TemplatesPage() {
 
         {templates && templates.length > 1 && (
           <div className="mt-6 max-w-sm">
-            <SearchBox value={query} onChange={setQuery} placeholder="Search templates or bots" />
+            <SearchBox value={query} onChange={setQuery} placeholder={t("Search templates or bots")} />
           </div>
         )}
 
@@ -83,17 +86,17 @@ export default function TemplatesPage() {
             !error &&
             [0, 1, 2].map((i) => <div key={i} className="h-[228px] animate-pulse rounded-xl border bg-surface-2/60" aria-hidden />)}
 
-          {shown.map((t) => {
-            const members = membersOf(t);
+          {shown.map((tpl) => {
+            const members = membersOf(tpl);
             return (
               <article
-                key={t.id}
+                key={tpl.id}
                 className="group flex flex-col rounded-xl border bg-card p-5 shadow-xs transition-colors hover:border-foreground/15"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex -space-x-2">
                     {members.slice(0, 6).map((m) => (
-                      <span key={m.key} title={m.name} className="rounded-full ring-2 ring-card">
+                      <span key={m.key} title={tText(m.name)} className="rounded-full ring-2 ring-card">
                         <OrbFace color={m.look.color} character={m.look.character} icon={m.look.icon} state="idle" size={34} />
                       </span>
                     ))}
@@ -103,32 +106,32 @@ export default function TemplatesPage() {
                       </span>
                     )}
                   </div>
-                  {t.builtin ? (
-                    <Badge tone="blue">Built in</Badge>
+                  {tpl.builtin ? (
+                    <Badge tone="blue">{t("Built in")}</Badge>
                   ) : (
                     <RowMenu
-                      label={`Actions for ${t.name}`}
+                      label={t("Actions for {name}", { name: tpl.name })}
                       items={[
-                        { label: "Rename", icon: PencilSimple, onClick: () => setEditing(t) },
-                        { label: "Delete template", icon: Trash, danger: true, onClick: () => setRemoving(t) },
+                        { label: t("Rename"), icon: PencilSimple, onClick: () => setEditing(tpl) },
+                        { label: t("Delete template"), icon: Trash, danger: true, onClick: () => setRemoving(tpl) },
                       ]}
                     />
                   )}
                 </div>
 
-                <h2 className="mt-4 truncate font-semibold tracking-tight">{t.name}</h2>
+                <h2 className="mt-4 truncate font-semibold tracking-tight">{tpl.builtin ? tText(tpl.name) : tpl.name}</h2>
                 <p className="mt-0.5 truncate text-[10.5px] text-faint">
-                  {t.builtin ? (
-                    "Comes with Stackee"
+                  {tpl.builtin ? (
+                    t("Comes with Stackee")
                   ) : (
                     <>
-                      From {t.source_name ?? "a team"} ·{" "}
-                      {new Date(t.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                      {t("From {team}", { team: tpl.source_name ?? t("a team") })} ·{" "}
+                      {new Date(tpl.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
                     </>
                   )}
                 </p>
                 <p className="mt-2 line-clamp-2 min-h-10 text-[11.5px] text-muted-foreground">
-                  {t.description || "No description yet."}
+                  {(tpl.builtin ? tText(tpl.description) : tpl.description) || t("No description yet.")}
                 </p>
 
                 {/* The pipeline, in the order the bots run. */}
@@ -138,8 +141,8 @@ export default function TemplatesPage() {
                       {i > 0 && <CaretRight size={10} className="text-faint" />}
                       <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-1.5 py-0.5">
                         <span className="size-1.5 rounded-full" style={{ background: m.look.color }} />
-                        {m.name}
-                        {m.asks && <span className="text-muted-foreground">· asks you</span>}
+                        {tText(m.name)}
+                        {m.asks && <span className="text-muted-foreground">· {t("asks you")}</span>}
                       </span>
                     </li>
                   ))}
@@ -147,17 +150,17 @@ export default function TemplatesPage() {
 
                 <div className="mt-auto flex items-center justify-between gap-3 pt-5">
                   <div className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[10.5px] text-muted-foreground">
-                    {!t.builtin && (
-                      <Badge tone={t.kind === "landing" ? "blue" : "gray"}>{t.kind === "landing" ? "Landing page" : "Website"}</Badge>
+                    {!tpl.builtin && (
+                      <Badge tone={tpl.kind === "landing" ? "blue" : "gray"}>{tpl.kind === "landing" ? t("Landing page") : t("Website")}</Badge>
                     )}
-                    {t.accounts > 0 && (
-                      <span className="inline-flex items-center gap-1" title="Bots that run on their own account">
-                        <UserCircle size={13} /> {t.accounts}
+                    {tpl.accounts > 0 && (
+                      <span className="inline-flex items-center gap-1" title={t("Bots that run on their own account")}>
+                        <UserCircle size={13} /> {tpl.accounts}
                       </span>
                     )}
                   </div>
-                  <Button size="sm" onClick={() => use(t)}>
-                    Use template <ArrowRight weight="bold" />
+                  <Button size="sm" onClick={() => use(tpl)}>
+                    {t("Use template")} <ArrowRight weight="bold" />
                   </Button>
                 </div>
               </article>
@@ -170,18 +173,17 @@ export default function TemplatesPage() {
             <span className="grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
               <Stack size={22} />
             </span>
-            <h2 className="mt-4 font-semibold">None of your own yet</h2>
+            <h2 className="mt-4 font-semibold">{t("None of your own yet")}</h2>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Wired a team you like? Save it here, or from the team&apos;s menu on Teams, and start your next
-              team with the same bots, wiring and settings.
+              {t("Wired a team you like? Save it here, or from the team's menu on Teams, and start your next team with the same bots, wiring and settings.")}
             </p>
             <Button className="mt-5" onClick={() => setSaving(true)}>
-              <Plus weight="bold" /> Save a team as a template
+              <Plus weight="bold" /> {t("Save a team as a template")}
             </Button>
           </div>
         )}
         {templates && templates.length > 0 && shown.length === 0 && (
-          <p className="mt-6 text-sm text-muted-foreground">No template matches “{query}”.</p>
+          <p className="mt-6 text-sm text-muted-foreground">{t("No template matches “{query}”.", { query })}</p>
         )}
       </main>
 
@@ -206,10 +208,10 @@ export default function TemplatesPage() {
       )}
       {removing && (
         <ConfirmDialog
-          title={`Delete “${removing.name}”?`}
-          description="Only the template goes. Teams already made from it keep their bots."
-          confirmLabel="Delete template"
-          busyLabel="Deleting…"
+          title={t("Delete “{name}”?", { name: removing.builtin ? tText(removing.name) : removing.name })}
+          description={t("Only the template goes. Teams already made from it keep their bots.")}
+          confirmLabel={t("Delete template")}
+          busyLabel={t("Deleting…")}
           danger
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
@@ -233,6 +235,7 @@ export function EditTemplateDialog({
   onClose: () => void;
   onSaved: (t: Template) => void;
 }) {
+  const t = useT();
   const [name, setName] = useState(template.name);
   const [description, setDescription] = useState(template.description);
   const [busy, setBusy] = useState(false);
@@ -257,15 +260,15 @@ export function EditTemplateDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>Rename template</DialogTitle>
-            <DialogDescription>Its team stays as it was saved.</DialogDescription>
+            <DialogTitle>{t("Rename template")}</DialogTitle>
+            <DialogDescription>{t("Its team stays as it was saved.")}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-1.5">
-            <Label htmlFor="edit-template-name">Name</Label>
+            <Label htmlFor="edit-template-name">{t("Name")}</Label>
             <Input id="edit-template-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="edit-template-description">What it&apos;s for</Label>
+            <Label htmlFor="edit-template-description">{t("What it's for")}</Label>
             <Textarea
               id="edit-template-description"
               value={description}
@@ -277,10 +280,10 @@ export function EditTemplateDialog({
           {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="submit" disabled={busy || !name.trim()}>
-              {busy ? "Saving…" : "Save"}
+              {busy ? t("Saving…") : t("Save")}
             </Button>
           </DialogFooter>
         </form>

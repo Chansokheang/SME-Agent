@@ -4,6 +4,7 @@ import { ArrowSquareOut, ArrowsOut, Browser, Globe, PaintBrush } from "@phosphor
 import { useEffect, useState } from "react";
 import ScaledFrame from "@/components/design/ScaledFrame";
 import { api, type BuildArtifact, type DeployArtifact, type DesignArtifact } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import DatabaseCard from "./DatabaseCard";
 import ScopeCard from "./ScopeCard";
 
@@ -31,7 +32,7 @@ export default function WorkPreview({
   /** The styles to pick from show in their own card nearby: not again here. */
   noStyles?: boolean;
 }) {
-  if (stage === "01-scope") return <ScopeCard projectId={projectId} onOpen={onOpen} />;
+  if (stage === "01-scope") return <ScopeCard projectId={projectId} />;
   if (stage === "02-database") return <DatabaseCard projectId={projectId} refresh={refresh} onOpen={onOpen} />;
   if (stage === "03-design") return <DesignPreview projectId={projectId} refresh={refresh} onOpen={onOpen} noStyles={noStyles} />;
   if (stage === "04-build") return <BuildPreview projectId={projectId} refresh={refresh} onOpen={onOpen} />;
@@ -55,6 +56,7 @@ function Shell({
   tabs?: { items: string[]; at: number; pick: (i: number) => void };
   children: React.ReactNode;
 }) {
+  const t = useT();
   return (
     <div className="mt-2.5 overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
@@ -68,15 +70,15 @@ function Shell({
             onClick={onOpen}
             className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
           >
-            <ArrowsOut size={12} weight="bold" /> Full size
+            <ArrowsOut size={12} weight="bold" /> {t("Full size")}
           </button>
         )}
       </div>
       {tabs && tabs.items.length > 1 && (
         <div className="flex gap-1 overflow-x-auto border-b border-line px-2 py-1.5 [scrollbar-width:none]">
-          {tabs.items.map((t, i) => (
+          {tabs.items.map((item, i) => (
             <button
-              key={`${t}-${i}`}
+              key={`${item}-${i}`}
               type="button"
               onClick={() => tabs.pick(i)}
               aria-pressed={tabs.at === i}
@@ -84,7 +86,7 @@ function Shell({
                 tabs.at === i ? "bg-ink text-white" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
               }`}
             >
-              {t}
+              {item}
             </button>
           ))}
         </div>
@@ -111,6 +113,7 @@ function useArtifact<T>(load: () => Promise<T>, deps: unknown[]) {
 
 /** The UI designer's pages (or, before a style is picked, its styles), each drawn at desktop width. */
 function DesignPreview({ projectId, refresh, onOpen, noStyles }: { projectId: string; refresh?: unknown; onOpen?: () => void; noStyles?: boolean }) {
+  const t = useT();
   const design = useArtifact<DesignArtifact>(() => api.getDesign(projectId), [projectId, refresh]);
   const [at, setAt] = useState(0);
   if (!design || design.skipped) return null;
@@ -123,7 +126,7 @@ function DesignPreview({ projectId, refresh, onOpen, noStyles }: { projectId: st
     : pages.length
       ? pages
       : design.components_file
-        ? [{ name: "Components", file: design.components_file }]
+        ? [{ name: t("Components"), file: design.components_file }]
         : [];
   if (!shown.length) return null;
   const page = shown[Math.min(at, shown.length - 1)];
@@ -131,11 +134,11 @@ function DesignPreview({ projectId, refresh, onOpen, noStyles }: { projectId: st
   return (
     <Shell
       icon={<PaintBrush size={14} weight="bold" />}
-      title="Design"
+      title={t("Design")}
       note={
         choosing
-          ? `${styles.length} style samples to pick from, not finished pages`
-          : `${pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"}` : "components"}${chosen ? `, ${chosen.name}` : ""}`
+          ? t("{n} style samples to pick from, not finished pages", { n: styles.length })
+          : `${pages.length ? (pages.length === 1 ? t("1 page") : t("{n} pages", { n: pages.length })) : t("components")}${chosen ? `, ${chosen.name}` : ""}`
       }
       onOpen={onOpen}
       tabs={{ items: shown.map((p) => p.name), at: Math.min(at, shown.length - 1), pick: setAt }}
@@ -149,6 +152,7 @@ function DesignPreview({ projectId, refresh, onOpen, noStyles }: { projectId: st
 
 /** The Build team's website: each finished page as the platform photographed it (scroll to see it all). */
 function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refresh?: unknown; onOpen?: () => void }) {
+  const t = useT();
   const build = useArtifact<BuildArtifact>(() => api.getBuild(projectId), [projectId, refresh]);
   const [at, setAt] = useState(0);
   if (!build || !build.exists) return null;
@@ -160,8 +164,8 @@ function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refre
   return (
     <Shell
       icon={<Browser size={14} weight="bold" />}
-      title="Website"
-      note={`${done} of ${build.pages.length} page${build.pages.length === 1 ? "" : "s"} built`}
+      title={t("Website")}
+      note={build.pages.length === 1 ? t("{done} of 1 page built", { done }) : t("{done} of {n} pages built", { done, n: build.pages.length })}
       onOpen={onOpen}
       tabs={{ items: pages.map((p) => p.name), at: Math.min(at, pages.length - 1), pick: setAt }}
     >
@@ -170,24 +174,24 @@ function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refre
           {/* eslint-disable-next-line @next/next/no-img-element -- a screenshot the backend serves */}
           <img
             src={`${api.previewUrl(projectId, page.screenshot as string)}?t=${page.screenshot_at ?? 0}`}
-            alt={`The ${page.name} page`}
+            alt={t("The {name} page", { name: page.name })}
             className="block w-full"
           />
         </div>
       ) : (
-        <p className="px-3 py-3 text-[12px] text-muted-foreground">No page is photographed yet.</p>
+        <p className="px-3 py-3 text-[12px] text-muted-foreground">{t("No page is photographed yet.")}</p>
       )}
       {live && (
         <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-[11.5px] text-muted-foreground">
           <span className="size-1.5 shrink-0 rounded-full bg-[#1c9b62]" />
-          <span className="min-w-0 flex-1 truncate">Running on this computer</span>
+          <span className="min-w-0 flex-1 truncate">{t("Running on this computer")}</span>
           <a
             href={`${live.replace(/\/$/, "")}${page?.path && page.path.startsWith("/") ? page.preview || page.path : ""}`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-ink transition hover:bg-surface-2"
           >
-            <ArrowSquareOut size={12} weight="bold" /> Open the website
+            <ArrowSquareOut size={12} weight="bold" /> {t("Open the website")}
           </a>
         </div>
       )}
@@ -197,6 +201,7 @@ function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refre
 
 /** The Ship bot's work: the live website (or, before that, what going online needs). */
 function DeployPreview({ projectId, refresh, onOpen }: { projectId: string; refresh?: unknown; onOpen?: () => void }) {
+  const t = useT();
   const deploy = useArtifact<DeployArtifact>(() => api.getDeploy(projectId), [projectId, refresh]);
   if (!deploy || !deploy.exists) return null;
   const d = deploy.deployment;
@@ -206,22 +211,24 @@ function DeployPreview({ projectId, refresh, onOpen }: { projectId: string; refr
   return (
     <Shell
       icon={<Globe size={14} weight="bold" />}
-      title="Going online"
+      title={t("Going online")}
       note={
         url
-          ? "online"
+          ? t("online")
           : d.status === "running"
-            ? "going online now"
+            ? t("going online now")
             : d.status === "failed"
-              ? "the last try failed"
-              : `${needed} setting${needed === 1 ? "" : "s"} to check`
+              ? t("the last try failed")
+              : needed === 1
+                ? t("1 setting to check")
+                : t("{n} settings to check", { n: needed })
       }
       onOpen={onOpen}
     >
       {url ? (
         <>
           <div className="h-[320px] bg-surface-2">
-            <ScaledFrame src={url} title={host ?? "The website"} />
+            <ScaledFrame src={url} title={host ?? t("The website")} />
           </div>
           <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-[11.5px]">
             <span className="size-1.5 shrink-0 rounded-full bg-[#1c9b62]" />
@@ -232,7 +239,7 @@ function DeployPreview({ projectId, refresh, onOpen }: { projectId: string; refr
               rel="noreferrer"
               className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-ink transition hover:bg-surface-2"
             >
-              <ArrowSquareOut size={12} weight="bold" /> Open
+              <ArrowSquareOut size={12} weight="bold" /> {t("Open")}
             </a>
           </div>
         </>
@@ -242,12 +249,12 @@ function DeployPreview({ projectId, refresh, onOpen }: { projectId: string; refr
             <li key={s.name} className="flex items-center gap-2 px-3 py-2 text-[12px]">
               <span className="min-w-0 flex-1 truncate text-ink">{s.label || s.name}</span>
               <span className={`shrink-0 text-[11px] ${s.problem ? "text-danger" : "text-muted-foreground"}`}>
-                {s.problem ? "refused" : s.filled ? "set" : s.required ? "needed" : "optional"}
+                {s.problem ? t("refused") : s.filled ? t("set") : s.required ? t("needed") : t("optional")}
               </span>
             </li>
           ))}
           {d.error && <li className="px-3 py-2 text-[12px] text-danger">{d.error}</li>}
-          {!needed && !d.error && <li className="px-3 py-2 text-[12px] text-muted-foreground">Nothing to set before going online.</li>}
+          {!needed && !d.error && <li className="px-3 py-2 text-[12px] text-muted-foreground">{t("Nothing to set before going online.")}</li>}
         </ul>
       )}
     </Shell>

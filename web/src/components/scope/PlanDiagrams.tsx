@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import type { ScopeFlow, ScopeLifecycle } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 
 /*
  * Static diagrams for the plan, drawn from the scope file so they update as the chat fills it in.
@@ -145,6 +146,7 @@ const SW = { label: 88, col: 148, box: 132, boxH: 76, laneH: 100, pad: 12 };
 
 export function FlowSwimlane({ flow }: { flow: ScopeFlow }) {
   const id = `flow-${useId().replace(/:/g, "")}`;
+  const t = useT();
   const steps = flow.steps.filter((s) => s.action || s.actor);
   if (steps.length === 0) return null;
 
@@ -154,7 +156,7 @@ export function FlowSwimlane({ flow }: { flow: ScopeFlow }) {
   for (const actor of [flow.role, ...steps.map((s) => s.actor)]) {
     if (actor && !lanes.some((l) => key(l) === key(actor))) lanes.push(actor.trim());
   }
-  if (!steps.every((s) => lanes.some((l) => key(l) === key(s.actor)))) lanes.push("Someone");
+  if (!steps.every((s) => lanes.some((l) => key(l) === key(s.actor)))) lanes.push(t("Someone"));
   const laneOf = (actor: string) => {
     const i = lanes.findIndex((l) => key(l) === key(actor));
     return i === -1 ? lanes.length - 1 : i;
@@ -172,7 +174,7 @@ export function FlowSwimlane({ flow }: { flow: ScopeFlow }) {
       width={width}
       height={height}
       title={flow.name}
-      desc={`${flow.name}: ${steps.length} steps across ${lanes.join(", ")}.`}
+      desc={t("{name}: {n} steps across {lanes}.", { name: flow.name, n: steps.length, lanes: lanes.join(", ") })}
     >
       {/* Lanes */}
       {lanes.map((lane, i) => (
@@ -228,7 +230,7 @@ export function FlowSwimlane({ flow }: { flow: ScopeFlow }) {
         const x = boxX(i);
         const y = boxY(laneOf(step.actor));
         const focal = i === last;
-        const tip = [step.action, step.page && `On: ${step.page}`, step.result && `Then: ${step.result}`]
+        const tip = [step.action, step.page && t("On: {page}", { page: step.page }), step.result && t("Then: {result}", { result: step.result })]
           .filter(Boolean)
           .join("\n");
         return (
@@ -311,6 +313,7 @@ type Side = "l" | "r" | "t" | "b";
 
 export function LifecycleDiagram({ cycle }: { cycle: ScopeLifecycle }) {
   const id = `life-${useId().replace(/:/g, "")}`;
+  const t = useT();
   const placed = placeStates(cycle);
   if (placed.length === 0) return null;
 
@@ -377,8 +380,8 @@ export function LifecycleDiagram({ cycle }: { cycle: ScopeLifecycle }) {
       id={id}
       width={width}
       height={height}
-      title={`${cycle.thing}: how it changes`}
-      desc={`${cycle.thing} moves between ${placed.map((p) => p.name).join(", ")}.`}
+      title={t("{thing}: how it changes", { thing: cycle.thing })}
+      desc={t("{thing} moves between {states}.", { thing: cycle.thing, states: placed.map((p) => p.name).join(", ") })}
     >
       <rect width="100%" height="100%" fill={C.paper} />
       {/* Start dot */}

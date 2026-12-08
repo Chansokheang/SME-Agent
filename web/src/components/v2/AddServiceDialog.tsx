@@ -10,6 +10,7 @@ import { needsSignIn, openSignInWindow, signInToService } from "@/components/con
 import { BrandTile } from "@/components/ui/brands";
 import { SearchBox } from "@/components/ui/kit";
 import { api, type Connector } from "@/lib/api";
+import { tr, useT } from "@/lib/i18n";
 import { Popup } from "./Harnesses";
 
 const pill = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-surface-2 px-3.5 text-[11.5px] font-medium text-ink transition hover:bg-[#e8e8e8] active:scale-[0.97] disabled:opacity-60";
@@ -22,6 +23,7 @@ const pillDark = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-in
  * it has one). Tokens are set on the Connectors page.
  */
 export default function AddServiceDialog({ value, onChange, onClose }: { value: string[]; onChange: (ids: string[]) => void; onClose: () => void }) {
+  const t = useT();
   const [list, setList] = useState<Connector[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -34,7 +36,7 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
       api
         .getServices()
         .then((r) => live && setList(r.connectors))
-        .catch((e) => live && setProblem(e instanceof Error ? e.message : "Couldn't load your services"));
+        .catch((e) => live && setProblem(e instanceof Error ? e.message : tr("Couldn't load your services")));
     load();
     window.addEventListener(CONNECTORS_CHANGED, load); // a sign-in finished
     return () => {
@@ -66,7 +68,7 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
       if (made && item.signin) await signInToService(made.id, win);
     } catch (e) {
       win?.close();
-      setProblem(e instanceof Error ? e.message : `Couldn't connect ${item.name}`);
+      setProblem(e instanceof Error ? e.message : t("Couldn't connect {name}", { name: item.name }));
     } finally {
       setBusy(null);
     }
@@ -74,26 +76,26 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
 
   return (
     <Popup
-      title="Add a service"
-      subtitle="Services for the lead itself. Ask it to check an issue, look at a deployment or post an update."
+      title={t("Add a service")}
+      subtitle={t("Services for the lead itself. Ask it to check an issue, look at a deployment or post an update.")}
       onClose={onClose}
       footer={
         <>
           {problem && <p className="mr-auto text-[11.5px] text-danger">{problem}</p>}
           <Link href="/settings/connectors" className="mr-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground hover:text-ink">
-            Manage tokens on the Connectors page <ArrowRight size={12} />
+            {t("Manage tokens on the Connectors page")} <ArrowRight size={12} />
           </Link>
           <button type="button" onClick={onClose} className="h-10 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85">
-            Done
+            {t("Done")}
           </button>
         </>
       }
     >
       <div className="space-y-3">
         <div className="max-w-[300px]">
-          <SearchBox value={query} onChange={setQuery} placeholder="Search services" />
+          <SearchBox value={query} onChange={setQuery} placeholder={t("Search services")} />
         </div>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categories">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Categories")}>
           {(["All", ...CATEGORIES] as const).map((c) => (
             <button
               key={c}
@@ -102,14 +104,14 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
               onClick={() => setCategory(c)}
               className={`h-8 rounded-full px-3.5 text-[11.5px] font-medium transition ${category === c ? "bg-ink text-white" : "bg-surface-2 text-[#404040] hover:bg-[#e8e8e8]"}`}
             >
-              {c}
+              {t(c)}
             </button>
           ))}
         </div>
       </div>
 
       {list === null ? (
-        <div className="mt-6 grid gap-3 sm:grid-cols-2" aria-label="Loading">
+        <div className="mt-6 grid gap-3 sm:grid-cols-2" aria-label={t("Loading")}>
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-[52px] animate-pulse rounded-xl bg-surface-2" />
           ))}
@@ -117,7 +119,7 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
       ) : (
         <div className="mt-6 space-y-7">
           {connected.length > 0 && (
-            <Group title="Connected">
+            <Group title={t("Connected")}>
               {connected.map((c) => {
                 const on = value.includes(c.id);
                 const lacking = stillNeeds(c);
@@ -130,15 +132,17 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
                     line={
                       lacking.length ? (
                         <span className="inline-flex items-center gap-1 text-[#94570f]">
-                          <Warning size={11} weight="bold" /> Needs {lacking.join(", ")}
-                          {keys.length > 0 && " on the Connectors page"}
+                          <Warning size={11} weight="bold" />{" "}
+                          {keys.length > 0
+                            ? t("Needs {what} on the Connectors page", { what: lacking.map((w) => t(w)).join(", ") })
+                            : t("Needs {what}", { what: lacking.map((w) => t(w)).join(", ") })}
                         </span>
                       ) : on ? (
                         <span className="inline-flex items-center gap-1 text-[#16714a]">
-                          <Check size={11} weight="bold" /> On the lead
+                          <Check size={11} weight="bold" /> {t("On the lead")}
                         </span>
                       ) : (
-                        "Ready, not on the lead yet"
+                        t("Ready, not on the lead yet")
                       )
                     }
                     action={
@@ -146,11 +150,11 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
                         {needsSignIn(c) && <SignInButton id={c.id} className={pillDark} />}
                         {on ? (
                           <button type="button" onClick={() => onChange(value.filter((x) => x !== c.id))} className={pill}>
-                            Remove
+                            {t("Remove")}
                           </button>
                         ) : (
                           <button type="button" onClick={() => onChange([...value, c.id])} className={pill}>
-                            Add
+                            {t("Add")}
                           </button>
                         )}
                       </span>
@@ -162,27 +166,27 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
           )}
 
           {groups.map((g) => (
-            <Group key={g.cat} title={g.cat}>
+            <Group key={g.cat} title={t(g.cat)}>
               {g.items.map((item) => (
                 <Row
                   key={item.brand}
                   tile={<BrandTile brand={item.brand} size={36} />}
                   name={item.name}
-                  line={item.does}
+                  line={t(item.does)}
                   action={
                     have(item.brand) ? (
                       <span className="inline-flex h-8 shrink-0 items-center gap-1 px-3 text-[11.5px] font-medium text-[#16714a]">
-                        <Check size={13} weight="bold" /> Connected
+                        <Check size={13} weight="bold" /> {t("Connected")}
                       </span>
                     ) : item.folder ? (
                       // A service that needs a folder (Obsidian's vault) is set up on the Connectors page.
                       <Link href="/settings/connectors" className={pill}>
-                        Set up
+                        {t("Set up")}
                       </Link>
                     ) : (
                       <button type="button" onClick={() => connect(item.brand)} disabled={busy !== null} className={pill}>
                         {busy === item.brand && <CircleNotch size={12} className="animate-spin" />}
-                        {busy === item.brand && item.signin ? "Signing in" : "Connect"}
+                        {busy === item.brand && item.signin ? t("Signing in") : t("Connect")}
                       </button>
                     )
                   }
@@ -191,10 +195,9 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
             </Group>
           ))}
 
-          {q && !connected.length && !groups.length && <p className="text-[11.5px] text-muted-foreground">No services match &ldquo;{query}&rdquo;.</p>}
+          {q && !connected.length && !groups.length && <p className="text-[11.5px] text-muted-foreground">{t("No services match “{query}”.", { query })}</p>}
           <p className="text-[11.5px] text-muted-foreground">
-            Services here are the lead&apos;s. To let a bot use one too, switch it on in that bot&apos;s settings. The lead uses them when it runs on a
-            Claude account.
+            {t("Services here are the lead's. To let a bot use one too, switch it on in that bot's settings. The lead uses them when it runs on a Claude account.")}
           </p>
         </div>
       )}

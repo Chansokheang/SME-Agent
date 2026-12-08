@@ -12,6 +12,7 @@ import {
   FileText,
   Microphone,
   Paperclip,
+  Phone,
   Plus,
   RocketLaunch,
   SealCheck,
@@ -38,15 +39,17 @@ import {
   type Message,
   type ProjectDetail,
 } from "@/lib/api";
-import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
+import { useT, useTText } from "@/lib/i18n";
+import { AGENTS, type AgentView, joinNames, localNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
-import ChatCards, { ACCOUNTS_CHANGED, AccountsCard, type CardContext, type ChatCard, readCards } from "./ChatCards";
-import WorkPreview, { hasPreview } from "./WorkPreview";
+import ChatCards, { ACCOUNTS_CHANGED, AccountsCard, type CardContext, type ChatCard, readCards, WorkCard as BotWork } from "./ChatCards";
+import { hasPreview } from "./WorkPreview";
 import WorkCard, { type Talk, type WorkContext, type WorkPiece } from "./WorkCard";
 import { useDictation } from "./useDictation";
 import { chatTime, GROUP_GAP, MINE, THEIRS } from "@/components/chat/messaging";
 import { popClass, TypingBubble, useBeat, useReveal } from "@/components/chat/reveal";
+import { CallBar, useCall } from "@/components/chat/call";
 
 /** Something the lead said in this browser: where it passed a message, or why it couldn't. */
 export interface LeadNote {
@@ -198,6 +201,7 @@ interface LeadProps {
  * reports), the team on the right (who's working, who waits for you, what's ready to approve).
  */
 export default function LeadConsole(props: LeadProps) {
+  const t = useT();
   const { agents, onTeam, onClose, lead } = props;
   const team = agents.filter((a) => onTeam.has(a.stage.key));
   const working = agents.filter((a) => a.state === "working");
@@ -208,30 +212,30 @@ export default function LeadConsole(props: LeadProps) {
 
   return (
     <DrawerShell
-      label="Stackee lead"
+      label={t("Stackee lead")}
       color={leadColor(props.projectId)}
       avatar={<LeadOrb projectId={props.projectId} state={needsYou.length ? "your_turn" : working.length || lead?.busy ? "working" : "idle"} size={40} />}
-      title="Stackee lead"
+      title={t("Stackee lead")}
       chip={
         needsYou.length ? (
           <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2 text-[10px] font-semibold text-amber-700">
             <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />{" "}
-            {needsYou.length} need{needsYou.length === 1 ? "s" : ""} you
+            {needsYou.length === 1 ? t("1 needs you") : t("{n} need you", { n: needsYou.length })}
           </span>
         ) : working.length ? (
           <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full bg-accent px-2 text-[10px] font-semibold text-accent-foreground">
             <span className="size-1.5 animate-pulse rounded-full bg-primary" />{" "}
-            Working
+            {t("Working")}
           </span>
         ) : null
       }
-      subtitle={`Watching ${team.length} bot${team.length === 1 ? "" : "s"} · ${done} done${working.length ? ` · ${working.length} working` : ""}`}
+      subtitle={`${team.length === 1 ? t("Watching 1 bot") : t("Watching {n} bots", { n: team.length })} · ${t("{n} done", { n: done })}${working.length ? ` · ${t("{n} working", { n: working.length })}` : ""}`}
       onClose={onClose}
     >
       <StageLayout
         chat={<LeadChat {...props} />}
         panel={<TeamPanel {...props} />}
-        panelLabel="Team"
+        panelLabel={t("Team")}
         panelIcon={UsersThree}
         chatBusy={working.length > 0 || Boolean(lead?.busy)}
         startPanelClosed
@@ -264,6 +268,8 @@ export function LeadChat({
   onOpenWork,
   pill = false,
 }: LeadProps) {
+  const t = useT();
+  const tText = useTText();
   const [text, setText] = useState("");
   const [deciding, setDeciding] = useState(false);
   const [sending, setSending] = useState(false);
@@ -345,7 +351,7 @@ export function LeadChat({
         id: "hello",
         at: time(detail.project.created_at),
         who: "lead",
-        text: `Hi, I'm the Stackee lead for ${detail.project.name}. Tell me about your business. I hand each part to the bots you connected, keep an eye on all of them, and bring you what needs you.`,
+        text: t("Hi, I'm the Stackee lead for {project}. Tell me about your business. I hand each part to the bots you connected, keep an eye on all of them, and bring you what needs you.", { project: detail.project.name }),
       },
     ];
     // The lead's own chat (server): the owner, the lead, and what passed between it and the bots.
@@ -398,12 +404,16 @@ export function LeadChat({
       // A bot's own chat before the lead ran the team (after that, the lead's chat has it).
       const thread = (messages[key] ?? []).filter((m) => time(m.created_at) < since);
       if (thread.length) {
-        const waited = agent.needs.map(name);
+        const waited = agent.needs.map((k) => t(name(k)));
         list.push({
           id: `assign-${key}`,
           at: time(thread[0].created_at) - 1,
           who: "lead",
-          text: `${agent.look.name}, you're up: ${agent.look.does}.${waited.length ? ` ${joinNames(waited)} ${waited.length > 1 ? "are" : "is"} done.` : ""}`,
+          text: `${t("{name}, you're up: {does}.", { name: t(agent.look.name), does: t(agent.look.does) })}${
+            waited.length
+              ? ` ${waited.length > 1 ? t("{names} are done.", { names: joinNames(waited, t("and")) }) : t("{names} is done.", { names: waited[0] })}`
+              : ""
+          }`,
         });
       }
       for (const m of thread) {
@@ -429,12 +439,12 @@ export function LeadChat({
       if (agent.stage.approved_at && agent.state === "done") {
         const next = agents
           .filter((a) => a.needs.includes(key))
-          .map((a) => a.look.name);
+          .map((a) => t(a.look.name));
         list.push({
           id: `ok-${key}`,
           at: time(agent.stage.approved_at),
           who: "approved",
-          text: `${agent.look.name}'s work is approved.${next.length ? ` Handing over to ${joinNames(next)}.` : ""}`,
+          text: `${t("{name}'s work is approved.", { name: t(agent.look.name) })}${next.length ? ` ${t("Handing over to {names}.", { names: joinNames(next, t("and")) })}` : ""}`,
         });
       }
     }
@@ -447,7 +457,7 @@ export function LeadChat({
         tone: n.tone,
       });
     return list.sort((a, b) => a.at - b.at);
-  }, [agents, messages, notes, detail, byKey, lead]);
+  }, [agents, messages, notes, detail, byKey, lead, t]);
 
   // New messages that arrive together (a reply with its cards, the bots' news) come in one at a time,
   // as in a messaging app, with a typing pause between them. What was there on opening shows at once,
@@ -462,6 +472,26 @@ export function LeadChat({
   }));
 
   const shown = all ? visible : visible.slice(-30);
+
+  // A hands-free call: what the owner says goes out as a message, and the lead's new replies are read out.
+  const call = useCall({ send: (words) => onSend(words, []), who: "the lead" });
+  const spoken = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!call.active) {
+      spoken.current = null;
+      return;
+    }
+    // What was in the chat when the call began isn't read out; each lead message shown after it is, once.
+    if (!spoken.current) {
+      spoken.current = new Set(visible.map((i) => i.id));
+      return;
+    }
+    for (const i of visible) {
+      if (spoken.current.has(i.id)) continue;
+      spoken.current.add(i.id);
+      if (i.who === "lead" && i.text.trim()) call.reply(localNames(tText(i.text), t));
+    }
+  }, [call, visible, tText, t]);
   // Each bot's newest task in the chat: the one its run going on now belongs to.
   const latestTask = useMemo(() => {
     const ids = new Set<string>();
@@ -571,6 +601,21 @@ export function LeadChat({
     });
     watch.observe(inner);
     return () => watch.disconnect();
+    // Again once the messages are in: the feed's content may not be there on the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible.length > 0]);
+  // Opening the chat (or refreshing the page) lands on the newest message: for its first seconds, while
+  // the cards and previews under the messages load and grow, it stays at the bottom, unless the owner
+  // scrolls first.
+  useEffect(() => {
+    const el = feed.current;
+    if (!el) return;
+    const opened = Date.now();
+    const timer = window.setInterval(() => {
+      if (userScroll.current > opened || Date.now() - opened > 6000) return window.clearInterval(timer);
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) el.scrollTop = el.scrollHeight;
+    }, 120);
+    return () => window.clearInterval(timer);
   }, []);
 
   function attach(list: File[]) {
@@ -652,14 +697,14 @@ export function LeadChat({
     <LeadProject.Provider value={projectId}>
     <section
       className="relative flex h-full min-h-0 flex-col bg-canvas"
-      aria-label="Conversation with the Stackee lead"
+      aria-label={t("Conversation with the Stackee lead")}
     >
       <header className={`mx-auto w-full max-w-[868px] px-6 pb-2 pt-5 ${bare ? "max-lg:hidden" : ""}`}>
         <div className={`flex flex-wrap items-end gap-3 ${bare ? "justify-end" : "justify-between"}`}>
           <div className={bare ? "hidden" : "min-w-0"}>
-            <h1 className="font-display text-xl font-bold tracking-tight">Team chat</h1>
+            <h1 className="font-display text-xl font-bold tracking-tight">{t("Team chat")}</h1>
             <p className="text-[11.5px] text-muted-foreground">
-              You, the lead and your bots. The lead decides the small things and asks you before anything that matters. Type @ to give a bot work directly.
+              {t("You, the lead and your bots. The lead decides the small things and asks you before anything that matters. Type @ to give a bot work directly.")}
             </p>
           </div>
         </div>
@@ -690,7 +735,7 @@ export function LeadChat({
               onClick={() => setAll(true)}
               className="mx-auto block rounded-full bg-surface-2 px-3 py-1 text-xs text-muted-foreground hover:text-ink"
             >
-              Show {visible.length - shown.length} earlier
+              {t("Show {n} earlier", { n: visible.length - shown.length })}
             </button>
           )}
           {/* As in a messaging app: messages in a row from one sender group together (one avatar, at the
@@ -724,9 +769,16 @@ export function LeadChat({
               latestTask={latestTask.has(item.id)}
               fresh={fresh(item)}
               extra={
-                // On /v2, the bot's work itself, right under the lead's message about it (unless its card below shows it).
-                pill && latestAsk.has(item.id) && item.bot && !needsYou.some((a) => a.stage.key === item.bot?.stage.key) ? (
-                  <WorkPreview projectId={projectId} stage={item.bot.stage.key} refresh={items.length} onOpen={() => item.bot && openWork(item.bot.stage.key)} noStyles />
+                // On /v2, the bot's work itself, right under the lead's message about it (unless its card below
+                // or a work card in the message shows it): the same card, with Hide it / Its chat, as everywhere.
+                pill &&
+                latestAsk.has(item.id) &&
+                item.bot &&
+                !needsYou.some((a) => a.stage.key === item.bot?.stage.key) &&
+                !item.cards?.some((c) => c.type === "work" && c.bot === item.bot?.stage.key) ? (
+                  <span className="mt-3 block max-w-[560px]">
+                    <BotWork bot={item.bot.stage.key} ctx={cardCtx} startOpen refresh={items.length} noStyles />
+                  </span>
                 ) : undefined
               }
             />
@@ -739,7 +791,7 @@ export function LeadChat({
             // More is on its way (the next message in line): its sender typing.
             <TypingBubble
               className="pt-2"
-              label="Typing"
+              label={t("Typing")}
               avatar={
                 waiting[0].who === "lead" || typeof waiting[0].who === "string" ? (
                   <LeadAvatar working />
@@ -764,10 +816,12 @@ export function LeadChat({
                   ))}
                 </span>
                 {lead?.state.detail === "Planning the tasks"
-                  ? "The lead is reading your message and breaking it into tasks"
+                  ? t("The lead is reading your message and breaking it into tasks")
                   : lead?.state.detail?.startsWith("Reviewing ")
-                    ? `The lead is ${lead.state.detail.charAt(0).toLowerCase()}${lead.state.detail.slice(1)}`
-                    : "The lead is deciding what to do next"}
+                    ? /^Reviewing (.+)'s work$/.test(lead.state.detail)
+                      ? t("The lead is reviewing {name}'s work", { name: t(lead.state.detail.slice(10, -7)) })
+                      : t(`The lead is ${lead.state.detail.charAt(0).toLowerCase()}${lead.state.detail.slice(1)}`)
+                    : t("The lead is deciding what to do next")}
               </p>
             </div>
           )}
@@ -778,7 +832,7 @@ export function LeadChat({
               type="button"
               key={`w-${a.stage.key}`}
               onClick={() => openBot(a.stage.key)}
-              title={`Open ${a.look.name}'s chat`}
+              title={t("Open {name}'s chat", { name: t(a.look.name) })}
               className="group -mx-1.5 flex w-fit items-center gap-3 rounded-xl px-1.5 py-1 text-left transition hover:bg-surface-2"
               style={{ animation: "rise-in 260ms ease-out" }}
             >
@@ -790,8 +844,8 @@ export function LeadChat({
                 size={28}
               />
               <span className="flex items-center gap-2 text-[13px]">
-                <span className="font-semibold group-hover:underline group-hover:underline-offset-2">{a.look.name}</span>
-                <span className="text-muted-foreground">is working</span>
+                <span className="font-semibold group-hover:underline group-hover:underline-offset-2">{t(a.look.name)}</span>
+                <span className="text-muted-foreground">{t("is working")}</span>
                 <span className="flex gap-0.5" aria-hidden>
                   {[0, 1, 2].map((i) => (
                     <span
@@ -804,7 +858,7 @@ export function LeadChat({
                     />
                   ))}
                 </span>
-                <span className="text-xs font-medium text-faint opacity-0 transition group-hover:opacity-100">See its chat</span>
+                <span className="text-xs font-medium text-faint opacity-0 transition group-hover:opacity-100">{t("See its chat")}</span>
               </span>
             </button>
           ))}
@@ -843,23 +897,31 @@ export function LeadChat({
                 <LeadAvatar />
                 <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
                   <p className="text-[13px] leading-relaxed">
-                    <span className="font-semibold">{a.look.name}</span>{" "}
-                    {off
-                      ? "has work waiting, but it isn't on your team. Add it and connect it so I can hand it work."
-                      : isReady
-                        ? saving
-                          ? approval[key] === "auto"
-                            ? "finished, but I couldn't save its changes to GitHub (the reason is above). Approve to try again."
-                            : "finished, and its changes are ready to save to GitHub. Approve to save them."
-                          : heldForYou
-                            ? "finished. This step needs your OK."
-                            : approval[key] === "auto"
-                              ? "finished. I'm approving it automatically, as you set."
-                          : "finished and reported. Its work is ready for your approval."
-                        : "is waiting for your reply. Answer here and I'll pass it on."}
+                    <Named
+                      name={t(a.look.name)}
+                      text={
+                        off
+                          ? t("{name} has work waiting, but it isn't on your team. Add it and connect it so I can hand it work.")
+                          : isReady
+                            ? saving
+                              ? approval[key] === "auto"
+                                ? t("{name} finished, but I couldn't save its changes to GitHub (the reason is above). Approve to try again.")
+                                : t("{name} finished, and its changes are ready to save to GitHub. Approve to save them.")
+                              : heldForYou
+                                ? t("{name} finished. This step needs your OK.")
+                                : approval[key] === "auto"
+                                  ? t("{name} finished. I'm approving it automatically, as you set.")
+                                  : t("{name} finished and reported. Its work is ready for your approval.")
+                            : t("{name} is waiting for your reply. Answer here and I'll pass it on.")
+                      }
+                    />
                   </p>
                   {/* Its work, right here: checked before approving or answering ("Full size" opens it beside the chat). */}
-                  {!off && <WorkPreview projectId={projectId} stage={key} refresh={items.length} onOpen={() => openWork(key)} noStyles />}
+                  {!off && hasPreview(key) && (
+                    <span className="mt-2.5 block">
+                      <BotWork bot={key} ctx={cardCtx} startOpen refresh={items.length} noStyles />
+                    </span>
+                  )}
                   {isReady &&
                     !hasPreview(key) &&
                     (() => {
@@ -878,7 +940,7 @@ export function LeadChat({
                         onClick={() => onAddToTeam(key)}
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-xs font-semibold text-white hover:bg-ink/85"
                       >
-                        <Plus size={12} weight="bold" /> Add to the team
+                        <Plus size={12} weight="bold" /> {t("Add to the team")}
                       </button>
                     ) : isReady ? (
                       <button
@@ -892,7 +954,7 @@ export function LeadChat({
                         ) : (
                           <SealCheck size={14} weight="bold" />
                         )}{" "}
-                        {saving ? "Approve and save" : "Approve"}
+                        {saving ? t("Approve and save") : t("Approve")}
                       </button>
                     ) : null}
                     {isReady ? (
@@ -905,7 +967,7 @@ export function LeadChat({
                         }}
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink shadow-sm transition hover:border-primary/40 active:scale-[0.97]"
                       >
-                        <ChatCircleDots size={14} weight="bold" /> Ask for changes
+                        <ChatCircleDots size={14} weight="bold" /> {t("Ask for changes")}
                       </button>
                     ) : off ? null : (
                       <button
@@ -913,7 +975,7 @@ export function LeadChat({
                         onClick={() => inputRef.current?.focus()}
                         className="inline-flex h-8 items-center rounded-lg bg-ink px-3 text-xs font-semibold text-white hover:bg-ink/85"
                       >
-                        Reply here
+                        {t("Reply here")}
                       </button>
                     )}
                     {!off && !hasPreview(key) && (
@@ -923,7 +985,7 @@ export function LeadChat({
                         aria-expanded={review === key}
                         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-semibold text-ink shadow-sm transition hover:border-primary/40 hover:text-accent-foreground active:scale-[0.97]"
                       >
-                        <Eye size={14} weight="bold" /> {isReady ? "Review its work" : "See its work"}
+                        <Eye size={14} weight="bold" /> {isReady ? t("Review its work") : t("See its work")}
                       </button>
                     )}
                   </div>
@@ -949,8 +1011,8 @@ export function LeadChat({
               exit={{ opacity: 0, y: 6, scale: 0.9 }}
               transition={{ duration: 0.16 }}
               onClick={() => feed.current?.scrollTo({ top: feed.current.scrollHeight, behavior: "smooth" })}
-              aria-label="Go to the latest message"
-              title="Go to the latest message"
+              aria-label={t("Go to the latest message")}
+              title={t("Go to the latest message")}
               className="absolute -top-12 left-1/2 z-10 -ml-[18px] grid size-9 place-items-center rounded-full border border-line bg-surface text-ink shadow-[0_8px_22px_-10px_rgba(14,27,44,0.45)] transition-colors hover:bg-surface-2"
             >
               <ArrowDown size={16} weight="bold" />
@@ -958,6 +1020,7 @@ export function LeadChat({
           )}
         </AnimatePresence>
         <div className="mx-auto max-w-[820px]">
+          {pill && <CallBar call={call} who="The lead" />}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -992,13 +1055,13 @@ export function LeadChat({
           >
             {dragging && (
               <div className={`pointer-events-none absolute inset-0 z-10 grid place-items-center bg-accent/80 text-sm font-medium text-accent-foreground ${pill ? "rounded-[inherit]" : "rounded-2xl"}`}>
-                Drop files to attach them
+                {t("Drop files to attach them")}
               </div>
             )}
             {pending.length > 0 && (
               <ul
                 className="flex flex-wrap gap-2 px-1.5 pb-1 pt-1"
-                aria-label="Attached files"
+                aria-label={t("Attached files")}
               >
                 {pending.map((p) => (
                   <li
@@ -1028,10 +1091,10 @@ export function LeadChat({
                       </span>
                       <span className="block truncate text-faint">
                         {p.state === "uploading"
-                          ? "Adding..."
+                          ? t("Adding...")
                           : p.state === "failed"
                             ? p.error
-                            : "Ready"}
+                            : t("Ready")}
                       </span>
                     </span>
                     {p.state === "uploading" ? (
@@ -1043,7 +1106,7 @@ export function LeadChat({
                       <button
                         type="button"
                         onClick={() => drop(p.key)}
-                        aria-label={`Remove ${p.name}`}
+                        aria-label={t("Remove {name}", { name: p.name })}
                         className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-surface text-muted-foreground shadow-sm transition hover:text-danger"
                       >
                         <X size={11} weight="bold" />
@@ -1085,7 +1148,7 @@ export function LeadChat({
                 <button
                   type="button"
                   onClick={() => setPlusOpen((v) => !v)}
-                  aria-label="Add files or mention a bot"
+                  aria-label={t("Add files or mention a bot")}
                   aria-expanded={plusOpen}
                   className="grid size-10 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-line active:scale-95"
                 >
@@ -1106,7 +1169,7 @@ export function LeadChat({
                       }}
                       className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition hover:bg-surface-2 disabled:opacity-40"
                     >
-                      <Paperclip size={17} className="text-muted-foreground" /> Attach files
+                      <Paperclip size={17} className="text-muted-foreground" /> {t("Attach files")}
                     </button>
                     <button
                       type="button"
@@ -1118,7 +1181,7 @@ export function LeadChat({
                       }}
                       className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition hover:bg-surface-2 disabled:opacity-40"
                     >
-                      <At size={17} className="text-muted-foreground" /> Mention a bot
+                      <At size={17} className="text-muted-foreground" /> {t("Mention a bot")}
                     </button>
                   </div>
                 )}
@@ -1194,14 +1257,14 @@ export function LeadChat({
                 }
               }}
               rows={pill ? 1 : 2}
-              aria-label="Your message to the team"
+              aria-label={t("Your message to the team")}
               aria-autocomplete="list"
               placeholder={
                 pill && team.length
-                  ? "Message the team, or @ a bot"
+                  ? t("Message the team, or @ a bot")
                   : team.length
-                  ? "Tell the lead what you need, or @ a bot..."
-                  : "Add bots to the team first, then tell the lead what you need..."
+                  ? t("Tell the lead what you need, or @ a bot...")
+                  : t("Add bots to the team first, then tell the lead what you need...")
               }
               className={
                 pill
@@ -1218,8 +1281,8 @@ export function LeadChat({
                     type="button"
                     onClick={dictation.toggle}
                     aria-pressed={dictation.listening}
-                    aria-label={dictation.listening ? "Stop dictating" : "Dictate a message"}
-                    title={dictation.listening ? "Stop dictating" : "Speak your message"}
+                    aria-label={dictation.listening ? t("Stop dictating") : t("Dictate a message")}
+                    title={dictation.listening ? t("Stop dictating") : t("Speak your message")}
                     className={`relative grid size-10 place-items-center rounded-full transition [grid-area:mic] ${
                       dictation.listening ? "bg-danger-soft text-danger" : "text-muted-foreground hover:bg-surface-2 hover:text-ink"
                     }`}
@@ -1228,13 +1291,25 @@ export function LeadChat({
                     <Microphone size={19} weight={dictation.listening ? "fill" : "regular"} className="relative" />
                   </button>
                 )}
+                {call.supported && !call.active && !text.trim() && !files.length && !sending ? (
+                  <button
+                    type="button"
+                    onClick={call.start}
+                    aria-label={t("Start a call with the lead")}
+                    title={t("Talk with the lead hands-free")}
+                    className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95"
+                  >
+                    <Phone size={18} weight="fill" />
+                  </button>
+                ) : (
                 <button
                   disabled={(!text.trim() && !files.length) || sending || uploading}
-                  aria-label="Send message"
+                  aria-label={t("Send message")}
                   className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
                 >
                   {sending ? <CircleNotch size={16} className="animate-spin" /> : <ArrowUp size={17} weight="bold" />}
                 </button>
+                )}
               </>
             ) : (
             <div className="mt-1 flex items-center justify-between gap-2 border-t border-line/70 px-1.5 pt-2">
@@ -1243,8 +1318,8 @@ export function LeadChat({
                   type="button"
                   onClick={() => fileInput.current?.click()}
                   disabled={pending.length >= MAX_FILES}
-                  aria-label="Attach files"
-                  title="Attach a screenshot, image, PDF, Word, PowerPoint or text file (you can also paste or drop them here)"
+                  aria-label={t("Attach files")}
+                  title={t("Attach a screenshot, image, PDF, Word, PowerPoint or text file (you can also paste or drop them here)")}
                   className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
                 >
                   <Paperclip size={18} />
@@ -1253,8 +1328,8 @@ export function LeadChat({
                   type="button"
                   onClick={startMention}
                   disabled={!people.length}
-                  aria-label="Mention a bot"
-                  title="Give a bot work directly: @ and its name"
+                  aria-label={t("Mention a bot")}
+                  title={t("Give a bot work directly: @ and its name")}
                   className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-primary disabled:opacity-40"
                 >
                   <At size={18} />
@@ -1272,17 +1347,17 @@ export function LeadChat({
                 />
                 <span className="hidden truncate text-xs text-faint sm:inline">
                   {lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot]
-                    ? `Your answer goes to @${byKey[lead.state.bot].look.name}`
+                    ? t("Your answer goes to @{name}", { name: t(byKey[lead.state.bot].look.name) })
                     : lead?.busy
-                      ? "Bots are working. You can still write: the lead takes it next"
-                      : "Enter to send, Shift + Enter for a new line, @ for a bot"}
+                      ? t("Bots are working. You can still write: the lead takes it next")
+                      : t("Enter to send, Shift + Enter for a new line, @ for a bot")}
                 </span>
               </div>
               <button
                 disabled={
                   (!text.trim() && !files.length) || sending || uploading
                 }
-                aria-label="Send message"
+                aria-label={t("Send message")}
                 className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong"
               >
                 {sending ? (
@@ -1298,8 +1373,8 @@ export function LeadChat({
           {pill && (lead?.busy || (lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot])) && (
             <p className="mt-1.5 truncate px-4 text-xs text-faint">
               {lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot]
-                ? `Your answer goes to @${byKey[lead.state.bot].look.name}`
-                : "Bots are working. You can still write: the lead takes it next"}
+                ? t("Your answer goes to @{name}", { name: t(byKey[lead.state.bot].look.name) })
+                : t("Bots are working. You can still write: the lead takes it next")}
             </p>
           )}
         </div>
@@ -1331,6 +1406,19 @@ export function LeadChat({
 /** The project whose lead is talking: its orb has the project's own colour. */
 const LeadProject = createContext("");
 
+/** A translated sentence with a bot's name in it ("{name}"), the name in bold wherever the language puts it. */
+function Named({ text, name }: { text: string; name: string }) {
+  const at = text.indexOf("{name}");
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="font-semibold">{name}</span>
+      {text.slice(at + 6)}
+    </>
+  );
+}
+
 /** The lead's face in the chat: the project's lead orb, its eyes busy while it thinks. */
 /**
  * Ship Bot has the website ready and it isn't online yet. With everything connected, "Go online" starts
@@ -1358,6 +1446,7 @@ function StylePickCard({
   onPick: (text: string) => void;
   onOpen: () => void;
 }) {
+  const t = useT();
   const [design, setDesign] = useState<DesignArtifact | null>(null);
   const [look, setLook] = useState<number | null>(null);
   useEffect(() => {
@@ -1378,12 +1467,10 @@ function StylePickCard({
       <LeadAvatar />
       <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
         <p className="text-[13px] leading-relaxed">
-          <span className="font-semibold">{name}</span> drew {styles.length} style samples. Pick one and it designs your
-          pages in it.
+          <Named name={t(name)} text={t("{name} drew {n} style samples. Pick one and it designs your pages in it.", { n: styles.length })} />
         </p>
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-          These show the look of the parts (buttons, forms, cards) on a sample of one page. They are not your finished
-          page designs.
+          {t("These show the look of the parts (buttons, forms, cards) on a sample of one page. They are not your finished page designs.")}
         </p>
         {/* Each style as it looks: tap one to see it bigger here (it scrolls), then use it. */}
         <ul className="mt-2.5 grid gap-2 sm:grid-cols-3">
@@ -1398,7 +1485,7 @@ function StylePickCard({
                 type="button"
                 onClick={() => setLook(look === s.id ? null : s.id)}
                 aria-pressed={look === s.id}
-                title={look === s.id ? "Hide the big view" : "See it bigger"}
+                title={look === s.id ? t("Hide the big view") : t("See it bigger")}
                 className="relative block h-[132px] w-full overflow-hidden border-b border-line bg-surface-2"
               >
                 <ScaledFrame
@@ -1414,7 +1501,7 @@ function StylePickCard({
                     {s.id}. {s.name}
                   </span>
                   {s.recommended && (
-                    <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Its pick</span>
+                    <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{t("Its pick")}</span>
                   )}
                 </span>
                 <span className="line-clamp-2 min-h-[2.75em] text-[11.5px] leading-snug text-muted-foreground" title={s.summary || undefined}>
@@ -1426,7 +1513,7 @@ function StylePickCard({
                   onClick={() => onPick(`Use style ${s.id}, "${s.name}".`)}
                   className="mt-1.5 inline-flex h-8 w-full items-center justify-center rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
                 >
-                  Use this
+                  {t("Use this")}
                 </button>
               </span>
             </li>
@@ -1443,7 +1530,7 @@ function StylePickCard({
                 onClick={() => setLook(null)}
                 className="inline-flex h-7 shrink-0 items-center rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
               >
-                Hide
+                {t("Hide")}
               </button>
             </p>
             <div className="h-[420px] bg-surface-2">
@@ -1457,7 +1544,7 @@ function StylePickCard({
             onClick={onOpen}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink transition hover:bg-amber-100"
           >
-            <ArrowsOut size={13} weight="bold" /> Full size
+            <ArrowsOut size={13} weight="bold" /> {t("Full size")}
           </button>
           <button
             type="button"
@@ -1465,7 +1552,7 @@ function StylePickCard({
             onClick={() => onPick("You pick the style that fits best, and carry on.")}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink transition hover:bg-amber-100 disabled:opacity-60"
           >
-            <LeadMark /> Let the lead pick
+            <LeadMark /> {t("Let the lead pick")}
           </button>
         </div>
       </div>
@@ -1486,6 +1573,8 @@ function GoOnlineCard({
   cardCtx: CardContext;
   onOpen: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   // An account connected right here: read it again at once, not at the board's next refresh.
   const [fresh, setFresh] = useState<DeployQuick | null>(null);
   useEffect(() => setFresh(null), [given]);
@@ -1538,31 +1627,38 @@ function GoOnlineCard({
       <div className={`min-w-0 flex-1 rounded-2xl border px-4 py-3 ${going ? "border-line bg-surface" : "border-amber-200 bg-amber-50/70"}`}>
         <p className="text-[13px] leading-relaxed">
           {going ? (
-            <>
-              <span className="font-semibold">{name}</span> is putting your website online. It takes a few minutes;
-              I&apos;ll post its address here as soon as it&apos;s live.
-            </>
+            <Named
+              name={t(name)}
+              text={t("{name} is putting your website online. It takes a few minutes; I'll post its address here as soon as it's live.")}
+            />
           ) : here ? (
-            <>
-              <span className="font-semibold">{name}</span> has your website ready to go online. One thing first:{" "}
-              {(quick.blocker ?? "").replace(/ first$/, "")}. You can do it right here.
-            </>
+            <Named
+              name={t(name)}
+              text={t("{name} has your website ready to go online. One thing first: {blocker}. You can do it right here.", {
+                blocker: tText((quick.blocker ?? "").replace(/ first$/, "")),
+              })}
+            />
           ) : quick.blocker ? (
-            <>
-              <span className="font-semibold">{name}</span> has your website ready to go online, but one thing still
-              needs you in its panel: {quick.blocker}.
-            </>
+            <Named
+              name={t(name)}
+              text={t("{name} has your website ready to go online, but one thing still needs you in its panel: {blocker}.", {
+                blocker: tText(quick.blocker),
+              })}
+            />
           ) : quick.changes ? (
-            <>
-              <span className="font-semibold">{name}</span> has your changes ready to go online. Your website stays
-              at the same address; I&apos;ll tell you here as soon as they&apos;re live.
-            </>
+            <Named
+              name={t(name)}
+              text={t("{name} has your changes ready to go online. Your website stays at the same address; I'll tell you here as soon as they're live.")}
+            />
           ) : (
-            <>
-              <span className="font-semibold">{name}</span> has your website ready to go online
-              {failed ? ", but the last try didn't work. You can try again" : ""}. It goes to a free .vercel.app
-              address, and I&apos;ll post it here as soon as it&apos;s live.
-            </>
+            <Named
+              name={t(name)}
+              text={
+                failed
+                  ? t("{name} has your website ready to go online, but the last try didn't work. You can try again. It goes to a free .vercel.app address, and I'll post it here as soon as it's live.")
+                  : t("{name} has your website ready to go online. It goes to a free .vercel.app address, and I'll post it here as soon as it's live.")
+              }
+            />
           )}
         </p>
         {error && <p role="alert" className="mt-1.5 text-[11.5px] text-danger">{error}</p>}
@@ -1574,24 +1670,24 @@ function GoOnlineCard({
         <div className="mt-2.5 flex flex-wrap gap-2">
           {going ? (
             <button type="button" onClick={onOpen} className={secondary}>
-              <CircleNotch size={14} className="animate-spin" /> Watch the steps
+              <CircleNotch size={14} className="animate-spin" /> {t("Watch the steps")}
             </button>
           ) : here ? (
             <button type="button" onClick={onOpen} className={secondary}>
-              Details
+              {t("Details")}
             </button>
           ) : quick.blocker ? (
             <button type="button" onClick={onOpen} className={primary}>
-              <RocketLaunch size={14} weight="bold" /> Finish in {name}
+              <RocketLaunch size={14} weight="bold" /> {t("Finish in {name}", { name: t(name) })}
             </button>
           ) : (
             <>
               <button type="button" onClick={start} disabled={starting} className={primary}>
                 {starting ? <CircleNotch size={14} className="animate-spin" /> : <RocketLaunch size={14} weight="bold" />}
-                {failed ? "Try again" : quick.changes ? "Put my changes online" : "Go online"}
+                {failed ? t("Try again") : quick.changes ? t("Put my changes online") : t("Go online")}
               </button>
               <button type="button" onClick={onOpen} className={secondary}>
-                {failed ? "See what went wrong" : "Details"}
+                {failed ? t("See what went wrong") : t("Details")}
               </button>
             </>
           )}
@@ -1640,6 +1736,8 @@ function ReviewPanel({
   onApprove: () => void;
   onClose: () => void;
 }) {
+  const t = useT();
+  const tText = useTText();
   const [loaded, setLoaded] = useState<PanelView | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1653,7 +1751,7 @@ function ReviewPanel({
     <>
       <motion.button
         type="button"
-        aria-label="Close the review"
+        aria-label={t("Close the review")}
         onClick={onClose}
         className="absolute inset-0 z-30 cursor-default bg-ink/15"
         initial={{ opacity: 0 }}
@@ -1663,7 +1761,7 @@ function ReviewPanel({
       />
       <motion.aside
         role="dialog"
-        aria-label={view === "chat" ? `${agent.look.name}'s chat` : `${agent.look.name}'s work`}
+        aria-label={view === "chat" ? t("{name}'s chat", { name: t(agent.look.name) }) : t("{name}'s work", { name: t(agent.look.name) })}
         className="absolute inset-y-0 right-0 z-40 flex w-[min(880px,94%)] flex-col border-l border-line bg-surface shadow-[-24px_0_48px_-24px_rgba(14,27,44,0.35)]"
         initial={{ x: "100%" }}
         animate={{ x: 0 }}
@@ -1673,12 +1771,12 @@ function ReviewPanel({
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
           <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state={agent.state} size={30} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{agent.look.name}</p>
+            <p className="truncate text-sm font-semibold">{t(agent.look.name)}</p>
             <p className="truncate text-xs text-muted-foreground">
-              {canApprove ? "Ready for your review" : STATE_LABEL[agent.state] ?? agent.stage.title}
+              {canApprove ? t("Ready for your review") : STATE_LABEL[agent.state] ? t(STATE_LABEL[agent.state]) : tText(agent.stage.title)}
             </p>
           </div>
-          <div role="tablist" aria-label="Show" className="flex rounded-lg bg-muted p-0.5 text-xs font-medium">
+          <div role="tablist" aria-label={t("Show")} className="flex rounded-lg bg-muted p-0.5 text-xs font-medium">
             {(["chat", "output"] as const).map((v) => (
               <button
                 key={v}
@@ -1690,7 +1788,7 @@ function ReviewPanel({
                   view === v ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {v === "chat" ? "Chat" : "Work"}
+                {v === "chat" ? t("Chat") : t("Work")}
               </button>
             ))}
           </div>
@@ -1701,13 +1799,13 @@ function ReviewPanel({
               disabled={approving}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-white transition hover:bg-primary/90 active:scale-[0.97] disabled:opacity-60"
             >
-              {approving ? <CircleNotch size={13} className="animate-spin" /> : <SealCheck size={14} weight="bold" />} Approve
+              {approving ? <CircleNotch size={13} className="animate-spin" /> : <SealCheck size={14} weight="bold" />} {t("Approve")}
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t("Close")}
             className="grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
           >
             <X size={16} />
@@ -1722,7 +1820,7 @@ function ReviewPanel({
           <iframe
             key={view}
             src={`/projects/${projectId}/${agent.stage.key}?embed=1&view=${view}`}
-            title={view === "chat" ? `${agent.look.name}'s chat` : `${agent.look.name}'s work`}
+            title={view === "chat" ? t("{name}'s chat", { name: t(agent.look.name) }) : t("{name}'s work", { name: t(agent.look.name) })}
             onLoad={() => setLoaded(view)}
             className={`h-full w-full border-0 transition-opacity duration-300 ${loaded === view ? "opacity-100" : "opacity-0"}`}
           />
@@ -1743,6 +1841,7 @@ function TeamPanel({
   onOpenChat,
   onAddToTeam,
 }: LeadProps) {
+  const t = useT();
   const [approving, setApproving] = useState<string | null>(null);
   const team = agents
     .filter((a) => onTeam.has(a.stage.key))
@@ -1773,16 +1872,16 @@ function TeamPanel({
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2">
             <span className="truncate text-sm font-semibold">
-              {a.look.name}
+              {t(a.look.name)}
             </span>
             {!outside && a.connected && (
               <span className="shrink-0 rounded border border-line px-1 font-mono text-[10px] text-muted-foreground">
-                step {a.wave}
+                {t("step {n}", { n: a.wave })}
               </span>
             )}
             {!outside && approval[key] === "auto" && (
               <span className="shrink-0 rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">
-                auto-approve
+                {t("auto-approve")}
               </span>
             )}
           </p>
@@ -1794,7 +1893,7 @@ function TeamPanel({
               className="size-1.5 shrink-0 rounded-full"
               style={{ background: s.color }}
             />
-            {s.label}
+            {t(s.label)}
           </p>
         </div>
         {outside ? (
@@ -1803,7 +1902,7 @@ function TeamPanel({
             onClick={() => onAddToTeam(key)}
             className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-line px-2.5 text-xs font-medium hover:bg-surface-2"
           >
-            <Plus size={12} weight="bold" /> Add
+            <Plus size={12} weight="bold" /> {t("Add")}
           </button>
         ) : a.state === "your_turn" && ready[key] ? (
           <button
@@ -1817,7 +1916,7 @@ function TeamPanel({
             ) : (
               <SealCheck size={14} weight="bold" />
             )}{" "}
-            Approve
+            {t("Approve")}
           </button>
         ) : !a.custom || a.stage.implemented ? (
           <button
@@ -1825,7 +1924,7 @@ function TeamPanel({
             onClick={() => onOpenChat(key)}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:bg-surface-2 hover:text-ink"
           >
-            <ChatCircleDots size={14} /> Chat
+            <ChatCircleDots size={14} /> {t("Chat")}
           </button>
         ) : null}
       </li>
@@ -1835,16 +1934,15 @@ function TeamPanel({
   return (
     <section
       className="flex h-full min-h-0 flex-col border-l border-line bg-surface"
-      aria-label="The team"
+      aria-label={t("The team")}
     >
       <header className="flex items-end justify-between gap-3 px-6 pb-3 pt-5">
         <div>
           <h2 className="font-display text-xl font-bold tracking-tight">
-            Team
+            {t("Team")}
           </h2>
           <p className="text-[11.5px] text-muted-foreground">
-            Every bot reports to the lead. Bots set to approve automatically
-            don&apos;t wait for you.
+            {t("Every bot reports to the lead. Bots set to approve automatically don't wait for you.")}
           </p>
         </div>
       </header>
@@ -1853,14 +1951,13 @@ function TeamPanel({
           <ul className="space-y-2">{team.map((a) => row(a))}</ul>
         ) : (
           <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-sm text-muted-foreground">
-            No bots on the team yet. Add them on the canvas and connect them to
-            the lead.
+            {t("No bots on the team yet. Add them on the canvas and connect them to the lead.")}
           </p>
         )}
         {off.length > 0 && (
           <div>
             <p className="mb-2 text-xs font-medium text-muted-foreground">
-              Not on the team
+              {t("Not on the team")}
             </p>
             <ul className="space-y-2">{off.map((a) => row(a, true))}</ul>
           </div>
@@ -1910,6 +2007,7 @@ function matches(people: AgentView[], query: string): AgentView[] {
 }
 
 function Mention({ name, color, onClick }: { name: string; color: string; onClick?: () => void }) {
+  const t = useT();
   const style = { color, background: `color-mix(in srgb, ${color} 11%, transparent)` };
   // A bot's tag opens its chat: what it's doing with the task right now.
   if (onClick)
@@ -1917,16 +2015,16 @@ function Mention({ name, color, onClick }: { name: string; color: string; onClic
       <button
         type="button"
         onClick={onClick}
-        title={`Open ${name}'s chat`}
+        title={t("Open {name}'s chat", { name: t(name) })}
         className="mention mr-0.5 inline-flex cursor-pointer items-center rounded px-1 font-medium transition hover:brightness-90 hover:underline hover:underline-offset-2"
         style={style}
       >
-        @{name}
+        @{t(name)}
       </button>
     );
   return (
     <span className="mention mr-0.5 inline-flex items-center rounded px-1 font-medium" style={style}>
-      @{name}
+      @{t(name)}
     </span>
   );
 }
@@ -2106,20 +2204,21 @@ function MentionMenu({
   onHover: (i: number) => void;
   onPick: (bot: AgentView) => void;
 }) {
+  const t = useT();
   const options = query === null ? [] : matches(people, query);
   return (
     <AnimatePresence>
       {options.length > 0 && (
         <motion.ul
           role="listbox"
-          aria-label="Bots you can mention"
+          aria-label={t("Bots you can mention")}
           initial={{ opacity: 0, y: 6, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 4, scale: 0.98 }}
           transition={QUICK}
           className="absolute bottom-full left-2 z-20 mb-2 w-72 origin-bottom-left overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_16px_40px_-18px_rgba(14,27,44,0.45)]"
         >
-          <li className="px-2 pb-1 pt-1.5 text-[10px] font-medium text-faint">Give work to</li>
+          <li className="px-2 pb-1 pt-1.5 text-[10px] font-medium text-faint">{t("Give work to")}</li>
           {options.map((a, i) => (
             <li key={a.stage.key} role="option" aria-selected={i === active}>
               <button
@@ -2133,10 +2232,10 @@ function MentionMenu({
               >
                 <OrbFace color={a.look.color} character={a.look.character} icon={a.look.icon} state="idle" size={24} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[11.5px] font-medium">{a.look.name}</span>
-                  <span className="block truncate text-[10px] text-muted-foreground">{a.look.does}</span>
+                  <span className="block truncate text-[11.5px] font-medium">{t(a.look.name)}</span>
+                  <span className="block truncate text-[10px] text-muted-foreground">{t(a.look.does)}</span>
                 </span>
-                {a.state === "working" && <span className="text-[10px] font-medium text-accent-foreground">Working</span>}
+                {a.state === "working" && <span className="text-[10px] font-medium text-accent-foreground">{t("Working")}</span>}
               </button>
             </li>
           ))}
@@ -2214,6 +2313,10 @@ function FeedItem({
   /** For the lead's open request for your OK, or its question with quick replies: sends the reply. */
   onAnswer?: (text: string) => void;
 }) {
+  const t = useT();
+  const tText = useTText();
+  // The lead's fixed lines (lead.py) and the bots' names in them, in the owner's language.
+  const local = (words: string) => localNames(tText(words), t);
   const { who } = item;
   // Something shown with the message (the plan in brief) goes between the lead's note and its questions.
   const split = extra ? Math.max(0, item.text.indexOf("\n\nOnly you can answer these:")) : 0;
@@ -2231,7 +2334,7 @@ function FeedItem({
         aria-expanded={open}
         className="ml-1.5 whitespace-nowrap text-xs font-medium text-faint transition hover:text-primary"
       >
-        {open ? "Hide" : item.kind === "to_bot" ? "Full task" : "Full report"}
+        {open ? t("Hide") : item.kind === "to_bot" ? t("Full task") : t("Full report")}
       </button>
       <AnimatePresence initial={false}>
         {open && (
@@ -2298,12 +2401,12 @@ function FeedItem({
       <div className={`flex items-end gap-2 ${pop}`}>
         <span className="w-7 shrink-0">{last && <LeadAvatar />}</span>
         <div className="min-w-0 max-w-[min(680px,calc(100%-2.25rem))] flex-1">
-          {first && <p className="mb-1 pl-3 text-[11px] font-medium text-muted-foreground">Stackee lead</p>}
+          {first && <p className="mb-1 pl-3 text-[11px] font-medium text-muted-foreground">{t("Stackee lead")}</p>}
           <div title={stamp(item.at)} className={`${THEIRS} ${tone} ${first ? "" : "rounded-tl-[6px]"}`}>
             {forOwner && <Mention name="Human" color={HUMAN} />}
             {item.kind === "to_bot" && botTag}
             <span className={`whitespace-pre-wrap ${item.kind === "to_bot" ? "text-muted-foreground" : ""}`}>
-              <LeadText text={split ? item.text.slice(0, split) : item.text} people={people} />
+              <LeadText text={local(split ? item.text.slice(0, split) : item.text)} people={people} />
             </span>
             {!split && full}
           </div>
@@ -2317,7 +2420,7 @@ function FeedItem({
               <div className="mt-1.5" style={beat(1)}>{extra}</div>
               <div className={`mt-1.5 ${THEIRS} ${tone} rounded-tl-[6px]`} style={beat(2)}>
                 <span className="whitespace-pre-wrap">
-                  <LeadText text={item.text.slice(split).trimStart()} people={people} />
+                  <LeadText text={local(item.text.slice(split).trimStart())} people={people} />
                 </span>
                 {full}
               </div>
@@ -2330,13 +2433,13 @@ function FeedItem({
                   key={r.file}
                   type="button"
                   onClick={() => r.stage && onReview(r.stage)}
-                  title={`${r.name}, from ${r.from} (${r.file})`}
+                  title={t("{name}, from {from} ({file})", { name: r.name, from: t(r.from ?? ""), file: r.file })}
                   className="inline-flex max-w-[260px] items-center gap-2 rounded-[14px] border bg-card px-2.5 py-1.5 text-left text-xs shadow-xs transition hover:bg-accent"
                 >
                   <FileText size={15} className="shrink-0 text-muted-foreground" />
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-foreground">{r.name}</span>
-                    <span className="block truncate text-[10px] text-muted-foreground">Reference · from {r.from}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">{t("Reference · from {from}", { from: t(r.from ?? "") })}</span>
                   </span>
                 </button>
               ))}
@@ -2351,11 +2454,11 @@ function FeedItem({
                   type="button"
                   onClick={onDecide}
                   disabled={deciding}
-                  title="The lead answers what it can for you. Facts only you know, like your business's name, stay with you."
+                  title={t("The lead answers what it can for you. Facts only you know, like your business's name, stay with you.")}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
                 >
                   {deciding ? <CircleNotch size={13} className="animate-spin" /> : <LeadMark />}
-                  {deciding ? "The lead is deciding" : "Let the lead decide"}
+                  {deciding ? t("The lead is deciding") : t("Let the lead decide")}
                 </button>
               )}
               {forOwner && item.bot && showWork && item.kind !== "permit" && (
@@ -2366,7 +2469,7 @@ function FeedItem({
                   className="inline-flex h-8 items-center gap-1.5 rounded-full border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink shadow-xs transition hover:bg-amber-100 active:scale-[0.97]"
                 >
                   <Eye size={13} weight="bold" />
-                  {item.bot.stage.key === "04-build" ? "View the website" : `See ${item.bot.look.name}'s work`}
+                  {item.bot.stage.key === "04-build" ? t("View the website") : t("See {name}'s work", { name: t(item.bot.look.name) })}
                 </button>
               )}
             </div>
@@ -2378,14 +2481,14 @@ function FeedItem({
                 onClick={() => onAnswer(item.options?.[0] ?? "Allowed: go ahead.")}
                 className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-xs font-medium text-white transition hover:bg-ink/85 active:scale-[0.97]"
               >
-                <Check size={12} weight="bold" /> {item.options?.[0] ?? "Allow"}
+                <Check size={12} weight="bold" /> {item.options?.[0] ? tText(item.options[0]) : t("Allow")}
               </button>
               <button
                 type="button"
                 onClick={() => onAnswer(item.options?.[1] ?? "Not allowed: don't do it.")}
                 className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3.5 text-xs font-medium text-muted-foreground transition hover:text-ink active:scale-[0.97]"
               >
-                {item.options?.[1] ?? "Don't allow"}
+                {item.options?.[1] ? tText(item.options[1]) : t("Don't allow")}
               </button>
             </div>
           )}
@@ -2399,7 +2502,7 @@ function FeedItem({
                   onClick={() => onAnswer(o)}
                   className="inline-flex h-8 items-center rounded-full border border-amber-300 bg-surface px-3.5 text-xs font-medium text-ink transition hover:bg-amber-100 active:scale-[0.97]"
                 >
-                  {o}
+                  {tText(o)}
                 </button>
               ))}
             </div>
@@ -2416,8 +2519,8 @@ function FeedItem({
           <button
             type="button"
             onClick={() => onOpenBot(who.stage.key)}
-            aria-label={`Open ${who.look.name}'s chat`}
-            title={`Open ${who.look.name}'s chat`}
+            aria-label={t("Open {name}'s chat", { name: t(who.look.name) })}
+            title={t("Open {name}'s chat", { name: t(who.look.name) })}
             className="block cursor-pointer rounded-full transition hover:opacity-85"
           >
             <OrbFace color={who.look.color} character={who.look.character} icon={who.look.icon} state="idle" size={28} />
@@ -2430,14 +2533,14 @@ function FeedItem({
             <button
               type="button"
               onClick={() => onOpenBot(who.stage.key)}
-              title={`Open ${who.look.name}'s chat`}
+              title={t("Open {name}'s chat", { name: t(who.look.name) })}
               className="cursor-pointer font-semibold hover:underline hover:underline-offset-2"
               style={{ color: who.look.color }}
             >
-              {who.look.name}
+              {t(who.look.name)}
             </button>
             <button type="button" onClick={() => onReview(who.stage.key)} className="cursor-pointer font-medium text-faint hover:text-ink">
-              See its work
+              {t("See its work")}
             </button>
           </p>
         )}

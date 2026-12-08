@@ -10,6 +10,8 @@ import SettingsPage from "@/components/settings/SettingsPage";
 import { SETTINGS_SECTIONS } from "@/components/settings/SettingsShell";
 import SkillLibraryPage from "@/components/skills/SkillLibraryPage";
 import { API_URL } from "@/lib/api";
+import { LanguagePicker } from "@/components/LanguageSwitch";
+import { useT } from "@/lib/i18n";
 
 /** A section of Settings, by its page's address (as in SETTINGS_SECTIONS). */
 export type SettingsSection = string;
@@ -26,6 +28,7 @@ const PANELS: Record<string, () => React.ReactNode> = {
 
 /** At the foot of the section list: ends this browser's session and opens the sign-in page. */
 function LogOut() {
+  const t = useT();
   const [leaving, setLeaving] = useState(false);
   const leave = async () => {
     setLeaving(true);
@@ -41,10 +44,10 @@ function LogOut() {
       type="button"
       onClick={leave}
       disabled={leaving}
-      className="mt-auto flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-[#525252] transition-colors hover:bg-[#f0f0f0] hover:text-ink disabled:opacity-60 max-md:ml-auto max-md:mt-0"
+      className="flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-[#525252] transition-colors hover:bg-[#f0f0f0] hover:text-ink disabled:opacity-60 max-md:ml-auto max-md:mt-0"
     >
       {leaving ? <CircleNotch size={18} className="animate-spin" /> : <SignOut size={18} />}
-      {leaving ? "Logging out" : "Log out"}
+      {leaving ? t("Logging out") : t("Log out")}
     </button>
   );
 }
@@ -58,6 +61,7 @@ function LogOut() {
  * edit a key) open above it.
  */
 export default function SettingsDialog({ start = "/settings", onClose }: { start?: SettingsSection; onClose: () => void }) {
+  const t = useT();
   const [section, setSection] = useState<SettingsSection>(start);
   const body = useRef<HTMLDivElement>(null);
 
@@ -84,7 +88,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
     <div className="fixed inset-0 z-40 grid place-items-center p-4 max-md:p-0">
       <button
         type="button"
-        aria-label="Close settings"
+        aria-label={t("Close settings")}
         tabIndex={-1}
         onClick={onClose}
         className="absolute inset-0 cursor-default bg-ink/25 [animation:overlay-in_160ms_ease-out]"
@@ -92,12 +96,12 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Settings"
+        aria-label={t("Settings")}
         data-settings-popup
         className="relative flex h-[min(860px,calc(100dvh-2rem))] w-[min(1180px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-canvas shadow-[0_32px_80px_-24px_rgba(15,23,42,0.45)] [animation:rise-in_220ms_ease-out] max-md:h-[100dvh] max-md:w-full max-md:flex-col max-md:rounded-none"
       >
-        <nav aria-label="Settings sections" className="flex w-[230px] shrink-0 flex-col gap-0.5 border-r border-line bg-sidebar p-3 max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:border-b max-md:border-r-0">
-          <p className="px-2.5 pb-2 pt-1 text-[15px] font-semibold max-md:hidden">Settings</p>
+        <nav aria-label={t("Settings sections")} className="flex w-[230px] shrink-0 flex-col gap-0.5 border-r border-line bg-sidebar p-3 max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:border-b max-md:border-r-0 max-md:pr-14">
+          <p className="px-2.5 pb-2 pt-1 text-[15px] font-semibold max-md:hidden">{t("Settings")}</p>
           {SETTINGS_SECTIONS.map((s) => {
             const on = section === s.href;
             return (
@@ -111,10 +115,14 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
                 }`}
               >
                 <s.icon size={18} weight={on ? "fill" : "regular"} />
-                {s.label}
+                {t(s.label)}
               </button>
             );
           })}
+          <div className="mt-auto px-1 pb-1 pt-3 max-md:mt-0 max-md:w-44 max-md:shrink-0 max-md:p-0 max-md:pl-2 max-md:self-center">
+            <p className="px-1.5 pb-1.5 text-[11px] font-medium text-muted-foreground max-md:hidden">{t("Language")}</p>
+            <LanguagePicker />
+          </div>
           <LogOut />
         </nav>
 
@@ -124,7 +132,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
               PANELS[section]()
             ) : (
               <Link href={section} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-primary hover:underline">
-                Open this section <ArrowSquareOut size={15} />
+                {t("Open this section")} <ArrowSquareOut size={15} />
               </Link>
             )}
           </div>
@@ -133,7 +141,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close settings"
+          aria-label={t("Close settings")}
           className="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-canvas/90 text-muted-foreground backdrop-blur transition hover:bg-surface-2 hover:text-ink"
         >
           <X size={18} />

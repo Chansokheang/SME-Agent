@@ -25,7 +25,7 @@ from sse_starlette.sse import EventSourceResponse
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
-from .db import ApiServer, ClaudeAccount, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
+from .db import ApiServer, ChiefSettings, ClaudeAccount, Connector, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
@@ -656,6 +656,34 @@ def artifact_reader(project_id: str, stage_key: str):
 
 
 # ---------- routes ----------
+
+class LanguageBody(BaseModel):
+    language: str
+
+
+@app.get("/api/language")
+def get_language():
+    """The language the owner uses Stackee in: "en" or "ko" (owner_lang.py)."""
+    from . import owner_lang
+
+    return {"language": owner_lang.get()}
+
+
+@app.put("/api/language")
+def put_language(body: LanguageBody):
+    from . import owner_lang
+
+    try:
+        return {"language": owner_lang.set_(body.language)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/ping")
+def ping():
+    """Whether the server answers at all (the app's reconnecting notice checks this every few seconds)."""
+    return {"ok": True}
+
 
 @app.get("/api/health")
 def health():
@@ -1591,6 +1619,29 @@ class ChiefSettingsBody(BaseModel):
     skills: list[ChiefSkill] | None = None
     library_off: list[str] | None = None
     tools: dict | None = None  # {"web": bool, "browser": bool, "connectors": [ids]}
+
+
+class SetupBody(BaseModel):
+    done: bool
+
+
+@app.get("/api/setup")
+def setup_state():
+    """Whether the setup page (AI sign-in, GitHub, channels) was finished or skipped: it shows once,
+    before the Chief's chat."""
+    with Session(engine) as session:
+        row = session.get(ChiefSettings, 1)
+        return {"done": bool(row and row.setup_done)}
+
+
+@app.put("/api/setup")
+def save_setup(body: SetupBody):
+    with Session(engine) as session:
+        row = session.get(ChiefSettings, 1) or ChiefSettings(id=1)
+        row.setup_done = body.done
+        session.add(row)
+        session.commit()
+        return {"done": row.setup_done}
 
 
 @app.get("/api/chief/settings")
@@ -4657,6 +4708,10 @@ class GitHubBody(BaseModel):
     token: str = ""
     # Instead of a token: use the GitHub account already connected to this other project.
     from_project: str | None = None
+    # Instead of a token: the owner's GitHub account (from setup, else the newest project's).
+    from_account: bool = False
+    # The owner asked for a new repository: one that already exists is refused instead of reused.
+    new: bool = False
 
 
 def reused_token(session: Session, table, from_project: str | None, project_id: str) -> str:
@@ -4665,6 +4720,61 @@ def reused_token(session: Session, table, from_project: str | None, project_id: 
         return ""
     other = session.get(table, from_project)
     return secrets_store.decrypt(other.encrypted_token) if other else ""
+
+
+def account_token(session: Session) -> tuple[str, str | None]:
+    """The owner's GitHub account for connecting a project: the GitHub service from setup (its token, or
+    its sign-in), else the account the newest project connected. (token, project id it came from or None)."""
+    for c in session.exec(select(Connector).where(Connector.brand == "github")).all():
+        found = connectors.values_of(c).get("GITHUB_TOKEN") or service_signin.token(c)
+        if found:
+            return found, None
+    row = session.exec(select(GitHubConnection).order_by(GitHubConnection.connected_at.desc())).first()
+    return (secrets_store.decrypt(row.encrypted_token), row.project_id) if row else ("", None)
+
+
+@app.get("/api/github/account")
+async def github_account(session: Session = Depends(get_session)):
+    """The owner's GitHub account and the repositories it can save to, so a project picks one or makes a
+    new one without pasting a token again. The token never leaves the server."""
+    token, from_project = account_token(session)
+    if not token:
+        return {"connected": False}
+    project = session.get(Project, from_project) if from_project else None
+    try:
+        found = await asyncio.to_thread(github.account, token)
+    except github.GitHubError as exc:
+        return {"connected": False, "error": str(exc)}
+    return {"connected": True, **found, "from_project": project.name if project else None}
+
+
+class GitHubAccountBody(BaseModel):
+    token: str = PydanticField(min_length=1, max_length=400)
+
+
+@app.put("/api/github/account")
+async def save_github_account(body: GitHubAccountBody, session: Session = Depends(get_session)):
+    """Setup: checks a pasted token with GitHub first, then keeps it (encrypted) on the GitHub service, so
+    bots get GitHub's tools and every project can use the account. The token never comes back."""
+    token = body.token.strip()
+    try:
+        found = await asyncio.to_thread(github.account, token)
+    except github.GitHubError as exc:
+        raise HTTPException(400, str(exc)) from None
+    c = session.exec(select(Connector).where(Connector.brand == "github").order_by(Connector.created_at)).first()
+    if not c:
+        c = Connector(id=uuid.uuid4().hex[:12], name="GitHub", brand="github", transport="http",
+                      url="https://api.githubcopilot.com/mcp/")
+    keys = connectors.keys_of(c)
+    if "GITHUB_TOKEN" not in keys:  # a service added before its key was known lists none
+        c.keys = json.dumps([*keys, "GITHUB_TOKEN"])
+    held = connectors.values_of(c)
+    held["GITHUB_TOKEN"] = token
+    c.encrypted_values = secrets_store.encrypt(json.dumps(held))
+    c.updated_at = utcnow()
+    session.add(c)
+    session.commit()
+    return {"connected": True, **found, "from_project": None}
 
 
 @app.get("/api/connectors")
@@ -4702,10 +4812,12 @@ async def connect_github(project_id: str, body: GitHubBody, session: Session = D
     get_project(session, project_id)
     require_not_deploying(session, project_id)
     token = body.token.strip() or reused_token(session, GitHubConnection, body.from_project, project_id)
+    if not token and body.from_account:
+        token = account_token(session)[0]
     if not token:
         raise HTTPException(400, "Paste a GitHub token")
     try:
-        found = await asyncio.to_thread(github.connect, body.repo, token)
+        found = await asyncio.to_thread(github.connect, body.repo, token, body.new)
     except github.GitHubError as exc:
         raise HTTPException(400, str(exc)) from None
     connection = session.get(GitHubConnection, project_id) or GitHubConnection(

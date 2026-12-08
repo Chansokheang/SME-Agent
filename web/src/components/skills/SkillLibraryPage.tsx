@@ -7,6 +7,9 @@ import { readSkill } from "@/components/team/Skills";
 import { btn } from "@/components/ui/kit";
 import { Toggle } from "@/components/ui/motion";
 import { api, type LibrarySkill, type PlaybookSuggestion, type SkillLibrary } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
+
+type T = (text: string, vars?: Record<string, string | number>) => string;
 
 const TEMPLATE = `---
 name: brand-voice
@@ -23,15 +26,15 @@ const area =
   "w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10.5px] leading-relaxed outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 
 /** What's wrong with a SKILL.md, in words; null when it's fine. */
-function problem(text: string, taken: (name: string) => boolean): string | null {
+function problem(text: string, taken: (name: string) => boolean, t: T): string | null {
   const info = readSkill(text);
-  if (info.error) return info.error;
-  if (taken(info.name)) return `Your library already has a skill named ${info.name}.`;
+  if (info.error) return t(info.error);
+  if (taken(info.name)) return t("Your library already has a skill named {name}.", { name: info.name });
   return null;
 }
 
-function when(iso: string | null): string {
-  if (!iso) return "never";
+function when(iso: string | null, t: T): string {
+  if (!iso) return t("never");
   const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`);
   return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
@@ -42,6 +45,8 @@ function when(iso: string | null): string {
  * edit and save.
  */
 export default function SkillLibraryPage() {
+  const t = useT();
+  const tText = useTText();
   const [data, setData] = useState<SkillLibrary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -71,10 +76,10 @@ export default function SkillLibraryPage() {
     <>
       <div>
         <PageHeader
-          title="Skills"
-          description="Know-how you install once for every bot, in every team. Bots read a skill when their work matches what it's for. To keep one from a bot, turn it off in that bot's settings."
+          title={t("Skills")}
+          description={t("Know-how you install once for every bot, in every team. Bots read a skill when their work matches what it's for. To keep one from a bot, turn it off in that bot's settings.")}
         />
-        {error && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{error}</p>}
+        {error && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">{tText(error)}</p>}
 
         {!data ? (
           <div className="mt-6 space-y-3" aria-hidden>
@@ -95,7 +100,7 @@ export default function SkillLibraryPage() {
                 try {
                   const found = await api.lookForPlaybooks();
                   setData(found);
-                  setNote(found.note || (found.found ? `Found ${found.found} new playbook${found.found === 1 ? "" : "s"}.` : "Nothing new that repeats yet."));
+                  setNote(found.note ? tText(found.note) : found.found ? (found.found === 1 ? t("Found 1 new playbook.") : t("Found {n} new playbooks.", { n: found.found })) : t("Nothing new that repeats yet."));
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -152,33 +157,34 @@ function Playbooks({
   onSave: (s: PlaybookSuggestion, body: string) => Promise<boolean>;
   onDismiss: (s: PlaybookSuggestion) => void;
 }) {
+  const t = useT();
   const looking = busy === "look" || data.watch.checking;
   return (
     <section>
       <Heading
-        title="Suggested playbooks"
-        description="Stackee looks at what your bots did in recent runs and drafts the procedures they keep repeating as skills. Nothing is used until you read it and save it."
+        title={t("Suggested playbooks")}
+        description={t("Stackee looks at what your bots did in recent runs and drafts the procedures they keep repeating as skills. Nothing is used until you read it and save it.")}
         actions={
           <button type="button" onClick={onLook} disabled={looking} className={btn.secondary}>
-            {looking ? <CircleNotch size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />} Look now
+            {looking ? <CircleNotch size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />} {t("Look now")}
           </button>
         }
       />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-line px-3 py-2.5">
-        <Toggle on={data.watch.on} label="Watch my runs for playbooks" onClick={() => onWatch(!data.watch.on)} />
+        <Toggle on={data.watch.on} label={t("Watch my runs for playbooks")} onClick={() => onWatch(!data.watch.on)} />
         <span className="min-w-0 flex-1 text-[11.5px]">
-          Watch my runs
+          {t("Watch my runs")}
           <span className="block text-xs text-muted-foreground">
-            About once a day, after at least 8 new runs. Each look is one short call on your default Claude account.
+            {t("About once a day, after at least 8 new runs. Each look is one short call on your default Claude account.")}
           </span>
         </span>
-        <span className="text-xs text-faint">Last looked: {when(data.watch.last_checked)}</span>
+        <span className="text-xs text-faint">{t("Last looked: {when}", { when: when(data.watch.last_checked, t) })}</span>
       </div>
-      {data.watch.error && <p className="mt-2 text-xs text-amber-700">The last look didn&apos;t work: {data.watch.error}</p>}
+      {data.watch.error && <p className="mt-2 text-xs text-amber-700">{t("The last look didn't work: {error}", { error: data.watch.error })}</p>}
       {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
 
       {data.suggestions.length === 0 ? (
-        <p className="mt-3 text-[11.5px] text-muted-foreground">No suggestions right now.</p>
+        <p className="mt-3 text-[11.5px] text-muted-foreground">{t("No suggestions right now.")}</p>
       ) : (
         <ul className="mt-3 space-y-3">
           {data.suggestions.map((s) => (
@@ -203,9 +209,10 @@ function Suggestion({
   onSave: (s: PlaybookSuggestion, body: string) => Promise<boolean>;
   onDismiss: (s: PlaybookSuggestion) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState(s.body);
-  const wrong = problem(body, taken);
+  const wrong = problem(body, taken, t);
   return (
     <li className="anim-in rounded-xl border border-amber-200 bg-amber-50/50 px-4 py-3">
       <div className="flex items-start gap-3">
@@ -215,7 +222,7 @@ function Suggestion({
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[11.5px] font-medium">{readSkill(body).name || s.name}</p>
           <p className="text-[11.5px] text-muted-foreground">{readSkill(body).description || s.description}</p>
-          {s.why && <p className="mt-1 text-xs text-amber-900">Seen: {s.why}</p>}
+          {s.why && <p className="mt-1 text-xs text-amber-900">{t("Seen: {why}", { why: s.why })}</p>}
         </div>
       </div>
       {open && (
@@ -226,10 +233,10 @@ function Suggestion({
       )}
       <div className="mt-3 flex flex-wrap justify-end gap-1.5">
         <button type="button" onClick={() => setOpen((v) => !v)} className={btn.ghost}>
-          {open ? "Hide" : "Read and edit"}
+          {open ? t("Hide") : t("Read and edit")}
         </button>
         <button type="button" disabled={busy} onClick={() => onDismiss(s)} className={btn.ghost}>
-          Dismiss
+          {t("Dismiss")}
         </button>
         <button
           type="button"
@@ -238,7 +245,7 @@ function Suggestion({
           title={wrong ?? undefined}
           className={btn.primary}
         >
-          {busy ? <CircleNotch size={14} className="animate-spin" /> : <Plus size={13} weight="bold" />} Save to library
+          {busy ? <CircleNotch size={14} className="animate-spin" /> : <Plus size={13} weight="bold" />} {t("Save to library")}
         </button>
       </div>
     </li>
@@ -260,25 +267,26 @@ function Library({
   onChange: (s: LibrarySkill, change: { body?: string; enabled?: boolean }) => Promise<boolean>;
   onRemove: (s: LibrarySkill) => void;
 }) {
+  const t = useT();
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [edit, setEdit] = useState("");
   const file = useRef<HTMLInputElement>(null);
-  const addProblem = text.trim() ? problem(text, taken()) : null;
+  const addProblem = text.trim() ? problem(text, taken(), t) : null;
   const on = skills.filter((s) => s.enabled).length;
 
   return (
     <section>
       <Heading
-        title="Your library"
-        description={skills.length ? `${on} of ${skills.length} on for every bot.` : "Paste or upload a SKILL.md to give every bot the same know-how."}
+        title={t("Your library")}
+        description={skills.length ? t("{on} of {n} on for every bot.", { on, n: skills.length }) : t("Paste or upload a SKILL.md to give every bot the same know-how.")}
       />
       {skills.length > 0 && (
         <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
           {skills.map((s) => {
             const editing = open === s.id;
-            const editProblem = editing ? problem(edit, taken(s.id)) : null;
+            const editProblem = editing ? problem(edit, taken(s.id), t) : null;
             return (
               <li key={s.id} className="row-hover anim-in px-3 py-2.5">
                 <div className="flex items-center gap-3">
@@ -295,16 +303,16 @@ function Library({
                   >
                     <span className="flex items-center gap-1.5">
                       <span className={`truncate font-mono text-[11.5px] font-medium ${s.enabled ? "" : "text-muted-foreground"}`}>{s.name}</span>
-                      {s.source === "playbook" && <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">Playbook</span>}
+                      {s.source === "playbook" && <span className="rounded bg-surface-2 px-1 text-[10px] font-medium text-muted-foreground">{t("Playbook")}</span>}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">{s.description}</span>
                   </button>
-                  <Toggle on={s.enabled} label={`Use ${s.name}`} onClick={() => onChange(s, { enabled: !s.enabled })} />
+                  <Toggle on={s.enabled} label={t("Use {name}", { name: s.name })} onClick={() => onChange(s, { enabled: !s.enabled })} />
                   <button
                     type="button"
                     onClick={() => onRemove(s)}
                     disabled={busy === s.id}
-                    aria-label={`Remove ${s.name}`}
+                    aria-label={t("Remove {name}", { name: s.name })}
                     className="grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-danger-soft hover:text-danger"
                   >
                     <Trash size={13} />
@@ -316,7 +324,7 @@ function Library({
                     {editProblem && <p className="text-xs text-danger">{editProblem}</p>}
                     <div className="flex justify-end gap-1.5">
                       <button type="button" onClick={() => setOpen(null)} className={btn.ghost}>
-                        Cancel
+                        {t("Cancel")}
                       </button>
                       <button
                         type="button"
@@ -324,7 +332,7 @@ function Library({
                         onClick={async () => (await onChange(s, { body: edit })) && setOpen(null)}
                         className={btn.primary}
                       >
-                        Save changes
+                        {t("Save changes")}
                       </button>
                     </div>
                   </div>
@@ -345,11 +353,11 @@ function Library({
               <span className="font-mono">{readSkill(text).name}</span>: {readSkill(text).description}
             </p>
           ) : (
-            <p className="text-[10px] text-faint">Paste a SKILL.md, or upload one. Its front matter needs a name and a description.</p>
+            <p className="text-[10px] text-faint">{t("Paste a SKILL.md, or upload one. Its front matter needs a name and a description.")}</p>
           )}
           <div className="flex items-center justify-between gap-2">
             <button type="button" onClick={() => file.current?.click()} className={btn.ghost}>
-              <UploadSimple size={13} /> Upload SKILL.md
+              <UploadSimple size={13} /> {t("Upload SKILL.md")}
             </button>
             <input
               ref={file}
@@ -371,7 +379,7 @@ function Library({
                 }}
                 className={btn.ghost}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -384,14 +392,14 @@ function Library({
                 }}
                 className={btn.primary}
               >
-                Add to library
+                {t("Add to library")}
               </button>
             </span>
           </div>
         </div>
       ) : (
         <button type="button" onClick={() => setAdding(true)} className={`${btn.line} mt-3`}>
-          <Plus size={13} weight="bold" /> Add skill
+          <Plus size={13} weight="bold" /> {t("Add skill")}
         </button>
       )}
     </section>

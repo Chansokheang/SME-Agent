@@ -1,4 +1,7 @@
+"use client";
+
 import { useId } from "react";
+import { useT } from "@/lib/i18n";
 
 /**
  * Loading with the Stackee mark: the three bricks slide into the tile one after another and stack
@@ -18,6 +21,7 @@ export default function LogoLoader({
   label?: string;
   className?: string;
 }) {
+  const t = useT();
   const clip = `logo-loader-${useId().replace(/:/g, "")}`;
   return (
     <div role={once ? undefined : "status"} className={`flex flex-col items-center gap-3 ${className}`}>
@@ -44,7 +48,7 @@ export default function LogoLoader({
       {label ? (
         <p className="text-[12px] text-muted-foreground">{label}</p>
       ) : once ? null : (
-        <span className="sr-only">Loading</span>
+        <span className="sr-only">{t("Loading")}</span>
       )}
     </div>
   );

@@ -23,6 +23,7 @@ import remarkGfm from "remark-gfm";
 import GitHubConnect from "@/components/build/GitHubConnect";
 import ApprovalBar from "@/components/stage/ApprovalBar";
 import EmptyCard from "@/components/stage/EmptyCard";
+import { useT } from "@/lib/i18n";
 import { usePreviewAccess } from "@/lib/usePreviewAccess";
 import { api, type BuildArtifact, type BuildCheck, type BuildPage, type GitHubInfo, type PreviewInfo, apiAddress, apiLabel, previewAddress } from "@/lib/api";
 
@@ -57,6 +58,7 @@ export default function BuildPanel({
   onApprove: () => void;
   onReopen: () => void;
 }) {
+  const t = useT();
   const [tab, setTab] = useState<Tab>("preview");
   const [preview, setPreview] = useState<PreviewInfo | null>(artifact?.preview ?? null);
   const [path, setPath] = useState("/");
@@ -116,13 +118,13 @@ export default function BuildPanel({
     badge?: string;
     icon?: typeof GithubLogo;
   }[] = [
-    { key: "preview", label: "Preview" },
+    { key: "preview", label: t("Preview") },
     {
       key: "pages",
-      label: "Pages",
+      label: t("Pages"),
       badge: pages.length ? `${done}/${pages.length}` : undefined,
     },
-    { key: "summary", label: "Summary" },
+    { key: "summary", label: t("Summary") },
     { key: "github", label: "GitHub", icon: GithubLogo },
   ];
 
@@ -130,25 +132,25 @@ export default function BuildPanel({
     <section className="flex h-full min-h-0 w-full flex-col border-line bg-surface lg:border-l">
       <header className="flex flex-wrap items-center justify-between gap-3 px-6 pb-3 pt-5">
         <div className="flex items-center gap-2.5">
-          <h2 className="font-display text-lg font-bold tracking-tight">Your website</h2>
-          {running && <span className="text-xs text-accent-foreground">building...</span>}
+          <h2 className="font-display text-lg font-bold tracking-tight">{t("Your website")}</h2>
+          {running && <span className="text-xs text-accent-foreground">{t("building...")}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <nav className="flex rounded-xl bg-surface-2 p-1" aria-label="Website views">
-            {tabs.map((t) => (
+          <nav className="flex rounded-xl bg-surface-2 p-1" aria-label={t("Website views")}>
+            {tabs.map((item) => (
               <button
-                key={t.key}
-                onClick={() => setTab(t.key)}
+                key={item.key}
+                onClick={() => setTab(item.key)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  tab === t.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
+                  tab === item.key ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
                 }`}
               >
-                {t.icon && <t.icon size={13} weight="fill" />}
-                {t.label}
-                {t.badge && (
-                  <span className="rounded-full bg-accent px-1.5 text-[10px] text-accent-foreground">{t.badge}</span>
+                {item.icon && <item.icon size={13} weight="fill" />}
+                {item.label}
+                {item.badge && (
+                  <span className="rounded-full bg-accent px-1.5 text-[10px] text-accent-foreground">{item.badge}</span>
                 )}
-                {t.key === "github" && github && <span className="size-1.5 rounded-full bg-emerald-500" />}
+                {item.key === "github" && github && <span className="size-1.5 rounded-full bg-emerald-500" />}
               </button>
             ))}
           </nav>
@@ -156,11 +158,11 @@ export default function BuildPanel({
           {artifact?.exists && !running && (
             <a
               href={api.downloadUrl(projectId)}
-              title="Download the website's code and your plan as a zip file"
+              title={t("Download the website's code and your plan as a zip file")}
               className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 py-2 text-xs font-semibold transition hover:border-primary hover:text-accent-foreground active:scale-[0.98]"
             >
               <DownloadSimple size={13} weight="bold" />
-              Download code
+              {t("Download code")}
             </a>
           )}
         </div>
@@ -170,20 +172,20 @@ export default function BuildPanel({
         <div className="mx-6 mb-3 flex items-center gap-3 rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2 text-sm text-amber-950">
           <GithubLogo size={16} weight="fill" className="shrink-0" />
           <span className="min-w-0 flex-1">
-            Your code isn&apos;t saved to GitHub yet. You&apos;ll need it to put the website online.
+            {t("Your code isn't saved to GitHub yet. You'll need it to put the website online.")}
           </span>
           <button
             onClick={() => setTab("github")}
             className="shrink-0 font-semibold text-amber-900 underline-offset-2 hover:underline"
           >
-            Connect
+            {t("Connect")}
           </button>
         </div>
       )}
 
       <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
         {artifact === null ? (
-          <div className="h-full min-h-[420px] animate-pulse rounded-3xl bg-surface-2" aria-label="Loading" />
+          <div className="h-full min-h-[420px] animate-pulse rounded-3xl bg-surface-2" aria-label={t("Loading")} />
         ) : tab === "preview" ? (
           <PreviewView
             artifact={artifact}
@@ -220,13 +222,13 @@ export default function BuildPanel({
         openCount={artifact?.open_questions.length ?? 0}
         running={running}
         busy={busy}
-        approveLabel="Approve website"
-        approvedLabel="Website approved"
-        readyHint="Approving unlocks putting your website online."
+        approveLabel={t("Approve website")}
+        approvedLabel={t("Website approved")}
+        readyHint={t("Approving unlocks putting your website online.")}
         draftHint={
           pages.length
-            ? `Stackee is building your website (${done} of ${pages.length} pages done).`
-            : "Stackee lists every page first, then builds them one by one."
+            ? t("Stackee is building your website ({done} of {total} pages done).", { done, total: pages.length })
+            : t("Stackee lists every page first, then builds them one by one.")
         }
         onApprove={onApprove}
         onReopen={onReopen}
@@ -262,6 +264,7 @@ function PreviewView({
   onStart: () => void;
   onStop: () => void;
 }) {
+  const t = useT();
   const status = preview?.status ?? "stopped";
   const previewAccess = usePreviewAccess();
   const donePages = artifact.pages.filter((p) => p.status === "done");
@@ -270,8 +273,8 @@ function PreviewView({
     return (
       <EmptyCard
         icon={Hammer}
-        title={running ? "Stackee is setting up your website..." : "Your website appears here"}
-        text="Once the first pages are built, you can click through your real website here while Stackee works on the rest."
+        title={running ? t("Stackee is setting up your website...") : t("Your website appears here")}
+        text={t("Once the first pages are built, you can click through your real website here while Stackee works on the rest.")}
       />
     );
   }
@@ -283,7 +286,7 @@ function PreviewView({
           <select
             value={path}
             onChange={(e) => onPath(e.target.value)}
-            aria-label="Page to show"
+            aria-label={t("Page to show")}
             className="max-w-[16rem] rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium outline-none focus:border-primary"
           >
             {!donePages.some((p) => p.preview === path) && <option value={path}>{path}</option>}
@@ -296,8 +299,8 @@ function PreviewView({
           <span
             title={
               preview?.mode === "production"
-                ? "The finished website, built exactly as it will be online."
-                : "The website as Stackee builds it: changes show at once."
+                ? t("The finished website, built exactly as it will be online.")
+                : t("The website as Stackee builds it: changes show at once.")
             }
           >
             <StatusChip status={status} mode={preview?.mode} />
@@ -308,7 +311,7 @@ function PreviewView({
             <button
               key={d.key}
               onClick={() => onDevice(d)}
-              aria-label={d.label}
+              aria-label={t(d.label)}
               aria-pressed={device.key === d.key}
               className={`grid size-8 place-items-center rounded-lg transition ${
                 device.key === d.key ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-surface-2"
@@ -322,7 +325,7 @@ function PreviewView({
             <>
               <button
                 onClick={onReload}
-                aria-label="Reload"
+                aria-label={t("Reload")}
                 className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2"
               >
                 <ArrowClockwise size={16} />
@@ -331,14 +334,14 @@ function PreviewView({
                 href={preview?.url ? previewAddress(preview.url, path, previewAccess) : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label="Open in a new tab"
+                aria-label={t("Open in a new tab")}
                 className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2"
               >
                 <ArrowSquareOut size={16} />
               </a>
               <button
                 onClick={onStop}
-                aria-label="Stop the preview"
+                aria-label={t("Stop the preview")}
                 className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2"
               >
                 <Stop size={16} />
@@ -352,7 +355,7 @@ function PreviewView({
                 onClick={onStart}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90"
               >
-                <Play size={13} weight="fill" /> Start preview
+                <Play size={13} weight="fill" /> {t("Start preview")}
               </button>
             )
           )}
@@ -372,7 +375,7 @@ function PreviewView({
             rel="noopener noreferrer"
             className="ml-auto inline-flex items-center gap-1 font-medium text-primary hover:underline"
           >
-            Try it in the API docs <ArrowSquareOut size={12} />
+            {t("Try it in the API docs")} <ArrowSquareOut size={12} />
           </a>
         </div>
       )}
@@ -388,7 +391,7 @@ function PreviewView({
             <iframe
               key={frameKey}
               src={previewAddress(preview.url, path, previewAccess)}
-              title="Your website"
+              title={t("Your website")}
               className="h-full w-full bg-white"
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             />
@@ -401,30 +404,30 @@ function PreviewView({
                   <CircleNotch size={28} className="mx-auto animate-spin text-primary" />
                   <p className="mt-3 font-semibold">
                     {status === "installing"
-                      ? "Getting your website ready..."
+                      ? t("Getting your website ready...")
                       : status === "building"
-                        ? "Preparing the final version..."
-                        : "Starting your website..."}
+                        ? t("Preparing the final version...")
+                        : t("Starting your website...")}
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {status === "building"
-                      ? "The website is finished, so the preview now shows the final version: exactly what goes online. This takes 1 to 3 minutes."
-                      : "The first start takes up to a minute."}
+                      ? t("The website is finished, so the preview now shows the final version: exactly what goes online. This takes 1 to 3 minutes.")
+                      : t("The first start takes up to a minute.")}
                   </p>
                 </>
               ) : status === "offline" ? (
                 <>
                   <WifiSlash size={28} weight="duotone" className="mx-auto text-amber-500" />
-                  <p className="mt-3 font-semibold">Stackee isn&apos;t reachable</p>
+                  <p className="mt-3 font-semibold">{t("Stackee isn't reachable")}</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Your website is safe. The preview comes back on its own once Stackee is running again.
+                    {t("Your website is safe. The preview comes back on its own once Stackee is running again.")}
                   </p>
                 </>
               ) : status === "failed" ? (
                 <>
                   <Warning size={28} weight="fill" className="mx-auto text-amber-500" />
-                  <p className="mt-3 font-semibold">The preview didn&apos;t start</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Ask Stackee to fix it, or try again.</p>
+                  <p className="mt-3 font-semibold">{t("The preview didn't start")}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{t("Ask Stackee to fix it, or try again.")}</p>
                   {preview?.log.length ? (
                     <pre className="mt-3 max-h-40 overflow-auto rounded-xl bg-surface p-3 text-left text-[10px] text-muted-foreground">
                       {preview.log.slice(-12).join("\n")}
@@ -434,8 +437,8 @@ function PreviewView({
               ) : (
                 <>
                   <Browsers size={28} weight="duotone" className="mx-auto text-primary" />
-                  <p className="mt-3 font-semibold">The preview is stopped</p>
-                  <p className="mt-1 text-sm text-muted-foreground">Start it to click through your website.</p>
+                  <p className="mt-3 font-semibold">{t("The preview is stopped")}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{t("Start it to click through your website.")}</p>
                 </>
               )}
             </div>
@@ -447,6 +450,7 @@ function PreviewView({
 }
 
 function StatusChip({ status, mode }: { status: PreviewInfo["status"]; mode?: PreviewInfo["mode"] }) {
+  const t = useT();
   const label = {
     // The finished site runs as its production build: what the owner sees is what goes online.
     running: mode === "production" ? "Final version" : "Live",
@@ -466,7 +470,7 @@ function StatusChip({ status, mode }: { status: PreviewInfo["status"]; mode?: Pr
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${color}`}>
       <span className={`size-1.5 rounded-full ${status === "running" ? "bg-emerald-500" : "bg-current opacity-60"}`} />
-      {label}
+      {t(label)}
     </span>
   );
 }
@@ -484,12 +488,13 @@ function PagesView({
   running: boolean;
   onOpen: (page: BuildPage) => void;
 }) {
+  const t = useT();
   if (!pages.length) {
     return (
       <EmptyCard
         icon={Hammer}
-        title={running ? "Stackee is planning the build..." : "Your pages appear here"}
-        text="Every page of your plan, checked off as it is built, with a picture of how it looks."
+        title={running ? t("Stackee is planning the build...") : t("Your pages appear here")}
+        text={t("Every page of your plan, checked off as it is built, with a picture of how it looks.")}
       />
     );
   }
@@ -510,16 +515,16 @@ function PagesView({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={`${api.previewUrl(projectId, page.screenshot)}?t=${page.screenshot_at}`}
-                    alt={`${page.name} page`}
+                    alt={t("{name} page", { name: page.name })}
                     className="w-full object-cover object-top"
                   />
                 ) : (
                   <div className="grid h-full place-items-center text-xs text-faint">
                     {page.status === "done"
-                      ? "Picture comes after this round"
+                      ? t("Picture comes after this round")
                       : running
-                        ? "Being built..."
-                        : "Not built yet"}
+                        ? t("Being built...")
+                        : t("Not built yet")}
                   </div>
                 )}
               </div>
@@ -530,14 +535,14 @@ function PagesView({
                 </div>
                 {page.status === "done" && problemPages.has(page.path) ? (
                   <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-700">
-                    <Warning size={14} weight="fill" /> Needs a fix
+                    <Warning size={14} weight="fill" /> {t("Needs a fix")}
                   </span>
                 ) : page.status === "done" ? (
                   <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-600">
-                    <CheckCircle size={14} weight="fill" /> Built
+                    <CheckCircle size={14} weight="fill" /> {t("Built")}
                   </span>
                 ) : (
-                  <span className="shrink-0 text-xs text-faint">To do</span>
+                  <span className="shrink-0 text-xs text-faint">{t("To do")}</span>
                 )}
               </div>
             </button>
@@ -549,13 +554,16 @@ function PagesView({
 }
 
 function CheckSummary({ check, running }: { check: BuildCheck; running: boolean }) {
+  const t = useT();
   if (check.ok) {
     return (
       <p className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900">
         <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-emerald-600" />
         {check.final
-          ? `Final test passed: Stackee built the finished website the way it will run online and tested every page${check.api ? ` and all ${check.api} API addresses` : ""}, logged out and with each test account.`
-          : "Stackee tested every finished page: each one opened without errors, logged out and with each test account."}
+          ? check.api
+            ? t("Final test passed: Stackee built the finished website the way it will run online and tested every page and all {n} API addresses, logged out and with each test account.", { n: check.api })
+            : t("Final test passed: Stackee built the finished website the way it will run online and tested every page, logged out and with each test account.")
+          : t("Stackee tested every finished page: each one opened without errors, logged out and with each test account.")}
       </p>
     );
   }
@@ -565,29 +573,34 @@ function CheckSummary({ check, running }: { check: BuildCheck; running: boolean 
       <p className="flex items-start gap-2 font-semibold">
         <Warning size={16} weight="fill" className="mt-0.5 shrink-0 text-amber-600" />
         {running
-          ? `Stackee's test found ${check.problems.length} problem${check.problems.length === 1 ? "" : "s"} and is fixing them.`
-          : `Stackee's test found ${check.problems.length} problem${check.problems.length === 1 ? "" : "s"}. Ask Stackee to fix them.`}
+          ? check.problems.length === 1
+            ? t("Stackee's test found 1 problem and is fixing it.")
+            : t("Stackee's test found {n} problems and is fixing them.", { n: check.problems.length })
+          : check.problems.length === 1
+            ? t("Stackee's test found 1 problem. Ask Stackee to fix it.")
+            : t("Stackee's test found {n} problems. Ask Stackee to fix them.", { n: check.problems.length })}
       </p>
       <ul className="mt-1.5 space-y-1 pl-6 text-[11.5px] text-amber-900">
         {shown.map((p, i) => (
           <li key={i} className="truncate">
-            <span className="font-medium">{p.page || "Website"}</span>: {p.problem.split("\n")[0]}
+            <span className="font-medium">{p.page || t("Website")}</span>: {p.problem.split("\n")[0]}
           </li>
         ))}
-        {check.problems.length > shown.length && <li>and {check.problems.length - shown.length} more</li>}
+        {check.problems.length > shown.length && <li>{t("and {n} more", { n: check.problems.length - shown.length })}</li>}
       </ul>
     </div>
   );
 }
 
 function SummaryView({ artifact }: { artifact: BuildArtifact }) {
+  const t = useT();
   return (
     <div className="mx-auto w-full max-w-3xl space-y-8 pt-2">
       {artifact.test_accounts.length > 0 && (
         <section>
-          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">Try it as each role</h3>
+          <h3 className="mb-2.5 font-display text-[13px] font-bold tracking-tight">{t("Try it as each role")}</h3>
           <p className="mb-3 text-sm text-muted-foreground">
-            Test accounts in the preview only. They are not used once your website is online.
+            {t("Test accounts in the preview only. They are not used once your website is online.")}
           </p>
           <ul className="divide-y divide-line border-y border-line text-sm">
             {artifact.test_accounts.map((a) => (
@@ -605,7 +618,7 @@ function SummaryView({ artifact }: { artifact: BuildArtifact }) {
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.markdown}</ReactMarkdown>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">Stackee writes a plain summary of your website once it is built.</p>
+        <p className="text-sm text-muted-foreground">{t("Stackee writes a plain summary of your website once it is built.")}</p>
       )}
     </div>
   );
