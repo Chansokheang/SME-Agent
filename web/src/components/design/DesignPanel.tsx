@@ -380,7 +380,8 @@ function DirectionsView({
         }`}
       >
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line bg-surface px-4 py-3">
-          <div className="min-w-0 flex-1">
+          {/* At least 260px for the words: narrower (a phone), the buttons go below them instead of squeezing them. */}
+          <div className="min-w-0 flex-[1_1_260px]">
             <p className="flex flex-wrap items-center gap-2 font-semibold">
               {several && <span className="text-sm font-medium text-faint">{t("Style {n}", { n: index + 1 })}</span>}
               {current.name}

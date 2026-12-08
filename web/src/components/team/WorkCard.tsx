@@ -9,7 +9,6 @@ import { api, type LeadTask, type Message, messageSteps, type ReplyStep, type Ru
 import { tr, useT, useTText } from "@/lib/i18n";
 import { type AgentView, BROWSER_BOTS, browserKeys, joinNames, localNames } from "./agents";
 import { LeadOrb, OrbFace } from "./Orb";
-import { ReplyImages } from "@/components/stage/ReplySteps";
 import WorkScreen, { type WorkStep } from "./WorkScreen";
 
 /** What the team chat knows about the team's work, for the cards that show it. */
@@ -205,14 +204,31 @@ export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces
             : t("{who} stopped", { who });
   const lead = focus[focus.length - 1];
   const faces = uniqueBots(states.map((s) => s.piece.bot)).slice(0, 3);
+  const [shut, setShut] = useState(false);
+  const botName = t(lead.piece.bot.look.name);
+
+  // Finished work needs no flag; the rest says where it stands.
+  const flag =
+    status !== "done" ? (
+      <span
+        title={t(STATUS[status].label)}
+        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 max-sm:py-1 text-[10px] font-medium ${STATUS[status].tone}`}
+      >
+        {status === "working" && <CircleNotch size={10} className="animate-spin" />}
+        {status === "waiting" && <HandPointing size={10} weight="fill" />}
+        {status === "stopped" && <Warning size={10} weight="fill" />}
+        <span className="max-sm:sr-only">{t(STATUS[status].label)}</span>
+      </span>
+    ) : null;
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-3 shadow-xs" style={{ animation: "rise-in 260ms ease-out" }}>
-      {/* Who's talking, about what, and where it stands; it opens the chat of the bot it's about */}
+      {/* Who's talking, about what, and where it stands; the arrow folds the conversation away. */}
       <button
         type="button"
-        onClick={() => ctx.openBot(lead.piece.bot.stage.key)}
-        title={t("Open {name}'s chat", { name: t(lead.piece.bot.look.name) })}
+        onClick={() => setShut(!shut)}
+        aria-expanded={!shut}
+        title={shut ? t("Show the conversation") : t("Hide the conversation")}
         className="group -m-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-surface-2/70"
       >
         <span className="flex shrink-0 items-center">
@@ -233,25 +249,31 @@ export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces
           <span className="block truncate text-[12.5px] font-semibold leading-tight text-ink">{heading}</span>
           <span className="block truncate text-[11px] leading-tight text-muted-foreground">{localNames(tText(lead.title), t)}</span>
         </span>
-        {/* Finished work needs no flag; the rest says where it stands. */}
-        {status !== "done" && (
-          <span title={t(STATUS[status].label)}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 max-sm:py-1 text-[10px] font-medium ${STATUS[status].tone}`}>
-            {status === "working" && <CircleNotch size={10} className="animate-spin" />}
-            {status === "waiting" && <HandPointing size={10} weight="fill" />}
-            {status === "stopped" && <Warning size={10} weight="fill" />}
-            <span className="max-sm:sr-only">{t(STATUS[status].label)}</span>
-          </span>
+        {flag}
+        {shut ? (
+          <CaretDown size={12} weight="bold" className="shrink-0 text-faint transition group-hover:text-ink" />
+        ) : (
+          <CaretUp size={12} weight="bold" className="shrink-0 text-faint transition group-hover:text-ink" />
         )}
-        <CaretRight size={12} weight="bold" className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
       </button>
 
-      {/* The conversation: each task, then its bot's answer (or its typing while it works). */}
-      <div className="mt-2.5 space-y-3 rounded-xl bg-surface-2 p-2.5">
-        {states.map((s) => (
-          <Exchange key={s.piece.id} piece={s.piece} live={s.live} ctx={ctx} leadName={leadName} />
-        ))}
-      </div>
+      {/* The conversation: each task, then its bot's answer (or its typing while it works). Clicking it
+          (not a button or picture in it) opens the bot's own chat. */}
+      {!shut && (
+        <div
+          className="mt-2.5 cursor-pointer space-y-3 rounded-xl bg-surface-2 p-2.5"
+          title={t("Open {name}'s chat", { name: botName })}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest("button, a, input, textarea, img, video, iframe, [role=dialog]")) return;
+            if (window.getSelection()?.toString()) return; // selecting text, not opening
+            ctx.openBot(lead.piece.bot.stage.key);
+          }}
+        >
+          {states.map((s) => (
+            <Exchange key={s.piece.id} piece={s.piece} live={s.live} ctx={ctx} leadName={leadName} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -294,7 +316,6 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
             avatar={<LeadOrb projectId={ctx.projectId} state="idle" size={18} />}
             label={t("{from} to {to}", { from: t(leadName), to: t(look.name) })}
             talk={task}
-            more={t("Full task")}
             to={{ name: look.name, color: look.color, onClick: () => ctx.openBot(key) }}
           />
         </motion.div>
@@ -312,7 +333,6 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
                 avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={18} />}
                 label={t("{from} to {to}", { from: t(look.name), to: t(leadName) })}
                 talk={reply}
-                more={t("Full report")}
               />
             </motion.div>
           ) : live ? (
@@ -356,12 +376,7 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
         </AnimatePresence>
       </div>
 
-      {/* The images its run saved, under the exchange (they open full size). */}
-      {reply && saved.some((s) => s.t === "images") && (
-        <div className="mt-2 pl-6">
-          <ReplyImages steps={saved} projectId={ctx.projectId} small />
-        </div>
-      )}
+      {/* The images its run saved show once, under the lead's message (its work card), not here too. */}
       {runId && run.works.length > 0 && <WorkScreen runId={runId} steps={run.works} name={look.name} />}
       {(web.searches.length > 0 || web.sites.length > 0) && <WebRow searches={web.searches} sites={web.sites} live={live} />}
       {live &&
@@ -388,7 +403,8 @@ export function Bubble({
   avatar: React.ReactNode;
   label: string;
   talk: Talk;
-  more: string;
+  /** The label that unfolds the whole message; without it the bubble shows its short text only. */
+  more?: string;
   /** Who's talking, as a colour: the bubble takes a light wash of it (the team chat's bubbles are plain). */
   tint?: string;
   /** Something sent with the message (a picture of a page), under the bubble as in a messaging app. */
@@ -424,7 +440,7 @@ export function Bubble({
           )}
           {talk.text}
         </p>
-        {talk.full && (
+        {talk.full && more && (
           <>
             <button
               type="button"

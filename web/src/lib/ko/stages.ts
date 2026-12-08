@@ -76,6 +76,9 @@ export const ko: Record<string, string> = {
   "Updated its to-do list": "할 일 목록을 업데이트함",
   "Asked a helper": "도우미에게 맡김",
   "{file}: open full size": "{file}: 원본 크기로 열기",
+  "{file}: see it bigger": "{file}: 크게 보기",
+  Download: "내려받기",
+  "Earlier picture": "이전 사진",
   // Live statuses (lib/useStageRun.ts, lib/useTeamLive.ts), shown through tText
   "Getting started...": "시작하는 중...",
   "Thinking...": "생각하는 중...",

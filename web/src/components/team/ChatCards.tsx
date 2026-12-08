@@ -18,7 +18,7 @@ import {
   XCircle,
 } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { scheduleText } from "@/components/automations/AutomationsPanel";
 import RepoConnect from "@/components/bots/RepoConnect";
 import { CONNECTORS_CHANGED } from "@/components/connectors/AttachConnectors";
@@ -33,10 +33,13 @@ import {
   type DbConnection,
   type GitHubInfo,
   type LeadTask,
+  type Message,
+  messageSteps,
   OPENAI_COMPUTER,
   runsOn,
   type VercelInfo,
 } from "@/lib/api";
+import { ReplyImages } from "@/components/stage/ReplySteps";
 import { useT, useTText } from "@/lib/i18n";
 import { localNames, type AgentView } from "./agents";
 import { OrbFace } from "./Orb";
@@ -128,6 +131,8 @@ export interface CardContext {
   send?: (text: string) => Promise<unknown>;
   /** Adds a bot the lead suggested to the team (TeamBoard): false when it can't be found. */
   addBot?: (id: string) => boolean;
+  /** Each bot's own chat: the images its newest work made show on its work card. */
+  messages?: Record<string, Message[]>;
 }
 
 export default function ChatCards({ cards, ctx }: { cards: ChatCard[]; ctx: CardContext }) {
@@ -393,9 +398,24 @@ export function WorkCard({
 }) {
   const agent = ctx.agents.find((a) => a.stage.key === bot);
   const t = useT();
-  const inline = hasPreview(bot);
-  const [open, setOpen] = useState(startOpen);
+  // The images its newest reply made (an image bot's work is the pictures): shown right here.
+  const pictures = useMemo(() => {
+    const replies = (ctx.messages?.[bot] ?? []).filter((m) => m.role === "assistant");
+    for (let i = replies.length - 1; i >= 0; i--) {
+      const steps = messageSteps(replies[i]);
+      if (steps.some((s) => s.t === "images")) return steps;
+    }
+    return [];
+  }, [ctx.messages, bot]);
+  const preview = hasPreview(bot);
+  const inline = preview || pictures.length > 0;
+  // Open until the owner hides it (the pictures can arrive after the card does).
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? (startOpen || pictures.length > 0);
+  const setOpen = (on: boolean) => setToggled(on);
   if (!agent) return null;
+  // A bot made in Stackee has no work view of its own: "See it" would only open its chat again.
+  const seeIt = inline || !agent.custom;
   return (
     <span className="block">
     <span className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
@@ -404,14 +424,21 @@ export function WorkCard({
         <span className="block truncate text-[12px] font-semibold text-ink">{t("{name}'s work", { name: t(agent.look.name) })}</span>
         <span className="block truncate text-[11px] text-muted-foreground">{t(agent.look.does)}</span>
       </span>
-      <button type="button" onClick={() => (inline ? setOpen(!open) : ctx.openWork(bot))} aria-expanded={inline ? open : undefined} className={primary}>
-        <Eye size={13} weight="bold" /> {inline && open ? t("Hide it") : t("See it")}
-      </button>
-      <button type="button" onClick={() => ctx.openBot(bot)} className={`${secondary} max-sm:hidden`}>
+      {seeIt && (
+        <button type="button" onClick={() => (inline ? setOpen(!open) : ctx.openWork(bot))} aria-expanded={inline ? open : undefined} className={primary}>
+          <Eye size={13} weight="bold" /> {inline && open ? t("Hide it") : t("See it")}
+        </button>
+      )}
+      <button type="button" onClick={() => ctx.openBot(bot)} className={seeIt ? `${secondary} max-sm:hidden` : primary}>
         {t("Its chat")}
       </button>
     </span>
-    {inline && open && <WorkPreview projectId={ctx.projectId} stage={bot} refresh={refresh} onOpen={() => ctx.openWork(bot)} noStyles={noStyles} />}
+    {inline && open && preview && <WorkPreview projectId={ctx.projectId} stage={bot} refresh={refresh} onOpen={() => ctx.openWork(bot)} noStyles={noStyles} />}
+    {open && !preview && pictures.length > 0 && (
+      <span className="mt-2 block">
+        <ReplyImages steps={pictures} projectId={ctx.projectId} />
+      </span>
+    )}
     </span>
   );
 }

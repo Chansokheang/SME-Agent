@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  CaretLeft,
   CaretRight,
+  DownloadSimple,
   FileText,
   Globe,
   ListChecks,
@@ -10,8 +12,10 @@ import {
   TerminalWindow,
   UsersThree,
   Wrench,
+  X,
 } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type ReplyStep } from "@/lib/api";
@@ -254,6 +258,7 @@ export function ReplyImages({
   style?: React.CSSProperties;
 }) {
   const t = useT();
+  const [viewing, setViewing] = useState<number | null>(null);
   if (!projectId) return null;
   const seen = new Map<string, { bot: string; file: string; version?: number }>();
   for (const s of steps) if (s.t === "images") for (const f of s.files) seen.set(`${s.bot}/${f.file}`, { bot: s.bot, ...f });
@@ -261,16 +266,15 @@ export function ReplyImages({
   if (!images.length) return null;
   return (
     <div className="flex flex-wrap gap-2" style={style}>
-      {images.map((img) => {
+      {images.map((img, i) => {
         const url = api.botImageUrl(projectId, img.bot, img.file, false, img.version);
         return (
-          <a
+          <button
+            type="button"
             key={`${img.bot}/${img.file}`}
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            title={t("{file}: open full size", { file: img.file })}
-            className="group block overflow-hidden rounded-xl border border-line bg-surface-2"
+            onClick={() => setViewing(i)}
+            title={t("{file}: see it bigger", { file: img.file })}
+            className="group block overflow-hidden rounded-xl border border-line bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -279,9 +283,99 @@ export function ReplyImages({
               loading="lazy"
               className={`${small ? "size-28" : "size-44"} object-cover transition-transform duration-300 group-hover:scale-[1.03]`}
             />
-          </a>
+          </button>
         );
       })}
+      {viewing !== null && images[viewing] && (
+        <ImageViewer
+          images={images.map((img) => ({
+            name: img.file,
+            src: api.botImageUrl(projectId, img.bot, img.file, false, img.version),
+            download: api.botImageUrl(projectId, img.bot, img.file, true, img.version),
+          }))}
+          at={viewing}
+          onMove={setViewing}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * A picture seen bigger, in a window over the page (the chat stays where it was): Download and
+ * Close, arrows between pictures when there are several. Escape or a click outside closes it.
+ */
+function ImageViewer({
+  images,
+  at,
+  onMove,
+  onClose,
+}: {
+  images: { name: string; src: string; download: string }[];
+  at: number;
+  onMove: (i: number) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const image = images[at];
+  const many = images.length > 1;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (many && e.key === "ArrowLeft") onMove((at - 1 + images.length) % images.length);
+      else if (many && e.key === "ArrowRight") onMove((at + 1) % images.length);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [at, images.length, many, onClose, onMove]);
+
+  const icon = "grid size-8 place-items-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-ink";
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4 sm:p-8"
+      style={{ animation: "rise-in 180ms ease-out" }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div role="dialog" aria-modal="true" aria-label={image.name} className="flex w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
+        <div className="flex items-center gap-2 border-b border-line py-2 pl-4 pr-2">
+          <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">{image.name}</span>
+          {many && (
+            <span className="text-[11px] tabular-nums text-muted-foreground">{t("{n} of {total}", { n: at + 1, total: images.length })}</span>
+          )}
+          <a href={image.download} download={image.name} aria-label={t("Download")} title={t("Download")} className={icon}>
+            <DownloadSimple size={15} weight="bold" />
+          </a>
+          <button type="button" onClick={onClose} aria-label={t("Close")} title={t("Close")} className={icon} autoFocus>
+            <X size={15} weight="bold" />
+          </button>
+        </div>
+        <div className="relative grid place-items-center bg-surface-2 p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img key={image.src} src={image.src} alt={image.name} className="max-h-[68dvh] w-auto max-w-full rounded-lg object-contain" />
+          {many && (
+            <>
+              <button
+                type="button"
+                onClick={() => onMove((at - 1 + images.length) % images.length)}
+                aria-label={t("Earlier picture")}
+                className="absolute left-3 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-surface/90 text-ink shadow-sm transition hover:bg-surface"
+              >
+                <CaretLeft size={14} weight="bold" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onMove((at + 1) % images.length)}
+                aria-label={t("Next picture")}
+                className="absolute right-3 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-surface/90 text-ink shadow-sm transition hover:bg-surface"
+              >
+                <CaretRight size={14} weight="bold" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

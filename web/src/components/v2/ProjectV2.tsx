@@ -197,6 +197,13 @@ export default function ProjectV2(props: V2Props) {
   };
   const [wide, setDetailsNow] = useState(() => typeof window === "undefined" || localStorage.getItem(DETAILS_KEY) !== "0");
   const details = narrow ? sheet : wide;
+  // On a phone or tablet the panel covers the chat: Escape closes it too.
+  useEffect(() => {
+    if (!narrow || !sheet) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSheet(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [narrow, sheet]);
   const setDetails = (v: boolean | ((was: boolean) => boolean)) =>
     narrow ? setSheet(v) : setDetailsNow((was) => {
       const next = typeof v === "function" ? v(was) : v;
@@ -731,7 +738,8 @@ export default function ProjectV2(props: V2Props) {
                   onClick={openTeam}
                   aria-label={t("Back to the team chat")}
                   title={t("Back to the team chat")}
-                  className="-ml-2 grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface/80 hover:text-ink"
+                  // On a phone a round floating button, like the menu button in the team and Chief chats.
+                  className="-ml-2 grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-surface/80 hover:text-ink max-md:ml-0 max-md:size-10 max-md:rounded-full max-md:border max-md:border-line max-md:bg-surface max-md:text-ink max-md:shadow-[0_6px_18px_-10px_rgba(15,23,42,0.45)] max-md:active:scale-95"
                 >
                   <CaretLeft size={20} weight="bold" />
                 </button>
@@ -752,9 +760,15 @@ export default function ProjectV2(props: V2Props) {
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-[14.5px] font-semibold">{bot.look.name}</span>
+                    {/* On a phone the state moves to the line below, so the name keeps its room. */}
+                    <span className="contents max-sm:hidden">
+                      <StateChip state={bot.state} color={bot.look.color} />
+                    </span>
+                  </span>
+                  <span className="mt-0.5 hidden max-sm:flex">
                     <StateChip state={bot.state} color={bot.look.color} />
                   </span>
-                  <span className="block truncate text-[12px] text-muted-foreground">
+                  <span className="block truncate text-[12px] text-muted-foreground max-sm:hidden">
                     <span className="font-medium" style={{ color: bot.look.color }}>
                       {t("Bot")}
                     </span>{" "}

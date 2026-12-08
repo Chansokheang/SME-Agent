@@ -3,6 +3,7 @@
 import { type Icon } from "@phosphor-icons/react";
 import { useId } from "react";
 import Logo from "@/components/Logo";
+import { useT } from "@/lib/i18n";
 import { type AgentState, STATE_LABEL } from "./agents";
 
 /** The characters a bot can be: the same face (eyes, cheeks, mouth) on a different body. */
@@ -325,6 +326,7 @@ export function OrbFace({
 }
 
 export function StateChip({ state, color }: { state: AgentState; color: string }) {
+  const t = useT();
   const strong = state === "working" || state === "your_turn";
   return (
     <span
@@ -339,7 +341,7 @@ export function StateChip({ state, color }: { state: AgentState; color: string }
         className={`size-1.5 rounded-full ${state === "working" ? "animate-pulse" : ""}`}
         style={{ background: state === "done" ? "#1c9b62" : strong ? color : "var(--color-line-strong)" }}
       />
-      {STATE_LABEL[state]}
+      {t(STATE_LABEL[state])}
     </span>
   );
 }

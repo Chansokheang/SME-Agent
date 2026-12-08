@@ -532,6 +532,7 @@ export function LeadChat({
     openBot,
     send: (words: string) => onSend(words, []),
     addBot: onAddBot,
+    messages,
   };
   const team = agents.filter((a) => onTeam.has(a.stage.key));
   const people = team.filter((a) => a.connected);

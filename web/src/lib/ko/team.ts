@@ -93,6 +93,8 @@ export const ko: Record<string, string> = {
   "The lead is reviewing {name}'s work": "리드가 {name}의 작업을 검토하고 있어요",
   "The lead is deciding what to do next": "리드가 다음에 할 일을 정하고 있어요",
   "Open {name}'s chat": "{name} 채팅 열기",
+  "Hide the conversation": "대화 접기",
+  "Show the conversation": "대화 펼치기",
   "is working": "작업 중",
   "See its chat": "채팅 보기",
   "{name} has work waiting, but it isn't on your team. Add it and connect it so I can hand it work.":

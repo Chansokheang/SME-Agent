@@ -18,11 +18,13 @@ the run history and the lead see no difference. Where Codex differs:
 
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -312,6 +314,44 @@ def normalize(raw: dict, result, state: dict) -> list[dict]:
     return []
 
 
+# How long to keep listening after Codex itself has exited (its last lines may still be in the pipe).
+_DRAIN_SECONDS = 10
+
+
+def _lines(process):
+    """Codex's output lines, until Codex has exited and gone quiet.
+
+    Reading the pipe to its end isn't enough on Windows: Codex starts a sandbox helper
+    (codex-windows-sandbox-setup.exe) that inherits the pipe and can outlive Codex by many minutes,
+    which kept a finished run showing "Working". The pipe is read on its own thread instead."""
+    lines: queue.Queue = queue.Queue()
+
+    def pump():
+        try:
+            for line in process.stdout:
+                lines.put(line)
+        except (OSError, ValueError):
+            pass
+        lines.put(None)
+
+    threading.Thread(target=pump, daemon=True).start()
+    quiet_since = None
+    while True:
+        try:
+            line = lines.get(timeout=1)
+        except queue.Empty:
+            if process.poll() is None:
+                continue
+            quiet_since = quiet_since or time.time()
+            if time.time() - quiet_since >= _DRAIN_SECONDS:
+                return
+            continue
+        if line is None:
+            return
+        quiet_since = None
+        yield line
+
+
 def _turn(loop, handle, stage, workspace, text, thread_id, result, env) -> None:
     """One `codex exec` turn: start (or resume `thread_id`), stream its events, note any failure."""
     state: dict = {"model": stage.openai_model}
@@ -328,7 +368,7 @@ def _turn(loop, handle, stage, workspace, text, thread_id, result, env) -> None:
         process.stdin.close()
     except OSError:
         pass
-    for line in process.stdout:
+    for line in _lines(process):
         line = line.strip()
         if not line:
             continue
