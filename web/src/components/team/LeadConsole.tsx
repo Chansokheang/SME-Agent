@@ -2,6 +2,7 @@
 
 import {
   ArrowDown,
+  ArrowsOut,
   ArrowUp,
   At,
   ChatCircleDots,
@@ -12,7 +13,6 @@ import {
   Microphone,
   Paperclip,
   Plus,
-  Robot,
   RocketLaunch,
   SealCheck,
   UsersThree,
@@ -24,6 +24,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { QUICK } from "@/components/ui/motion";
 import { ReplyImages } from "@/components/stage/ReplySteps";
+import ScaledFrame from "@/components/design/ScaledFrame";
 import StageLayout from "@/components/stage/StageLayout";
 import {
   api,
@@ -41,10 +42,11 @@ import { AGENTS, type AgentView, joinNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
 import ChatCards, { ACCOUNTS_CHANGED, AccountsCard, type CardContext, type ChatCard, readCards } from "./ChatCards";
-import ScopeCard from "./ScopeCard";
-import WorkCard, { type Talk, type WorkContext } from "./WorkCard";
+import WorkPreview, { hasPreview } from "./WorkPreview";
+import WorkCard, { type Talk, type WorkContext, type WorkPiece } from "./WorkCard";
 import { useDictation } from "./useDictation";
 import { chatTime, GROUP_GAP, MINE, THEIRS } from "@/components/chat/messaging";
+import { popClass, TypingBubble, useBeat, useReveal } from "@/components/chat/reveal";
 
 /** Something the lead said in this browser: where it passed a message, or why it couldn't. */
 export interface LeadNote {
@@ -447,7 +449,19 @@ export function LeadChat({
     return list.sort((a, b) => a.at - b.at);
   }, [agents, messages, notes, detail, byKey, lead]);
 
-  const shown = all ? items : items.slice(-30);
+  // New messages that arrive together (a reply with its cards, the bots' news) come in one at a time,
+  // as in a messaging app, with a typing pause between them. What was there on opening shows at once,
+  // and so does everything waiting once the owner sends a message of their own.
+  const { visible, waiting, flush, fresh } = useReveal(items, (i) => ({
+    id: i.id,
+    at: i.at,
+    mine: i.who === "you",
+    length: i.text.length,
+    // A message with cards or the bot's work under it gets a longer look before the next one.
+    parts: !!(i.cards?.length || i.refs?.length || i.options?.length || i.bot),
+  }));
+
+  const shown = all ? visible : visible.slice(-30);
   // Each bot's newest task in the chat: the one its run going on now belongs to.
   const latestTask = useMemo(() => {
     const ids = new Set<string>();
@@ -533,10 +547,16 @@ export function LeadChat({
     .filter((p) => p.state === "ready" && p.file)
     .map((p) => p.file!);
 
+  // Whether the owner is reading at the bottom. New messages keep the chat there; scrolled up to read
+  // something older, the chat stays put (the arrow button brings them down) unless they send one.
+  const atBottom = useRef(true);
+  const userScroll = useRef(0);
   useEffect(() => {
     const el = feed.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [items.length, needsYou.length]);
+    if (!el) return;
+    if (atBottom.current || items[items.length - 1]?.who === "you") el.scrollTop = el.scrollHeight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a new message, not on every change
+  }, [visible.length, needsYou.length, waiting.length > 0]);
   // A card under the newest message fills in after it shows (the board, the accounts): while the owner
   // is at the bottom, the chat stays at the bottom as it grows.
   useEffect(() => {
@@ -547,7 +567,7 @@ export function LeadChat({
     const watch = new ResizeObserver(() => {
       const grew = el.scrollHeight - height;
       height = el.scrollHeight;
-      if (grew > 0 && el.scrollHeight - el.scrollTop - el.clientHeight - grew < 120) el.scrollTop = el.scrollHeight;
+      if (grew > 0 && atBottom.current) el.scrollTop = el.scrollHeight;
     });
     watch.observe(inner);
     return () => watch.disconnect();
@@ -620,6 +640,8 @@ export function LeadChat({
     }
   }
 
+  const mirrorRef = useRef<HTMLDivElement>(null);
+
   async function approve(key: string) {
     setApproving(key);
     await onApprove(key);
@@ -645,34 +667,47 @@ export function LeadChat({
 
       <div
         ref={feed}
+        // Only the owner's own scrolling (wheel, touch, keys, the scrollbar) stops the chat following
+        // the newest message: a jump the page makes while messages come in doesn't.
+        onWheel={() => (userScroll.current = Date.now())}
+        onTouchMove={() => (userScroll.current = Date.now())}
+        onKeyDown={() => (userScroll.current = Date.now())}
+        onPointerDown={() => (userScroll.current = Date.now())}
         onScroll={(e) => {
           const el = e.currentTarget;
-          setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 320);
+          const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+          if (below < 140) atBottom.current = true;
+          else if (Date.now() - userScroll.current < 1500) atBottom.current = false;
+          setAway(below > 320);
         }}
         className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-8 lg:px-6"
         aria-live="polite"
       >
         <div className="mx-auto max-w-[820px] space-y-1 pt-3 [&>*+*:not(.feed-item)]:!mt-5">
-          {items.length > shown.length && (
+          {visible.length > shown.length && (
             <button
               type="button"
               onClick={() => setAll(true)}
               className="mx-auto block rounded-full bg-surface-2 px-3 py-1 text-xs text-muted-foreground hover:text-ink"
             >
-              Show {items.length - shown.length} earlier
+              Show {visible.length - shown.length} earlier
             </button>
           )}
           {/* As in a messaging app: messages in a row from one sender group together (one avatar, at the
               group's foot; the name over its first), and a time sits between messages far apart. */}
-          {shown.map((item, n) => {
+          {/* The lead's tasks to bots in a row (one bot or several at once) share one panel. */}
+          {workRows(shown, work).map(({ item, n, group }) => {
             const prev = shown[n - 1];
             const next = shown[n + 1];
             const gap = !prev || item.at - prev.at > GROUP_GAP;
             const first = gap || sender(prev, work) !== sender(item, work);
             const last = !next || sender(next, work) !== sender(item, work) || next.at - item.at > GROUP_GAP;
             return (
-            <div key={item.id} className={`feed-item ${first && n > 0 ? "pt-3" : ""}`}>
+            <div key={item.id} className={`feed-item ${first && n > 0 ? "pt-3" : ""} ${group && fresh(item) ? "bubble-in" : ""}`}>
             {gap && item.who !== "approved" && <p className="pb-3 pt-1 text-center text-[11px] font-medium text-faint">{chatTime(item.at)}</p>}
+            {group && work ? (
+              <WorkCard pieces={group.map((g) => workPiece(g, latestTask.has(g.id)))} ctx={work} />
+            ) : (
             <FeedItem
               first={first}
               last={last}
@@ -683,19 +718,37 @@ export function LeadChat({
               onAnswer={item.id === permitId && !sending ? answer : undefined}
               onDecide={item.id === decideId && onDecide && !sending ? decide : undefined}
               deciding={deciding}
-              showWork={latestAsk.has(item.id)}
+              showWork={latestAsk.has(item.id) && !(pill && item.bot && hasPreview(item.bot.stage.key))}
               cardCtx={cardCtx}
               work={work}
               latestTask={latestTask.has(item.id)}
+              fresh={fresh(item)}
               extra={
-                // On /v2, the Scope analyst's latest plan in brief: what the site will do.
-                pill && latestAsk.has(item.id) && item.bot?.stage.key === "01-scope" ? <ScopeCard projectId={projectId} /> : undefined
+                // On /v2, the bot's work itself, right under the lead's message about it (unless its card below shows it).
+                pill && latestAsk.has(item.id) && item.bot && !needsYou.some((a) => a.stage.key === item.bot?.stage.key) ? (
+                  <WorkPreview projectId={projectId} stage={item.bot.stage.key} refresh={items.length} onOpen={() => item.bot && openWork(item.bot.stage.key)} noStyles />
+                ) : undefined
               }
             />
+            )}
             </div>
             );
           })}
 
+          {waiting.length > 0 && !thinking && !flush && (
+            // More is on its way (the next message in line): its sender typing.
+            <TypingBubble
+              className="pt-2"
+              label="Typing"
+              avatar={
+                waiting[0].who === "lead" || typeof waiting[0].who === "string" ? (
+                  <LeadAvatar working />
+                ) : (
+                  <OrbFace color={waiting[0].who.look.color} character={waiting[0].who.look.character} icon={waiting[0].who.look.icon} state="working" size={28} />
+                )
+              }
+            />
+          )}
           {thinking && (
             // Typing, as in a messaging app, with what the lead is doing.
             <div className="flex items-end gap-2 pt-3" style={{ animation: "rise-in 260ms ease-out" }}>
@@ -719,7 +772,8 @@ export function LeadChat({
             </div>
           )}
           {/* Bots whose task card is up already show their work there. */}
-          {working.filter((a) => !shown.some((i) => i.kind === "to_bot" && i.bot === a && !i.reply && latestTask.has(i.id))).map((a) => (
+          {/* The cards below come after the messages still on their way. */}
+          {!waiting.length && working.filter((a) => !shown.some((i) => i.kind === "to_bot" && i.bot === a && !i.reply && latestTask.has(i.id))).map((a) => (
             <button
               type="button"
               key={`w-${a.stage.key}`}
@@ -754,7 +808,7 @@ export function LeadChat({
               </span>
             </button>
           ))}
-          {byKey["03-design"] && onTeam.has("03-design") && byKey["03-design"].state !== "working" && (
+          {!waiting.length && byKey["03-design"] && onTeam.has("03-design") && byKey["03-design"].state !== "working" && (
             <StylePickCard
               projectId={projectId}
               name={byKey["03-design"].look.name}
@@ -764,7 +818,7 @@ export function LeadChat({
               onOpen={() => openWork("03-design")}
             />
           )}
-          {shipping && byKey["05-deploy"] && !needsYou.some((a) => a.stage.key === "05-deploy") && (
+          {!waiting.length && shipping && byKey["05-deploy"] && !needsYou.some((a) => a.stage.key === "05-deploy") && (
             <GoOnlineCard
               projectId={projectId}
               name={byKey["05-deploy"].look.name}
@@ -773,7 +827,7 @@ export function LeadChat({
               onOpen={() => openWork("05-deploy")}
             />
           )}
-          {needsYou.map((a) => {
+          {!waiting.length && needsYou.map((a) => {
             const key = a.stage.key;
             const off = !onTeam.has(key);
             const isReady = ready[key] && !off;
@@ -804,7 +858,10 @@ export function LeadChat({
                           : "finished and reported. Its work is ready for your approval."
                         : "is waiting for your reply. Answer here and I'll pass it on."}
                   </p>
+                  {/* Its work, right here: checked before approving or answering ("Full size" opens it beside the chat). */}
+                  {!off && <WorkPreview projectId={projectId} stage={key} refresh={items.length} onOpen={() => openWork(key)} noStyles />}
                   {isReady &&
+                    !hasPreview(key) &&
                     (() => {
                       // The pictures its last reply made, so they're seen before approving.
                       const last = [...(messages[key] ?? [])].reverse().find((m) => m.role === "assistant");
@@ -859,7 +916,7 @@ export function LeadChat({
                         Reply here
                       </button>
                     )}
-                    {!off && (
+                    {!off && !hasPreview(key) && (
                       <button
                         type="button"
                         onClick={() => openWork(key)}
@@ -1078,9 +1135,23 @@ export function LeadChat({
                 />
               </div>
             )}
+            {pill && hasMention(text, people) && (
+              <ComposerMirror
+                text={text}
+                people={people}
+                mirrorRef={mirrorRef}
+                className={`pointer-events-none block max-h-[260px] min-h-10 w-full self-stretch overflow-hidden whitespace-pre-wrap break-words py-2 text-[13px] leading-6 text-ink [grid-area:text] ${
+                  tall ? "px-2.5 pb-1" : "px-2"
+                }`}
+              />
+            )}
             <textarea
               ref={inputRef}
               value={text}
+              onScroll={(e) => {
+                if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
+              }}
+              style={pill && hasMention(text, people) ? { color: "transparent", caretColor: "#171717" } : undefined}
               onChange={(e) => {
                 setText(e.target.value);
                 findMention(e.target);
@@ -1288,6 +1359,7 @@ function StylePickCard({
   onOpen: () => void;
 }) {
   const [design, setDesign] = useState<DesignArtifact | null>(null);
+  const [look, setLook] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
     api
@@ -1300,51 +1372,92 @@ function StylePickCard({
   }, [projectId, refresh]);
   const styles = design?.directions.filter((d) => d.exists) ?? [];
   if (!design || design.status !== "choosing" || design.chosen_direction != null || design.ready || styles.length < 2) return null;
+  const big = styles.find((s) => s.id === look);
   return (
     <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
       <LeadAvatar />
       <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
         <p className="text-[13px] leading-relaxed">
-          <span className="font-semibold">{name}</span> drew {styles.length} styles. Pick one and it draws the rest of your
+          <span className="font-semibold">{name}</span> drew {styles.length} style samples. Pick one and it designs your
           pages in it.
         </p>
-        <ul className="mt-2.5 space-y-1.5">
+        <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+          These show the look of the parts (buttons, forms, cards) on a sample of one page. They are not your finished
+          page designs.
+        </p>
+        {/* Each style as it looks: tap one to see it bigger here (it scrolls), then use it. */}
+        <ul className="mt-2.5 grid gap-2 sm:grid-cols-3">
           {styles.map((s) => (
-            <li key={s.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2">
-              <span className="flex shrink-0 overflow-hidden rounded-md border border-line" aria-hidden>
-                {[s.palette.background, s.palette.primary, s.palette.accent, s.palette.text].map((c, i) => (
-                  <span key={i} className="block h-7 w-3" style={{ background: c }} />
-                ))}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="truncate text-[12.5px] font-semibold text-ink">
+            <li
+              key={s.id}
+              className={`flex min-w-0 flex-col overflow-hidden rounded-xl border bg-surface transition ${
+                look === s.id ? "border-ink shadow-[0_0_0_1px_var(--color-ink)]" : "border-line"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setLook(look === s.id ? null : s.id)}
+                aria-pressed={look === s.id}
+                title={look === s.id ? "Hide the big view" : "See it bigger"}
+                className="relative block h-[132px] w-full overflow-hidden border-b border-line bg-surface-2"
+              >
+                <ScaledFrame
+                  src={api.previewUrl(projectId, `docs/03-design/${s.file}`)}
+                  title={s.name}
+                  interactive={false}
+                  version={design.version}
+                />
+              </button>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5 px-2.5 pb-2.5 pt-2">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-[12.5px] font-semibold text-ink" title={s.name}>
                     {s.id}. {s.name}
                   </span>
                   {s.recommended && (
                     <span className="shrink-0 rounded-full bg-ink/5 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Its pick</span>
                   )}
                 </span>
-                {s.summary && <span className="block truncate text-[11.5px] text-muted-foreground">{s.summary}</span>}
+                <span className="line-clamp-2 min-h-[2.75em] text-[11.5px] leading-snug text-muted-foreground" title={s.summary || undefined}>
+                  {s.summary}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onPick(`Use style ${s.id}, "${s.name}".`)}
+                  className="mt-1.5 inline-flex h-8 w-full items-center justify-center rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
+                >
+                  Use this
+                </button>
               </span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onPick(`Use style ${s.id}, "${s.name}".`)}
-                className="inline-flex h-8 shrink-0 items-center rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
-              >
-                Use this
-              </button>
             </li>
           ))}
         </ul>
+        {big && (
+          <div className="mt-2 overflow-hidden rounded-xl border border-line bg-surface">
+            <p className="flex items-center gap-2 border-b border-line px-3 py-2 text-[12px] font-semibold text-ink">
+              <span className="min-w-0 flex-1 truncate">
+                {big.id}. {big.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLook(null)}
+                className="inline-flex h-7 shrink-0 items-center rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+              >
+                Hide
+              </button>
+            </p>
+            <div className="h-[420px] bg-surface-2">
+              <ScaledFrame src={api.previewUrl(projectId, `docs/03-design/${big.file}`)} title={big.name} version={design.version} />
+            </div>
+          </div>
+        )}
         <div className="mt-2.5 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={onOpen}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink transition hover:bg-amber-100"
           >
-            <Eye size={13} weight="bold" /> See them side by side
+            <ArrowsOut size={13} weight="bold" /> Full size
           </button>
           <button
             type="button"
@@ -1352,7 +1465,7 @@ function StylePickCard({
             onClick={() => onPick("You pick the style that fits best, and carry on.")}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-surface px-3 text-xs font-semibold text-ink transition hover:bg-amber-100 disabled:opacity-60"
           >
-            <Robot size={13} weight="bold" /> Let the lead pick
+            <LeadMark /> Let the lead pick
           </button>
         </div>
       </div>
@@ -1490,6 +1603,15 @@ function GoOnlineCard({
 
 function LeadAvatar({ working = false }: { working?: boolean }) {
   return <LeadOrb projectId={useContext(LeadProject)} state={working ? "working" : "idle"} size={28} />;
+}
+
+/** The lead's small face on a button that hands a choice to the lead ("Let the lead decide"). */
+function LeadMark() {
+  return (
+    <span className="-ml-0.5 shrink-0" aria-hidden>
+      <LeadOrb projectId={useContext(LeadProject)} state="idle" size={18} />
+    </span>
+  );
 }
 
 type PanelView = "chat" | "output";
@@ -1809,6 +1931,58 @@ function Mention({ name, color, onClick }: { name: string; color: string; onClic
   );
 }
 
+/** The names an @ can tag, longest first, and the pattern that finds them in text. */
+function mentionTags(people: AgentView[], leadTint: string) {
+  const tags = [
+    ...people.map((a) => ({ name: a.look.name, color: a.look.color })),
+    { name: "Human", color: HUMAN },
+    { name: "Stackee lead", color: leadTint },
+    { name: "Lead", color: leadTint },
+  ].sort((a, b) => b.name.length - a.name.length);
+  const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`@(${tags.map((t) => t.name.split(" ").map(escape).join("[\\s_-]*")).join("|")})(?![\\w])`, "gi");
+  return { tags, pattern };
+}
+
+/** Whether what's being written tags anyone (then the box shows the tags as chips). */
+function hasMention(text: string, people: AgentView[]) {
+  return text.includes("@") && mentionTags(people, "").pattern.test(text);
+}
+
+/**
+ * The message box's text drawn again behind it, with each @tag as a coloured chip. Only colour and a
+ * background change (no padding or weight), so every letter stays exactly under the box's own.
+ */
+function ComposerMirror({ text, people, className, mirrorRef }: { text: string; people: AgentView[]; className: string; mirrorRef: React.RefObject<HTMLDivElement | null> }) {
+  const leadTint = useLeadColor();
+  const { tags, pattern } = mentionTags(people, leadTint);
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(pattern)) {
+    const tag = tags.find((t) => t.name.replace(/\s/g, "").toLowerCase() === m[1].replace(/[\s_-]/g, "").toLowerCase());
+    if (!tag || m.index === undefined) continue;
+    parts.push(text.slice(last, m.index));
+    parts.push(
+      <span
+        key={m.index}
+        className="rounded-[4px] font-[inherit]"
+        style={{ color: tag.color, background: `color-mix(in srgb, ${tag.color} 13%, transparent)`, boxShadow: `0 0 0 2px color-mix(in srgb, ${tag.color} 13%, transparent)` }}
+      >
+        {m[0]}
+      </span>,
+    );
+    last = m.index + m[0].length;
+  }
+  parts.push(text.slice(last));
+  return (
+    <div ref={mirrorRef} aria-hidden className={className}>
+      {parts}
+      {/* A last empty line still takes its height, as in the box. */}
+      {text.endsWith("\n") ? "\u200b" : null}
+    </div>
+  );
+}
+
 /** Text with the @mentions in it shown as chips (bots, @Human, @Lead). */
 function WithMentions({ text, people }: { text: string; people: AgentView[] }) {
   const leadTint = useLeadColor();
@@ -1972,6 +2146,25 @@ function MentionMenu({
   );
 }
 
+/** A task from the lead to a bot, shown in the team's work panel. */
+const isWork = (i: Item, work?: WorkContext) => i.who === "lead" && i.kind === "to_bot" && !!i.bot && !!work;
+
+/** The feed in rows: each message on its own, and the lead's tasks to bots in a row gathered in one panel. */
+function workRows(shown: Item[], work?: WorkContext) {
+  const rows: { item: Item; n: number; group?: Item[] }[] = [];
+  shown.forEach((item, n) => {
+    const prev = rows[rows.length - 1];
+    if (isWork(item, work) && prev?.group) prev.group.push(item);
+    else rows.push({ item, n, group: isWork(item, work) ? [item] : undefined });
+  });
+  return rows;
+}
+
+/** A task item as a piece of the work panel. */
+function workPiece(i: Item, latest: boolean): WorkPiece {
+  return { id: i.id, bot: i.bot as AgentView, task: { at: i.taskAt ?? i.at, text: i.text, full: i.full }, reply: i.reply, latest };
+}
+
 /** Who a feed item is from, for grouping messages: a task card or a divider stands alone. */
 function sender(i: Item, work?: WorkContext): string {
   if (i.who === "approved" || (i.who === "lead" && i.kind === "to_bot" && i.bot && work)) return `own-${i.id}`;
@@ -1993,7 +2186,10 @@ function FeedItem({
   cardCtx,
   work,
   latestTask = false,
+  fresh = false,
 }: {
+  /** Just came in: its words show first, then its cards, the work and the buttons, a beat apart. */
+  fresh?: boolean;
   /** The first of its sender's messages in a row (its name shows) and the last (its avatar shows). */
   first?: boolean;
   last?: boolean;
@@ -2023,6 +2219,9 @@ function FeedItem({
   const split = extra ? Math.max(0, item.text.indexOf("\n\nOnly you can answer these:")) : 0;
   const [open, setOpen] = useState(false);
   const leadTint = useLeadColor();
+  // Just came in: the message pops up (bubble-in), the parts sent with it a beat after each other.
+  const pop = popClass(!!fresh, who === "you");
+  const beat = useBeat(!!fresh);
   // A task or a report shown in brief: the whole text opens under it.
   const full = item.full ? (
     <>
@@ -2070,7 +2269,7 @@ function FeedItem({
   }
   if (who === "you") {
     return (
-      <div className="flex justify-end" style={{ animation: "rise-in 260ms ease-out" }}>
+      <div className={`flex justify-end ${pop}`}>
         {/* On the dark bubble, @mentions are light chips. */}
         <p
           title={stamp(item.at)}
@@ -2083,8 +2282,7 @@ function FeedItem({
     );
   }
   if (who === "lead" && item.kind === "to_bot" && item.bot && work) {
-    const task = { at: item.taskAt ?? item.at, text: item.text, full: item.full };
-    return <WorkCard bot={item.bot} task={task} reply={item.reply} latest={latestTask} ctx={work} />;
+    return <WorkCard pieces={[workPiece(item, latestTask)]} ctx={work} />;
   }
   if (who === "lead") {
     const botTag = item.bot ? (
@@ -2097,7 +2295,7 @@ function FeedItem({
     const tone =
       item.tone === "error" ? "bg-danger-soft text-danger" : forOwner ? "border border-amber-200 bg-amber-50 text-ink" : "bg-surface-2 text-ink";
     return (
-      <div className="flex items-end gap-2" style={{ animation: "rise-in 260ms ease-out" }}>
+      <div className={`flex items-end gap-2 ${pop}`}>
         <span className="w-7 shrink-0">{last && <LeadAvatar />}</span>
         <div className="min-w-0 max-w-[min(680px,calc(100%-2.25rem))] flex-1">
           {first && <p className="mb-1 pl-3 text-[11px] font-medium text-muted-foreground">Stackee lead</p>}
@@ -2110,14 +2308,14 @@ function FeedItem({
             {!split && full}
           </div>
           {item.cards && cardCtx && (
-            <div className="mt-1.5">
+            <div className="mt-1.5" style={beat(1)}>
               <ChatCards cards={item.cards} ctx={cardCtx} />
             </div>
           )}
           {split > 0 && (
             <>
-              <div className="mt-1.5">{extra}</div>
-              <div className={`mt-1.5 ${THEIRS} ${tone} rounded-tl-[6px]`}>
+              <div className="mt-1.5" style={beat(1)}>{extra}</div>
+              <div className={`mt-1.5 ${THEIRS} ${tone} rounded-tl-[6px]`} style={beat(2)}>
                 <span className="whitespace-pre-wrap">
                   <LeadText text={item.text.slice(split).trimStart()} people={people} />
                 </span>
@@ -2126,7 +2324,7 @@ function FeedItem({
             </>
           )}
           {item.refs && item.refs.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <div className="mt-1.5 flex flex-wrap gap-1.5" style={beat(1)}>
               {item.refs.map((r) => (
                 <button
                   key={r.file}
@@ -2144,9 +2342,9 @@ function FeedItem({
               ))}
             </div>
           )}
-          {!split && extra && <div className="mt-1.5">{extra}</div>}
+          {!split && extra && <div className="mt-1.5" style={beat(item.cards ? 2 : 1)}>{extra}</div>}
           {((forOwner && item.bot && showWork && item.kind !== "permit") || onDecide) && (
-            <div className="mt-1.5 flex flex-wrap gap-2">
+            <div className="mt-1.5 flex flex-wrap gap-2" style={beat(3)}>
               {onDecide && (
                 // The lead answers what it can (choices, defaults); facts only the owner knows stay with them.
                 <button
@@ -2156,7 +2354,7 @@ function FeedItem({
                   title="The lead answers what it can for you. Facts only you know, like your business's name, stay with you."
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
                 >
-                  {deciding ? <CircleNotch size={13} className="animate-spin" /> : <Robot size={13} weight="bold" />}
+                  {deciding ? <CircleNotch size={13} className="animate-spin" /> : <LeadMark />}
                   {deciding ? "The lead is deciding" : "Let the lead decide"}
                 </button>
               )}
@@ -2174,7 +2372,7 @@ function FeedItem({
             </div>
           )}
           {onAnswer && item.kind === "permit" && (
-            <div className="anim-in mt-1.5 flex flex-wrap gap-2">
+            <div className="anim-in mt-1.5 flex flex-wrap gap-2" style={beat(2)}>
               <button
                 type="button"
                 onClick={() => onAnswer(item.options?.[0] ?? "Allowed: go ahead.")}
@@ -2193,7 +2391,7 @@ function FeedItem({
           )}
           {/* The lead's question: tap a reply (like a messaging app's quick replies), or write your own below. */}
           {onAnswer && item.kind === "ask" && item.options && (
-            <div className="anim-in mt-1.5 flex flex-wrap gap-2">
+            <div className="anim-in mt-1.5 flex flex-wrap gap-2" style={beat(2)}>
               {item.options.map((o) => (
                 <button
                   key={o}
@@ -2212,7 +2410,7 @@ function FeedItem({
   }
   // A bot in the chat: its answer to the lead, in a bubble washed with its colour (a group chat).
   return (
-    <div className="flex items-end gap-2" style={{ animation: "rise-in 260ms ease-out" }}>
+    <div className={`flex items-end gap-2 ${pop}`}>
       <span className="w-7 shrink-0">
         {last && (
           <button

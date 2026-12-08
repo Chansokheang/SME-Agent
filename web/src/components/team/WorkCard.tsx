@@ -1,12 +1,12 @@
 "use client";
 
 import { Browser, CaretDown, CaretLeft, CaretRight, CaretUp, CircleNotch, Globe, HandPointing, LockSimple, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import LiveBrowser, { useBotBrowser } from "@/components/bots/LiveBrowser";
 import { api, type LeadTask, type Message, messageSteps, type ReplyStep, type RunEvent } from "@/lib/api";
-import { type AgentView, BROWSER_BOTS, browserKeys } from "./agents";
+import { type AgentView, BROWSER_BOTS, browserKeys, joinNames } from "./agents";
 import { LeadOrb, OrbFace } from "./Orb";
 import { ReplyImages } from "@/components/stage/ReplySteps";
 import WorkScreen, { type WorkStep } from "./WorkScreen";
@@ -137,30 +137,19 @@ function nowLine(name: string, summary: string): string {
 /** Pages a bot's browser shows that the chat keeps blurred: sign-ins, accounts and payments. */
 const PRIVATE = /log-?in|sign-?in|sign-?up|auth|passw|account|checkout|payment|billing|wallet/i;
 
-/**
- * One piece of the team's work in the chat: the lead's task to a bot and the bot's answer in one
- * card that updates in place. While the bot works it shows what it's doing now, what it searched
- * and read, and (for a bot with "Use a browser") a small live view of its browser.
- */
-export default function WorkCard({
-  bot,
-  task,
-  reply,
-  latest,
-  ctx,
-  leadName = "Stackee",
-}: {
+/** One task of the team's work: the lead's task to a bot, and the bot's answer when it comes. */
+export interface WorkPiece {
+  id: string;
   bot: AgentView;
   task: Talk;
   reply?: Talk;
   /** The bot's newest task in the chat: only that one can be the run going on now. */
   latest: boolean;
-  ctx: WorkContext;
-  leadName?: string;
-}) {
-  const key = bot.stage.key;
-  const { look } = bot;
-  const row = taskFor(ctx.tasks, key, task.at);
+}
+
+/** Where a task stands, from the board (and the bot's state for its newest task). */
+function workStatus({ bot, task, reply, latest }: WorkPiece, ctx: WorkContext): { status: Status; live: boolean; title: string } {
+  const row = taskFor(ctx.tasks, bot.stage.key, task.at);
   const status: Status = (() => {
     if (row?.status === "waiting") return "waiting";
     if (row?.status === "failed") return "stopped";
@@ -169,42 +158,72 @@ export default function WorkCard({
     if (row?.status === "todo") return "queued";
     return latest && bot.state === "your_turn" ? "waiting" : "stopped";
   })();
-  const live = latest && status === "working";
-  const runId = live ? (ctx.activeRuns.find((r) => r.stage_key === key)?.id ?? null) : null;
-  const run = useRunSteps(runId);
+  return { status, live: latest && status === "working", title: row?.title || task.text.split(/(?<=[.!?])\s/)[0].slice(0, 90) };
+}
 
-  // Finished work: the steps of the bot's replies between the task and its answer.
-  const saved = useMemo(() => {
-    if (live) return [];
-    const until = reply ? reply.at + 15_000 : Infinity;
-    return (ctx.messages[key] ?? [])
-      .filter((m) => m.role === "assistant" && time(m.created_at) >= task.at - 5_000 && time(m.created_at) <= until)
-      .flatMap(messageSteps);
-  }, [live, reply, ctx.messages, key, task.at]);
-  const web = webActivity(live ? run.steps : saved);
+/** Each bot once, in the order they came in. */
+const uniqueBots = (bots: AgentView[]) => bots.filter((b, i) => bots.findIndex((x) => x.stage.key === b.stage.key) === i);
 
-  const title = row?.title || task.text.split(/(?<=[.!?])\s/)[0].slice(0, 90);
+/**
+ * The team at work in the chat: the lead's tasks to its bots and their answers in one panel, as one
+ * conversation, each task addressed to its bot with @. Tasks the lead hands out in a row (to one bot or
+ * several at once) share the panel. While a bot works it shows what it's doing now, what it searched and
+ * read, and (for a bot with "Use a browser") a small live view of its browser.
+ */
+export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces: WorkPiece[]; ctx: WorkContext; leadName?: string }) {
+  const states = pieces.map((piece) => ({ piece, ...workStatus(piece, ctx) }));
+  const by = (status: Status) => states.filter((s) => s.status === status);
+  const names = (list: typeof states) => joinNames(uniqueBots(list.map((s) => s.piece.bot)).map((b) => b.look.name));
+  const newest = states[states.length - 1];
+  // The panel's headline: who needs you first, then who's working, else how the newest task ended.
+  const [status, focus]: [Status, typeof states] = by("waiting").length
+    ? ["waiting", by("waiting")]
+    : by("working").length
+      ? ["working", by("working")]
+      : by("queued").length
+        ? ["queued", by("queued")]
+        : [newest.status, newest.status === "stopped" ? [newest] : states];
+  const who = names(focus);
+  const several = uniqueBots(focus.map((s) => s.piece.bot)).length > 1;
   const heading =
-    status === "working" ? `Working with ${look.name}` : status === "waiting" ? `${look.name} needs you` : status === "done" ? `${look.name} reported back` : status === "queued" ? `${look.name} is up next` : `${look.name} stopped`;
+    status === "working"
+      ? `Working with ${who}`
+      : status === "waiting"
+        ? `${who} ${several ? "need" : "needs"} you`
+        : status === "done"
+          ? `${who} reported back`
+          : status === "queued"
+            ? `${who} ${several ? "are" : "is"} up next`
+            : `${who} stopped`;
+  const lead = focus[focus.length - 1];
+  const faces = uniqueBots(states.map((s) => s.piece.bot)).slice(0, 3);
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-3 shadow-xs" style={{ animation: "rise-in 260ms ease-out" }}>
-      {/* Who's talking, about what, and where it stands; it opens the bot's chat */}
+      {/* Who's talking, about what, and where it stands; it opens the chat of the bot it's about */}
       <button
         type="button"
-        onClick={() => ctx.openBot(key)}
-        title={`Open ${look.name}'s chat`}
+        onClick={() => ctx.openBot(lead.piece.bot.stage.key)}
+        title={`Open ${lead.piece.bot.look.name}'s chat`}
         className="group -m-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-surface-2/70"
       >
         <span className="flex shrink-0 items-center">
           <LeadOrb projectId={ctx.projectId} state="idle" size={24} />
-          <span className="-ml-2 rounded-full ring-2 ring-surface">
-            <OrbFace color={look.color} character={look.character} icon={look.icon} state={live ? "working" : "idle"} size={24} />
-          </span>
+          {faces.map((b) => (
+            <span key={b.stage.key} className="-ml-2 rounded-full ring-2 ring-surface">
+              <OrbFace
+                color={b.look.color}
+                character={b.look.character}
+                icon={b.look.icon}
+                state={states.some((s) => s.live && s.piece.bot.stage.key === b.stage.key) ? "working" : "idle"}
+                size={24}
+              />
+            </span>
+          ))}
         </span>
         <span className="block min-w-0 flex-1">
           <span className="block truncate text-[12.5px] font-semibold leading-tight text-ink">{heading}</span>
-          <span className="block truncate text-[11px] leading-tight text-muted-foreground">{title}</span>
+          <span className="block truncate text-[11px] leading-tight text-muted-foreground">{lead.title}</span>
         </span>
         {/* Finished work needs no flag; the rest says where it stands. */}
         {status !== "done" && (
@@ -219,31 +238,118 @@ export default function WorkCard({
         <CaretRight size={12} weight="bold" className="shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
       </button>
 
+      {/* The conversation: each task, then its bot's answer (or its typing while it works). */}
+      <div className="mt-2.5 space-y-3 rounded-xl bg-surface-2 p-2.5">
+        {states.map((s) => (
+          <Exchange key={s.piece.id} piece={s.piece} live={s.live} ctx={ctx} leadName={leadName} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One task in the panel: the lead's message to the bot (@ it), the bot's answer or typing, and its extras. */
+function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: boolean; ctx: WorkContext; leadName: string }) {
+  const { bot, task, reply } = piece;
+  const key = bot.stage.key;
+  const { look } = bot;
+  const runId = live ? (ctx.activeRuns.find((r) => r.stage_key === key)?.id ?? null) : null;
+  const run = useRunSteps(runId);
+  const reduce = useReducedMotion();
+  // Seen as it starts: the exchange plays out (the lead asks, then the bot starts typing). Work from
+  // before, opened later, just shows; a reply that comes in while you watch still pops in.
+  const [playing] = useState(() => live && !reply);
+
+  // Finished work: the steps of the bot's replies between the task and its answer.
+  const saved = useMemo(() => {
+    if (live) return [];
+    const until = reply ? reply.at + 15_000 : Infinity;
+    return (ctx.messages[key] ?? [])
+      .filter((m) => m.role === "assistant" && time(m.created_at) >= task.at - 5_000 && time(m.created_at) <= until)
+      .flatMap(messageSteps);
+  }, [live, reply, ctx.messages, key, task.at]);
+  const web = webActivity(live ? run.steps : saved);
+
+  return (
+    <div>
       {/* The exchange */}
-      <div className="mt-2.5 space-y-2 rounded-xl bg-surface-2 p-2.5">
-        <Bubble side="right" avatar={<LeadOrb projectId={ctx.projectId} state="idle" size={18} />} label={`${leadName} to ${look.name}`} talk={task} more="Full task" />
-        {reply ? (
+      <div className="space-y-2">
+        <motion.div
+          initial={playing && !reduce ? { opacity: 0, x: 16, y: 6, scale: 0.96 } : false}
+          animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+          transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+          style={{ transformOrigin: "bottom right" }}
+        >
           <Bubble
-            side="left"
-            avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={18} />}
-            label={`${look.name} to ${leadName}`}
-            talk={reply}
-            more="Full report"
+            side="right"
+            avatar={<LeadOrb projectId={ctx.projectId} state="idle" size={18} />}
+            label={`${leadName} to ${look.name}`}
+            talk={task}
+            more="Full task"
+            to={{ name: look.name, color: look.color, onClick: () => ctx.openBot(key) }}
           />
-        ) : live ? (
-          <div className="flex items-end gap-2">
-            <OrbFace color={look.color} character={look.character} icon={look.icon} state="working" size={18} />
-            <p className="flex min-w-0 items-center gap-1.5 rounded-2xl rounded-bl-md bg-surface px-3 py-2 text-[12px] text-muted-foreground">
-              <CircleNotch size={11} className="shrink-0 animate-spin" />
-              <span className="min-w-0 truncate">{run.now ?? "Getting started"}</span>
-            </p>
-          </div>
-        ) : null}
+        </motion.div>
+        <AnimatePresence mode="popLayout" initial={false}>
+          {reply ? (
+            <motion.div
+              key="reply"
+              initial={reduce ? false : { opacity: 0, x: -12, y: 8, scale: 0.96 }}
+              animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+              style={{ transformOrigin: "bottom left" }}
+            >
+              <Bubble
+                side="left"
+                avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={18} />}
+                label={`${look.name} to ${leadName}`}
+                talk={reply}
+                more="Full report"
+              />
+            </motion.div>
+          ) : live ? (
+            // The bot answering: typing dots, and what it's doing right now, changing as it goes.
+            <motion.div
+              key="typing"
+              initial={reduce ? false : { opacity: 0, x: -12, y: 6, scale: 0.96 }}
+              animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+              exit={reduce ? undefined : { opacity: 0, scale: 0.96, transition: { duration: 0.14 } }}
+              transition={{ duration: 0.32, delay: playing ? 0.5 : 0, ease: [0.22, 1, 0.36, 1] }}
+              className="flex items-end gap-2"
+              style={{ transformOrigin: "bottom left" }}
+            >
+              <OrbFace color={look.color} character={look.character} icon={look.icon} state="working" size={18} />
+              <div className="flex min-w-0 max-w-[85%] items-center gap-2 rounded-[18px] rounded-bl-[6px] bg-surface px-3 py-2 text-[12px] text-muted-foreground">
+                <span className="flex shrink-0 items-center gap-[3px]" aria-hidden>
+                  {[0, 1, 2].map((d) => (
+                    <span
+                      key={d}
+                      className="size-1.5 rounded-full bg-muted-foreground/70"
+                      style={reduce ? undefined : { animation: "typing-dot 1.2s ease-in-out infinite", animationDelay: `${d * 0.16}s` }}
+                    />
+                  ))}
+                </span>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={run.now ?? "start"}
+                    initial={reduce ? false : { opacity: 0, y: 5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduce ? undefined : { opacity: 0, y: -5 }}
+                    transition={{ duration: 0.18 }}
+                    className="min-w-0 truncate"
+                    aria-live="polite"
+                  >
+                    {run.now ?? `${look.name} is getting started`}
+                  </motion.span>
+                </AnimatePresence>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
 
       {/* The images its run saved, under the exchange (they open full size). */}
       {reply && saved.some((s) => s.t === "images") && (
-        <div className="mt-2.5">
+        <div className="mt-2 pl-6">
           <ReplyImages steps={saved} projectId={ctx.projectId} small />
         </div>
       )}
@@ -252,7 +358,8 @@ export default function WorkCard({
       {live &&
         (bot.custom || BROWSER_BOTS.has(key)) &&
         browserKeys(key).map((k) => (
-          <BrowserPeek key={k} projectId={ctx.projectId} botKey={k} name={k.endsWith("-ui") ? `${look.name} (UI)` : k.endsWith("-api") ? `${look.name} (API)` : look.name} />
+          // Only once it uses its browser in this piece of work: its browser starts with every run, blank.
+          <BrowserPeek key={k} projectId={ctx.projectId} botKey={k} name={k.endsWith("-ui") ? `${look.name} (UI)` : k.endsWith("-api") ? `${look.name} (API)` : look.name} fresh />
         ))}
     </div>
   );
@@ -266,6 +373,7 @@ export function Bubble({
   more,
   tint,
   children,
+  to,
 }: {
   side: "left" | "right";
   avatar: React.ReactNode;
@@ -276,6 +384,8 @@ export function Bubble({
   tint?: string;
   /** Something sent with the message (a picture of a page), under the bubble as in a messaging app. */
   children?: React.ReactNode;
+  /** Who the message is for: an @ chip before it (the lead's task to a bot). */
+  to?: { name: string; color: string; onClick?: () => void };
 }) {
   const [open, setOpen] = useState(false);
   const right = side === "right";
@@ -289,7 +399,21 @@ export function Bubble({
         className={`min-w-0 max-w-full rounded-[18px] px-3.5 py-2 text-[12.5px] leading-relaxed text-ink ${tint ? "" : "bg-surface"} ${right ? "rounded-br-[6px]" : "rounded-bl-[6px]"}`}
         style={tint ? { background: `${tint}1c` } : undefined}
       >
-        <p className="whitespace-pre-wrap break-words">{talk.text}</p>
+        <p className="whitespace-pre-wrap break-words">
+          {to && (
+            <button
+              type="button"
+              onClick={to.onClick}
+              disabled={!to.onClick}
+              title={to.onClick ? `Open ${to.name}'s chat` : undefined}
+              className="mention mr-1 inline rounded-md px-1 py-px font-semibold transition enabled:hover:brightness-95"
+              style={{ color: to.color, background: `${to.color}1f` }}
+            >
+              @{to.name}
+            </button>
+          )}
+          {talk.text}
+        </p>
         {talk.full && (
           <>
             <button

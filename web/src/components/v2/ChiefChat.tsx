@@ -31,6 +31,7 @@ import { CHATS_EVENT } from "@/components/shell/ChatList";
 import { OrbFace } from "@/components/team/Orb";
 import { BrowserPeek, Bubble, PageShot, useRunSteps } from "@/components/team/WorkCard";
 import { chatTime, clock, GROUP_GAP, MINE, sentAt, THEIRS } from "@/components/chat/messaging";
+import { popClass, TypingBubble, useBeat, useReveal } from "@/components/chat/reveal";
 import { useDictation } from "@/components/team/useDictation";
 import { loadLibrary } from "@/components/team/library";
 import { openSolo } from "@/components/v2/bots";
@@ -151,11 +152,16 @@ export default function ChiefChat({
   const feed = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
-  const count = chat?.messages.length ?? 0;
+  // Its replies come in one at a time: typing dots first, then each pops up (components/chat/reveal).
+  const { visible, typing, fresh } = useReveal(
+    (chat?.messages ?? []).filter((m) => m.role !== "bot"),
+    (m) => ({ id: String(m.id), at: sentAt(m.created_at), mine: m.role === "user", length: m.content.length, parts: m.cards.length > 0 }),
+  );
+  const count = visible.length;
 
   useLayoutEffect(() => {
     feed.current?.scrollTo({ top: feed.current.scrollHeight });
-  }, [count, chat?.busy]);
+  }, [count, chat?.busy, typing]);
 
   // Like the team chat's box: one line in a pill, taller (the buttons drop below) once the words wrap.
   const [tall, setTall] = useState(false);
@@ -244,9 +250,8 @@ export default function ChiefChat({
           {problem && !chat && <p className="text-[12.5px] text-danger">{problem}</p>}
           {/* As in a messaging app: messages in a row from one side group together (one avatar, at the
               group's foot), and a time sits between messages far apart. */}
-          {chat?.messages
-            .filter((m) => m.role !== "bot")
-            .map((m, n, list) => {
+          {chat &&
+            visible.map((m, n, list) => {
               const at = sentAt(m.created_at);
               const prev = list[n - 1];
               const next = list[n + 1];
@@ -258,7 +263,7 @@ export default function ChiefChat({
                 <div key={m.id} className={first ? "pt-3" : ""}>
                   {gap && <p className="pb-3 pt-1 text-center text-[11px] font-medium text-faint">{chatTime(at)}</p>}
                   {m.role === "user" ? (
-              <div className="flex justify-end">
+              <div className={`flex justify-end ${popClass(fresh(m), true)}`}>
                 <p
                   title={time}
                   className={`${MINE} ${first ? "" : "rounded-tr-[6px]"}`}
@@ -267,7 +272,7 @@ export default function ChiefChat({
                 </p>
               </div>
             ) : (
-              <div className="flex items-end gap-2">
+              <ChiefReply fresh={fresh(m)}>
                 <span className="w-7 shrink-0">{last && <ChiefAvatar size={28} />}</span>
                 <div className="min-w-0 max-w-[min(680px,calc(100%-2.25rem))] flex-1">
                   {m.content.trim() && (
@@ -281,7 +286,7 @@ export default function ChiefChat({
                     </div>
                   )}
                   {m.cards.length > 0 && (
-                    <div className="mt-1.5 flex flex-col gap-2">
+                    <ChiefParts fresh={fresh(m)} beat={m.content.trim() ? 1 : 0}>
                       {m.cards.map((card, i) =>
                         card.type === "options" ? (
                           m.id === latest?.id && !chat.busy ? (
@@ -318,35 +323,24 @@ export default function ChiefChat({
                           <ActionCard key={i} card={card} onPress={(go) => press(m, i, go)} />
                         ),
                       )}
-                    </div>
+                    </ChiefParts>
                   )}
                 </div>
-              </div>
+              </ChiefReply>
             )}
                 </div>
               );
             })}
-          {chat?.busy && (
+          {chat && (chat.busy || typing) && (
             <div className="pt-3">
-              {/* Typing, as in a messaging app */}
-              <div className="flex items-end gap-2">
-                <ChiefAvatar size={28} busy />
-                <p role="status" className="flex h-9 items-center gap-1 rounded-[20px] rounded-bl-[6px] bg-surface-2 px-4">
-                  <span className="sr-only">The Chief is thinking</span>
-                  {[0, 1, 2].map((d) => (
-                    <span
-                      key={d}
-                      aria-hidden
-                      className="size-1.5 rounded-full bg-muted-foreground/70"
-                      style={{ animation: "typing-dot 1.2s ease-in-out infinite", animationDelay: `${d * 0.16}s` }}
-                    />
-                  ))}
-                </p>
-              </div>
+              {/* Typing, as in a messaging app: while it thinks, and before each reply still in line. */}
+              <TypingBubble avatar={<ChiefAvatar size={28} busy />} label={chat.busy ? "The Chief is thinking" : "The Chief is typing"} />
               {/* Its own browser, live, while it uses it (shows only once it's open). */}
-              <div className="max-w-[560px] pl-9">
-                <BrowserPeek projectId="chief" botKey="chief" name={chat.name || "Chief"} fresh />
-              </div>
+              {chat.busy && (
+                <div className="max-w-[560px] pl-9">
+                  <BrowserPeek projectId="chief" botKey="chief" name={chat.name || "Chief"} fresh />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -415,6 +409,21 @@ export default function ChiefChat({
         </div>
       </div>
     </section>
+  );
+}
+
+/** One of the Chief's replies: pops up when it just came in. */
+function ChiefReply({ fresh, children }: { fresh: boolean; children: React.ReactNode }) {
+  return <div className={`flex items-end gap-2 ${popClass(fresh)}`}>{children}</div>;
+}
+
+/** The cards sent with a reply: a beat after its words. */
+function ChiefParts({ fresh, beat, children }: { fresh: boolean; beat: number; children: React.ReactNode }) {
+  const style = useBeat(fresh)(beat);
+  return (
+    <div className="mt-1.5 flex flex-col gap-2" style={style}>
+      {children}
+    </div>
   );
 }
 

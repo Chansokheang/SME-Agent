@@ -58,9 +58,9 @@ WELCOME = (
 WELCOME_OPTIONS = ["A website for my business", "A team that fixes bugs in my GitHub code", "How does Stackee work?"]
 # For someone who already has projects.
 WELCOME_BACK = (
-    "Hi, I'm the Chief. I look after all your teams in Stackee.\n\n"
-    "Ask me what's waiting for you across your teams, or tell me what to set up: a new team, bots "
-    "for one, a request for a team's lead, a new name. Anything that changes something waits for your OK."
+    "Welcome back. Tell me what you need in one message, and I'll set up a new team for it or pass it "
+    "to one you already have.\n\n"
+    "I can also tell you what's waiting for you across your teams. Anything that changes something waits for your OK."
 )
 WELCOME_BACK_OPTIONS = ["What's waiting for me?", "Start a new team", "How does Stackee work?"]
 

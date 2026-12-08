@@ -11,7 +11,6 @@ import {
   MagnifyingGlass,
   Plugs,
   Plus,
-  Robot,
   SealCheck,
   Trash,
   UsersThree,
@@ -55,7 +54,7 @@ const SECTIONS: Section[] = ["chat", "bots", "workflows"];
 /** "none": no chat open (the open project clicked again), an empty page in the middle. */
 type Pane = { kind: "none" } | { kind: "team" } | { kind: "tasks" } | { kind: "map" } | { kind: "bot"; key: string } | { kind: "chief" };
 /** The right column, with a bot open: the project's details or the bot's settings (its chat and work open in the middle). */
-type Side = "details" | "settings";
+type Side = "details" | "todo" | "settings";
 
 export interface V2Props {
   projectId: string;
@@ -75,7 +74,8 @@ export interface V2Props {
   teamChat: (openBot: (key: string) => void, openWork: (key: string) => void) => React.ReactNode;
   settings: (agent: AgentView) => React.ReactNode;
   actions: (agent: AgentView, close: () => void) => React.ReactNode;
-  tasks: (openBot: (key: string) => void, openTeam: () => void) => React.ReactNode;
+  /** `compact`: in the side panel's To-do tab, one column. */
+  tasks: (openBot: (key: string) => void, openTeam: () => void, compact?: boolean) => React.ReactNode;
   /** The team map (the canvas), opening a bot's chat or settings, the lead, or the Add bot panel. */
   map: (openBot: (key: string, tab: "chat" | "settings") => void, openTeam: () => void, add: () => void) => React.ReactNode;
   /** The Add bot panel, over the middle column. */
@@ -279,7 +279,8 @@ export default function ProjectV2(props: V2Props) {
   const mapAgent = pane.kind === "map" && mapBot ? (byKey[mapBot] ?? null) : null;
   // A bot you made has its chat once the team with it is saved on the server; until then, its settings.
   const unsaved = Boolean(bot?.custom && !bot.stage.implemented);
-  const sideNow: Side = bot ? (unsaved ? "settings" : side) : solo ? "details" : side;
+  // A bot's card has no To-do tab: the team's tasks show on the team's card.
+  const sideNow: Side = bot ? (unsaved ? "settings" : side === "todo" ? "details" : side) : solo ? "details" : side;
   // The team map opens from Details (beside Tasks); this closes it, back to the team chat.
   const closeMap = (
     <button
@@ -341,7 +342,12 @@ export default function ProjectV2(props: V2Props) {
     </button>
   );
   // The next website step: the first that isn't done.
-  const stepAt = website.findIndex((a) => a.state !== "done" && a.state !== "skipped");
+  // The step the team is on: the first unfinished one after the last finished step, so an earlier
+  // step left open (a plan still a draft) doesn't hold the label back. Its own bar still shows it open.
+  const finished = (a: AgentView) => a.state === "done" || a.state === "skipped";
+  const lastDone = website.reduce((n, a, i) => (finished(a) ? i : n), -1);
+  const ahead = website.findIndex((a, i) => i > lastDone && !finished(a));
+  const stepAt = ahead !== -1 ? ahead : website.findIndex((a) => !finished(a));
   const online = website.find((a) => a.stage.key === "05-deploy")?.state === "done";
   const tasks = lead?.tasks ?? [];
   const tasksDone = tasks.filter((t) => t.status === "done").length;
@@ -796,6 +802,7 @@ export default function ProjectV2(props: V2Props) {
               close={closePanel}
               tabs={[
                 { id: "details", label: "Details" },
+                { id: "todo", label: "To-do" },
                 { id: "settings", label: "Settings" },
               ]}
               tab={sideNow}
@@ -812,6 +819,11 @@ export default function ProjectV2(props: V2Props) {
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="px-5 pb-10">{props.settings(bot)}</div>
             </div>
+          )}
+
+          {/* The team's tasks: what's to do, in progress, waiting on you, and done. */}
+          {!bot && !solo && sideNow === "todo" && (
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-10">{props.tasks(openBot, openTeam, true)}</div>
           )}
 
           {/* The team's settings: its name and instructions, the lead's model, its history, deleting it. */}
@@ -926,8 +938,12 @@ export default function ProjectV2(props: V2Props) {
                   return (
                     <div className="rounded-lg border border-line">
                     <div className="flex items-center gap-3 px-3 py-2.5">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink">
-                        <Robot size={19} />
+                      {/* The lead itself, with an approval seal: green while it approves for you. */}
+                      <span className="relative shrink-0" aria-hidden>
+                        <LeadOrb projectId={projectId} state="idle" size={34} />
+                        <span className="absolute -bottom-1 -right-1 grid size-[18px] place-items-center rounded-full bg-surface shadow-[0_0_0_2px_var(--color-surface)]">
+                          <SealCheck size={16} weight="fill" className={on ? "text-[#1c9b62]" : "text-faint"} />
+                        </span>
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-[14px] font-medium text-ink">Let the lead decide</span>

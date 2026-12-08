@@ -39,6 +39,7 @@ import {
 } from "@/lib/api";
 import type { AgentView } from "./agents";
 import { OrbFace } from "./Orb";
+import WorkPreview, { hasPreview } from "./WorkPreview";
 
 /**
  * What the lead puts under its words, to act on right in the chat: no need to open the side panel.
@@ -370,22 +371,28 @@ function SiteCard({ url: given, ctx }: { url?: string; ctx: CardContext }) {
 
 /* ---------- a bot's work ---------- */
 
+/** A bot's work, seen right here: "See it" opens it under the card ("Full size" beside the chat). */
 function WorkCard({ bot, ctx }: { bot: string; ctx: CardContext }) {
   const agent = ctx.agents.find((a) => a.stage.key === bot);
+  const inline = hasPreview(bot);
+  const [open, setOpen] = useState(false);
   if (!agent) return null;
   return (
+    <span className="block">
     <span className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
       <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state="idle" size={30} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[12px] font-semibold text-ink">{agent.look.name}&apos;s work</span>
         <span className="block truncate text-[11px] text-muted-foreground">{agent.look.does}</span>
       </span>
-      <button type="button" onClick={() => ctx.openWork(bot)} className={primary}>
-        <Eye size={13} weight="bold" /> See it
+      <button type="button" onClick={() => (inline ? setOpen(!open) : ctx.openWork(bot))} aria-expanded={inline ? open : undefined} className={primary}>
+        <Eye size={13} weight="bold" /> {inline && open ? "Hide it" : "See it"}
       </button>
       <button type="button" onClick={() => ctx.openBot(bot)} className={`${secondary} max-sm:hidden`}>
         Its chat
       </button>
+    </span>
+    {inline && open && <WorkPreview projectId={ctx.projectId} stage={bot} onOpen={() => ctx.openWork(bot)} />}
     </span>
   );
 }

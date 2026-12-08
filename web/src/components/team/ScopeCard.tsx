@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowsOut,
   Bell,
   CalendarBlank,
   CalendarCheck,
@@ -62,7 +63,7 @@ function iconFor(name: string): Icon {
  * (the features in the plan, the must-haves first) and what it works with. Read from the plan as it
  * is now, so it follows each new draft.
  */
-export default function ScopeCard({ projectId }: { projectId: string }) {
+export default function ScopeCard({ projectId, onOpen }: { projectId: string; onOpen?: () => void }) {
   const [scope, setScope] = useState<Scope | null>(null);
   const [later, setLater] = useState(false);
   const card = useRef<HTMLDivElement>(null);
@@ -110,6 +111,15 @@ export default function ScopeCard({ projectId }: { projectId: string }) {
         </span>
         <span className="min-w-0 truncate text-[12.5px] font-semibold capitalize text-ink">{title}</span>
         <span className="shrink-0 text-[11.5px] text-muted-foreground">{scope.status === "ready" ? "plan" : "draft plan"}</span>
+        {onOpen && (
+          <button
+            type="button"
+            onClick={onOpen}
+            className="ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+          >
+            <ArrowsOut size={12} weight="bold" /> Full plan
+          </button>
+        )}
       </span>
       <ul className="py-1">{first.map(row)}</ul>
       {more.length > 0 && (

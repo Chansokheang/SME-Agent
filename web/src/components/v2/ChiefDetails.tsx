@@ -227,7 +227,7 @@ function History({ compacted, onCompacted }: { compacted: boolean; onCompacted: 
     try {
       await api.clearChief();
       window.dispatchEvent(new Event(CHIEF_EVENT));
-      setNote({ text: "The Chief's chat is deleted. What it remembers stays." });
+      setNote({ text: "Chat cleared. The Chief starts fresh with its welcome." });
     } catch (e) {
       setNote({ text: e instanceof Error ? e.message : "Couldn't delete the history", bad: true });
     } finally {
@@ -257,8 +257,8 @@ function History({ compacted, onCompacted }: { compacted: boolean; onCompacted: 
             <span className="block text-[13px] font-semibold text-ink">Delete history</span>
             <span className="block text-[11.5px] leading-snug text-muted-foreground">
               {confirming
-                ? "Delete every message in the Chief's chat? This can't be undone."
-                : "The chat's messages go and the Chief starts fresh. Its memory and your teams stay."}
+                ? "Delete the whole chat? You can't undo this."
+                : "Clears the Chief's chat. Its memory and your teams stay."}
             </span>
           </span>
           {confirming ? (

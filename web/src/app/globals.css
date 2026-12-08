@@ -107,6 +107,24 @@
 }
 .anim-in { animation: appear 180ms cubic-bezier(0.2, 0, 0, 1) both; }
 
+/* A chat message arriving: it pops up from its sender's side with a little spring, as in a messaging
+   app (the owner's own from the right). The parts sent with it follow a beat later (--beat). */
+@keyframes bubble-in {
+  0% { opacity: 0; transform: translateY(16px) scale(0.86); }
+  55% { opacity: 1; transform: translateY(-3px) scale(1.02); }
+  80% { transform: translateY(1px) scale(0.997); }
+  100% { opacity: 1; transform: none; }
+}
+.bubble-in, .bubble-in-mine {
+  animation: bubble-in 520ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  animation-delay: calc(var(--beat, 0) * 320ms);
+  transform-origin: bottom left;
+}
+.bubble-in-mine { transform-origin: bottom right; }
+@media (prefers-reduced-motion: reduce) {
+  .bubble-in, .bubble-in-mine { animation: appear 160ms both; animation-delay: calc(var(--beat, 0) * 160ms); }
+}
+
 /* Cards and tiles you can click: they lift a little under the pointer and give when pressed. */
 .lift {
   transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms, border-color 180ms, background-color 180ms;

@@ -116,7 +116,9 @@ the kind of page), the same in all three; without it, quiet hover and focus feed
 Respect the owner's colours, logo and notes in every style. Then start your reply
 with one sentence on what the design is based on, naming the products (e.g. "All three
 follow how Cal.com and Skedda handle booking: a week grid, two taps to book, a clear
-confirmation."), then in two or three sentences say how the styles differ and which you recommend and why, and invite
+confirmation."), then say plainly that these are style samples (the look of the parts, such
+as buttons, forms and cards, on a sample of one page), not the finished page designs, which
+you draw in the chosen style after the pick. Then in two or three sentences say how the styles differ and which you recommend and why, and invite
 them to pick one ("Use this style"), ask for changes to one ("make style 2 warmer"),
 or mix ("style 2 with the colours of style 1"). Changes update that style's preview
 and entry in place (same id); never more than three styles.

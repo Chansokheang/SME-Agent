@@ -134,7 +134,7 @@ export function ProjectHistory({ projectId, settings }: { projectId: string; set
     setNote(null);
     try {
       await settings.clearHistory();
-      setNote({ text: "The team chat's history is deleted." });
+      setNote({ text: "Team chat cleared. The team and its work stay." });
     } catch (e) {
       setNote({ text: e instanceof Error ? e.message : "Couldn't delete the history", bad: true });
     } finally {
@@ -163,8 +163,8 @@ export function ProjectHistory({ projectId, settings }: { projectId: string; set
             <span className="block text-[13px] font-semibold text-ink">Delete history</span>
             <span className="block text-[11.5px] leading-snug text-muted-foreground">
               {confirming
-                ? "Delete every message in the team chat? This can't be undone."
-                : "The team chat's messages go, and the lead forgets them. The team and its work stay."}
+                ? "Delete the whole team chat? You can't undo this."
+                : "Clears the team chat, and the lead forgets it. The team and its work stay."}
             </span>
           </span>
           {confirming ? (

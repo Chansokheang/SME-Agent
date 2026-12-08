@@ -45,8 +45,11 @@ export default function TaskBoard({
   onOpenBot,
   onLead,
   onCancel,
+  compact = false,
 }: {
   tasks: LeadTask[];
+  /** In a side panel: one column, and only the lists that have something. */
+  compact?: boolean;
   upNext?: UpNext[];
   who: Who;
   onOpenBot: (key: string) => void;
@@ -89,7 +92,7 @@ export default function TaskBoard({
       </div>
 
       <LayoutGroup>
-        <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className={`grid items-start gap-3 ${compact ? "" : "md:grid-cols-2 xl:grid-cols-4"}`}>
           {COLUMNS.map((col) => {
             let list = tasks.filter((t) => col.has.includes(t.status));
             // Newest finished first; the others in the order the lead works through them.
@@ -98,8 +101,9 @@ export default function TaskBoard({
             const count = list.length + (col.id === "todo" ? upNext.length : 0);
             const hidden = col.id === "done" && !allDone ? Math.max(0, list.length - DONE_SHOWN) : 0;
             if (hidden) list = list.slice(0, DONE_SHOWN);
+            if (compact && count === 0) return null;
             return (
-              <section key={col.id} className="flex min-h-[180px] flex-col rounded-xl border border-line bg-surface-2/40" aria-label={col.title}>
+              <section key={col.id} className={`flex flex-col rounded-xl border border-line bg-surface-2/40 ${compact ? "" : "min-h-[180px]"}`} aria-label={col.title}>
                 <header className="flex h-11 items-center gap-2 border-b border-line/70 px-3.5">
                   <span className="size-2 rounded-full" style={{ background: col.dot }} aria-hidden />
                   <h2 className="text-[11.5px] font-semibold">{col.title}</h2>

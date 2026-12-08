@@ -2,6 +2,7 @@
 
 import {
   ArrowUp,
+  CaretDown,
   CircleNotch,
   File as FileIcon,
   FilePdf,
@@ -14,7 +15,6 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import { motion, useReducedMotion } from "motion/react";
 import { useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
@@ -23,7 +23,7 @@ import { useDictation } from "@/components/team/useDictation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, isReference, messageFiles, messageSteps, type ChatFile, type Message, type ReplyStep } from "@/lib/api";
-import { ReplyImages, splitReply, StepsFold } from "@/components/stage/ReplySteps";
+import { describeTool, ReplyImages, splitReply, StepsFold } from "@/components/stage/ReplySteps";
 import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread";
 import type { TeamTask } from "@/lib/api";
 
@@ -42,7 +42,8 @@ type Pending = {
 };
 import type { LiveTurn } from "@/lib/useStageRun";
 import type { LiveGroup } from "@/lib/useTeamLive";
-import { MINE, THEIRS } from "@/components/chat/messaging";
+import { MINE, sentAt, THEIRS } from "@/components/chat/messaging";
+import { popClass, TypingBubble, useBeat, useReveal } from "@/components/chat/reveal";
 
 export default function ChatColumn({
   title,
@@ -146,9 +147,27 @@ export default function ChatColumn({
     else if (tall && !input.includes("\n") && input.length < (tallAt ?? 0)) setTallAt(null);
   }, [input, pill, tall, tallAt]);
 
+  // Its replies come in one at a time: typing dots first, then each pops up (components/chat/reveal).
+  // A reply whose words were on screen already, as it was written, comes without the dots.
+  const streamedAt = useRef(0);
+  useEffect(() => {
+    if (live?.text.trim()) streamedAt.current = Date.now();
+  }, [live?.text]);
+  const { visible: shownMessages, typing, fresh } = useReveal(
+    messages,
+    (m) => ({
+      id: String(m.id),
+      at: sentAt(m.created_at),
+      mine: m.role !== "assistant",
+      length: m.content.length,
+      parts: !!m.steps,
+    }),
+    Date.now() - streamedAt.current < 4000,
+  );
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, live?.text, live?.steps.length, liveGroups?.length]);
+  }, [shownMessages.length, typing, live?.text, live?.steps.length, liveGroups?.length]);
 
   async function submit() {
     const text = input;
@@ -192,7 +211,7 @@ export default function ChatColumn({
           {tasks?.length ? (
             // A team build: each task's runs gathered in one card, in the order the tasks started.
             <>
-              {mergeTasks(threadItems(messages, tasks, liveGroups ?? [])).map((item) =>
+              {mergeTasks(threadItems(shownMessages, tasks, liveGroups ?? [])).map((item) =>
                 item.kind === "tasks" ? (
                   <div key={`tasks-${item.items[0].id}`} className="flex gap-3">
                     <Avatar />
@@ -211,6 +230,7 @@ export default function ChatColumn({
                     steps={messageSteps(item.message)}
                     projectId={projectId}
                     author={item.message.author}
+                    fresh={fresh(item.message)}
                   />
                 ),
               )}
@@ -218,7 +238,7 @@ export default function ChatColumn({
             </>
           ) : (
             <>
-              {messages.map((message) => (
+              {shownMessages.map((message) => (
                 <ChatMessage
                   key={message.id}
                   role={message.role}
@@ -227,6 +247,7 @@ export default function ChatColumn({
                   steps={messageSteps(message)}
                   projectId={projectId}
                   author={message.author}
+                  fresh={fresh(message)}
                 />
               ))}
               {/* One folded line per agent at work, headed by its task. */}
@@ -235,6 +256,7 @@ export default function ChatColumn({
                 : live && <LiveReply steps={live.steps} status={live.status} />}
             </>
           )}
+          {typing && !running && <TypingBubble avatar={<Avatar />} label="Typing" />}
           <div ref={bottomRef} />
         </div>
       </div>
@@ -602,12 +624,61 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
   const label = heading ?? split.label;
   const face = useContext(ChatFace);
   const bubble = face ? BOT_BUBBLE : "";
+  if (face) {
+    // As the team chat shows a bot at work: its name, then a bubble with what it's doing right now
+    // (its latest note or tool), the answer as it's written, and the steps so far folded under it.
+    const tools = work.filter((s): s is Extract<ReplyStep, { t: "tool" }> => s.t === "tool");
+    const notes = work.filter((s): s is Extract<ReplyStep, { t: "text" }> => s.t === "text" && !!s.text.trim());
+    const last = work[work.length - 1];
+    const now =
+      last?.t === "tool"
+        ? describeTool(last.name, last.summary).text
+        : notes.length
+          ? notes[notes.length - 1].text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim()
+          : tools.length
+            ? describeTool(tools[tools.length - 1].name, tools[tools.length - 1].summary).text
+            : "Getting started";
+    return (
+      <div className="flex items-end gap-2" aria-live="polite">
+        <span className="shrink-0">
+          <Avatar />
+        </span>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          {face.name && (
+            <p className="pl-3 text-[11px] font-semibold" style={{ color: face.color }}>
+              {face.name}
+            </p>
+          )}
+          {label && (
+            <div className={`prose-doc text-sm ${bubble}`}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{label}</ReactMarkdown>
+            </div>
+          )}
+          {answer ? (
+            <div className={`prose-doc text-sm ${bubble}`}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
+            </div>
+          ) : (
+            <p className={`${THEIRS} flex items-center gap-2 bg-surface-2 text-muted-foreground`}>
+              <CircleNotch size={13} className="shrink-0 animate-spin" />
+              <span className="line-clamp-2 min-w-0 break-words">{now}</span>
+            </p>
+          )}
+          {work.length > 0 && (
+            <div className="pl-3">
+              <StepsFold steps={work} live status={answer ? "Writing the answer..." : status} />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className={face ? "flex items-end gap-2" : "flex gap-3"}>
+    <div className="flex gap-3">
       <span className="shrink-0">
         <Avatar />
       </span>
-      <div className={`min-w-0 flex-1 space-y-2 ${face ? "" : "pt-1"}`} aria-live="polite">
+      <div className="min-w-0 flex-1 space-y-2 pt-1" aria-live="polite">
         {label && (
           <div className={`prose-doc text-sm ${bubble}`}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{label}</ReactMarkdown>
@@ -631,6 +702,7 @@ function ChatMessage({
   steps = [],
   projectId,
   author,
+  fresh = false,
 }: {
   role: Message["role"];
   text: string;
@@ -638,22 +710,18 @@ function ChatMessage({
   steps?: ReplyStep[];
   projectId?: string;
   author?: Message["author"];
+  /** Just came in: it pops up (what was there on opening stays still). */
+  fresh?: boolean;
 }) {
   const face = useContext(ChatFace);
-  const reduce = useReducedMotion();
-  const enter = reduce
-    ? {}
-    : {
-        initial: { opacity: 0, y: 8 },
-        animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] as const },
-      };
+  const pop = popClass(fresh, role === "user" && author !== "lead");
+  const beat = useBeat(fresh);
 
   if (role === "user" && face && author === "lead" && projectId) {
     // The lead handing the bot a task: on the left, named, like the bot's replies.
     const { brief, request, instructions } = leadBrief(text);
     return (
-      <motion.div {...enter} className="flex items-end gap-2">
+      <div className={`flex items-end gap-2 ${pop}`}>
         <span className="shrink-0">
           <LeadOrb projectId={projectId} size={28} />
         </span>
@@ -662,56 +730,47 @@ function ChatMessage({
             <span className="font-medium">Stackee lead</span>
             {face.name ? <> to <span className="font-medium" style={{ color: face.color }}>{face.name}</span></> : null}
           </p>
-          <div className={`${THEIRS} whitespace-pre-wrap bg-surface-2 text-ink`}>
-            {brief}
-            {request && (
-              <div className="mt-3 border-l-2 border-line-strong pl-3 text-muted-foreground">
-                <p className="mb-0.5 text-[11px] font-medium text-ink">Your request</p>
-                {request}
-              </div>
-            )}
-            {instructions && <p className="mt-2 border-t border-line pt-2 text-[11px] text-muted-foreground">With your instructions for this bot</p>}
-          </div>
+          <LeadTask brief={brief} request={request} instructions={instructions} />
           <MessageFiles files={files} projectId={projectId} />
         </div>
-      </motion.div>
+      </div>
     );
   }
   if (role === "user" && face) {
     // On /v2, as in a messaging app: your message on the right, in a dark bubble.
     return (
-      <motion.div {...enter} className="flex flex-col items-end gap-1.5">
+      <div className={`flex flex-col items-end gap-1.5 ${pop}`}>
         <MessageFiles files={files} projectId={projectId} />
         {text.trim() && <div className={MINE}>{text}</div>}
-      </motion.div>
+      </div>
     );
   }
   if (role === "user") {
     return (
-      <motion.div {...enter} className="flex flex-col items-end gap-1.5">
+      <div className={`flex flex-col items-end gap-1.5 ${pop}`}>
         {face && <p className="text-[11px] font-semibold text-ink">You</p>}
         <MessageFiles files={files} projectId={projectId} />
         <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-sm leading-relaxed text-ink">
           {text}
         </div>
-      </motion.div>
+      </div>
     );
   }
   if (role === "error" && text.startsWith("Stopped.")) {
     // The owner pressed Stop: a calm note, not an error.
     return (
-      <motion.div {...enter} className="flex items-center gap-2.5 rounded-2xl bg-surface-2 px-4 py-2.5 text-sm text-muted-foreground">
+      <div className={`flex items-center gap-2.5 rounded-2xl bg-surface-2 px-4 py-2.5 text-sm text-muted-foreground ${pop}`}>
         <Square size={12} weight="fill" className="shrink-0 text-faint" />
         <span className="break-words leading-relaxed">{text}</span>
-      </motion.div>
+      </div>
     );
   }
   if (role === "error") {
     return (
-      <motion.div {...enter} className="flex gap-2.5 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">
+      <div className={`flex gap-2.5 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger ${pop}`}>
         <WarningCircle size={18} className="mt-0.5 shrink-0" />
         <span className="break-words leading-relaxed">{text}</span>
-      </motion.div>
+      </div>
     );
   }
   // Replies saved with their steps: the work folds away under "Took N steps", the answer stays open.
@@ -720,7 +779,7 @@ function ChatMessage({
   // On /v2 the answer sits in a bubble, as in a messaging app, with the bot's face at its foot.
   const bubble = face ? BOT_BUBBLE : "";
   return (
-    <motion.div {...enter} className={face ? "flex items-end gap-2" : "flex gap-3"}>
+    <div className={`${face ? "flex items-end gap-2" : "flex gap-3"} ${pop}`}>
       <span className="shrink-0">
         <Avatar />
       </span>
@@ -738,11 +797,11 @@ function ChatMessage({
           )}
           <StepsFold steps={reply.work} />
           {reply.answer && (
-            <div className={`prose-doc text-sm ${bubble}`}>
+            <div className={`prose-doc text-sm ${bubble}`} style={reply.label ? beat(1) : undefined}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{reply.answer}</ReactMarkdown>
             </div>
           )}
-          <ReplyImages steps={steps} projectId={projectId} />
+          <ReplyImages steps={steps} projectId={projectId} style={beat(reply.label && reply.answer ? 2 : 1)} />
         </div>
       ) : (
         <div className={`min-w-0 flex-1 ${face ? "" : "prose-doc pt-0.5 text-sm"}`}>
@@ -760,7 +819,40 @@ function ChatMessage({
           )}
         </div>
       )}
-    </motion.div>
+    </div>
+  );
+}
+
+/** The lead's task in the bot's chat: its title, a few lines, then the rest (and your request) under Full task. */
+function LeadTask({ brief, request, instructions }: { brief: string; request: string | null; instructions: boolean }) {
+  const [open, setOpen] = useState(false);
+  const head = brief.match(/^Your task from the Stackee lead:\s*(.+)\n?/);
+  const title = head ? head[1].trim() : null;
+  const body = (head ? brief.slice(head[0].length) : brief).trim();
+  const more = body.length > 200 || !!request;
+  return (
+    <div className={`${THEIRS} bg-surface-2 text-ink`}>
+      {title && <p className="font-semibold">{title}</p>}
+      {body && <p className={`whitespace-pre-wrap break-words ${title ? "mt-1" : ""} ${more && !open ? "line-clamp-3 text-muted-foreground" : ""}`}>{body}</p>}
+      {open && request && (
+        <div className="mt-3 border-l-2 border-line-strong pl-3 text-muted-foreground">
+          <p className="mb-0.5 text-[11px] font-medium text-ink">Your request</p>
+          <p className="whitespace-pre-wrap break-words">{request}</p>
+        </div>
+      )}
+      {instructions && <p className="mt-2 border-t border-line pt-2 text-[11px] text-muted-foreground">With your instructions for this bot</p>}
+      {more && (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground transition hover:text-ink"
+        >
+          {open ? "Show less" : "Full task"}
+          <CaretDown size={10} weight="bold" className={`transition ${open ? "rotate-180" : ""}`} />
+        </button>
+      )}
+    </div>
   );
 }
 

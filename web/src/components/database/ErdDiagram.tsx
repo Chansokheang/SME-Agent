@@ -25,10 +25,10 @@ const NODE_WIDTH = 248;
 const HEADER_HEIGHT = 56;
 const ROW_HEIGHT = 30;
 
-type TableNodeData = { table: DbTable; schema: DatabaseSchema; dimmed: boolean };
+type TableNodeData = { table: DbTable; schema: DatabaseSchema; dimmed: boolean; across?: boolean };
 
 function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
-  const { table, schema, dimmed } = data;
+  const { table, schema, dimmed, across } = data;
   return (
     <div
       className={`overflow-hidden rounded-2xl border bg-surface shadow-[0_12px_32px_-18px_rgba(14,42,87,0.45)] transition-all duration-300 ${
@@ -36,8 +36,8 @@ function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
       }`}
       style={{ width: NODE_WIDTH }}
     >
-      <Handle type="target" position={Position.Top} className="!size-2 !border-0 !bg-primary" />
-      <Handle type="source" position={Position.Bottom} className="!size-2 !border-0 !bg-primary" />
+      <Handle type="target" position={across ? Position.Left : Position.Top} className="!size-2 !border-0 !bg-primary" />
+      <Handle type="source" position={across ? Position.Right : Position.Bottom} className="!size-2 !border-0 !bg-primary" />
       <div className="bg-gradient-to-r from-primary to-sky-500 px-4 py-2.5 text-white" style={{ height: HEADER_HEIGHT }}>
         <p className="truncate font-display text-[13px] font-bold leading-tight">{table.label || table.name}</p>
         <p className="truncate font-mono text-[10px] text-white/75">{table.name}</p>
@@ -78,12 +78,13 @@ const tableHeight = (table: DbTable) => HEADER_HEIGHT + ROW_HEIGHT * table.colum
  * Linked tables are laid out as a tree by dagre; tables with no links (opening hours,
  * settings...) are wrapped into a compact grid underneath, instead of one long row.
  */
-function layout(schema: DatabaseSchema) {
+function layout(schema: DatabaseSchema, across = false) {
   const linked = new Set(schema.relations.flatMap((r) => [r.from_table, r.to_table]));
   const positions = new Map<string, { x: number; y: number }>();
 
   const graph = new dagre.graphlib.Graph();
-  graph.setGraph({ rankdir: "TB", nodesep: GAP, ranksep: 90 });
+  // Across (left to right) in the chat's wide, short box; down the page in the full view.
+  graph.setGraph({ rankdir: across ? "LR" : "TB", nodesep: GAP, ranksep: across ? 70 : 90 });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const table of schema.tables.filter((t) => linked.has(t.name))) {
     graph.setNode(table.name, { width: NODE_WIDTH, height: tableHeight(table) });
@@ -102,8 +103,8 @@ function layout(schema: DatabaseSchema) {
 
   // A narrow tree gets the loose tables beside it; a wide one gets them underneath.
   const loose = schema.tables.filter((t) => !linked.has(t.name));
-  const beside = treeWidth > 0 && treeWidth < NODE_WIDTH * 2 + GAP;
-  const perRow = beside ? 2 : Math.max(2, Math.floor((treeWidth + GAP) / (NODE_WIDTH + GAP)));
+  const beside = across || (treeWidth > 0 && treeWidth < NODE_WIDTH * 2 + GAP);
+  const perRow = across ? Math.max(1, loose.length) : beside ? 2 : Math.max(2, Math.floor((treeWidth + GAP) / (NODE_WIDTH + GAP)));
   const left = beside ? treeWidth + GAP * 2 : 0;
   let rowTop = beside || !treeBottom ? 0 : treeBottom + GAP * 2;
   for (let i = 0; i < loose.length; i += perRow) {
@@ -115,7 +116,8 @@ function layout(schema: DatabaseSchema) {
   return (name: string) => positions.get(name) ?? { x: 0, y: 0 };
 }
 
-export default function ErdDiagram({ schema }: { schema: DatabaseSchema }) {
+/** `embedded`: inside the chat, where the wheel scrolls the chat (zoom with the buttons or a pinch). */
+export default function ErdDiagram({ schema, embedded = false }: { schema: DatabaseSchema; embedded?: boolean }) {
   const [focus, setFocus] = useState<string | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<TableNodeData>>([]);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -139,17 +141,17 @@ export default function ErdDiagram({ schema }: { schema: DatabaseSchema }) {
 
   // Re-layout when the design changes, but keep tables the owner already dragged where they put them.
   useEffect(() => {
-    const positionOf = layout(schema);
+    const positionOf = layout(schema, embedded);
     setNodes((previous) => {
       const moved = new Map(previous.map((n) => [n.id, n.position]));
       return schema.tables.map((table) => ({
         id: table.name,
         type: "table",
         position: moved.get(table.name) ?? positionOf(table.name),
-        data: { table, schema, dimmed: false },
+        data: { table, schema, dimmed: false, across: embedded },
       }));
     });
-  }, [schema, setNodes]);
+  }, [schema, setNodes, embedded]);
 
   const linked = useMemo(() => {
     if (!focus) return null;
@@ -187,7 +189,7 @@ export default function ErdDiagram({ schema }: { schema: DatabaseSchema }) {
   return (
     <div
       ref={wrapperRef}
-      className="relative h-full min-h-[420px] w-full overflow-hidden rounded-3xl border border-line bg-gradient-to-br from-surface-2 to-surface"
+      className={`relative h-full w-full overflow-hidden bg-gradient-to-br from-surface-2 to-surface ${embedded ? "min-h-[360px]" : "min-h-[420px] rounded-3xl border border-line"}`}
     >
       <ReactFlow
         onInit={(instance) => (flowRef.current = instance)}
@@ -197,9 +199,11 @@ export default function ErdDiagram({ schema }: { schema: DatabaseSchema }) {
         nodeTypes={nodeTypes}
         fitView
         fitViewOptions={{ padding: 0.18 }}
-        minZoom={0.3}
+        minZoom={embedded ? 0.1 : 0.3}
         maxZoom={1.6}
         nodesConnectable={false}
+        zoomOnScroll={!embedded}
+        preventScrolling={!embedded}
         onNodeMouseEnter={(_, node) => setFocus(node.id)}
         onNodeMouseLeave={() => setFocus(null)}
         proOptions={{ hideAttribution: true }}

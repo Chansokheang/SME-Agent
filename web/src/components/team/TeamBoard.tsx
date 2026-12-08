@@ -244,16 +244,15 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
           .catch(() => undefined);
       }
       // Whether the step waiting for the owner has finished its work (then the lead asks to approve).
-      const waiting = d.stages.find(
-        (s) =>
-          s.status === "active" &&
-          d.active_run?.stage_key !== s.key &&
-          !(d.handled_by_brief ?? []).includes(s.key),
+      // Every step whose work is waiting for the owner: with the lead running the team, a later step
+      // (the database) can finish while an earlier one (the plan) still waits for its OK.
+      const running = new Set((d.active_runs ?? []).map((r) => r.stage_key));
+      const waiting = d.stages.filter(
+        (s) => s.status === "active" && !running.has(s.key) && d.active_run?.stage_key !== s.key && !(d.handled_by_brief ?? []).includes(s.key),
       );
       // The owner's own bots don't wait in line: each one that has finished can be approved.
-      const running = new Set((d.active_runs ?? []).map((r) => r.stage_key));
       const candidates = [
-        ...(waiting ? [waiting.key] : []),
+        ...waiting.map((s) => s.key),
         ...(d.bots ?? []).filter((b) => b.status === "active" && !running.has(b.key)).map((b) => b.key),
       ];
       const checked = await Promise.all(
@@ -1053,8 +1052,9 @@ ${layout}`;
               }}
             />
           )}
-          tasks={(openBot, openTeam) => (
+          tasks={(openBot, openTeam, compact) => (
             <TaskBoard
+              compact={compact}
               tasks={lead?.tasks ?? []}
               who={who}
               onOpenBot={openBot}

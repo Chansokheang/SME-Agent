@@ -510,7 +510,9 @@ def _owner_pick(project_id: str, key: str) -> str:
         return ""
     names = [f"Style {d.get('id')}" + (f" “{d['name']}”" if d.get("name") else "") for d in options]
     listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" or {names[-1]}"
-    return f"Which style do you want: {listed}? You can also ask for a change, like the colours of another."
+    return (f"Which style do you want: {listed}? These are style samples, the look of the parts (buttons, "
+            "forms, cards), not your finished pages: the pages are designed in the style you pick. You can also "
+            "ask for a change, like the colours of another.")
 
 
 def _team(project_id: str, project: Project) -> list[dict]:
@@ -1164,7 +1166,7 @@ The recent conversation in your chat:
 The project memory (the team's shared notes; the number in brackets is a note's id):
 {memory}
 
-{waiting}The owner's message:
+{waiting}{others}The owner's message:
 {request}
 
 Answer with JSON only:
@@ -1174,6 +1176,7 @@ Answer with JSON only:
   "options": ["<with ask, or with a reply that ends by offering work: up to 3 short replies the owner can tap, in their words, the yes first, e.g. Yes, add it>"],
   "answer": "<only when a bot is waiting on the owner (see above) and this message answers its questions: the answer to pass on, complete and faithful. Empty otherwise.>",
   "answer_needs_web": <true when that bot must open websites itself to act on the answer well>,
+  "also_answer": [{{"bot": "<key of one of the OTHER bots waiting on the owner (see above)>", "answer": "<the part of this message that answers that bot's questions, complete and faithful>"}}],
   {remember},
   {cards},
   "tasks": [{{"bot": "<key>", "title": "<the result, in at most 8 plain words>", "detail": "<the complete brief for that bot: what to do, with the owner's wishes passed on faithfully>", "if_busy": "<queue | ask_to_stop | stop>", "needs_web": <true or false>}}]}}
@@ -1231,6 +1234,10 @@ Rules:
   and no task for that bot) or is a new request: a change of direction, a reference to follow, other
   work. A new request for that bot is a task (its open questions go along with it); never squeeze a
   new request into "answer".
+- Other bots waiting on the owner (see above): when the message also answers some of their questions
+  (two bots often ask the same thing, like how long a service takes), put each in "also_answer" with
+  the part that answers it, so every bot that asked hears it. Leave it empty otherwise; never a task
+  for a bot you answer there.
 - "if_busy" matters only for a bot that is working right now (see the team above):
   "queue": the new task can follow its current one (extra work: a new page, a fix, another detail).
   "ask_to_stop": the new request changes or overrides what it's doing now (a different design, another
@@ -1243,7 +1250,8 @@ Rules:
 
 
 def _plan_tasks(project_id: str, project: Project, team: list[dict], request: str,
-                waiting: tuple[str, str] | None = None, asked: str | None = None) -> dict:
+                waiting: tuple[str, str] | None = None, asked: str | None = None,
+                others: list[tuple[str, str]] | None = None) -> dict:
     """The lead thinks the owner's message over (looking things up if it needs to): a question for
     the owner when it can't plan well without them, else small tasks, each for one wired bot ([] when
     there's nothing to hand out), with what to do about a bot that's busy, and a word for the owner."""
@@ -1258,8 +1266,12 @@ def _plan_tasks(project_id: str, project: Project, team: list[dict], request: st
                                          f"{waiting[1]}\n\n") if waiting
                                 else (f"Your own question or offer to the owner, still open (a short answer such as "
                                       f"\"Not now\" or \"Yes\" answers this one, not an older one):\n"
-                                      f"{_ends(asked, 200, 600)}\n\n") if asked else "")
+                                      f"{_ends(asked, 200, 600)}\n\n") if asked else "",
+                                others="".join(
+                                    f"Also waiting on the owner: {_names(team).get(k, k)} ({k}) asked them, and holds "
+                                    f"its work until they answer:\n{q}\n\n" for k, q in others or []))
     keys = {b["key"] for b in team}
+    also_keys = {k for k, _ in others or []}
     answer = _json(_brain(project, prompt, research=True, memo=save_roster(project_id, team)))
     memory.apply(project_id, answer.get("remember"), by="Owner")
     found = answer.get("tasks") or []
@@ -1274,7 +1286,13 @@ def _plan_tasks(project_id: str, project: Project, team: list[dict], request: st
                             "if_busy": busy if busy in ("queue", "ask_to_stop", "stop") else "queue",
                             "needs_web": item.get("needs_web") is True})
     options = answer.get("options") if isinstance(answer.get("options"), list) else []
+    # The other waiting bots this message answers too: each hears its part.
+    also = []
+    for item in answer.get("also_answer") if isinstance(answer.get("also_answer"), list) else []:
+        if isinstance(item, dict) and item.get("bot") in also_keys and str(item.get("answer") or "").strip():
+            also.append({"bot": item["bot"], "answer": str(item["answer"]).strip()[:4000]})
     return {"tasks": planned[:MAX_TASKS], "note": str(answer.get("note") or "").strip()[:600],
+            "also": also,
             "reply": str(answer.get("reply") or "").strip()[:6000],
             "cards": _cards(project_id, team, answer.get("cards")),
             "ask": str(answer.get("ask") or "").strip()[:1200],
@@ -1640,13 +1658,23 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
     if waiting and now.get("question") not in ("approve", None):
         with Session(engine) as session:
             held = _open_questions(session, project_id, waiting_bot) or str(now.get("question") or "")
+    # Other bots still holding questions for the owner: the same message may answer them too (two bots
+    # often ask the same thing), so every bot that asked hears it, not only the one the lead waits on.
+    others: list[tuple[str, str]] = []
+    with Session(engine) as session:
+        for b in team:
+            other = _task_for(project_id, b["key"], "waiting") if b["key"] != waiting_bot else None
+            if other and _questions.get(other) not in ("permit", "stop_first", "web_on"):
+                questions = _open_questions(session, project_id, b["key"])
+                if questions:
+                    others.append((b["key"], questions))
 
     # In every mode the lead thinks first: the request becomes tasks for the bots it needs (the
     # wiring then sets the order). Only when planning fails does the message go on as it is.
     save_state(project_id, status="thinking", detail="Planning the tasks")
     try:
         thought = await asyncio.to_thread(_plan_tasks, project_id, project, team, owner_text,
-                                          (waiting_bot, held) if held else None, asked)
+                                          (waiting_bot, held) if held else None, asked, others)
     except RuntimeError as exc:
         target = next((b for b in team if b["status"] != "approved"), None)
         if not target:
@@ -1660,6 +1688,11 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
         return
     planned = thought["tasks"]
     note = thought["note"]  # said once: emptied once it's posted, so the plan doesn't repeat it
+    for extra in thought["also"]:  # other waiting bots this message answers too
+        other = _task_for(project_id, extra["bot"], "waiting")
+        if other:
+            _answer(project_id, other, owner_text, f"The owner answers: {extra['answer']}", files)
+            planned = [t for t in planned if t["bot"] != extra["bot"]]
     if held and thought["answer"]:  # the owner answered the bot's questions: passed on, in full
         reply = f"The owner answers: {thought['answer']}"
         if note:
@@ -2400,7 +2433,10 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                       "one yourself with send_to_bot (its own pick, unless the owner's words point elsewhere), "
                       "and say in the message which one and why." if me.get("approval") == "auto" else
                       "\nIt's waiting for the owner to pick one of its styles. Use tell_owner: describe the "
-                      "styles in a few plain sentences, without asking; the chat asks for the pick right after.")
+                      "styles in a few plain sentences, without asking; the chat asks for the pick right after. "
+                      "Say plainly that they are style samples: each shows the look of the parts (buttons, forms, "
+                      "cards, a price list) on a sample of one page, not the finished page designs, which the "
+                      "designer draws in the chosen style after the pick.")
         decided = await _decide(project_id, project, team, event)
         if decided is None:
             with Session(engine) as session:

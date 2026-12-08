@@ -191,7 +191,7 @@ function ToolLine({ name, summary }: { name: string; summary: string }) {
 }
 
 /** A tool call in plain words: "Edited page.tsx", "Searched the web for ...". */
-function describeTool(name: string, summary: string) {
+export function describeTool(name: string, summary: string) {
   const target = summary.startsWith(name) ? summary.slice(name.length).trim() : summary;
   const short = target.length > 80 ? `${target.slice(0, 77)}...` : target;
   switch (name) {
@@ -232,14 +232,25 @@ function describeTool(name: string, summary: string) {
  * The images a reply's run saved in the bot's folder, as thumbnails under its answer (each opens full
  * size). The same picture saved twice in a conversation shows once, as its newest version.
  */
-export function ReplyImages({ steps, projectId, small = false }: { steps: ReplyStep[]; projectId?: string; small?: boolean }) {
+export function ReplyImages({
+  steps,
+  projectId,
+  small = false,
+  style,
+}: {
+  steps: ReplyStep[];
+  projectId?: string;
+  small?: boolean;
+  /** For a reply that just came in: the pictures pop up a beat after its words. */
+  style?: React.CSSProperties;
+}) {
   if (!projectId) return null;
   const seen = new Map<string, { bot: string; file: string; version?: number }>();
   for (const s of steps) if (s.t === "images") for (const f of s.files) seen.set(`${s.bot}/${f.file}`, { bot: s.bot, ...f });
   const images = [...seen.values()];
   if (!images.length) return null;
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2" style={style}>
       {images.map((img) => {
         const url = api.botImageUrl(projectId, img.bot, img.file, false, img.version);
         return (
