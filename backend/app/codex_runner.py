@@ -141,7 +141,7 @@ def mcp_options(mcp_config: str) -> list[str]:
 
 
 # Stackee's own MCP servers whose calls are slow: seconds Codex waits for one (image_tool.SERVER).
-SLOW_SERVERS = {"gagesite-images": 600, "browser": 17 * 60}  # browser: hand_to_owner waits up to 15 minutes
+SLOW_SERVERS = {"gagesite-images": 600, "browser": 17 * 60, "sandbox": 16 * 60}  # sandbox: a command up to 15 min  # browser: hand_to_owner waits up to 15 minutes
 
 _windows_mode: str | None = None
 
@@ -273,6 +273,16 @@ def normalize(raw: dict, result, state: dict) -> list[dict]:
                     except ValueError:
                         args = {}
                 summary = bot_browser.step_text(str(item.get("tool") or ""), args if isinstance(args, dict) else {})
+            if name == "sandbox.run":  # the bot's computer: shown as any command ("Ran npm test")
+                args = item.get("arguments")
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except ValueError:
+                        args = {}
+                from .runner import tool_summary
+
+                name, summary = "Bash", tool_summary("sandbox.run", args if isinstance(args, dict) else {})
             result.steps.append({"t": "tool", "name": name, "summary": summary})
             return [{"type": "tool_use", "name": name, "summary": summary}]
         if item_type == "web_search":

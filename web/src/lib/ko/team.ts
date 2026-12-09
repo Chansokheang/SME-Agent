@@ -264,6 +264,27 @@ export const ko: Record<string, string> = {
   "Add the PR reviewer": "PR 검토자 추가",
   "Checks run": "실행한 검사",
   Summary: "요약",
+  "Use a computer": "컴퓨터 사용",
+  "Undo website changes": "웹사이트 변경 되돌리기",
+  "You undid 1 website change. The website is back as it was before {name} started.":
+    "웹사이트 변경 1건을 되돌렸어요. 웹사이트가 {name}이(가) 시작하기 전 상태로 돌아갔어요.",
+  "You undid {n} website changes. The website is back as it was before {name} started.":
+    "웹사이트 변경 {n}건을 되돌렸어요. 웹사이트가 {name}이(가) 시작하기 전 상태로 돌아갔어요.",
+  "Puts the website back as it was before {name} started.": "{name}이(가) 시작하기 전 상태로 웹사이트를 되돌려요.",
+  Changes: "변경 사항",
+  "It runs these before it reports, and quotes the results. On its computer it can run other commands too.":
+    "보고하기 전에 이 명령을 실행하고 결과를 인용해요. 자기 컴퓨터에서는 다른 명령도 실행할 수 있어요.",
+  "None listed: it finds the project's tests and build itself. List them to make sure they always run.":
+    "목록이 비어 있으면 프로젝트의 테스트와 빌드를 스스로 찾아요. 항상 실행되게 하려면 목록에 넣으세요.",
+  "run commands, installs, builds and tests on its own Linux computer": "자기 리눅스 컴퓨터에서 명령, 설치, 빌드, 테스트를 실행해요",
+  "Set up the computer": "컴퓨터 설정하기",
+  "Reset computer": "컴퓨터 초기화",
+  "Checks it runs before it reports": "보고하기 전에 실행할 검사",
+  "Setting up the computer (a one-time download)...": "컴퓨터를 설정하는 중이에요(한 번만 내려받아요)...",
+  "Ready. Its commands run in a Linux box that sees only this project's folder, never your computer.":
+    "준비됐어요. 명령은 이 프로젝트 폴더만 보이는 리눅스 상자에서 실행되고, 내 컴퓨터에는 닿지 않아요.",
+  "Wipes its installed packages. The project's files stay.": "설치한 패키지를 지워요. 프로젝트 파일은 그대로예요.",
+  "Wiped. Its next command starts on a fresh computer.": "지웠어요. 다음 명령은 새 컴퓨터에서 시작해요.",
   Fold: "접기",
   Preview: "미리보기",
   "Your decision": "결정",

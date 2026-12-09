@@ -1559,6 +1559,17 @@ export async function checkConnection(): Promise<boolean> {
   }
 }
 
+/** The bots' computers (backend sandbox.py): why they can't start here, if they can't, and the set-up. */
+export interface SandboxBuild {
+  state: "idle" | "building" | "done" | "failed";
+  error: string | null;
+  at: string | null;
+}
+export interface SandboxStatus {
+  problem: string | null;
+  build: SandboxBuild;
+}
+
 /** One changed file with its lines, as GitHub lists a pull request's files. */
 export interface DiffFile {
   name: string;
@@ -2697,6 +2708,17 @@ export const api = {
     }),
   openBotBrowser: (id: string, key: string) =>
     request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/open`, { method: "POST" }),
+  /** Whether bots can have a computer here (Docker and the image), and the image set-up's progress. */
+  sandboxStatus: () => request<SandboxStatus>("/api/sandbox"),
+  setUpSandbox: () => request<SandboxBuild>("/api/sandbox/setup", { method: "POST" }),
+  /** What a bot changed in the website and the API since it started, waiting for the owner's OK. */
+  botChanges: (id: string, key: string) =>
+    request<{ files: DiffFile[]; since: string | null; undone: { at: string; files: number } | null }>(
+      `/api/projects/${id}/bots/${encodeURIComponent(key)}/changes`,
+    ),
+  undoBotChanges: (id: string, key: string) =>
+    request<{ ok: boolean; files: number }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/changes/undo`, { method: "POST" }),
+  resetComputer: (id: string) => request<{ ok: boolean }>(`/api/projects/${id}/computer/reset`, { method: "POST" }),
   closeBotBrowser: (id: string, key: string) =>
     request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/close`, { method: "POST" }),
   /** A screenshot the bot took with its browser, in `docs/bots/<key>/browser/`. */

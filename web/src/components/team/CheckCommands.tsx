@@ -10,9 +10,9 @@ const MAX = 10;
 const LENGTH = 200;
 
 /**
- * Under a bot's "Run checks" switch: the commands it may run (tests, type check, lint, build). Nothing
- * listed: it can't run any. Each runs on this computer, from the project folder or inside repo/, site/
- * or service/.
+ * Under a bot's "Use a computer" switch: the checks it runs before it reports (tests, type check, lint,
+ * build). On its computer it may run any command anyway; when the computer can't start here, these are
+ * the only commands it may run, on this computer, from the project folder or inside repo/, site/ or service/.
  */
 export default function CheckCommands({ value, onChange }: { value: string[]; onChange: (commands: string[]) => void }) {
   const t = useT();
@@ -75,8 +75,8 @@ export default function CheckCommands({ value, onChange }: { value: string[]; on
       <p className={`text-[10px] leading-snug ${problem ? "text-amber-700" : "text-faint"}`}>
         {problem ??
           (value.length
-            ? t("Only these, with any arguments, from the team's folder or after cd repo. They run on this computer with the code's own scripts, so list ones you trust.")
-            : t("None listed: it can't run anything yet. Add the code's test, type check, lint and build commands."))}
+            ? t("It runs these before it reports, and quotes the results. On its computer it can run other commands too.")
+            : t("None listed: it finds the project's tests and build itself. List them to make sure they always run."))}
       </p>
     </div>
   );

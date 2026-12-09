@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowCounterClockwise,
   ArrowDown,
   ArrowsOut,
   CaretDown,
@@ -1932,6 +1933,11 @@ function WorkUnit({
   const tText = useTText();
   const key = agent.stage.key;
   const [changes, setChanges] = useState<DiffFile[] | null>(null);
+  // Its changes to the website and the API (backend checkpoints.py): they're already in the folder.
+  const [local, setLocal] = useState<DiffFile[]>([]);
+  const [undone, setUndone] = useState<number | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
   const [unfolded, setUnfolded] = useState<boolean | null>(null);
   const open = unfolded ?? !(older && !waiting);
   useEffect(() => {
@@ -1941,10 +1947,34 @@ function WorkUnit({
       .repoChanges(cardCtx.projectId)
       .then((r) => live && setChanges(r.files))
       .catch(() => live && setChanges([]));
+    api
+      .botChanges(cardCtx.projectId, key)
+      .then((r) => {
+        if (!live) return;
+        setLocal(r.files);
+        setUndone(r.undone ? r.undone.files : null);
+      })
+      .catch(() => live && setLocal([]));
     return () => {
       live = false;
     };
-  }, [cardCtx.projectId, pr, waiting, refresh]);
+  }, [cardCtx.projectId, key, pr, waiting, refresh]);
+  const toRepo = changes ?? [];
+  // Both kinds in one list: the repository's files get their folder when the website's are there too.
+  const allChanges = local.length ? [...local, ...toRepo.map((f) => ({ ...f, name: `repo/${f.name}` }))] : toRepo;
+  const undo = async () => {
+    setUndoing(true);
+    setUndoError(null);
+    try {
+      const done = await api.undoBotChanges(cardCtx.projectId, key);
+      setLocal([]);
+      setUndone(done.files);
+    } catch (e) {
+      setUndoError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUndoing(false);
+    }
+  };
   const pictures = useMemo(() => {
     const last = [...(cardCtx.messages?.[key] ?? [])].reverse().find((m) => m.role === "assistant");
     return last ? messageSteps(last).filter((st) => st.t === "images") : [];
@@ -1998,15 +2028,25 @@ function WorkUnit({
               <LeadText text={localNames(tText(summary), t)} people={people} />
             </span>
           </Part>
-          {hasPreview(key) ? (
+          {hasPreview(key) && (
             <Part label={t("Preview")}>
               <BotWork bot={key} ctx={cardCtx} startOpen={waiting} refresh={refresh} noStyles />
             </Part>
-          ) : waiting && changes && changes.length > 0 ? (
-            <Part label={`${t("Preview")} · ${changes.length === 1 ? t("1 file changed") : t("{n} files changed", { n: changes.length })}`}>
-              <DiffView files={changes} />
+          )}
+          {waiting && allChanges.length > 0 ? (
+            <Part label={`${hasPreview(key) ? t("Changes") : t("Preview")} · ${allChanges.length === 1 ? t("1 file changed") : t("{n} files changed", { n: allChanges.length })}`}>
+              <DiffView files={allChanges} />
             </Part>
-          ) : pictures.length > 0 ? (
+          ) : waiting && undone !== null ? (
+            <Part label={t("Preview")}>
+              <span className="flex items-start gap-2 text-[12px] leading-relaxed text-muted-foreground">
+                <ArrowCounterClockwise size={14} weight="bold" className="mt-0.5 shrink-0" />
+                {undone === 1
+                  ? t("You undid 1 website change. The website is back as it was before {name} started.", { name: t(agent.look.name) })
+                  : t("You undid {n} website changes. The website is back as it was before {name} started.", { n: undone, name: t(agent.look.name) })}
+              </span>
+            </Part>
+          ) : !hasPreview(key) && pictures.length > 0 ? (
             <Part label={t("Preview")}>
               <ReplyImages steps={pictures} projectId={cardCtx.projectId} small />
             </Part>
@@ -2021,8 +2061,20 @@ function WorkUnit({
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
                 >
                   {approving ? <CircleNotch size={13} className="animate-spin" /> : <SealCheck size={14} weight="bold" />}
-                  {saving || (changes && changes.length > 0) ? t("Approve and open a pull request") : t("Approve")}
+                  {saving || toRepo.length > 0 ? t("Approve and open a pull request") : t("Approve")}
                 </button>
+                {local.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={undo}
+                    disabled={undoing}
+                    title={t("Puts the website back as it was before {name} started.", { name: t(agent.look.name) })}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink transition hover:bg-surface-2 active:scale-[0.97] disabled:opacity-60"
+                  >
+                    {undoing ? <CircleNotch size={13} className="animate-spin" /> : <ArrowCounterClockwise size={14} weight="bold" />}
+                    {t("Undo website changes")}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onAsk}
@@ -2031,6 +2083,7 @@ function WorkUnit({
                   <ChatCircleDots size={14} weight="bold" /> {t("Ask for changes")}
                 </button>
               </span>
+              {undoError && <span className="mt-1.5 block text-[11px] text-danger">{tText(undoError)}</span>}
             </Part>
           )}
         </span>

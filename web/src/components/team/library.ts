@@ -83,7 +83,8 @@ function toolsNow(key: string, prefs: Prefs): Record<string, boolean> {
   return Object.fromEntries(
     CUSTOM_TOOLS.map((t) => {
       const mine = own.find((o) => o.id === t.id);
-      return [t.id, t.required || Boolean(changed[t.id] ?? mine?.on ?? false)];
+      const fallback = t.id === "checks" && !TOOLS[key] ? Boolean(changed.code ?? false) : (mine?.on ?? false);
+      return [t.id, t.required || Boolean(changed[t.id] ?? fallback)];
     }),
   );
 }

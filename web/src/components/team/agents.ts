@@ -121,7 +121,8 @@ export const CUSTOM_TOOLS: Tool[] = [
   { id: "github", name: "GitHub repository", does: "work on a repository you connect", icon: GithubLogo, on: false },
   { id: "images", name: "Generate images", does: "make pictures with OpenAI (ChatGPT plan or API key)", icon: ImageSquare, on: false },
   { id: "browser", name: "Use a browser", does: "open sites, click and fill in forms while you watch", icon: Browser, on: true },
-  { id: "checks", name: "Run checks", does: "run the tests and checks you list, in the repository", icon: TestTube, on: false },
+  // Off by default, but on for a bot that changes code unless you set it (backend custom_bots.tools).
+  { id: "checks", name: "Use a computer", does: "run commands, installs, builds and tests on its own Linux computer", icon: TestTube, on: false },
 ];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */

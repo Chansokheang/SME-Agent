@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from . import bot_browser, image_tool, source_repo, workspace
+from . import bot_browser, checkpoints, image_tool, sandbox, source_repo, workspace
 from .db import Project, Run, engine, get_session
 from .stages import Stage
 
@@ -106,7 +106,14 @@ def tools(project: Project | None, key: str) -> dict[str, bool]:
     saved = saved if isinstance(saved, dict) else {}
     out = {name: saved[name] if isinstance(saved.get(name), bool) else on for name, on in TOOL_DEFAULTS.items()}
     out["files"] = True
+    if not isinstance(saved.get("checks"), bool):
+        out["checks"] = out["code"]  # "Use a computer": on for a bot that changes code, unless the owner set it
     return out
+
+
+def has_computer(project: Project | None, key: str) -> bool:
+    """The bot runs its commands in the project's Linux box ("Use a computer" on, and Docker ready here)."""
+    return bool(tools(project, key)["checks"]) and not sandbox.problem()
 
 
 def _clean(value, limit: int) -> str:
@@ -190,12 +197,21 @@ def _identity(project_id: str, project: Project, key: str, me: dict, allowed: di
                                "on (the `browser_*` tools and `hand_to_owner`" + (
                                    f"; only these sites: {', '.join(browser_sites(project, key))})"
                                    if browser_sites(project, key) else "; any site)")),
-        "- Run checks: " + ("off: you can't run commands; say which command the owner should run" if not allowed["checks"]
-                            else "on, but the owner hasn't listed any commands yet" if not check_commands(project, key)
-                            else "on. Only these commands, each on its own, from the project folder or after `cd repo`, "
-                                 "`cd site` or `cd service` (e.g. `cd repo && <command>`): "
-                                 + "; ".join(f"`{c}`" for c in check_commands(project, key))
-                                 + ". Quote the part of the output that matters in your report"),
+        "- Use a computer: " + (
+            "off: you can't run commands; say which command the owner should run" if not allowed["checks"]
+            else ("on: your `run` tool (mcp__sandbox__run) runs any shell command on your own Linux computer, "
+                  "where the project folder is /work (pick `site`, `service` or `repo` with `folder`). Install, build, "
+                  "test and try things there; never ask the owner to run commands for you"
+                  + (". Before you report, run these checks and quote the part of their output that matters: "
+                     + "; ".join(f"`{c}`" for c in check_commands(project, key)) if check_commands(project, key) else
+                     ". When you changed code, run its tests or build before you report, and quote the result"))
+            if not sandbox.problem()
+            else (f"on, but your computer can't start yet ({sandbox.problem()}), so only these commands on this "
+                  "computer, each on its own, from the project folder or after `cd repo`, `cd site` or `cd service`: "
+                  + "; ".join(f"`{c}`" for c in check_commands(project, key))
+                  + ". Quote the part of the output that matters in your report")
+            if check_commands(project, key)
+            else f"on, but your computer can't start yet ({sandbox.problem()}); say which command the owner should run"),
     ]
     if notes:
         lines += ["", "## The owner's instructions for you",
@@ -220,7 +236,8 @@ def stage(project_id: str, key: str) -> Stage | None:
         can.append("Edit")
     else:
         cannot += [f"{tool}(./{d}/**)" for d in CODE_DIRS for tool in ("Edit", "Write")]
-    checks = check_commands(project, key) if allowed["checks"] else []
+    computer = allowed["checks"] and not sandbox.problem()
+    checks = check_commands(project, key) if allowed["checks"] and not computer else []
     if checks:
         cannot.remove("Bash")
         can += [*(f"Bash(cd {d})" for d in CODE_DIRS), *(f"Bash({c}:*)" for c in checks)]
@@ -240,6 +257,9 @@ def stage(project_id: str, key: str) -> Stage | None:
         servers[bot_browser.SERVER] = bot_browser.mcp_entry(workspace.workspace_path(project_id), project_id, key,
                                                             browser_sites(project, key))
         can.append(f"mcp__{bot_browser.SERVER}")
+    if computer:
+        servers[sandbox.SERVER] = sandbox.mcp_entry(workspace.workspace_path(project_id), project_id, key)
+        can.append(f"mcp__{sandbox.SERVER}")
     mcp_config = json.dumps({"mcpServers": servers}) if servers else ""
     extra = _identity(project_id, project, key, me, allowed, images)
     # A bot that may change code follows the security and error-handling baseline (bot_skills.CUSTOM_BUILT_IN;
@@ -283,6 +303,13 @@ async def prepare(project_id: str, key: str) -> str:
     project = _project(project_id)
     allowed = tools(project, key)
     note = ""
+    if allowed["code"]:  # the website and the API as they are now: its changes there wait for the owner's OK
+        gone = checkpoints.undone(project_id, key)
+        if gone:
+            note += ("\n\n[The owner undid your changes to the website and the API from your last task "
+                     f"({gone.get('files', 0)} files): site/ and service/ are back as they were before it. Don't "
+                     "count that work as done, and fix your report or board where they say otherwise.]")
+        await asyncio.to_thread(checkpoints.take, project_id, key)
     if allowed["images"]:
         account, problem = image_account(project, key)
         if not account:
@@ -298,6 +325,9 @@ async def prepare(project_id: str, key: str) -> str:
     if browser_problem(project, key):
         note += ("\n\n[Your \"Use a browser\" switch is on, but you have no browser in this run: "
                  f"{browser_problem(project, key)} Do the rest of your task, and say this plainly in your reply and report.]")
+    if allowed["checks"] and sandbox.problem():
+        note += ("\n\n[Your \"Use a computer\" switch is on, but your computer can't start in this run: "
+                 f"{sandbox.problem()} Do the rest of your task, and say this plainly in your report.]")
     from . import pull_requests
 
     note += pull_requests.review_note(project_id, key)  # a pull request it was asked to review
@@ -435,6 +465,11 @@ def _running(project_id: str, key: str) -> bool:
                                         Run.status == "running")).first() is not None
 
 
+def _project_busy(project_id: str) -> bool:
+    with Session(engine) as s:
+        return s.exec(select(Run).where(Run.project_id == project_id, Run.status == "running")).first() is not None
+
+
 def _bot_or_404(session: Session, project_id: str, key: str) -> Project:
     """A bot the owner made, or a built-in bot with a browser of its own (lead.BROWSER_CAPABLE)."""
     from . import lead
@@ -454,6 +489,7 @@ async def reap_browsers() -> None:
     while True:
         await asyncio.sleep(60)
         await asyncio.to_thread(bot_browser.reap, _running)
+        await asyncio.to_thread(sandbox.reap, _project_busy)
 
 
 @router.get("/api/projects/{project_id}/bots/{key}/browser")
@@ -474,6 +510,70 @@ def browser_status(project_id: str, key: str, session: Session = Depends(get_ses
         "problem": browser_problem(project, key),
         "sites": browser_sites(project, key),
     }
+
+
+@router.get("/api/sandbox")
+def sandbox_status():
+    """Whether bots can have a computer here, and the image set-up's progress."""
+    return {"problem": sandbox.problem(fresh=True), "build": sandbox.build_state()}
+
+
+@router.post("/api/sandbox/setup")
+async def sandbox_setup():
+    """Builds the bots' computer (downloads its base images once): the owner pressed Set up."""
+    import shutil
+
+    if not shutil.which("docker"):
+        raise HTTPException(409, "Docker isn't installed on this computer. Install Docker Desktop first.")
+    asyncio.get_running_loop().run_in_executor(None, sandbox.build)
+    return sandbox.build_state() | {"state": "building"}
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/computer")
+def computer_status(project_id: str, key: str, session: Session = Depends(get_session)):
+    """The bot's computer: its commands so far (newest last) and why it can't start, if it can't."""
+    project = _bot_or_404(session, project_id, key)
+    return {"on": bool(tools(project, key)["checks"]), "problem": sandbox.problem(),
+            "running": _running(project_id, key), "steps": sandbox.steps(project_id, key)[-12:]}
+
+
+@router.get("/api/projects/{project_id}/bots/{key}/changes")
+def bot_changes(project_id: str, key: str, session: Session = Depends(get_session)):
+    """What the bot changed in the website and the API since it started, waiting for the owner's OK."""
+    _bot_or_404(session, project_id, key)
+    found = checkpoints.waiting(project_id)
+    mine = bool(found and found.get("bot") == key)
+    return {"files": checkpoints.changes(project_id, key) if mine else [], "since": found.get("at") if mine else None,
+            "undone": checkpoints.undone(project_id, key)}
+
+
+@router.post("/api/projects/{project_id}/bots/{key}/changes/undo")
+async def undo_bot_changes(project_id: str, key: str, session: Session = Depends(get_session)):
+    """Puts the website and the API back as they were before the bot started."""
+    _bot_or_404(session, project_id, key)
+    if _project_busy(project_id):
+        raise HTTPException(409, "A bot is working. Wait for it to finish first.")
+    found = checkpoints.waiting(project_id)
+    if not found or found.get("bot") != key:
+        raise HTTPException(409, "There are no changes of this bot's waiting.")
+    count = await asyncio.to_thread(checkpoints.undo, project_id)
+    from . import lead
+
+    name = (look(_project(project_id), key) or {}).get("name") or key
+    lead.say(project_id, f"I undid {name}'s changes to the website ({count} file{'s' if count != 1 else ''}), "
+                         "as you asked. Its report is still here.", kind="note", bot=key)
+    return {"ok": True, "files": count}
+
+
+@router.post("/api/projects/{project_id}/computer/reset")
+async def computer_reset(project_id: str, session: Session = Depends(get_session)):
+    """Wipes the project's computer: its installed packages and files outside the project folder."""
+    if not session.get(Project, project_id):
+        raise HTTPException(404, "Project not found")
+    if _project_busy(project_id):
+        raise HTTPException(409, "A bot is working. Wait for it to finish first.")
+    await asyncio.to_thread(sandbox.reset, project_id)
+    return {"ok": True}
 
 
 @router.get("/api/projects/{project_id}/bots/{key}/browser/frame")

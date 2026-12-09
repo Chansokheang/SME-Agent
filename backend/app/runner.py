@@ -144,7 +144,21 @@ def build_command(stage: Stage, session_id: str, resume: bool) -> list[str]:
     return command
 
 
+SANDBOX_RUN = ("mcp__sandbox__run", "sandbox.run")  # a bot's computer (app/sandbox.py), in Claude's and Codex's names
+
+
+HIDDEN_TOOLS = {"ToolSearch"}
+
+
+def shown_name(name: str) -> str:
+    """A command on the bot's computer shows as any command does ("Ran npm test")."""
+    return "Bash" if name in SANDBOX_RUN else name
+
+
 def tool_summary(name: str, tool_input: dict) -> str:
+    if name in SANDBOX_RUN:
+        command = str((tool_input or {}).get("command") or "") if isinstance(tool_input, dict) else ""
+        return work_view.mask(f"Bash {command}".strip())
     if name.startswith(f"mcp__{bot_browser.SERVER}__"):  # a bot's browser: what it does there, in words
         return bot_browser.step_text(name.split("__", 2)[2], tool_input if isinstance(tool_input, dict) else {})
     target = (tool_input.get("file_path") or tool_input.get("pattern") or tool_input.get("command")
@@ -172,10 +186,12 @@ def normalize(raw: dict, result: RunResult) -> list[dict]:
             if block.get("type") == "text" and block.get("text", "").strip():
                 result.assistant_text += ("\n\n" if result.assistant_text else "") + block["text"].strip()
                 result.steps.append({"t": "text", "text": block["text"].strip()})
+            elif block.get("type") == "tool_use" and block.get("name") in HIDDEN_TOOLS:
+                continue  # loading its own tools: not a step the owner needs to see
             elif block.get("type") == "tool_use":
                 summary = tool_summary(block.get("name", ""), block.get("input", {}))
-                result.steps.append({"t": "tool", "name": block.get("name"), "summary": summary})
-                event = {"type": "tool_use", "name": block.get("name"), "summary": summary}
+                result.steps.append({"t": "tool", "name": shown_name(block.get("name", "")), "summary": summary})
+                event = {"type": "tool_use", "name": shown_name(block.get("name", "")), "summary": summary}
                 view = work_view.for_tool(block.get("name", ""), block.get("input", {}), result.root)
                 if view and block.get("id"):
                     result.views[block["id"]] = view
@@ -398,6 +414,8 @@ class RunManager:
             env["GAGESITE_RUN_START"] = str(time.time())
         env.update(extra_env)
         env["GAGESITE_PYTHON"] = sys.executable  # has the browser the website self-test needs
+        if "mcp__sandbox" in stage.allowed_tools:
+            env.setdefault("MCP_TOOL_TIMEOUT", str(17 * 60 * 1000))  # a command may run up to 15 minutes
         if f"mcp__{bot_browser.SERVER}" in stage.allowed_tools:
             # A bot may wait for the owner in its browser (hand_to_owner): up to 15 minutes, plus a margin.
             env.setdefault("MCP_TOOL_TIMEOUT", str(17 * 60 * 1000))

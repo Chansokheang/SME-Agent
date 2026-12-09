@@ -771,6 +771,9 @@ Rules:
   outside the project's folder (commands on the owner's own computer or server); signing up for,
   connecting or paying for a service, or using the owner's keys or accounts somewhere new. Not when the
   owner's own words just asked for exactly that (a new repository, say): then it's done, not asked.
+- Never settle for the owner, whatever a bot's approval: work beyond what the owner asked (a bot offering
+  a fix after a check the owner asked for, or after "don't change anything"); installing, upgrading or
+  removing packages or dependencies; deleting files or data; changing a database. Ask the owner.
 - For a bot whose approval is "ask", also ask the owner before: putting the website online or changing a
   live one; saving to GitHub; deleting or starting over work the owner made or approved; changing who can
   see or reach something (sharing, permissions, access). For a bot whose approval is "auto", the owner left
@@ -1641,8 +1644,8 @@ The project memory (the team's shared notes; the number in brackets is a note's 
 Answer with JSON only:
 {{"note": "<to the owner: 1 to 3 short, plain sentences on what {name} made and anything worth a look before approving. No markdown, no lists, no technical terms (say \"email sending\", not \"transactional email\"). Don't repeat button names from the report (like \"Approve design\"): the owner approves right here in the chat.>",
   "open": "<every question the report says the bot still needs answered before its work is really finished, short and numbered, one per line. Empty when there are none.>",
-  "answer": "<your answers to the open questions you can settle yourself, numbered like them, complete enough for the bot to finish with: options, defaults, wording, layout, structure and small trade-offs (pick the sensible choice), anything the owner's words, the plan or the conversation above already answer, and anything Stackee already gave the bot (a web page Stackee opened for it, with its screenshots, is something it can look at itself). Empty when you can settle none.>",
-  "questions": "<only the open questions only the owner can answer, numbered like the open ones, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, and anything that matters that the owner hasn't decided. Never invent those. Each one short and plain (at most about 20 words, no explanation before it). When a question has a few common answers, end its line with them as choices, the simplest first: \"A) no break, B) lunch 13:00-14:00\" (2 to 4, a few words each; the owner taps one). A fact only they know (a price, an address) gets no choices. At most 3 questions: keep the rest for later. Empty otherwise.>",
+  "answer": "<your answers to the open questions you can settle yourself, numbered like them, complete enough for the bot to finish with (never work beyond what the owner asked, installing, upgrading or removing packages, deleting files or data, or changing a database: those are the owner's): options, defaults, wording, layout, structure and small trade-offs (pick the sensible choice), anything the owner's words, the plan or the conversation above already answer, and anything Stackee already gave the bot (a web page Stackee opened for it, with its screenshots, is something it can look at itself). Empty when you can settle none.>",
+  "questions": "<only the open questions only the owner can answer, numbered like the open ones, one per line: business facts (names, prices, addresses, opening hours, contact details, brand colours), their own files, photos or accounts, money, putting something online, work beyond what the owner asked, installing, upgrading or removing packages, deleting files or data, changing a database, and anything that matters that the owner hasn't decided. Never invent those. Each one short and plain (at most about 20 words, no explanation before it). When a question has a few common answers, end its line with them as choices, the simplest first: \"A) no break, B) lunch 13:00-14:00\" (2 to 4, a few words each; the owner taps one). A fact only they know (a price, an address) gets no choices. At most 3 questions: keep the rest for later. Empty otherwise.>",
   {remember}}}
 
 Each open question goes in "answer" or in "questions", never both: if you ask the owner, don't also answer it.
@@ -1668,6 +1671,29 @@ def _numbered(text: str) -> list[tuple[int, str]]:
     return out
 
 
+# Choices the lead never settles for the owner (whatever its model thinks): they change what the project
+# runs on or delete something. Matched on the bot's question and the lead's answer.
+OWNERS_CALL = re.compile(
+    r"\b(install|uninstall|upgrad|downgrad|update [\w@./-]+ to|bump|dependenc|packages?\b|npm (i|install|update|audit fix)|"
+    r"pip install|uv add|yarn add|pnpm add|vulnerab|security (fix|patch|update)|delet|wipe|drop (the )?(table|database)|"
+    r"migrat|reset the (database|data)|truncate|force[- ]push)", re.IGNORECASE)
+
+
+def owners_calls(open_text: str, answer: str, owner: str) -> tuple[str, str]:
+    """Moves the lead's answers to package, delete and data questions back to the owner's questions."""
+    opened = dict(_numbered(open_text))
+    keep, moved = [], []
+    for n, text in _numbered(answer):
+        if OWNERS_CALL.search(text) or (n and OWNERS_CALL.search(opened.get(n, ""))):
+            moved.append((n, opened.get(n) or text))
+        else:
+            keep.append(f"{n}. {text}" if n else text)
+    if not moved:
+        return answer, owner
+    lines = [*(f"{n}. {t}" if n else t for n, t in _numbered(owner)), *(f"{n}. {t}" if n else t for n, t in moved)]
+    return "\n".join(keep), "\n".join(lines)
+
+
 def _review(project: Project, name: str, title: str, reply: str, auto: bool = False, card: bool = False) -> dict:
     """The lead reads a finished bot's report: its note for the owner, the questions the report leaves
     open, the lead's own answers to the ones it can settle, and the ones only the owner can answer."""
@@ -1683,6 +1709,7 @@ def _review(project: Project, name: str, title: str, reply: str, auto: bool = Fa
     if not note:
         raise RuntimeError("The lead wrote no review")
     answer, owner = str(found.get("answer") or "").strip()[:4000], str(found.get("questions") or "").strip()[:2000]
+    answer, owner = owners_calls(str(found.get("open") or ""), answer, owner)
     asked = {n for n, _ in _numbered(owner) if n}
     if asked and answer:  # a question the owner is asked isn't also settled: the owner's call wins
         answer = "\n".join(f"{n}. {t}" if n else t for n, t in _numbered(answer) if n not in asked)

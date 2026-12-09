@@ -11,6 +11,7 @@ import { useT } from "@/lib/i18n";
 import BotConnectors from "./BotConnectors";
 import BrowserSites from "./BrowserSites";
 import CheckCommands from "./CheckCommands";
+import ComputerStatus from "./ComputerStatus";
 import FileAccess from "./FileAccess";
 import ImageAccount from "./ImageAccount";
 import LookPicker from "./LookPicker";
@@ -267,7 +268,9 @@ export default function BotSettings({
       <Section title="Tools" description="What it may use.">
         <ul className="divide-y divide-line rounded-lg border border-line">
           {tools.map((tool) => {
-            const on = tool.required ? true : (toolPrefs[tool.id] ?? tool.on);
+            // "Use a computer": on for a bot that changes code until you set it (backend custom_bots.tools).
+            const fallback = tool.id === "checks" && agent.custom ? Boolean(toolPrefs.code ?? false) : tool.on;
+            const on = tool.required ? true : (toolPrefs[tool.id] ?? fallback);
             return (
               <li key={tool.id} className="row-hover flex flex-wrap items-center gap-3 px-3 py-2.5">
                 <Tile icon={tool.icon} on={on} color={look.color} soft={look.soft} />
@@ -306,10 +309,13 @@ export default function BotSettings({
                   />
                 )}
                 {tool.id === "checks" && on && agent.custom && (
-                  <CheckCommands
-                    value={prefs.checks?.[key] ?? []}
-                    onChange={(commands) => update((p) => ({ ...p, checks: { ...p.checks, [key]: commands } }))}
-                  />
+                  <>
+                    <ComputerStatus projectId={projectId} />
+                    <CheckCommands
+                      value={prefs.checks?.[key] ?? []}
+                      onChange={(commands) => update((p) => ({ ...p, checks: { ...p.checks, [key]: commands } }))}
+                    />
+                  </>
                 )}
               </li>
             );

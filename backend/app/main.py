@@ -1169,9 +1169,11 @@ _ENGINEER = {"id": "agent-engineer", "name": "Change engineer", "color": "#5b6cf
              "does": "fixes the root cause or makes changes across database, API and screens"}
 _VERIFIER = {"id": "agent-verifier", "name": "Change verifier", "color": "#7c5cf0", "icon": "verified", "character": "bolt",
              "does": "re-runs the checks and says Verified or Not verified, with proof"}
-_CHECKS_NOTE = ('Your "Run checks" switch only runs the commands the owner lists under it. When none are listed, '
-                'say in your report which ones the owner should add (from the "How to run and check it" part of '
-                'docs/system-map.md) and do the rest of your work by reading.')
+_CHECKS_NOTE = ('With your computer (your `run` tool), run the tests, type check, lint and build yourself, and quote '
+                'the results. The commands listed under your "Use a computer" switch are the checks to run before '
+                'you report; when none are listed, find them in the "How to run and check it" part of '
+                'docs/system-map.md and say in your report which ones the owner should add. Without a computer, '
+                'run only the listed commands, and do the rest of your work by reading.')
 MAPPER_NOTES = ('Build the shared system map of the code in repo/, following your system-map skill, in '
                 'docs/system-map.md. Read the GitHub bot\'s overview first when it has written one (its report.md under docs/bots/). The other bots read your map before '
                 'they change anything, so be exact and mark what you are unsure of. In your report, list the '
@@ -3747,6 +3749,10 @@ def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
         raise HTTPException(409, "Not ready yet: " + reason)
     if stage_key not in STAGES_BY_KEY:
         custom_bots.before_approve(project_id, stage_key)  # its save to GitHub, when one waits
+        from . import checkpoints
+
+        if (checkpoints.waiting(project_id) or {}).get("bot") == stage_key:
+            checkpoints.drop(project_id)  # its website changes are approved too
     if stage_key == "01-scope":
         # A plan approved before Claude finished: record that, so the next stages fill gaps with defaults.
         data = json.loads(workspace.read_text(project_id, SCOPE_JSON) or "{}")

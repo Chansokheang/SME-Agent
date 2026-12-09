@@ -14,6 +14,7 @@ import subprocess
 import time
 
 from . import child_env
+from .config import settings
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -138,7 +139,11 @@ def _git(site: Path, *args: str, token: str | None = None) -> subprocess.Complet
         })
     # --no-optional-locks: a status check (the page polls the copy's card) must never hold the
     # index lock while a save is adding and committing. If another git still holds it, wait briefly.
-    command = [shutil.which("git") or "git", "--no-optional-locks", *args]
+    # Hooks and fsmonitor run programs: a bot's change to the copy's .git must never run one here.
+    no_hooks = settings.data_dir / "no-git-hooks"
+    no_hooks.mkdir(parents=True, exist_ok=True)
+    command = [shutil.which("git") or "git", "--no-optional-locks", "-c", f"core.hooksPath={no_hooks}",
+               "-c", "core.fsmonitor=false", *args]
     for attempt in range(4):
         result = subprocess.run(command, cwd=site, env=env, capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", timeout=180)
@@ -239,8 +244,22 @@ def local_changes(dest: Path) -> list[dict]:
     removed, renamed), additions, deletions and the patch (its hunks), new files included."""
     if not (dest / ".git").is_dir():
         return []
+    files = diff_files(_git(dest, "diff", "HEAD", "-M", "--no-color", "--no-ext-diff").stdout)
+    for name in _git(dest, "ls-files", "--others", "--exclude-standard").stdout.splitlines():
+        path = dest / name
+        try:
+            text = path.read_text(encoding="utf-8") if path.stat().st_size <= 200_000 else None
+        except (OSError, UnicodeDecodeError):
+            text = None
+        lines = text.splitlines() if text is not None else []
+        files.append({"name": name, "status": "added", "additions": len(lines), "deletions": 0,
+                      "patch": (f"@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + ln for ln in lines)) if lines else ""})
+    return trim_patches(files)
+
+
+def diff_files(diff: str) -> list[dict]:
+    """`git diff` output as GitHub lists a pull request's files: name, status, additions, deletions, patch."""
     files: list[dict] = []
-    diff = _git(dest, "diff", "HEAD", "-M", "--no-color", "--no-ext-diff").stdout
     for block in re.split(r"(?m)^diff --git ", diff)[1:]:
         head, _, body = block.partition("\n@@")
         name = next((ln[6:] for ln in head.splitlines() if ln.startswith("+++ b/")), None) \
@@ -253,15 +272,10 @@ def local_changes(dest: Path) -> list[dict]:
         files.append({"name": name, "status": status, "patch": patch,
                       "additions": sum(1 for ln in lines if ln.startswith("+")),
                       "deletions": sum(1 for ln in lines if ln.startswith("-"))})
-    for name in _git(dest, "ls-files", "--others", "--exclude-standard").stdout.splitlines():
-        path = dest / name
-        try:
-            text = path.read_text(encoding="utf-8") if path.stat().st_size <= 200_000 else None
-        except (OSError, UnicodeDecodeError):
-            text = None
-        lines = text.splitlines() if text is not None else []
-        files.append({"name": name, "status": "added", "additions": len(lines), "deletions": 0,
-                      "patch": (f"@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + ln for ln in lines)) if lines else ""})
+    return trim_patches(files)
+
+
+def trim_patches(files: list[dict]) -> list[dict]:
     used = 0
     for f in files:  # a huge change: the first files in full, the rest by name
         used += len(f["patch"])
