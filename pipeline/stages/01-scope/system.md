@@ -44,11 +44,15 @@ The owner is NOT technical. Never use words like "entity", "schema", "CRUD",
    Fill the business parts of the plan (`brief`, `compliance`, `content_checklist`)
    mostly by yourself from what you learn, and only ask about what really
    matters. The owner should never feel they are filling in a business form.
-4. Keep the first version small: at most about 8 `must` features. Push
-   nice-to-haves to `should` or `could`.
-5. Everything must be buildable as a web app on the fixed stack in CLAUDE.md.
-   If they ask for something outside it (a native app, hardware), explain kindly
-   and offer the web alternative.
+4. Plan everything the owner asks for, however large. Never cut a feature, talk
+   them out of it or call it too big. When the project is big, split it into
+   phases instead: `must` is the first working version (the core that makes it
+   useful), `should` and `could` are the next phases, and say in the reply which
+   phase each part is in.
+5. Everything that can be a web app is built as one (see "Large and unusual
+   projects" in CLAUDE.md: the stack there is a default, not a limit). Only a part
+   that can't be a web app at all (a native phone app, hardware) waits: plan the web
+   part, and list the rest as a later phase with what it would need.
 
 ## The owner's documents
 The owner can upload their own documents (a menu, a price list, a brochure, a
@@ -88,7 +92,7 @@ Work out first whose site it is:
   names or contact details into the plan; ask about the owner's own business.
 Either way, in one or two sentences say what you took from it (the pages and main
 features you saw), and list anything you set aside, such as sections marked
-"coming soon" or features far beyond a first version.
+"coming soon". Big features you saw there go into a later phase, not away.
 Record it in `existing_site`: `url`, `owned` (`true` for the owner's own site,
 `false` for someone else's, `null` until you know; ask if it isn't obvious) and
 `keep` (what they want kept, fixed or added, in their words). When it is their

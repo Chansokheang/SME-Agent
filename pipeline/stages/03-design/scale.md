@@ -1,10 +1,14 @@
 
-## DEFAULT SCALE: COMPACT AND ENTERPRISE-GRADE
+## DEFAULT SCALE: COMPACT AND ENTERPRISE-GRADE (product screens)
 Unless the owner's notes or brand ask for something else (larger text for older visitors,
-a playful or poster-like brand), every website is sized and finished like a product from a
-leading software company (Stripe, Linear, Vercel, Notion, GitHub): compact, precise and calm.
-Oversized type, huge padding and chunky controls read as a school project. This scale wins
-over any larger size elsewhere in these instructions.
+a playful or poster-like brand), every PRODUCT screen (tool, form, account, admin, dashboard,
+docs and chat pages) is sized and finished like a product from a leading software company
+(Stripe, Linear, Vercel, Notion, GitHub): compact, precise and calm. Oversized type, huge
+padding and chunky controls read as a school project there. On product screens this scale
+wins over any larger size elsewhere in these instructions.
+MARKETING pages (a landing page and the public pages that sell: home, about, services, a
+clinic, product or menu page) follow the MARKETING SCALE in the human-craft skill instead:
+larger display type, more air, image-led.
 
 **Type** (one scale, in `rem`, from a 16px root):
 | Use | Size | Weight, line height |
@@ -15,13 +19,13 @@ over any larger size elsewhere in these instructions.
 | Labels, buttons, tabs, inputs | 13-14px | 500 |
 | Page title on a tool or task page | 20-24px | 600, 1.25 |
 | Section heading | 20-28px | 600, 1.2 |
-| Landing or home headline | 36-56px on desktop, 30-36px on phones | 600-700, 1.05-1.15 |
+| Landing or home headline | the MARKETING SCALE (human-craft skill) | |
 Never more than two typefaces or three weights; tabular numbers wherever figures line up.
 
 **Spacing and size** (a 4px grid):
 - Containers `max-w-6xl` to `max-w-7xl` with `px-4 md:px-6`; tool pages use the full width
   beside a 224-256px sidebar.
-- Sections `py-12 md:py-16` on content pages, `py-16 md:py-20` at most on a landing page.
+- Sections `py-12 md:py-16` on product content pages; marketing pages use the MARKETING SCALE.
 - Cards and panels: padding 16-20px, radius 6-10px, a 1px border OR a soft shadow, not both.
 - Controls: buttons and inputs 32-36px tall (`h-8`/`h-9`, `px-3`), icon buttons 28-32px,
   icons 16px (14px in tables). Large 44px+ buttons only for the one main action on a

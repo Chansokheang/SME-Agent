@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import ReactMarkdown from "react-markdown";
 import {
   api,
@@ -141,6 +141,13 @@ const GO: Record<string, string> = {
  * The owner's chat with the Chief: questions about Stackee, what's waiting across projects, and the
  * projects themselves. Its actions come as cards that do nothing until the owner presses them.
  */
+const PHONE = "(max-width: 639px)";
+const onPhone = (change: () => void) => {
+  const query = window.matchMedia(PHONE);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+};
+
 export default function ChiefChat({
   onBack,
   onDetails,
@@ -151,6 +158,7 @@ export default function ChiefChat({
   onDetails?: () => void;
   detailsOpen?: boolean;
 }) {
+  const phone = useSyncExternalStore(onPhone, () => window.matchMedia(PHONE).matches, () => false);
   const { chat, setChat, problem, reload } = useChief();
   const t = useT();
   const tText = useTText();
@@ -415,7 +423,8 @@ export default function ChiefChat({
                     send(text);
                   }
                 }}
-                placeholder={t("Ask the Chief, or tell it what to set up")}
+                // A phone gets the short hint: the long one wraps and is cut in a one-line box.
+                placeholder={phone ? t("Ask the Chief") : t("Ask the Chief, or tell it what to set up")}
                 aria-label={t("Your message to the Chief")}
                 className={`block min-h-10 w-full resize-none overflow-y-auto bg-transparent py-2 text-[13px] leading-6 text-ink outline-none [grid-area:text] placeholder:text-faint ${
                   tall ? "px-2.5 pb-1" : "pl-3.5 pr-2"
@@ -606,6 +615,31 @@ function HandoverCard({
                           <span className="block truncate text-muted-foreground" title={b.job}>
                             {b.job}
                           </span>
+                          {b.after && b.after.length > 0 && (
+                            <span className="block truncate text-[11px] text-faint">{t("After {names}", { names: b.after.join(", ") })}</span>
+                          )}
+                          {/* Skills it found on the web: the owner reads each before saying yes. */}
+                          {b.skills?.map((s) => (
+                            <details key={s.source} className="mt-1 rounded-lg bg-surface-2 px-2 py-1 text-[11.5px]">
+                              <summary className="cursor-pointer select-none font-medium text-ink">
+                                {t("Skill: {name}", { name: s.name })}
+                                <span className="font-normal text-muted-foreground"> · {s.description}</span>
+                              </summary>
+                              {/^https?:\/\//.test(s.source) ? (
+                                <a href={s.source} target="_blank" rel="noreferrer" className="mt-1 block truncate text-[11px] text-muted-foreground underline">
+                                  {s.source}
+                                </a>
+                              ) : (
+                                <span className="mt-1 block text-[11px] text-muted-foreground">{t("From {source}", { source: s.source })}</span>
+                              )}
+                              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans text-[11px] text-muted-foreground">{s.body}</pre>
+                            </details>
+                          ))}
+                          {b.skill_problems?.map((p) => (
+                            <span key={p} className="mt-0.5 block truncate text-[11px] text-faint" title={p}>
+                              {t("Skill not used: {why}", { why: p })}
+                            </span>
+                          ))}
                         </span>
                       </li>
                     ))}

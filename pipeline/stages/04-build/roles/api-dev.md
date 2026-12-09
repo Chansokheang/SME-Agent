@@ -51,7 +51,23 @@ Stackee checks this layout before your task can finish.
   the `api` list of `docs/04-build.json`.
 - Check each address you built the way the UI will call it: signed in as the right test
   account, signed in as a role that must be refused (403), signed out (401), with bad
-  input (400). Say what you checked in your report.
+  input (400), and with another person's id (403 or 404). Say what you checked in your
+  report.
+
+## Security (enterprise baseline: see `service/README.md` "Security" and the skill)
+- Never remove or weaken the starter's security: token checks, refresh rotation, the
+  account lock, rate limits, security headers, the audit log, the settings check.
+- Every route has a guard (`requirePermission(...)` preferred, or `requireUser(...)`),
+  or a `// public: <why>` / `# public: <why>` line above it when anyone may call it.
+  Add each permission your routes use to the role map, from the plan's `permissions`.
+- In services, check ownership of every row an id points to (`assertOwnerOr` /
+  `assert_owner_or`, or filter by the user's id).
+- Encrypt the fields the data design marks as encrypted (`encrypt` / `decrypt`, a
+  `blindIndex` column for lookups); answer them masked unless the role needs the value.
+- Record an audit entry for every admin action, role or permission change, deletion,
+  export and change to sensitive data.
+- Output schemas list the fields to return; never a whole row. No raw SQL built from
+  strings.
 
 ## Your report (required before you finish)
 Write `docs/04-runs/<task id>.json`:

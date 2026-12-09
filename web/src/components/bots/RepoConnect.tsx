@@ -11,15 +11,11 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { btn } from "@/components/ui/kit";
-import { api, type RepoInfo, type RepoSaveMode } from "@/lib/api";
+import { api, type GitHubAccount, type RepoInfo } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
 
-// How approved changes go back to GitHub (the repository's save mode). {branch} is filled in where shown.
-const MODES: { mode: RepoSaveMode; label: string; hint: string }[] = [
-  { mode: "pr", label: "Pull request", hint: "Each approved save opens a pull request into {branch} from a new branch. You merge it on GitHub." },
-  { mode: "push", label: "Push to {branch}", hint: "Each approved save is committed and pushed straight to {branch}." },
-  { mode: "clone", label: "Clone only", hint: "The bots work on a copy. Nothing is ever saved back to GitHub." },
-];
+// What happens to approved work: always a pull request the owner merges in the team chat.
+const SAVES = "Each approved save opens a pull request into {branch} from a new branch. Stackee reviews it, and you merge it in the team chat.";
 
 const when = (at: string | null) =>
   at ? new Date(at.endsWith("Z") || at.includes("+") ? at : `${at}Z`).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
@@ -55,6 +51,11 @@ export default function RepoConnect({
   const [branch, setBranch] = useState("");
   const [busy, setBusy] = useState<"" | "connect" | "pull" | "disconnect" | "mode">("");
   const [error, setError] = useState("");
+  // The owner's GitHub account, when one is already connected: then the repository name is enough.
+  const [account, setAccount] = useState<GitHubAccount | null>(null);
+  const [ownToken, setOwnToken] = useState(false);
+  // Connect a repository that exists, or have Stackee create a new one (private, started with a README).
+  const [fresh, setFresh] = useState(false);
 
   const load = useCallback(() => {
     api
@@ -66,6 +67,14 @@ export default function RepoConnect({
     if (initial) setInfo(initial);
     else load();
   }, [initial, load]);
+  const asking = !statusOnly && !!info && (!info.connected || editing);
+  useEffect(() => {
+    if (!asking || account) return;
+    api
+      .getGitHubAccount()
+      .then(setAccount)
+      .catch(() => setAccount({ connected: false }));
+  }, [asking, account]);
 
   const done = (next: RepoInfo) => {
     setInfo(next);
@@ -76,23 +85,11 @@ export default function RepoConnect({
     setError("");
     try {
       if (kind === "connect") {
-        done(await api.connectRepo(projectId, { repo: repo.trim(), token, branch: branch.trim() }));
+        done(await api.connectRepo(projectId, { repo: repo.trim(), token, branch: fresh ? "" : branch.trim(), new: fresh }));
         setToken("");
         setEditing(false);
       } else if (kind === "pull") done(await api.pullRepo(projectId));
       else done(await api.disconnectRepo(projectId));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("That didn't work"));
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const pickMode = async (mode: RepoSaveMode) => {
-    setBusy("mode");
-    setError("");
-    try {
-      done(await api.setRepoSaveMode(projectId, mode));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("That didn't work"));
     } finally {
@@ -112,6 +109,8 @@ export default function RepoConnect({
     );
   if (!info.connected || editing) {
     const changing = info.connected && editing;
+    const useAccount = !!account?.connected && !ownToken && !changing;
+    const askToken = !useAccount;
     return (
       <form
         className={card}
@@ -127,18 +126,42 @@ export default function RepoConnect({
         <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
           {t("Stackee copies it in for the bots with their GitHub switch on. They read it and report; changes are saved back to GitHub when their work is approved, by you or by the lead on auto-approve.")}
         </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        {!changing && (
+          <div role="radiogroup" aria-label={t("Repository")} className="mt-4 inline-flex rounded-lg bg-surface-2 p-0.5 text-[11.5px] font-medium">
+            {[
+              { on: false, label: t("Existing repository") },
+              { on: true, label: t("New repository") },
+            ].map((o) => (
+              <button
+                key={o.label}
+                type="button"
+                role="radio"
+                aria-checked={fresh === o.on}
+                onClick={() => {
+                  setFresh(o.on);
+                  setError("");
+                }}
+                className={`h-7 rounded-md px-3 transition ${fresh === o.on ? "bg-surface text-ink shadow-sm ring-1 ring-line-strong" : "text-muted-foreground hover:text-ink"}`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className={`${changing ? "mt-4" : "mt-3"} grid gap-3 ${fresh ? "" : "sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"}`}>
           <label className="block text-[11.5px] font-medium">
-            {t("Repository")}
+            {fresh ? t("New repository's name") : t("Repository")}
             <input
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
-              placeholder={t("owner/name or its GitHub link")}
+              placeholder={fresh ? t("e.g. my-project") : t("owner/name or its GitHub link")}
+              list={!fresh && useAccount && account?.repos?.length ? `repos-${projectId}` : undefined}
               autoComplete="off"
               spellCheck={false}
               className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[11.5px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
             />
           </label>
+          {!fresh && (
           <label className="block text-[11.5px] font-medium">
             {t("Branch")} <span className="font-normal text-faint">{t("(optional)")}</span>
             <input
@@ -150,7 +173,35 @@ export default function RepoConnect({
               className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-[11.5px] font-normal outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/15"
             />
           </label>
+          )}
         </div>
+        {fresh && (
+          <p className="mt-1.5 text-xs leading-relaxed text-faint">
+            {useAccount
+              ? t("Stackee creates it, private, on @{login} with a README, so the bots have a main branch to work from.", { login: account?.login ?? "" })
+              : t("Stackee creates it, private, with a README, so the bots have a main branch to work from. The token needs permission to create repositories.")}
+          </p>
+        )}
+        {useAccount && !!account?.repos?.length && (
+          <datalist id={`repos-${projectId}`}>
+            {account.repos.map((r) => (
+              <option key={r.repo} value={r.repo} />
+            ))}
+          </datalist>
+        )}
+        {useAccount && (
+          <p className="mt-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-[11.5px] text-muted-foreground">
+            <GithubLogo size={14} weight="fill" className="shrink-0 text-ink" />
+            <span className="min-w-0 flex-1">
+              {t("Uses your GitHub account")} <span className="font-medium text-ink">@{account?.login}</span>
+            </span>
+            <button type="button" onClick={() => setOwnToken(true)} className="shrink-0 font-medium text-primary hover:underline">
+              {t("Use a different token")}
+            </button>
+          </p>
+        )}
+        {askToken && (
+        <>
         <label className="mt-3 block text-[11.5px] font-medium">
           {t("Access token")} {changing && <span className="font-normal text-faint">{t("(leave empty to keep the saved one)")}</span>}
           <input
@@ -165,8 +216,10 @@ export default function RepoConnect({
         </label>
         <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-faint">
           <LockSimple size={13} className="mt-px shrink-0" />
-          {t("A fine-grained token for this one repository: Contents read-only to review, or read and write to save fixes. It's kept encrypted on the server and never shown again.")}
+          {t("A fine-grained token for this one repository: Contents read-only to review. To save fixes as pull requests and merge them here, Contents and Pull requests read and write. It's kept encrypted on the server and never shown again.")}
         </p>
+        </>
+        )}
         {error && (
           <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[11.5px] text-danger">
             <WarningCircle size={15} weight="fill" className="mt-px shrink-0" />
@@ -174,9 +227,9 @@ export default function RepoConnect({
           </p>
         )}
         <div className="mt-4 flex items-center gap-2">
-          <button type="submit" disabled={!repo.trim() || (!token && !changing) || busy !== ""} className={btn.primary}>
+          <button type="submit" disabled={!repo.trim() || (!token && !changing && !useAccount) || busy !== ""} className={btn.primary}>
             {busy === "connect" ? <CircleNotch size={14} className="animate-spin" /> : <GithubLogo size={14} weight="fill" />}
-            {busy === "connect" ? t("Copying it in...") : changing ? t("Save") : t("Connect")}
+            {busy === "connect" ? (fresh ? t("Creating it...") : t("Copying it in...")) : changing ? t("Save") : fresh ? t("Create and connect") : t("Connect")}
           </button>
           {changing && (
             <button type="button" onClick={() => setEditing(false)} className={btn.ghost}>
@@ -259,31 +312,7 @@ export default function RepoConnect({
       </div>
       {info.can_push && (
         <div className="mt-3 border-t border-line pt-3">
-          {statusOnly ? (
-            <p className="text-xs text-muted-foreground">{t((MODES.find((m) => m.mode === info.save_mode) ?? MODES[0]).hint, { branch: info.branch ?? t("the branch") })}</p>
-          ) : (
-            <>
-              <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">{t("When you approve its work, save it to GitHub as")}</p>
-              <div role="radiogroup" aria-label={t("How changes go back to GitHub")} className="flex w-full rounded-lg bg-surface-2 p-0.5">
-                {MODES.map((m) => (
-                  <button
-                    key={m.mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={info.save_mode === m.mode}
-                    disabled={busy !== ""}
-                    onClick={() => info.save_mode !== m.mode && pickMode(m.mode)}
-                    className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-xs font-medium transition ${
-                      info.save_mode === m.mode ? "bg-surface text-ink shadow-xs" : "text-muted-foreground hover:text-ink"
-                    }`}
-                  >
-                    {t(m.label, { branch: info.branch ?? t("branch") })}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1.5 text-xs text-muted-foreground">{t((MODES.find((m) => m.mode === info.save_mode) ?? MODES[0]).hint, { branch: info.branch ?? t("the branch") })}</p>
-            </>
-          )}
+          <p className="text-xs text-muted-foreground">{t(SAVES, { branch: info.branch ?? t("the branch") })}</p>
         </div>
       )}
       {info.pushed_at && (

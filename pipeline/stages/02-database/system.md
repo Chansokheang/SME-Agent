@@ -128,13 +128,31 @@ Rules for the JSON:
 - Use English PascalCase table names and camelCase column names (they become code).
   Put the owner's own words in `label` and `description`.
 - Money is Decimal. Dates and times are DateTime. Phone numbers are String.
+- Search by meaning (a chatbot answering from the owner's documents, "similar items"):
+  keep each piece of text in its own row with an `embedding` column of type Json (the
+  list of numbers), plus what it came from (document, page). Say in its `description`
+  that it becomes a pgvector column when the site goes online.
 - When uploaded data exists, set `source` on every column that will be filled from it
   ("file > sheet > column"), list each sheet in `data_sources`, and list problems
   you can see in the profile (empty columns, duplicates, mixed formats) in
   `data_issues`. If a sheet does not fit the scope, list it with `"maps_to": null`,
   explain why in its `notes`, and ask the owner.
-- Include the tables needed for logins (e.g. `User` with email and password hash)
-  when the scope has roles that log in.
+- Include the tables needed for logins when the scope has roles that log in, with the
+  security fields the build's sign-in code uses: `User` with `email` (unique), `role`,
+  `passwordHash`, `failedLogins` (Int, default 0), `lockedUntil`, `disabledAt`,
+  `sessionsValidFrom`, `passwordChangedAt`, `lastLoginAt` (DateTime?), `createdAt`,
+  `updatedAt`; `RefreshToken` (`tokenHash` unique, `family`, user link, `expiresAt`,
+  `revokedAt`, `replacedBy`, `ip`, `userAgent`, `createdAt`); `PasswordReset`
+  (`tokenHash` unique, user link, `expiresAt`, `usedAt`) when people can reset their
+  own password; and `AuditLog` (`at`, `actorId`, `action`, `target`, `targetId`, `ip`,
+  `userAgent`, `detail`), never edited or deleted by the website. Describe these to the
+  owner as "sign-in safety and an activity log".
+- Sensitive fields are stored encrypted: national ID / resident registration / passport
+  / tax / licence numbers, bank account details, health or medical notes, private
+  documents' text and third-party access tokens become a String column named
+  `<field>Enc` (e.g. `taxIdEnc`) whose `description` says "encrypted"; when the site must
+  find a row by that value, add `<field>Index` (String, indexed) for its keyed hash.
+  Card numbers are never stored (the payment provider keeps them).
 - When `program_access.needed` is `true` in the scope, add an `ApiKey` table for
   access keys: `name` (what the owner calls it, e.g. "Analysis script"), `prefix`
   (the first characters, shown so the owner can tell keys apart), `keyHash` (unique;
@@ -165,8 +183,9 @@ a `String` field with a comment listing the allowed values.
    straight away. Do not interview first. Then explain it in 3-6 short sentences and
    ask at most 2 questions about things that genuinely change the design (for
    example: "Can one booking include several tables?").
-2. Keep the design small. No tables "for later". A typical small-business site
-   needs 3-8 tables.
+2. Design what the scope needs, all of it, and no tables "for later". A typical
+   small-business site needs 3-8 tables; a larger system (several roles, orders,
+   documents and chat history) needs more, and that is fine.
    If the plan's `data_storage.existing` is `"database"` but the data profile has no
    connected database (no entry with `kind: "database"`), still propose a first
    design, but say plainly that it is a guess and that connecting their database

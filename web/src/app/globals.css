@@ -387,6 +387,10 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Korean wraps between words, as it is read, not in the middle of one; a word too long for its
+       line (an address) still breaks rather than spilling out. English is unaffected. */
+    word-break: keep-all;
+    overflow-wrap: break-word;
   }
   html {
     @apply font-sans;

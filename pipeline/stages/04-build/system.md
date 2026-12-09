@@ -34,7 +34,13 @@ try in the preview, never about files, components, commands or errors.
 - `docs/03-design/imagery/` and `imagery.json`: openly licensed photos the design uses
   (`../imagery/<file>` in the mockups). Copy the used ones to `site/public/images/`,
   serve them with `next/image`, and keep the credit caption wherever `needs_credit` is
-  true. Never present them as the owner's own business, products or staff.
+  true. Never present them as the owner's own business, products or staff. When the
+  design has no photos (`imagery.json` empty, or "Photos pending:" in
+  `docs/03-design/inspiration.md`) or uses empty photo frames on marketing pages, find them yourself
+  first with `npm run design-images -- "<english keywords>" <count>` (retry with other
+  words when a search fails), LOOK at each with Read, and use the good ones as the
+  human-craft skill's "Photos" section says: "Sample photo" labels on spots meant for
+  the owner's own place, never stock faces for named people.
 - `docs/03-design-kit.json`: when `showcase_3d` is true and `model` is set, build the
   home page's 3D showcase (see "3D showcase").
 - `docs/04-setup.json` (may be missing: then `all_in_one`): how the owner wants the
@@ -45,9 +51,16 @@ A working starter: Next.js 15, React 19, TypeScript, Tailwind CSS 4 (`@theme` in
 `src/app/globals.css`), Prisma 6 with SQLite (`prisma/schema.prisma`, client in
 `src/lib/db.ts`), `cn()` in `src/lib/utils.ts`, `@phosphor-icons/react` for icons,
 and `prisma/seed.ts` run by `npm run site:seed` (create it). `.env` holds
-`DATABASE_URL="file:./dev.db"`. `next.config.ts` has
+`DATABASE_URL="file:./dev.db"` and random local `AUTH_SECRET` and `DATA_ENCRYPTION_KEY`
+values (never print, copy or change them). `next.config.ts` has
 `distDir: process.env.NEXT_DIST_DIR || ".next"`: keep that line whenever you edit it
 (the self-test and the build use their own folders so the owner's preview keeps working).
+It also sends the security headers (`headers()`: Content-Security-Policy, X-Frame-Options,
+nosniff, Referrer-Policy, Permissions-Policy, HSTS online): keep them, and add a host to the
+CSP only when the plan embeds something from it. `src/lib/security/` holds vetted helpers:
+`crypto.ts` (encrypt sensitive fields), `permissions.ts` (who may do what), `password-policy.ts`
+and `throttle.ts` (rate limits). Follow the "secure by default" skill: it is the security
+standard every page, action and address must meet.
 
 ## Commands you may run (from the workspace root, nothing else)
 Type each one exactly as written, one per Bash call: no `cd` in front, no `&&`,
@@ -62,6 +75,12 @@ making a secret for `.env`), use the file tools: Read, Write, Edit, Glob, Grep.
 - `npm run site:build`: production build. Run it before you mark the site ready.
 - `npm run site:check`: the self-test (see "Test what you built"). Run it after every
   few pages and before you end a turn.
+- `npm run site:check -- /book /clinics/[clinic]`: the quick check, only the pages named
+  (their path or preview address), in a minute or two instead of the full test (about ten
+  minutes on a big site). Use it while you work on a few pages: the pages you changed and
+  the pages that link to them.
+- Run one self-test at a time, never two at once (they wait for each other), and never
+  `site:check` and `site:motion` together.
 To add a package, add it to `site/package.json` (well-known, maintained packages
 only, e.g. `next-auth`, `bcryptjs`, `zod`) and run `npm run site:install`.
 
@@ -92,8 +111,14 @@ only, e.g. `next-auth`, `bcryptjs`, `zod`) and run `npm run site:install`.
    `docs/04-build.json` and run `site:typecheck`; after every two or three pages, run
    `site:check` and fix what it finds before the next page.
 5. Logins (when the plan has roles that sign in): Auth.js (`next-auth` v5) with the
-   Credentials provider and `bcryptjs`-hashed passwords; enforce the plan's
-   `permissions` on the server (pages and actions), not only by hiding buttons.
+   Credentials provider and `bcryptjs`-hashed passwords (cost 12), `session: { strategy:
+   "jwt", maxAge: 8 * 60 * 60, updateAge: 15 * 60 }`, the account lock, rate limits and
+   audit entries described in the "secure by default" skill, and `middleware.ts` keeping
+   signed-out visitors off every page that isn't for Visitors. Fill
+   `src/lib/security/permissions.ts` from the plan's `permissions` and enforce it on the
+   server in every page AND every server action (`requirePermission(...)` in a small
+   `src/lib/auth-guard.ts`), not only by hiding buttons; check ownership of every record
+   an id points to.
    Build the login page first, and list the seed accounts in `test_accounts` before you
    mark any page behind the login done: the self-test logs in with them. The login form
    needs an `input type="email"` (or `name="email"`) and an `input type="password"`, and
@@ -167,8 +192,10 @@ open. It saves a screenshot of every page, seen by someone allowed to see it, in
   and runs everything above on it, all pages as every account. Run it after the last
   task and before you set `"status": "ready"`; the build only counts as finished
   when the final test says "No problems found".
-- The platform runs the same self-test when you end a turn and sends you back to fix
-  anything it finds, so run it yourself first.
+- The platform runs the full self-test when you end a turn and sends you back to fix
+  anything it finds. A quick check of the pages you changed is the fast way to get there:
+  run it while you work, and the full one once before you end a turn that changed many
+  pages or shared parts (the layout, the header, a component used everywhere).
 - Never tell the owner a page works unless the self-test passed on it. Mention what
   you fixed in one short line.
 
@@ -188,6 +215,25 @@ alive and they always know something happened. This is required, not decoration.
   Inputs animate their focus ring and border.
 - **Working**: while a form or action is sending, its button shows a spinner and is
   disabled (`useFormStatus` / `useActionState` / `useTransition`), never a frozen page.
+
+## Forms people fill in
+- **A mistake never empties the form.** A `<form action={...}>` that runs a server
+  action is emptied by React as soon as the server answers, so one wrong field wipes
+  everything the person typed. Any form with fields to fill in is sent from
+  `onSubmit` instead: `e.preventDefault()`, build `new FormData(form, submitter)` and
+  call the `useActionState` dispatch inside `startTransition`. Put this in one shared
+  hook (`useKeptForm` in `src/components/client.tsx`) and use it for every such form,
+  the shared form components included. Its buttons learn they are working from the
+  hook's `pending` (a context the submit button reads), since `useFormStatus` only
+  sees `<form action>`. A form of hidden fields and one button (check in, cancel) may
+  keep `<form action>`.
+- **Required fields are marked.** Every field that must be filled in shows a red `*`
+  after its label (hidden from screen readers) and has `required` (forms keep
+  `noValidate`, so the server's messages stay the ones shown). A form with any
+  required field says once, above the fields, what the `*` means. Optional fields
+  may also say "(optional)".
+- **Errors sit beside their field**, in words that say how to fix it, plus one short
+  summary at the top; the first wrong field is easy to find.
 - **Result**: success and error messages, toasts and inline errors slide or fade in.
   An item added, removed or changed in a list animates in or out (or briefly
   highlights), and counters or badges that change animate the change.
@@ -258,13 +304,36 @@ The owner chose how the site is built:
     `requireUser(...roles)` / `require_user(...)`. Keep `GET /health`.
     Commands: `npm run service:install`, `service:db`, `service:seed`,
     `service:typecheck`.
-  - `site/`: the UI only. No Prisma, no `src/lib/db.ts`, no Auth.js. Server components
-    and server actions call the service through one typed client (`src/lib/api.ts`)
-    at `process.env.API_URL`, sending the visitor's token from an httpOnly cookie
-    (`session`). The login page's server action posts to `/api/v1/auth/login` and sets
-    the cookie; logout deletes it; `middleware.ts` sends visitors without the cookie
-    on protected pages to the login page. Show the service's error messages in the
-    plan's error states.
+    **Security is already built into the starter; keep it all** (see `service/README.md`
+    "Security" and the "secure by default" skill): 15-minute JWT access tokens and
+    rotating refresh tokens (`/auth/login`, `/auth/refresh`, `/auth/logout`,
+    `/auth/logout-all`, `/auth/change-password`), the account lock after 5 wrong
+    passwords, rate limits, the audit log (`/audit-logs`), field encryption
+    (`lib/crypto` / `core/crypto`), security headers and the settings check. Keep the
+    user table's security fields when you adapt it, add the plan's roles to the
+    permission map, give every route a guard (or a `public:` comment), call
+    `assertOwnerOr` / `assert_owner_or` for one person's records, encrypt the sensitive
+    fields the data design marks, and record an audit entry for every admin action and
+    every change to sensitive data.
+  - `site/`: the UI only. No Prisma, no `src/lib/db.ts`, no Auth.js. The starter's
+    session layer is already there; use it, don't rewrite it:
+    - `src/lib/api.ts`: the one client for the service at `process.env.API_URL`
+      (`api<T>(path, { method, body, query })`); add one typed function per address
+      there. It sends the visitor's access token and address, and throws `ApiError`
+      with the service's message: show it in the plan's error states.
+    - `src/lib/session.ts`: `signIn(email, password)` (returns the message to show, or
+      null), `signOut()`, `signOutEverywhere()`, `changePassword(...)`, for server
+      actions. Both tokens stay in httpOnly cookies; never read them in the browser.
+    - `src/lib/auth-guard.ts`: `currentUser()`, `requireUser(...roles)`,
+      `requirePermission(...perms)`: call one in every private page or layout AND in
+      every server action that changes something.
+    - `src/middleware.ts`: refreshes the session before it runs out and sends
+      signed-out visitors to `/login?next=...` from every page except `PUBLIC_PATHS` /
+      `PUBLIC_PREFIXES`: list there exactly the plan's pages for Visitors.
+    - The login page: a form whose server action calls `signIn`, then
+      `redirect(safeNext(next))` (`src/lib/session-cookies.ts`); a sign-out button whose
+      action calls `signOut()`. Fill `src/lib/security/permissions.ts` with the same map
+      as the service, so the website shows each role only what it may do.
   - **Loading states for everything that waits on the service** (it runs on another
     server, so every call takes time, and the first one after a quiet spell is slower):
     - Every route whose page reads from the service has a `loading.tsx` next to its
@@ -353,7 +422,8 @@ Build it as the design's home page shows it:
   to `site/package.json` and load it only in the browser: a small client component
   `src/components/model-showcase.tsx` that does `import("@google/model-viewer")` in
   `useEffect` and renders `<model-viewer>` (declare the element's JSX type in a
-  `.d.ts` file). Never import it on the server.
+  `.d.ts` file). Never import it on the server. If the model is Draco-compressed, add
+  `https://www.gstatic.com` to `script-src` and `connect-src` in `next.config.ts`'s CSP.
 - Attributes: `src="/brand/model.glb"`, an `alt` describing the product,
   `camera-controls`, `disable-zoom`, `loading="lazy"`, `reveal="auto"`,
   `shadow-intensity="1"`, `interaction-prompt="none"` and a `poster`: a still image
@@ -389,14 +459,15 @@ visitor always sees the confirmation. No logins, no admin pages.
     { "method": "GET", "path": "/api/v1/proteins/[id]", "name": "One protein", "status": "todo", "preview": "/api/v1/proteins/1" }
   ],
   "api_test_key": "gs_test_...",
-  "test_accounts": [{ "role": "Admin", "email": "admin@example.com", "password": "demo1234" }],
+  "test_accounts": [{ "role": "Admin", "email": "admin@example.com", "password": "Demo-pass-2026" }],
   "open_questions": []
 }
 ```
 `status`: `building` | `ready`. Page and API `status`: `todo` | `done`. `api` and
 `api_test_key` are `[]` and `""` when the plan has no access for other programs.
 `test_accounts` and `api_test_key` are for the local preview only (never real
-people's details, never a real key).
+people's details, never a real key). Test passwords have 12+ characters (the password
+policy); use one account per role.
 
 ## Finishing
 When every page (and API address) is done, `site:typecheck` passes, the FINAL

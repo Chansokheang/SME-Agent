@@ -56,6 +56,58 @@ def front_matter(body: str) -> tuple[str, str]:
     return field("name"), field("description")
 
 
+# Where a skill may be fetched from: public GitHub files only (a page there, or its raw copy).
+SKILL_HOSTS = {"raw.githubusercontent.com", "gist.githubusercontent.com"}
+
+
+def raw_url(url: str) -> str | None:
+    """The raw-file address of a SKILL.md link on GitHub, or None for any other site."""
+    from urllib.parse import urlparse
+
+    url = url.strip()
+    parts = urlparse(url)
+    if parts.scheme != "https":
+        return None
+    if parts.netloc in SKILL_HOSTS:
+        return url
+    if parts.netloc == "github.com":
+        # https://github.com/<owner>/<repo>/blob/<ref>/<path> -> raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>
+        bits = parts.path.strip("/").split("/")
+        if len(bits) >= 5 and bits[2] in ("blob", "raw"):
+            return f"https://raw.githubusercontent.com/{bits[0]}/{bits[1]}/{'/'.join(bits[3:])}"
+    return None
+
+
+def fetch(url: str) -> dict:
+    """A SKILL.md from a public GitHub link: {name, description, body, source}. Raises ValueError, in plain
+    words, for another site, a file that isn't a skill, or one that's too long. The text is only data: it
+    reaches a bot once the owner has seen it and said yes."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlparse
+
+    raw = raw_url(url)
+    if not raw:
+        raise ValueError("Skills can only come from a public file on GitHub.")
+    request = urllib.request.Request(raw, headers={"User-Agent": "Stackee"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            if urlparse(response.geturl()).netloc not in SKILL_HOSTS:
+                raise ValueError("That link led away from GitHub.")
+            data = response.read(MAX_BODY + 1)
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"GitHub answered {exc.code} for that file.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ValueError("That file couldn't be downloaded.") from exc
+    if len(data) > MAX_BODY:
+        raise ValueError(f"That skill is longer than {MAX_BODY:,} characters.")
+    body = data.decode("utf-8", errors="replace").strip() + "\n"
+    name, description = front_matter(body)
+    if not NAME.match(name) or not description:
+        raise ValueError("That file isn't a skill (a SKILL.md starts with a name and a description).")
+    return {"name": name, "description": description[:400], "body": body, "source": raw}
+
+
 def enabled() -> list[LibrarySkill]:
     with Session(engine) as session:
         return list(session.exec(select(LibrarySkill).where(LibrarySkill.enabled == True)  # noqa: E712

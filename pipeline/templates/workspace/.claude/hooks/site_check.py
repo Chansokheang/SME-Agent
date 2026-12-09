@@ -14,6 +14,11 @@ otherwise its own `next dev`. Once EVERY page and API address is done it runs th
 test instead: it makes the production build (as Vercel will), starts it, and tests that.
 Results go to docs/04-check.json ("final": true for the final test). Exit code 0: no problems; 1: problems found (listed in
 the output); 3: the self-test could not run here (no browser available).
+
+QUICK CHECK: `npm run site:check -- /book /clinics/[clinic]` checks only the pages named (by their path or
+their preview address), logged out and as every test account, with their links, on the preview or a
+private `next dev`: a minute or two instead of the full test. For checking a change while working; the
+full test (the final one when everything is done) still runs when the turn ends. Its report says "quick".
 """
 
 import json
@@ -355,7 +360,9 @@ def service_token(server, accounts: list[dict], problem, api: list | None = None
                                      headers={"Content-Type": "application/json", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
-            return str(json.loads(response.read()).get("data", {}).get("token") or "")
+            data = json.loads(response.read()).get("data", {})
+            # The starter's API answers {accessToken, refreshToken...}; projects before it answered {token}.
+            return str(data.get("accessToken") or data.get("token") or "")
     except Exception as exc:  # noqa: BLE001
         problem(label, "a program", f"Signing in to the API as {account['email']} failed: {exc}")
         return ""
@@ -412,6 +419,13 @@ def has_reduced_motion_rule() -> bool:
     return False
 
 
+def page_arg(arg: str) -> str:
+    """A page named on the command line. Git Bash on Windows turns "/book" into
+    "C:/Program Files/Git/book" before the self-test sees it: turn that back."""
+    found = re.match(r"^[A-Za-z]:[\\/](?:.*[\\/])?Git(?:[\\/](.*))?$", arg)
+    return "/" + (found.group(1) or "").replace("\\", "/") if found else arg
+
+
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):  # page text may be Korean etc.; Windows consoles default to cp949
         try:
@@ -428,6 +442,19 @@ def main() -> None:
     endpoints = [e for e in build.get("api", []) if isinstance(e, dict)]
     done_endpoints = [e for e in endpoints if e.get("status") == "done"]
     FINAL = bool(all_pages) and len(pages) == len(all_pages) and len(done_endpoints) == len(endpoints)
+    # A quick check: only the pages named on the command line (by path or preview address).
+    asked = {a.split("?")[0].rstrip("/") or "/" for a in map(page_arg, sys.argv[1:]) if a.startswith("/")}
+    quick = bool(asked)
+    if quick:
+        def ways(page: dict) -> set[str]:
+            return {str(page.get(k) or "").split("?")[0].rstrip("/") or "/" for k in ("path", "preview")}
+
+        unknown = sorted(a for a in asked if not any(a in ways(p) for p in pages))
+        pages = [p for p in pages if ways(p) & asked]
+        if unknown:
+            print("Not a finished page in docs/04-build.json (use a page's path or preview address): " + ", ".join(unknown))
+        FINAL = False  # the full test runs when the turn ends
+        done_endpoints = []
     accounts = [a for a in build.get("test_accounts", []) if isinstance(a, dict) and a.get("email") and a.get("password")]
     login_path = next((p["path"] for p in build.get("pages", []) if re.search(r"log-?in|sign-?in", str(p.get("path", "")))), "/login")
     if not pages:
@@ -567,10 +594,10 @@ def main() -> None:
         if done_endpoints:
             key = str(build.get("api_test_key") or "") or (service_token(server, accounts, problem, build.get("api")) if server.api_url else "")
             api_called = check_api(server, done_endpoints, key, problem)
-        if wants_showcase() and any(p.get("path") == "/" for p in pages):
+        if not quick and wants_showcase() and any(p.get("path") == "/" for p in pages):
             check_showcase(server, playwright, problem)
 
-    if not has_reduced_motion_rule():
+    if not quick and not has_reduced_motion_rule():
         problem("", "everyone",  # the build panel shows an empty page as "Website"
                 "The site ignores visitors who turn animations off: add a prefers-reduced-motion rule (see Motion).")
 
@@ -580,8 +607,12 @@ def main() -> None:
                     "No test account could open this page: everyone was sent somewhere else. Add a test account that may see it.")
 
     REPORT.write_text(json.dumps({"ok": not problems, "checked_at": time.time(), "final": FINAL, "pages": len(pages),
+                                  **({"quick": [p["path"] for p in pages]} if quick else {}),
                                   "api": api_called,
                                   "accounts": len(accounts), "seen_as": seen, "problems": problems}, indent=2), encoding="utf-8")
+    if quick:
+        print(f"Quick check of {len(pages)} page(s): " + ", ".join(p["path"] for p in pages)
+              + ". The full test still runs when you end your turn.")
     print(f"Self-test: {len(pages)} finished pages, opened logged out and as {len(accounts)} test account(s), "
           f"{len(links_checked)} links followed, {api_called} API address(es) called."
           + (" This was the FINAL test, on the production build." if FINAL else ""))

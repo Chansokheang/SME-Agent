@@ -315,6 +315,26 @@ const PRODUCT_UI: BuiltInSkill = {
   description: "Software products look shipped: a full app shell, busy realistic data, one icon set, Linear-level detail.",
   source: "Stackee",
 };
+const HUMAN_CRAFT: BuiltInSkill = {
+  id: "human-craft",
+  name: "human-craft",
+  description: "Studies real, well-made sites first, then designs one memorable idea with no AI-slop patterns and the visitor's needs first.",
+  source: "Stackee",
+};
+
+/** A bot you made that may change code follows this (backend bot_skills.CUSTOM_BUILT_IN); you can turn it off. */
+export const SECURE_CODING: BuiltInSkill = {
+  id: "secure-coding",
+  name: "secure-coding",
+  description: "Code it writes checks who may do what, validates input, handles errors without leaking details, and keeps secrets out.",
+  source: "Stackee",
+};
+
+/** Stackee's own skills on a bot: its stage's, or for a bot you made, secure-coding while "Change code" is on. */
+export function builtInSkillsFor(key: string, custom: boolean, codeOn: boolean): BuiltInSkill[] {
+  return BUILT_IN_SKILLS[key] ?? (custom && codeOn ? [SECURE_CODING] : []);
+}
+
 export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
   "01-scope": [
     {
@@ -344,7 +364,7 @@ export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
       source: "Stackee",
     },
   ],
-  "03-design": [GPT_TASTE, SCALE, ACCESSIBLE, PRODUCT_UI],
+  "03-design": [GPT_TASTE, SCALE, ACCESSIBLE, PRODUCT_UI, HUMAN_CRAFT],
   "04-build": [
     GPT_TASTE,
     SCALE,
@@ -356,6 +376,7 @@ export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
     },
     ACCESSIBLE,
     PRODUCT_UI,
+    HUMAN_CRAFT,
     {
       id: "secure-by-default",
       name: "secure-by-default",

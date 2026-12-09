@@ -2,15 +2,22 @@
 
 import {
   ArrowSquareOut,
+  CaretDown,
+  CaretRight,
   ArrowsLeftRight,
   CalendarCheck,
   Check,
   CheckCircle,
   CircleNotch,
   Copy,
+  DeviceMobile,
   Eye,
+  GitMerge,
+  GitPullRequest,
   Globe,
+  Images,
   ListChecks,
+  Monitor,
   Plug,
   Plus,
   UserPlus,
@@ -18,13 +25,13 @@ import {
   XCircle,
 } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { scheduleText } from "@/components/automations/AutomationsPanel";
 import RepoConnect from "@/components/bots/RepoConnect";
 import { CONNECTORS_CHANGED } from "@/components/connectors/AttachConnectors";
-import { catalogFor } from "@/components/connectors/catalog";
+import { CATALOG, catalogFor } from "@/components/connectors/catalog";
 import { ConnectorTile, SignInButton, stillNeeds, TokenRow } from "@/components/connectors/ConnectorsPanel";
-import { needsSignIn } from "@/components/connectors/signin";
+import { needsSignIn, openSignInWindow, signInToService } from "@/components/connectors/signin";
 import AccountRows, { ACCOUNTS_CHANGED } from "@/components/deploy/AccountRows";
 import {
   api,
@@ -35,6 +42,7 @@ import {
   type LeadTask,
   type Message,
   messageSteps,
+  type PullRequestView,
   OPENAI_COMPUTER,
   runsOn,
   type VercelInfo,
@@ -42,6 +50,7 @@ import {
 import { ReplyImages } from "@/components/stage/ReplySteps";
 import { useT, useTText } from "@/lib/i18n";
 import { localNames, type AgentView } from "./agents";
+import { ChangedFiles, Part } from "./DiffView";
 import { OrbFace } from "./Orb";
 import WorkPreview, { hasPreview } from "./WorkPreview";
 
@@ -55,11 +64,17 @@ export type ChatCard =
   | { type: "site"; url?: string }
   | { type: "work"; bot: string }
   | { type: "account"; bot: string }
+  /** Stackee's before-and-after pictures of a change to the website (backend proof.py). */
+  | { type: "proof"; id: string }
+  /** A pull request Stackee opened; the owner merges it here (backend pull_requests.py). */
+  | { type: "pull_request"; id: string }
   /** A bot the lead suggests adding: its catalogue id (backend bot_catalog), who it is, and why. */
   | { type: "add_bot"; bot: string; name: string; does: string; why?: string }
   | { type: "connect"; what: "accounts"; focus?: "github" | "vercel" | "database" }
   | { type: "connect"; what: "repo"; bot?: string | null }
   | { type: "connect"; what: "service"; service: string; bot?: string | null }
+  /** A well-known service not added yet (its catalog brand): added and set up right in the chat. */
+  | { type: "connect"; what: "new_service"; brand: string; bot?: string | null }
   | {
       type: "automation";
       bot: string;
@@ -90,10 +105,19 @@ function wellFormed(c: unknown): c is ChatCard {
     case "work":
     case "account":
       return text(card.bot);
+    case "proof":
+      return typeof card.id === "string" && /^[a-z0-9-]{4,40}$/.test(card.id);
+    case "pull_request":
+      return typeof card.id === "string" && /^\d{1,9}$/.test(card.id);
     case "add_bot":
       return text(card.bot) && text(card.name);
     case "connect":
-      return card.what === "accounts" || card.what === "repo" || (card.what === "service" && text(card.service));
+      return (
+        card.what === "accounts" ||
+        card.what === "repo" ||
+        (card.what === "service" && text(card.service)) ||
+        (card.what === "new_service" && text(card.brand))
+      );
     case "automation":
       return (
         text(card.bot) &&
@@ -131,6 +155,10 @@ export interface CardContext {
   send?: (text: string) => Promise<unknown>;
   /** Adds a bot the lead suggested to the team (TeamBoard): false when it can't be found. */
   addBot?: (id: string) => boolean;
+  /** The services switched on for each bot (its Connectors). */
+  attached?: Record<string, string[]>;
+  /** Switches a service on for a bot, as its Connectors switch does. */
+  attachService?: (bot: string, id: string) => void;
   /** Each bot's own chat: the images its newest work made show on its work card. */
   messages?: Record<string, Message[]>;
 }
@@ -160,9 +188,14 @@ function Card({ card, ctx }: { card: ChatCard; ctx: CardContext }) {
       return <WorkCard bot={card.bot} ctx={ctx} />;
     case "account":
       return <AccountCard bot={card.bot} ctx={ctx} />;
+    case "proof":
+      return <ProofCard id={card.id} ctx={ctx} />;
+    case "pull_request":
+      return <PullRequestCard id={Number(card.id)} ctx={ctx} />;
     case "connect":
       if (card.what === "accounts") return <AccountsCard ctx={ctx} />;
       if (card.what === "repo") return <RepoCard ctx={ctx} />;
+      if (card.what === "new_service") return <NewServiceCard brand={card.brand} bot={card.bot ?? null} ctx={ctx} />;
       return <ServiceCard id={card.service} bot={card.bot ?? null} ctx={ctx} />;
     case "automation":
       return <AutomationCard card={card} ctx={ctx} />;
@@ -232,6 +265,7 @@ function Shell({
   title,
   aside,
   bare = false,
+  parts = false,
   children,
 }: {
   icon: React.ReactNode;
@@ -239,6 +273,8 @@ function Shell({
   aside?: React.ReactNode;
   /** Only the body: somewhere that has its own heading (the map's service panel). */
   bare?: boolean;
+  /** The body is made of Parts (Summary, Preview, Your decision), each with its own padding. */
+  parts?: boolean;
   children: React.ReactNode;
 }) {
   if (bare) return <span className="block">{children}</span>;
@@ -249,15 +285,15 @@ function Shell({
         <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">{title}</span>
         {aside}
       </span>
-      <span className="block px-3.5 py-3">{children}</span>
+      <span className={parts ? "block" : "block px-3.5 py-3"}>{children}</span>
     </span>
   );
 }
 
 const primary =
-  "inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60";
+  "inline-flex h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60";
 const secondary =
-  "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink transition hover:bg-surface-2 active:scale-[0.97]";
+  "inline-flex h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink transition hover:bg-surface-2 active:scale-[0.97]";
 
 /* ---------- tasks: the plan, or the board ---------- */
 
@@ -418,12 +454,16 @@ export function WorkCard({
   const seeIt = inline || !agent.custom;
   return (
     <span className="block">
-    <span className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
+    {/* In a narrow chat the buttons go under the name rather than squeezing it. */}
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
+      <span className="flex min-w-[170px] flex-1 items-center gap-3">
       <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state="idle" size={30} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[12px] font-semibold text-ink">{t("{name}'s work", { name: t(agent.look.name) })}</span>
         <span className="block truncate text-[11px] text-muted-foreground">{t(agent.look.does)}</span>
       </span>
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-2">
       {seeIt && (
         <button type="button" onClick={() => (inline ? setOpen(!open) : ctx.openWork(bot))} aria-expanded={inline ? open : undefined} className={primary}>
           <Eye size={13} weight="bold" /> {inline && open ? t("Hide it") : t("See it")}
@@ -432,6 +472,7 @@ export function WorkCard({
       <button type="button" onClick={() => ctx.openBot(bot)} className={seeIt ? `${secondary} max-sm:hidden` : primary}>
         {t("Its chat")}
       </button>
+      </span>
     </span>
     {inline && open && preview && <WorkPreview projectId={ctx.projectId} stage={bot} refresh={refresh} onOpen={() => ctx.openWork(bot)} noStyles={noStyles} />}
     {open && !preview && pictures.length > 0 && (
@@ -439,6 +480,486 @@ export function WorkCard({
         <ReplyImages steps={pictures} projectId={ctx.projectId} />
       </span>
     )}
+    </span>
+  );
+}
+
+/* ---------- before and after ---------- */
+
+type ProofSide = { file: string | null; problem: string | null; hash?: string };
+type ProofView = {
+  name: string;
+  path: string;
+  as: string;
+  device: "phone" | "desktop";
+  look_at: string;
+  new?: boolean;
+  before?: ProofSide;
+  after?: ProofSide;
+};
+type ProofRecord = { id: string; change: string; views: ProofView[]; after_at?: number };
+
+/**
+ * The website before and after a change, view by view: Stackee took the "before" pictures itself before
+ * the Build team started, so the owner can judge the change by looking, without reading code.
+ */
+function ProofCard({ id, ctx }: { id: string; ctx: CardContext }) {
+  const t = useT();
+  const tText = useTText();
+  const [record, setRecord] = useState<ProofRecord | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    fetch(api.previewUrl(ctx.projectId, `docs/proof/${id}/proof.json`), { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((r: ProofRecord | null) => live && setRecord(r && Array.isArray(r.views) ? r : null))
+      .catch(() => live && setRecord(null));
+    return () => {
+      live = false;
+    };
+  }, [ctx.projectId, id]);
+  if (record === undefined) return <Loading />;
+  const views = (record?.views ?? []).filter((v) => v.after?.file || v.before?.file);
+  if (!record || !views.length) return null;
+  const src = (file: string) => `${api.previewUrl(ctx.projectId, file)}?v=${record.after_at ?? 0}`;
+  return (
+    <Shell
+      icon={<Images size={15} weight="bold" />}
+      title={t("Before and after")}
+      aside={<span className="text-[10.5px] text-muted-foreground">{views.length === 1 ? t("1 view") : t("{n} views", { n: views.length })}</span>}
+    >
+      {record.change && <span className="mb-3 block text-[12.5px] leading-snug text-ink">{tText(record.change)}</span>}
+      <span className="block space-y-4">
+        {views.map((view) => {
+          const same = !!view.before?.hash && view.before.hash === view.after?.hash;
+          const Device = view.device === "phone" ? DeviceMobile : Monitor;
+          return (
+            <span key={view.name} className="block">
+              <span className="mb-1.5 flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate font-medium text-ink">{tText(view.look_at) || view.path}</span>
+                <span className="flex shrink-0 items-center gap-1 text-[10.5px] text-muted-foreground">
+                  <Device size={12} weight="bold" aria-hidden />
+                  {view.device === "phone" ? t("On a phone") : t("On a computer")}
+                  {view.as && ` · ${t(view.as)}`}
+                </span>
+              </span>
+              <span className="grid grid-cols-2 gap-2">
+                <ProofShot label={t("Before")} side={view.before} empty={view.new ? t("New page") : t("No picture")} tall={view.device === "phone"} src={src} />
+                <ProofShot label={t("After")} side={view.after} empty={t("No picture")} tall={view.device === "phone"} src={src} accent />
+              </span>
+              {same && <span className="mt-1 block text-[11px] text-muted-foreground">{t("No visible change here.")}</span>}
+            </span>
+          );
+        })}
+      </span>
+    </Shell>
+  );
+}
+
+function ProofShot({
+  label,
+  side,
+  empty,
+  tall,
+  src,
+  accent = false,
+}: {
+  label: string;
+  side?: ProofSide;
+  empty: string;
+  tall: boolean;
+  src: (file: string) => string;
+  accent?: boolean;
+}) {
+  const t = useT();
+  const height = tall ? "h-[260px]" : "h-[180px]";
+  return (
+    <span className="block min-w-0">
+      <span className={`mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.06em] ${accent ? "text-[#16714a]" : "text-muted-foreground"}`}>{label}</span>
+      {side?.file ? (
+        <a
+          href={src(side.file)}
+          target="_blank"
+          rel="noreferrer"
+          title={side.problem ?? t("Open full size")}
+          className={`group relative block overflow-hidden rounded-lg border border-line bg-surface-2 ${height}`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={src(side.file)}
+            alt={label}
+            loading="lazy"
+            className="size-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.02]"
+          />
+          {side.problem && (
+            <span className="absolute inset-x-0 bottom-0 bg-[#fdf3e4]/95 px-2 py-1 text-[10.5px] leading-snug text-[#94570f]">
+              {t("Something didn't work here")}
+            </span>
+          )}
+        </a>
+      ) : (
+        <span
+          title={side?.problem ?? undefined}
+          className={`grid place-items-center rounded-lg border border-dashed border-line-strong px-3 text-center text-[11px] text-muted-foreground ${height}`}
+        >
+          {empty}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/* ---------- a pull request the owner merges here ---------- */
+
+const PR_STATE: Record<PullRequestView["state"], { label: string; tone: string }> = {
+  open: { label: "Awaiting merge", tone: "bg-[#e8f0fd] text-[#1d4ed8]" },
+  merged: { label: "Merged", tone: "bg-[#efe9fb] text-[#6b3fc4]" },
+  closed: { label: "Closed", tone: "bg-surface-2 text-muted-foreground" },
+};
+
+const SEVERITY: Record<string, string> = {
+  blocker: "bg-danger-soft text-danger",
+  major: "bg-[#fdf3e4] text-[#94570f]",
+  minor: "bg-surface-2 text-muted-foreground",
+};
+
+/**
+ * A pull request Stackee opened after the owner approved a bot's work: GitHub's checks, Stackee's code
+ * review and any clash, then the owner's decision. Merge stays off until the checks pass, nothing
+ * clashes and the review has read the latest commit; the owner can still merge past review findings.
+ */
+export function PullRequestCard({ id, ctx, older = false }: { id: number; ctx: CardContext; older?: boolean }) {
+  const t = useT();
+  // Folded to one line once it's done with (merged, closed) or newer work came after it; a tap opens it.
+  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  const tText = useTText();
+  const [pr, setPr] = useState<PullRequestView | null | undefined>(undefined);
+  const [busy, setBusy] = useState<"merge" | "close" | "changes" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [words, setWords] = useState("");
+  const loadFiles = useCallback(() => api.pullRequestFiles(ctx.projectId, id), [ctx.projectId, id]);
+
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () =>
+      api
+        .pullRequest(ctx.projectId, id)
+        .then((next) => {
+          if (!live) return;
+          setPr(next);
+          if (next.state === "open") {
+            // Sooner while something is still being worked out (the review, the checks, GitHub's merge check).
+            const moving = next.reviewing || next.checks.state === "pending" || next.mergeable === null || next.fixing;
+            timer = setTimeout(load, moving ? 12_000 : 45_000);
+          }
+        })
+        .catch(() => live && setPr((current) => (current === undefined ? null : current)));
+    load();
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [ctx.projectId, id]);
+
+  if (pr === undefined) return <Loading />;
+  if (pr === null) return null;
+
+  const act = async (what: "merge" | "close" | "changes") => {
+    setBusy(what);
+    setProblem(null);
+    try {
+      const next =
+        what === "merge"
+          ? await api.mergePullRequest(ctx.projectId, id)
+          : what === "close"
+            ? await api.closePullRequest(ctx.projectId, id)
+            : await api.askPullRequestChanges(ctx.projectId, id, words);
+      setPr(next);
+      setAsking(false);
+      setClosing(false);
+      setWords("");
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const review = pr.review && !pr.review.stale ? pr.review : null;
+  // No review yet for the latest commit (Stackee is still reading GitHub), or the PR reviewer has it.
+  const reviewing = pr.state === "open" && (pr.reviewing || !review);
+  const noReviewer = review?.state === "none";
+  const reviewerName = review?.name ? t(review.name) : t("PR reviewer");
+  const findings = review?.state === "done" ? (review.findings ?? []) : [];
+  const clash = pr.mergeable === false || pr.merge_state === "dirty";
+  const canMerge = pr.state === "open" && pr.blockers.length === 0;
+  const state = PR_STATE[pr.state];
+  const failed = pr.checks.runs.filter((r) => r.state === "failing");
+  const open = unfolded ?? !(older || pr.state !== "open");
+  const icon = pr.state === "merged" ? <GitMerge size={15} weight="bold" /> : <GitPullRequest size={15} weight="bold" />;
+  const heading = `${t("Pull request #{n}", { n: pr.number })} · ${tText(pr.title)}`;
+  const pill = <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${state.tone}`}>{t(state.label)}</span>;
+
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setUnfolded(true)}
+        aria-expanded={false}
+        className="flex w-full items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-left text-[12px] transition hover:bg-surface-2/60"
+      >
+        <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{icon}</span>
+        <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">{heading}</span>
+        {pill}
+        <CaretRight size={12} weight="bold" className="shrink-0 text-muted-foreground" aria-hidden />
+      </button>
+    );
+
+  return (
+    <Shell
+      parts
+      icon={icon}
+      title={heading}
+      aside={
+        <>
+          {pill}
+          <button
+            type="button"
+            onClick={() => setUnfolded(false)}
+            aria-label={t("Fold")}
+            aria-expanded
+            className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+          >
+            <CaretDown size={12} weight="bold" aria-hidden />
+          </button>
+        </>
+      }
+    >
+      <Part label={t("Summary")}>
+      {pr.state === "open" && (
+        <span className="block divide-y divide-line rounded-lg border border-line">
+          <PrRow
+            tone={pr.checks.state === "passing" ? "good" : pr.checks.state === "failing" ? "bad" : pr.checks.state === "pending" ? "busy" : "quiet"}
+            label={t("GitHub checks")}
+          >
+            {pr.checks.state === "passing" && t("All passed")}
+            {pr.checks.state === "pending" && t("Still running")}
+            {pr.checks.state === "none" && t("This repository runs no checks")}
+            {pr.checks.state === "failing" && (
+              <>
+                {t("Failed")}: {failed.map((r, i) => (
+                  <span key={r.name}>
+                    {i > 0 && ", "}
+                    {r.url ? (
+                      <a href={r.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                        {r.name}
+                      </a>
+                    ) : (
+                      r.name
+                    )}
+                  </span>
+                ))}
+              </>
+            )}
+          </PrRow>
+          <PrRow
+            tone={reviewing ? "busy" : noReviewer || review?.state === "failed" ? "quiet" : review?.verdict === "concerns" ? "warn" : "good"}
+            label={noReviewer ? t("Review") : reviewerName}
+          >
+            {reviewing
+              ? review?.state === "reviewing"
+                ? t("Reading the changes")
+                : t("Waiting to start")
+              : noReviewer
+                ? (
+                    <>
+                      {t("No reviewer on this team")}
+                      {ctx.addBot && (
+                        <>
+                          {" · "}
+                          <button
+                            type="button"
+                            onClick={() => ctx.addBot!(`ready:pull-requests:${PR_REVIEWER}`)}
+                            className="font-medium text-primary underline-offset-2 hover:underline"
+                          >
+                            {t("Add the PR reviewer")}
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )
+              : review?.state === "failed"
+                ? tText(review.summary ?? "")
+                : review?.verdict === "concerns"
+                  ? findings.length === 1
+                    ? t("Found 1 problem")
+                    : t("Found {n} problems", { n: findings.length })
+                  : t("No problems found")}
+          </PrRow>
+          {clash && (
+            <PrRow tone="bad" label={t("Conflicts")}>
+              {t("Clashes with newer changes on {base}", { base: pr.base })}
+            </PrRow>
+          )}
+        </span>
+      )}
+
+      {review?.state === "done" && review.summary && pr.state === "open" && (
+        <span className="mt-2.5 block leading-snug text-ink">{review.summary}</span>
+      )}
+      {review?.state === "done" && review.checks && pr.state === "open" && (
+        <span className="mt-1 block text-[11px] leading-snug text-muted-foreground">
+          {t("Checks run")}: {review.checks}
+        </span>
+      )}
+      {findings.length > 0 && pr.state === "open" && (
+        <span className="mt-2 block space-y-2">
+          {findings.map((f, i) => (
+            <span key={i} className="block rounded-lg border border-line px-2.5 py-2">
+              <span className="flex items-baseline gap-2">
+                <span className={`shrink-0 rounded px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.04em] ${SEVERITY[f.severity] ?? SEVERITY.major}`}>
+                  {t(f.severity === "blocker" ? "Blocker" : f.severity === "minor" ? "Minor" : "Major")}
+                </span>
+                {f.file && (
+                  <span className="min-w-0 truncate font-mono text-[10.5px] text-muted-foreground" title={f.file}>
+                    {f.file}
+                    {f.line ? `:${f.line}` : ""}
+                  </span>
+                )}
+              </span>
+              <span className="mt-1 block leading-snug text-ink">{f.problem}</span>
+              {f.fix && <span className="mt-0.5 block leading-snug text-muted-foreground">{f.fix}</span>}
+            </span>
+          ))}
+        </span>
+      )}
+
+      {pr.fixing && pr.state === "open" && (
+        <span className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+          <CircleNotch size={12} className="animate-spin" aria-hidden /> {t("The bot is making the changes you asked for.")}
+        </span>
+      )}
+      {pr.state === "merged" && (
+        <span className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-[#6b3fc4]">
+          <GitMerge size={13} weight="bold" aria-hidden />
+          {t("Merged into {base}", { base: pr.base })}
+          {pr.merged_sha && <span className="font-mono text-muted-foreground">{pr.merged_sha.slice(0, 7)}</span>}
+        </span>
+      )}
+      {pr.state === "closed" && <span className="mt-2.5 block text-[11.5px] text-muted-foreground">{t("Closed without merging.")}</span>}
+        <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+          <span className="font-mono">{pr.head}</span>
+          <span aria-hidden>→</span>
+          <span className="font-mono">{pr.base}</span>
+          <span aria-hidden>·</span>
+          <a href={pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ink underline-offset-2 hover:underline">
+            {t("Open on GitHub")} <ArrowSquareOut size={11} aria-hidden />
+          </a>
+        </span>
+      </Part>
+      {pr.files.length > 0 && (
+        <Part label={t("Preview")}>
+          <ChangedFiles files={pr.files} load={loadFiles} />
+        </Part>
+      )}
+      {(pr.state === "open" || pr.error || problem) && (
+        <Part label={t("Your decision")}>
+      {pr.error && <span className="mt-2 block text-[11.5px] text-danger">{tText(pr.error)}</span>}
+      {problem && <span className="mt-2 block text-[11.5px] text-danger">{tText(problem)}</span>}
+
+      {pr.state === "open" && !asking && !closing && (
+        <span className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => act("merge")}
+            disabled={!canMerge || busy !== null}
+            title={canMerge ? undefined : pr.blockers.map((b) => tText(b)).join(" ")}
+            className={primary}
+          >
+            {busy === "merge" ? <CircleNotch size={13} className="animate-spin" /> : <GitMerge size={13} weight="bold" />}
+            {findings.length > 0 ? t("Merge anyway") : t("Merge")}
+          </button>
+          <button type="button" onClick={() => setAsking(true)} disabled={busy !== null || pr.fixing} className={secondary}>
+            {t("Ask for changes")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setClosing(true)}
+            disabled={busy !== null}
+            className="h-8 px-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-ink hover:underline"
+          >
+            {t("Close")}
+          </button>
+        </span>
+      )}
+      {pr.state === "open" && !canMerge && !asking && !closing && pr.blockers[0] && (
+        <span className="mt-1.5 block text-[11px] leading-snug text-muted-foreground">{tText(pr.blockers[0])}</span>
+      )}
+
+      {asking && (
+        <span className="mt-3 block">
+          <textarea
+            value={words}
+            onChange={(e) => setWords(e.target.value)}
+            rows={3}
+            autoFocus
+            placeholder={t("What should change? The bot fixes this pull request, and Stackee reviews it again.")}
+            className="block w-full resize-y rounded-lg border border-line bg-surface px-2.5 py-2 text-[12px] text-ink outline-none focus:border-ink/40 focus-visible:ring-2 focus-visible:ring-ink/10"
+          />
+          <span className="mt-2 flex gap-2">
+            <button type="button" onClick={() => act("changes")} disabled={!words.trim() || busy !== null} className={primary}>
+              {busy === "changes" && <CircleNotch size={13} className="animate-spin" />}
+              {t("Send to the bot")}
+            </button>
+            <button type="button" onClick={() => setAsking(false)} className={secondary}>
+              {t("Cancel")}
+            </button>
+          </span>
+        </span>
+      )}
+      {closing && (
+        <span className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-ink">{t("Close it without merging? Its changes stay out of {base}.", { base: pr.base })}</span>
+          <button type="button" onClick={() => act("close")} disabled={busy !== null} className={secondary}>
+            {busy === "close" && <CircleNotch size={13} className="animate-spin" />}
+            {t("Close it")}
+          </button>
+          <button type="button" onClick={() => setClosing(false)} className="h-8 px-1.5 text-xs text-muted-foreground hover:text-ink">
+            {t("Keep it open")}
+          </button>
+        </span>
+      )}
+        </Part>
+      )}
+    </Shell>
+  );
+}
+
+/** The ready-made PR reviewer (backend main._PR_REVIEWER, in the "Pull requests" team). */
+const PR_REVIEWER = "agent-pr-reviewer";
+
+function PrRow({ tone, label, children }: { tone: "good" | "bad" | "warn" | "busy" | "quiet"; label: string; children: React.ReactNode }) {
+  const icon =
+    tone === "good" ? (
+      <CheckCircle size={14} weight="fill" className="text-[#16714a]" />
+    ) : tone === "bad" ? (
+      <XCircle size={14} weight="fill" className="text-danger" />
+    ) : tone === "warn" ? (
+      <Warning size={14} weight="fill" className="text-[#b7791f]" />
+    ) : tone === "busy" ? (
+      <CircleNotch size={14} className="animate-spin text-muted-foreground" />
+    ) : (
+      <span className="block size-2 rounded-full bg-line-strong" />
+    );
+  return (
+    <span className="flex items-start gap-2.5 px-2.5 py-2">
+      <span className="grid size-4 shrink-0 place-items-center pt-px" aria-hidden>
+        {icon}
+      </span>
+      <span className="w-[104px] shrink-0 text-[11.5px] font-medium text-ink">{label}</span>
+      <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-muted-foreground">{children}</span>
     </span>
   );
 }
@@ -652,6 +1173,8 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
   const signIn = needsSignIn(service);
   const keysLacking = lacking.length - (signIn ? 1 : 0);
   const on = ctx.agents.find((a) => a.stage.key === bot);
+  // The bot this card is for, when the service isn't switched on for it yet: one tap does what its Connectors switch does.
+  const offForBot = !!on && !!ctx.attachService && !!ctx.attached && !(ctx.attached[on.stage.key] ?? []).includes(service.id);
   const save = async (values: Record<string, string | null>) => {
     setBusy(true);
     setError(null);
@@ -716,12 +1239,109 @@ export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: s
           ))}
         </ul>
       )}
+      {offForBot && (
+        <span className="mt-2.5 flex">
+          <button
+            type="button"
+            onClick={() => ctx.attachService!(on!.stage.key, service.id)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong px-3.5 text-[11.5px] font-medium transition hover:bg-surface-2 active:scale-[0.97]"
+          >
+            <Plug size={13} weight="bold" /> {t("Let {name} use it", { name: t(on!.look.name) })}
+          </button>
+        </span>
+      )}
       {error && <span role="alert" className="mt-1.5 block text-[11px] text-danger">{error}</span>}
       <span className="mt-2.5 flex">
         <Link href="/settings/connectors" className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
           {t("All services")}
         </Link>
       </span>
+    </Shell>
+  );
+}
+
+/**
+ * A well-known service the owner hasn't added yet: one tap adds it (and opens its sign-in when it has one),
+ * switches it on for the bot that needs it, and the card turns into the service's own card for any keys.
+ */
+function NewServiceCard({ brand, bot, ctx }: { brand: string; bot: string | null; ctx: CardContext }) {
+  const t = useT();
+  const item = CATALOG.find((i) => i.brand === brand);
+  const [have, setHave] = useState<Connector | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const load = () =>
+      api.getServices().then(
+        ({ connectors }) => setHave(connectors.find((c) => (c.brand ?? catalogFor(c)?.brand) === brand) ?? null),
+        () => setHave((was) => was ?? null),
+      );
+    load();
+    window.addEventListener(CONNECTORS_CHANGED, load);
+    return () => window.removeEventListener(CONNECTORS_CHANGED, load);
+  }, [brand]);
+  if (!item) return null;
+  if (have === undefined) return <Loading />;
+  if (have) return <ServiceCard id={have.id} bot={bot} ctx={ctx} />;
+  const on = ctx.agents.find((a) => a.stage.key === bot);
+  const add = async () => {
+    const win = item.signin ? openSignInWindow() : null; // opened on the click, or the browser blocks it
+    setBusy(true);
+    setError(null);
+    try {
+      const before = (await api.getServices()).connectors;
+      const { connectors } = await api.addService({ name: item.name, brand: item.brand, transport: item.transport, url: item.url, command: item.command, keys: item.keys });
+      const added = connectors.find((c) => !before.some((b) => b.id === c.id));
+      if (added && on && ctx.attachService) ctx.attachService(on.stage.key, added.id);
+      window.dispatchEvent(new Event(CONNECTORS_CHANGED));
+      if (added && item.signin) await signInToService(added.id, win);
+      else win?.close();
+    } catch (e) {
+      win?.close();
+      setError(e instanceof Error ? e.message : t("Couldn't connect {service}", { service: item.name }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Shell
+      icon={<ConnectorTile brand={item.brand} transport={item.transport} size={18} />}
+      title={item.name}
+      aside={<span className="text-[10.5px] font-medium text-[#94570f]">{t("Not added yet")}</span>}
+    >
+      <span className="block text-[11.5px] text-muted-foreground">
+        {t(item.does)}.{" "}
+        {item.folder
+          ? t("It needs a folder on this computer, so it's set up on the Connectors page.")
+          : on
+            ? item.signin
+              ? t("Add it here and sign in on {service}'s own page. {name} gets it switched on.", { service: item.name, name: t(on.look.name) })
+              : t("Add it here, then its key goes in this card. {name} gets it switched on.", { name: t(on.look.name) })
+            : item.signin
+              ? t("Add it here and sign in on {service}'s own page.", { service: item.name })
+              : t("Add it here, then its key goes in this card.")}
+      </span>
+      <span className="mt-2.5 flex items-center gap-3">
+        {item.folder ? (
+          <Link
+            href="/settings/connectors"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[11.5px] font-medium text-white transition hover:bg-ink/85"
+          >
+            {t("Open Connectors")}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={add}
+            disabled={busy}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[11.5px] font-medium text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
+          >
+            {busy ? <CircleNotch size={13} className="animate-spin" /> : <Plus size={13} weight="bold" />}
+            {busy ? t("Adding...") : t("Add {service}", { service: item.name })}
+          </button>
+        )}
+      </span>
+      {error && <span role="alert" className="mt-1.5 block text-[11px] text-danger">{error}</span>}
     </Shell>
   );
 }

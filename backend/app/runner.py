@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
@@ -213,9 +214,9 @@ class RunManager:
     def __init__(self) -> None:
         self.handles: dict[str, RunHandle] = {}
         self._slots = asyncio.Semaphore(settings.max_concurrent_runs)
-        # One run at a time per Claude account: parallel runs on one account risk its usage limits
-        # (and the account itself). Runs on other accounts go ahead side by side.
-        self._accounts: dict[str, asyncio.Lock] = {}
+        # Runs at once per account (settings.runs_per_account, 1 by default): parallel runs on one account
+        # risk its usage limits. Runs on other accounts go ahead side by side.
+        self._accounts: dict[str, asyncio.Semaphore] = {}
 
     def get(self, run_id: str) -> RunHandle | None:
         return self.handles.get(run_id)
@@ -267,7 +268,7 @@ class RunManager:
             choice = await asyncio.to_thread(self._choose_account, handle.run_id)
         except Exception:
             choice = ("computer", "", None)
-        account_lock = self._accounts.setdefault(choice[0], asyncio.Lock())
+        account_lock = self._accounts.setdefault(choice[0], asyncio.Semaphore(max(1, settings.runs_per_account)))
         if account_lock.locked():
             handle.publish({"type": "queued", "reason": "account", "account": choice[1]})
         elif self._slots.locked():
@@ -389,6 +390,12 @@ class RunManager:
         env.pop("GAGESITE_READ_ONLY", None)
         if stage.read_only:
             env["GAGESITE_READ_ONLY"] = "1"  # a read-only chat: the end-of-turn check expects no files
+        env.pop("GAGESITE_CODE_BOT", None)
+        if stage.prompt_dir == "custom" and "Edit" in stage.allowed_tools:
+            # A bot the owner made that may change code: the end-of-turn check looks at the code files it
+            # changed in this run (those newer than its start) for common security and error-handling mistakes.
+            env["GAGESITE_CODE_BOT"] = "1"
+            env["GAGESITE_RUN_START"] = str(time.time())
         env.update(extra_env)
         env["GAGESITE_PYTHON"] = sys.executable  # has the browser the website self-test needs
         if f"mcp__{bot_browser.SERVER}" in stage.allowed_tools:

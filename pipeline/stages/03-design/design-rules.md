@@ -34,7 +34,8 @@ DO NOT USE EMOJIS IN YOUR CODE, COMMENTS, OR OUTPUT.
 
 ## QUALITY BAR (every page, every kind)
 - Headings flow in 2-3 lines: give them wide containers and smaller sizes before letting
-  them wrap more. Sizes follow "DEFAULT SCALE" below (body 14-16px), comfortable line length.
+  them wrap more. Sizes follow "DEFAULT SCALE" below on product screens and the MARKETING
+  SCALE (human-craft skill) on marketing pages, with a comfortable line length.
 - Buttons are perfectly legible: dark background with light text, or the reverse.
 - No meta-labels like "SECTION 01", "QUESTION 05", "ABOUT US" as decoration.
 - Grids have no empty cells or missing corners (`grid-flow-dense` where cards vary in size).

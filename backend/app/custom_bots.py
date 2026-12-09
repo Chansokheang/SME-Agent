@@ -33,6 +33,9 @@ from .stages import Stage
 router = APIRouter()
 
 PROMPT_DIR = "custom"
+# The security and error-handling baseline (pipeline/agents/engineering), from PROMPT_DIR.
+SECURE_CODING = "../../agents/engineering/secure-coding.md"
+SECURE_CODING_NAME = "secure-coding"
 MODELS = ("opus", "sonnet", "haiku")
 DEFAULT_TURNS, MAX_TURNS = 60, 250
 # The switches in a bot's settings, and their defaults (web/team/agents.ts CUSTOM_TOOLS).
@@ -85,6 +88,17 @@ def is_custom(project_id: str, key: str) -> bool:
 
 def keys(project: Project | None) -> list[str]:
     return [c["id"] for c in _view(project).get("custom") or [] if isinstance(c, dict) and isinstance(c.get("id"), str)]
+
+
+def secure_coding_skill() -> dict:
+    """The secure-coding skill as one of a bot's own skills ({name, description, body, source}): the Chief
+    attaches it to a bot it designs that writes or reviews code, so it shows on the card and in its settings."""
+    from .config import settings
+
+    body = (settings.pipeline_dir / "stages" / PROMPT_DIR / SECURE_CODING).resolve().read_text(encoding="utf-8")
+    found = re.search(r"^description:\s*(.+)$", body, re.MULTILINE)
+    return {"name": SECURE_CODING_NAME, "description": found.group(1).strip()[:400] if found else "",
+            "body": body, "source": "Stackee"}
 
 
 def tools(project: Project | None, key: str) -> dict[str, bool]:
@@ -228,11 +242,14 @@ def stage(project_id: str, key: str) -> Stage | None:
         can.append(f"mcp__{bot_browser.SERVER}")
     mcp_config = json.dumps({"mcpServers": servers}) if servers else ""
     extra = _identity(project_id, project, key, me, allowed, images)
+    # A bot that may change code follows the security and error-handling baseline (bot_skills.CUSTOM_BUILT_IN;
+    # the owner can turn it off), and the end-of-turn check looks at the code it changed (runner).
+    prompts = ["system.md", SECURE_CODING] if allowed["code"] else ["system.md"]
     return Stage(
         key=key, order=50, title=_clean(me.get("name"), 80) or "Your bot", description=_clean(me.get("does"), 300),
         implemented=True, model=model if model in MODELS else "sonnet",
         max_turns=turns if isinstance(turns, int) and 5 <= turns <= MAX_TURNS else DEFAULT_TURNS,
-        allowed_tools=can, disallowed_tools=cannot, prompt_files=["system.md"], prompt_dir=PROMPT_DIR,
+        allowed_tools=can, disallowed_tools=cannot, prompt_files=prompts, prompt_dir=PROMPT_DIR,
         extra_prompt=extra, mcp_config=mcp_config,
         # One combined prompt file per project and settings: two projects' bots never share one.
         variant=hashlib.sha1(f"{project_id}\n{extra}".encode("utf-8")).hexdigest()[:10],
@@ -281,6 +298,9 @@ async def prepare(project_id: str, key: str) -> str:
     if browser_problem(project, key):
         note += ("\n\n[Your \"Use a browser\" switch is on, but you have no browser in this run: "
                  f"{browser_problem(project, key)} Do the rest of your task, and say this plainly in your reply and report.]")
+    from . import pull_requests
+
+    note += pull_requests.review_note(project_id, key)  # a pull request it was asked to review
     if not allowed["github"]:
         return note
     return await source_repo.prepare(project_id, key) + note

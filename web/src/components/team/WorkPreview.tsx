@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowSquareOut, ArrowsOut, Browser, Globe, PaintBrush } from "@phosphor-icons/react";
+import { ArrowSquareOut, ArrowsOut, Browser, Check, CircleNotch, Copy, Globe, PaintBrush, Play } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import ScaledFrame from "@/components/design/ScaledFrame";
-import { api, type BuildArtifact, type DeployArtifact, type DesignArtifact } from "@/lib/api";
+import { api, type BuildArtifact, type DeployArtifact, type DesignArtifact, type PreviewInfo, previewAddress } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { usePreviewAccess } from "@/lib/usePreviewAccess";
 import DatabaseCard from "./DatabaseCard";
 import ScopeCard from "./ScopeCard";
 
@@ -61,16 +62,17 @@ function Shell({
     <div className="mt-2.5 overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <span className="shrink-0 text-muted-foreground">{icon}</span>
-        <p className="min-w-0 flex-1 truncate text-[12px] font-semibold text-ink">
+        <p className="min-w-0 flex-1 text-[12px] font-semibold leading-snug text-ink">
           {title} {note && <span className="font-normal text-muted-foreground">{note}</span>}
         </p>
         {onOpen && (
           <button
             type="button"
             onClick={onOpen}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+            title={t("Full size")}
+            className="inline-flex h-7 shrink-0 items-center whitespace-nowrap gap-1 rounded-md px-2 text-[11.5px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
           >
-            <ArrowsOut size={12} weight="bold" /> {t("Full size")}
+            <ArrowsOut size={12} weight="bold" /> <span className="max-sm:sr-only">{t("Full size")}</span>
           </button>
         )}
       </div>
@@ -150,51 +152,103 @@ function DesignPreview({ projectId, refresh, onOpen, noStyles }: { projectId: st
   );
 }
 
-/** The Build team's website: each finished page as the platform photographed it (scroll to see it all). */
+/**
+ * The Build team's website: how many pages are built and where it runs, to open in a browser tab. The
+ * address is the one this browser can open (localhost here; the preview link on the tunnel or a public
+ * address). A stopped website starts with one tap.
+ */
 function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refresh?: unknown; onOpen?: () => void }) {
   const t = useT();
   const build = useArtifact<BuildArtifact>(() => api.getBuild(projectId), [projectId, refresh]);
-  const [at, setAt] = useState(0);
+  const access = usePreviewAccess();
+  const [preview, setPreview] = useState<PreviewInfo | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const info = preview ?? build?.preview ?? null;
+  const starting = info?.status === "installing" || info?.status === "building" || info?.status === "starting";
+  // While it starts, follow it until it runs (or stops).
+  useEffect(() => {
+    if (!starting) return;
+    const timer = window.setInterval(() => {
+      api.getPreview(projectId).then(setPreview).catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [starting, projectId]);
   if (!build || !build.exists) return null;
-  const pages = build.pages.filter((p) => p.screenshot);
   const done = build.pages.filter((p) => p.status === "done").length;
-  const live = build.preview?.status === "running" && build.preview.url ? build.preview.url : null;
-  if (!pages.length && !live) return null;
-  const page = pages[Math.min(at, pages.length - 1)];
+  const live = info?.status === "running" && info.url ? info.url.replace(/\/$/, "") : null;
+  if (!build.pages.length && !live) return null;
+  const href = live ? previewAddress(live, "/", access) : null;
+  const shown = href ? new URL(href).host : "";
+  const start = () => {
+    setFailed(false);
+    api.startPreview(projectId).then(setPreview).catch(() => setFailed(true));
+  };
+  const copy = () => {
+    if (!href) return;
+    void navigator.clipboard?.writeText(href).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    });
+  };
+  const button = "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[11.5px] font-medium transition";
   return (
     <Shell
       icon={<Browser size={14} weight="bold" />}
       title={t("Website")}
       note={build.pages.length === 1 ? t("{done} of 1 page built", { done }) : t("{done} of {n} pages built", { done, n: build.pages.length })}
       onOpen={onOpen}
-      tabs={{ items: pages.map((p) => p.name), at: Math.min(at, pages.length - 1), pick: setAt }}
     >
-      {page ? (
-        <div className="h-[360px] overflow-y-auto bg-surface-2">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a screenshot the backend serves */}
-          <img
-            src={`${api.previewUrl(projectId, page.screenshot as string)}?t=${page.screenshot_at ?? 0}`}
-            alt={t("The {name} page", { name: page.name })}
-            className="block w-full"
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+        <span className="flex min-w-[140px] flex-1 items-start gap-2">
+          <span
+            className={`mt-[6px] size-1.5 shrink-0 rounded-full ${live ? "bg-[#1c9b62]" : starting ? "animate-pulse bg-amber-500" : "bg-faint"}`}
+            aria-hidden
           />
-        </div>
-      ) : (
-        <p className="px-3 py-3 text-[12px] text-muted-foreground">{t("No page is photographed yet.")}</p>
-      )}
-      {live && (
-        <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-[11.5px] text-muted-foreground">
-          <span className="size-1.5 shrink-0 rounded-full bg-[#1c9b62]" />
-          <span className="min-w-0 flex-1 truncate">{t("Running on this computer")}</span>
-          <a
-            href={`${live.replace(/\/$/, "")}${page?.path && page.path.startsWith("/") ? page.preview || page.path : ""}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-ink transition hover:bg-surface-2"
-          >
-            <ArrowSquareOut size={12} weight="bold" /> {t("Open the website")}
-          </a>
-        </div>
-      )}
+          <span className="min-w-0">
+            {href ? (
+              <a href={href} target="_blank" rel="noreferrer" className="block truncate font-mono text-[12.5px] font-medium text-ink underline-offset-2 hover:underline">
+                {shown}
+              </a>
+            ) : (
+              <span className="block text-[12.5px] font-medium text-ink">{starting ? t("Starting the website") : t("The website is stopped")}</span>
+            )}
+            <span className="block text-[11px] text-muted-foreground">
+              {live
+                ? t("Running on this computer")
+                : failed || info?.status === "failed"
+                  ? t("It didn't start. Open Full size to see why.")
+                  : starting
+                    ? t("This takes a moment")
+                    : t("Start it to open it in your browser")}
+            </span>
+          </span>
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          {href ? (
+            <>
+              {/* Icon only: the address is right there, and the row fits a phone. */}
+              <button
+                type="button"
+                onClick={copy}
+                aria-label={copied ? t("Copied") : t("Copy the address")}
+                title={copied ? t("Copied") : t("Copy the address")}
+                className={`${button} w-8 justify-center !px-0 text-muted-foreground hover:bg-surface-2 hover:text-ink`}
+              >
+                {copied ? <Check size={14} weight="bold" className="text-emerald-600" /> : <Copy size={14} weight="bold" />}
+              </button>
+              <a href={href} target="_blank" rel="noreferrer" className={`${button} bg-ink text-white hover:bg-ink/85`}>
+                <ArrowSquareOut size={13} weight="bold" /> {t("Open the website")}
+              </a>
+            </>
+          ) : build.installed ? (
+            <button type="button" onClick={start} disabled={starting} className={`${button} bg-ink text-white hover:bg-ink/85 disabled:opacity-60`}>
+              {starting ? <CircleNotch size={13} weight="bold" className="animate-spin" /> : <Play size={13} weight="fill" />}
+              {starting ? t("Starting") : t("Start it")}
+            </button>
+          ) : null}
+        </span>
+      </div>
     </Shell>
   );
 }

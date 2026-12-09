@@ -680,7 +680,18 @@ export const ko: Record<string, string> = {
   "(leave empty to keep the saved one)": "(비워 두면 저장된 토큰을 그대로 써요)",
   "A fine-grained token for this one repository: Contents read-only to review, or read and write to save fixes. It's kept encrypted on the server and never shown again.":
     "이 저장소 하나만을 위한 세분화된(fine-grained) 토큰이에요. 검토만 하려면 Contents 읽기 전용, 수정 사항을 저장하려면 읽기와 쓰기 권한을 주세요. 서버에 암호화되어 보관되고 다시는 표시되지 않아요.",
+  "A fine-grained token for this one repository: Contents read-only to review. To save fixes as pull requests and merge them here, Contents and Pull requests read and write. It's kept encrypted on the server and never shown again.":
+    "이 저장소 하나만 쓰는 세분화된 토큰이에요. 검토만 하려면 Contents 읽기 전용, 수정을 풀 리퀘스트로 저장하고 여기서 병합하려면 Contents와 Pull requests 읽기·쓰기 권한이 필요해요. 서버에 암호화해 보관하고 다시 보여 주지 않아요.",
   "Copying it in...": "복사해 오는 중...",
+  "Uses your GitHub account": "내 GitHub 계정 사용",
+  "New repository's name": "새 저장소 이름",
+  "e.g. my-project": "예: my-project",
+  "Stackee creates it, private, on @{login} with a README, so the bots have a main branch to work from.":
+    "Stackee가 @{login} 계정에 README가 있는 비공개 저장소로 만들어요. 그래서 봇이 작업할 main 브랜치가 생겨요.",
+  "Stackee creates it, private, with a README, so the bots have a main branch to work from. The token needs permission to create repositories.":
+    "Stackee가 README가 있는 비공개 저장소로 만들어요. 그래서 봇이 작업할 main 브랜치가 생겨요. 토큰에 저장소를 만들 권한이 필요해요.",
+  "Creating it...": "만드는 중...",
+  "Use a different token": "다른 토큰 사용",
   Connect: "연결",
   "Can save back": "다시 저장 가능",
   "Read-only": "읽기 전용",
@@ -702,6 +713,8 @@ export const ko: Record<string, string> = {
   "How changes go back to GitHub": "변경 사항을 GitHub에 저장하는 방식",
   branch: "브랜치",
   "Pull request": "풀 리퀘스트",
+  "Each approved save opens a pull request into {branch} from a new branch. Stackee reviews it, and you merge it in the team chat.":
+    "승인할 때마다 새 브랜치에서 {branch}(으)로 풀 리퀘스트를 열어요. Stackee가 검토하고, 병합은 팀 채팅에서 하세요.",
   "Each approved save opens a pull request into {branch} from a new branch. You merge it on GitHub.":
     "승인할 때마다 새 브랜치에서 {branch}(으)로 풀 리퀘스트를 열어요. 병합은 GitHub에서 직접 하세요.",
   "Push to {branch}": "{branch}에 푸시",
@@ -732,6 +745,10 @@ export const ko: Record<string, string> = {
     "이 봇의 계정이 사용 한도에 도달했어요. 다른 계정으로 바꾸거나 초기화된 뒤에 다시 시도해 주세요.",
   "This message looks like it contains a secret key, so it wasn't sent or saved. Add keys under Keys & settings instead: Stackee keeps them encrypted and the AI never sees them.":
     "이 메시지에 비밀 키가 들어 있는 것 같아서 보내거나 저장하지 않았어요. 키는 '키와 설정'에 추가해 주세요. Stackee가 암호화해서 보관하고 AI는 절대 볼 수 없어요.",
+  "This message looks like it contains a secret key, so it wasn't sent or saved. Put it in the form the lead just added to the chat.":
+    "이 메시지에 비밀 키가 들어 있는 것 같아 보내지도 저장하지도 않았어요. 리드가 방금 채팅에 넣은 입력란에 넣어 주세요.",
+  "This message looks like it contains a secret key, so it wasn't sent or saved. Add keys under Keys instead: Stackee keeps them encrypted.":
+    "이 메시지에 비밀 키가 들어 있는 것 같아 보내지도 저장하지도 않았어요. 키는 키 설정에 추가해 주세요. Stackee가 암호화해 보관해요.",
   "Approve the previous stage first": "먼저 이전 단계를 승인해 주세요",
   "This stage is approved. Reopen it to make changes.": "이 단계는 승인됐어요. 바꾸려면 다시 열어 주세요.",
   "This bot is still working on your last message": "이 봇이 아직 마지막 메시지를 처리하고 있어요",

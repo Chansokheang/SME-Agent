@@ -283,6 +283,10 @@ def check_database() -> None:
         error = prisma_validate(prisma_path)
         if error:
             block("docs/02-schema.prisma fails `prisma validate`. Fix it so it matches the JSON:\n" + error)
+        security = database_security_problems(schema)
+        if security:
+            block("The data design must protect people's data (see the database instructions). Fix these:\n- "
+                  + "\n- ".join(security[:12]))
 
 
 ADMIN_PAGE = re.compile(r"admin|login|log-in|sign-in|dashboard|account|관리|로그인", re.IGNORECASE)
@@ -335,6 +339,49 @@ def require_review(files: list[str]) -> None:
               "screenshot, fix what is wrong (see 'Check your own work'), and screenshot again.")
 
 
+def _json_list(path: Path) -> list:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def design_craft_problems(first_styles: bool) -> list[str]:
+    """The inspiration research is done before the first styles, and marketing pages get photos (or the
+    reason they can't yet is written down)."""
+    notes = _read(ROOT / "docs" / "03-design" / "inspiration.md")
+    problems: list[str] = []
+    if first_styles and "Inspiration unavailable:" not in notes:
+        shots = _json_list(ROOT / "docs" / "03-research" / "inspiration.json")
+        if len(notes.strip()) < 400:
+            problems.append("Do the inspiration research first (\"Look before you draw\"): search the web for the "
+                            "best-designed sites of this kind, screenshot 5-8 with `npm run design-inspiration -- <url> "
+                            "<url> ...`, LOOK at them and write docs/03-design/inspiration.md. If the web or the browser "
+                            "can't be reached, write `Inspiration unavailable:` and the reason in that file instead.")
+        elif len(shots) < 3:
+            problems.append("Screenshot at least 3 of the sites in docs/03-design/inspiration.md with `npm run "
+                            "design-inspiration -- <url> ...` and look at them (or write `Inspiration unavailable:` "
+                            "and the reason there).")
+    try:
+        scope = json.loads((ROOT / "docs" / "01-scope.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        scope = {}
+    try:
+        kit = json.loads((ROOT / "docs" / "03-design-kit.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        kit = {}
+    marketing = any(p.get("type") == "landing" for p in site_pages(scope))
+    owner_photos = isinstance(kit, dict) and bool(kit.get("photos"))
+    pending = "Photos pending:" in notes or "Photos pending:" in _read(ROOT / "docs" / "03-design.md")
+    if marketing and not owner_photos and not _json_list(ROOT / "docs" / "03-design" / "imagery.json") and not pending:
+        problems.append("The marketing pages have no photos: find them with `npm run design-images -- \"<english "
+                        "keywords>\" <count>` (a busy service gets retried; try other words too) and use them as the "
+                        "\"Photos\" section says, never empty frames. If every search keeps failing, write `Photos "
+                        "pending:` and the reason in docs/03-design/inspiration.md so the Build step searches again.")
+    return problems
+
+
 def check_design() -> None:
     design_path = ROOT / "docs" / "03-design" / "design.json"
     if not design_path.exists():
@@ -347,6 +394,9 @@ def check_design() -> None:
     status = design.get("status")
     if status not in ("choosing", "designing", "ready"):
         block("docs/03-design/design.json: status must be 'choosing', 'designing' or 'ready'.")
+    craft = design_craft_problems(first_styles=status == "choosing")
+    if craft:
+        block("Before the owner sees the design (human-craft skill):\n- " + "\n- ".join(craft))
 
     if status == "choosing":
         directions_path = ROOT / "docs" / "03-design" / "directions.json"
@@ -499,6 +549,7 @@ def check_service() -> None:
     if site_db:
         block("With a dedicated API service the website only calls the service: no database or Auth.js in site/. "
               "Move this to the service: " + ", ".join(site_db[:8]))
+    check_security(site=False, service=True)
 
 
 def check_build() -> None:
@@ -525,6 +576,8 @@ def check_build() -> None:
         if not passed:
             block("The website's code has type errors. Fix them, then run `npm run site:typecheck` again:\n" + output)
         check_keys_usage()
+        check_security(site=True, service=False)
+        check_forms()
         if done:
             # Open the website like the owner would: log in, open every finished page, follow links.
             python = os.environ.get("GAGESITE_PYTHON") or sys.executable
@@ -554,6 +607,35 @@ def check_build() -> None:
 
 
 USE_CLIENT = re.compile(r"""^\s*(?://[^\n]*\n\s*|/\*.*?\*/\s*)*["']use client["']""", re.DOTALL)
+
+ACTION_DISPATCH = re.compile(r"\[\s*\w+\s*,\s*(\w+)[^\]]*\]\s*=\s*useActionState\b")
+FORM_WITH_ACTION = re.compile(r"<form\b[^>]*\baction=\{\s*(\w+)\s*\}[^>]*>(.*?)</form>", re.DOTALL)
+FILLABLE = re.compile(r"<(?:textarea|select|Field|TextArea|SelectField)\b|<input\b(?![^>]*type=[\"'](?:hidden|radio|submit)[\"'])"
+                      r"|^\s*\{children\}\s*$", re.MULTILINE)
+
+
+def form_problems() -> list[str]:
+    """A form with fields to fill in must not be sent through <form action={dispatch}>: React empties it as
+    soon as the server answers, so one mistake wipes everything the person typed."""
+    src = ROOT / "site" / "src"
+    problems: list[str] = []
+    for path in src.rglob("*.tsx") if src.is_dir() else []:
+        code = _read(path)
+        if not USE_CLIENT.match(code):
+            continue
+        dispatches = set(ACTION_DISPATCH.findall(code))
+        for match in FORM_WITH_ACTION.finditer(code):
+            if match.group(1) in dispatches and FILLABLE.search(match.group(2)):
+                problems.append(f"{_rel(path)}: a form with fields uses action={{{match.group(1)}}}, so a mistake empties "
+                                "it. Send it from onSubmit with the shared useKeptForm hook (see \"Forms people fill in\")")
+                break
+    return problems
+
+
+def check_forms() -> None:
+    problems = form_problems()[:10]
+    if problems:
+        block("Some forms lose what people typed when the server finds a mistake. Fix these:\n- " + "\n- ".join(problems))
 
 
 def check_keys_usage() -> None:
@@ -739,6 +821,7 @@ def check_developer() -> None:
     elif any(p.get("status") == "done" for p in pages):
         block("Install the packages first: run `npm run site:install`, then `npm run site:typecheck`.")
     check_keys_usage()
+    check_security(site=True, service=False)
     report_path = ROOT / "docs" / "04-runs" / f"{task}.json"
     if not report_path.exists():
         block(f"Write your report docs/04-runs/{task}.json before finishing (see your role instructions).")
@@ -757,6 +840,15 @@ def check_developer() -> None:
     check_developer_selftest(report)
 
 
+def task_entry(task_id: str) -> dict:
+    """The task's entry on the Build team's board (empty when it isn't there)."""
+    try:
+        board = json.loads((ROOT / "docs" / "04-tasks.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return next((t for t in board.get("tasks", []) if isinstance(t, dict) and str(t.get("id")) == task_id), {})
+
+
 def check_developer_selftest(report: dict) -> None:
     """Hand over only work the self-test has seen: run this turn, after the last code change, and clean
     (or every remaining problem explained). Otherwise QA finds what the Developer could have seen."""
@@ -769,18 +861,26 @@ def check_developer_selftest(report: dict) -> None:
     except (OSError, json.JSONDecodeError):
         result = {}
     checked_at = float(result.get("checked_at") or 0)
+    # A quick check of this task's pages is enough here; QA's final check runs the full test.
+    done_paths = {str(p.get("path")) for p in pages if p.get("status") == "done"}
+    mine = [str(x) for x in (task_entry(os.environ.get("GAGESITE_TASK", "")).get("pages") or []) if str(x) in done_paths]
+    command = "npm run site:check -- " + " ".join(mine) if mine else "npm run site:check"
     if checked_at < started:
-        block("Run the self-test before you hand over: `npm run site:check`. Fix what it finds, then write your report.")
+        block(f"Run the self-test before you hand over: `{command}`. Fix what it finds, then write your report.")
     src = ROOT / "site" / "src"
     newest = max((f.stat().st_mtime for f in src.rglob("*") if f.is_file()), default=0) if src.is_dir() else 0
     if newest > checked_at + 1:
-        block("You changed the code after your last self-test. Run `npm run site:check` again so QA gets tested work.")
+        block(f"You changed the code after your last self-test. Run `{command}` again so QA gets tested work.")
+    if isinstance(result.get("quick"), list):
+        missed = [m for m in mine if m not in result["quick"]]
+        if missed:
+            block(f"Your quick check left out this task's pages ({', '.join(missed)}). Run `{command}`.")
     if not result.get("ok"):
         left = report.get("check_problems_left")
         if not isinstance(left, list) or not left:
             found = [f"- {p.get('page') or 'site'}: {p.get('problem', '')}" for p in result.get("problems", [])
                      if isinstance(p, dict)][:20]
-            block("The self-test still reports problems. Fix them and run `npm run site:check` again, or, for one you "
+            block(f"The self-test still reports problems. Fix them and run `{command}` again, or, for one you "
                   "truly cannot fix in this task, list it in your report's check_problems_left with why:\n"
                   + "\n".join(found))
 
@@ -830,6 +930,249 @@ def service_layout_problems() -> list[str]:
     return problems
 
 
+# ---- Security baseline (the "secure by default" skill) ----
+# Only for code started from the starters that carry it (new projects), so older projects keep
+# building as they were.
+
+# Fields that must be stored encrypted (<field>Enc / <field>_enc), never in plain text.
+SENSITIVE_FIELD = re.compile(
+    r"^(ssn|social_?security(_?number)?|resident_?(registration|reg)(_?number|_?no)?|rrn|national_?id(_?number)?|"
+    r"passport(_?number|_?no)?|tax_?id|driver_?licen[cs]e(_?number)?|bank_?account(_?number)?|iban|"
+    r"routing_?number|medical_?(notes?|history|record)|diagnosis|health_?notes?)$", re.IGNORECASE)
+# Never stored at all (the payment provider keeps them), and never a plain password.
+FORBIDDEN_FIELD = re.compile(r"^(card_?number|credit_?card(_?number)?|cvv|cvc|card_?cvc|password|plain_?password)$",
+                             re.IGNORECASE)
+
+
+def field_problems(names: list[tuple[str, str]]) -> list[str]:
+    """(table, field) pairs that break the data rules."""
+    problems = []
+    for table, field in names:
+        if FORBIDDEN_FIELD.match(field):
+            problems.append(f"{table}.{field}: never store this (passwords only as passwordHash; card details stay "
+                            "with the payment provider, keep its reference id)")
+        elif SENSITIVE_FIELD.match(field):
+            problems.append(f"{table}.{field}: sensitive, store it encrypted as {field}Enc (and {field}Index for "
+                            "lookups), see the \"secure by default\" skill")
+    return problems
+
+
+def schema_fields(text: str) -> list[tuple[str, str]]:
+    """(model, field) pairs from a Prisma schema."""
+    pairs, model = [], None
+    for line in text.splitlines():
+        start = re.match(r"\s*model\s+(\w+)\s*\{", line)
+        if start:
+            model = start.group(1)
+            continue
+        if model and line.strip().startswith("}"):
+            model = None
+            continue
+        field = re.match(r"\s*(\w+)\s+\w", line)
+        if model and field and not line.strip().startswith(("//", "@@")):
+            pairs.append((model, field.group(1)))
+    return pairs
+
+
+def database_security_problems(schema: dict) -> list[str]:
+    """Stage 2: no plain passwords or card data, sensitive fields encrypted, sign-in safety fields."""
+    pairs = [(t.get("name", "?"), c.get("name", "")) for t in schema.get("tables", []) for c in t.get("columns", [])
+             if isinstance(c, dict)]
+    problems = field_problems(pairs)
+    for table in schema.get("tables", []):
+        columns = {str(c.get("name", "")) for c in table.get("columns", []) if isinstance(c, dict)}
+        if "passwordHash" in columns or "password_hash" in columns:
+            missing = [f for f in ("failedLogins", "lockedUntil", "disabledAt", "sessionsValidFrom")
+                       if f not in columns and re.sub(r"([A-Z])", r"_\1", f).lower() not in columns]
+            if missing:
+                problems.append(f"{table.get('name')}: the sign-in table needs {', '.join(missing)} (account lock and "
+                                "ending sessions)")
+    names = {str(t.get("name", "")).lower() for t in schema.get("tables", [])}
+    if any("passwordHash" in {c.get("name") for c in t.get("columns", []) if isinstance(c, dict)}
+           for t in schema.get("tables", [])) and not names & {"auditlog", "audit_log", "audit_logs"}:
+        problems.append("Add the AuditLog table (at, actorId, action, target, targetId, ip, userAgent, detail): sites "
+                        "with sign-in keep an activity log")
+    return problems
+
+
+def _rel(path: Path) -> str:
+    return str(path.relative_to(ROOT)).replace("\\", "/")
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+RAW_SQL_TS = re.compile(r"\$(queryRawUnsafe|executeRawUnsafe)\s*\(|\beval\s*\(|new\s+Function\s*\(")
+RAW_SQL_PY = re.compile(r"\btext\(\s*f[\"']|\btext\([^)]*[\"']\s*\+|\.execute\(\s*f[\"']|\bexec\s*\(|\beval\s*\(")
+WEAK_BCRYPT = re.compile(r"(?:bcrypt\.hash(?:Sync)?\([^,]+,\s*|genSalt(?:Sync)?\(\s*|gensalt\(\s*(?:rounds\s*=\s*)?)(\d+)")
+NORM_PATH = re.compile(r"\{[^}]+\}|:[A-Za-z_]\w*")
+
+
+def _covers(pattern: str, path: str) -> bool:
+    pattern, path = NORM_PATH.sub(":p", pattern), NORM_PATH.sub(":p", path)
+    return pattern == "*" or pattern == path or (pattern.endswith("/*") and (path + "/").startswith(pattern[:-1]))
+
+
+def _ts_unguarded(code: str) -> list[str]:
+    """Paths declared with createRoute in a routes file that have no guard and no `// public:` note."""
+    guards = [m.group(1) for m in re.finditer(r"\.use\(\s*[\"']([^\"']+)[\"'][^\n]*require(?:User|Permission)\(", code)]
+    open_paths = []
+    for match in re.finditer(r"\.openapi\(", code):
+        before = code[max(0, match.start() - 400):match.start()]
+        after = code[match.end():match.end() + 600]
+        path = re.search(r"path:\s*[\"']([^\"']+)[\"']", after)
+        if not path:
+            continue
+        last_lines = "\n".join(before.splitlines()[-4:])
+        if "// public:" in last_lines or any(_covers(g, path.group(1)) for g in guards):
+            continue
+        open_paths.append(path.group(1))
+    return open_paths
+
+
+def _py_unguarded(code: str) -> list[str]:
+    """Routes in a FastAPI router with no require_user / require_permission and no `# public:` note."""
+    if re.search(r"APIRouter\([^)]*dependencies\s*=\s*\[[^\]]*require_(user|permission)", code, re.DOTALL):
+        return []
+    lines = code.splitlines()
+    open_paths = []
+    for index, line in enumerate(lines):
+        route = re.match(r"\s*@router\.(get|post|put|patch|delete)\(\s*[\"']([^\"']*)[\"']", line)
+        if not route:
+            continue
+        head = "\n".join(lines[index:index + 12])
+        signature = head[:head.find("):") + 2] if "):" in head else head
+        note = "\n".join(lines[max(0, index - 3):index])
+        if "require_user(" in signature or "require_permission(" in signature or "# public:" in note:
+            continue
+        open_paths.append(f"{route.group(1).upper()} {route.group(2) or '/'}")
+    return open_paths
+
+
+def service_security_problems() -> list[str]:
+    service = ROOT / "service"
+    ts, py = service / "src", service / "app"
+    problems: list[str] = []
+    if (ts / "lib" / "crypto.ts").exists():
+        app = _read(ts / "app.ts")
+        for needle, what in (("secureHeaders(", "the security headers"), ("bodyLimit(", "the request-size limit"),
+                             ("rateLimit(", "the request limit")):
+            if needle not in app:
+                problems.append(f"service/src/app.ts lost {what} ({needle}...): put it back")
+        security = _read(ts / "lib" / "security.ts")
+        if "readAccessToken" not in security or "audience" not in security:
+            problems.append("service/src/lib/security.ts must keep the starter's token checks (issuer, audience, expiry)")
+        if not (ts / "middlewares" / "auth.ts").exists() or not (ts / "modules" / "audit").is_dir():
+            problems.append("Keep service/src/middlewares/auth.ts and the audit module from the starter")
+        for routes in ts.glob("modules/*/*.routes.ts"):
+            unguarded = _ts_unguarded(_read(routes))
+            if unguarded:
+                problems.append(f"{_rel(routes)}: no guard on {', '.join(unguarded[:6])}. Add "
+                                "routes.use(path, requirePermission(...)) (or requireUser), or a `// public: <why>` "
+                                "line above a route anyone may call")
+        files = list(ts.rglob("*.ts")) + list((service / "prisma").glob("*.ts"))
+        raw = RAW_SQL_TS
+    elif (py / "core" / "crypto.py").exists():
+        main = _read(py / "main.py")
+        if "SECURITY_HEADERS" not in main or "hit(" not in main:
+            problems.append("service/app/main.py lost the security middleware (headers, size and request limits): put it back")
+        security = _read(py / "core" / "security.py")
+        if "read_access_token" not in security or "audience" not in security:
+            problems.append("service/app/core/security.py must keep the starter's token checks (issuer, audience, expiry)")
+        if not (py / "modules" / "audit").is_dir():
+            problems.append("Keep the audit module (service/app/modules/audit) from the starter")
+        for router in py.glob("modules/*/router.py"):
+            unguarded = _py_unguarded(_read(router))
+            if unguarded:
+                problems.append(f"{_rel(router)}: no guard on {', '.join(unguarded[:6])}. Add "
+                                "Depends(require_permission(...)) (or require_user), or a `# public: <why>` line above "
+                                "a route anyone may call")
+        files = list(py.rglob("*.py")) + list((service / "scripts").glob("*.py"))
+        raw = RAW_SQL_PY
+    else:
+        return []
+    for path in files:
+        if ".venv" in path.parts or "node_modules" in path.parts:
+            continue
+        code = _read(path)
+        if raw.search(code):
+            problems.append(f"{_rel(path)}: no raw SQL built from text, eval or exec: use the query API with parameters")
+        for cost in WEAK_BCRYPT.findall(code):
+            if int(cost) < 12:
+                problems.append(f"{_rel(path)}: bcrypt cost {cost} is too low: use hashPassword / hash_password (cost 12)")
+        if path.name.endswith(("schemas.ts", "schemas.py")) and re.search(r"password_?[hH]ash|\w+Enc\b|\w+_enc\b", code):
+            problems.append(f"{_rel(path)}: an answer must never include password hashes or encrypted values")
+    if (service / "prisma" / "schema.prisma").exists():
+        problems += field_problems(schema_fields(_read(service / "prisma" / "schema.prisma")))
+    return problems
+
+
+TOKEN_STORAGE = re.compile(r"(localStorage|sessionStorage)\.setItem\([^)]*(token|jwt|session|auth)", re.IGNORECASE)
+
+
+def site_security_problems() -> list[str]:
+    site = ROOT / "site"
+    src = site / "src"
+    if not (src / "lib" / "security").is_dir():
+        return []
+    problems: list[str] = []
+    config = _read(site / "next.config.ts")
+    if "headers()" not in config or "Content-Security-Policy" not in config:
+        problems.append("site/next.config.ts lost the security headers (headers() with Content-Security-Policy...): "
+                        "put them back")
+    with_api = (ROOT / "service").is_dir()
+    package = _read(site / "package.json")
+    if with_api:
+        for needed in ("middleware.ts", "lib/session.ts", "lib/auth-guard.ts", "lib/api.ts"):
+            if not (src / needed).exists():
+                problems.append(f"site/src/{needed} is missing: keep the starter's session layer")
+    elif '"next-auth"' in package:
+        auth_files = [p for p in src.rglob("*.ts") if "NextAuth(" in _read(p)]
+        auth_code = "\n".join(_read(p) for p in auth_files)
+        if auth_files and not re.search(r"strategy:\s*[\"']jwt[\"']", auth_code):
+            problems.append(f"{_rel(auth_files[0])}: use session: {{ strategy: \"jwt\", maxAge: 8 * 60 * 60, "
+                            "updateAge: 15 * 60 }")
+        elif auth_files and "maxAge" not in auth_code:
+            problems.append(f"{_rel(auth_files[0])}: give the session a maxAge (8 hours) so sign-ins end")
+        if not (src / "middleware.ts").exists():
+            problems.append("site/src/middleware.ts is missing: signed-out visitors must be kept off private pages")
+    for path in list(src.rglob("*.ts")) + list(src.rglob("*.tsx")):
+        code = _read(path)
+        if RAW_SQL_TS.search(code):
+            problems.append(f"{_rel(path)}: no raw SQL built from text, eval or new Function: use Prisma's query API")
+        if TOKEN_STORAGE.search(code):
+            problems.append(f"{_rel(path)}: never keep a sign-in token in localStorage/sessionStorage (httpOnly cookies only)")
+        for cost in WEAK_BCRYPT.findall(code):
+            if int(cost) < 12:
+                problems.append(f"{_rel(path)}: bcrypt cost {cost} is too low: use 12")
+        for match in re.finditer(r"dangerouslySetInnerHTML\s*=\s*\{\{\s*__html:\s*([^}]*)", code):
+            note = "\n".join(code[:match.start()].splitlines()[-3:])
+            if "JSON.stringify" not in match.group(1) and "// safe-html:" not in note:
+                problems.append(f"{_rel(path)}: dangerouslySetInnerHTML with text that isn't JSON: render it as text "
+                                "(or add `// safe-html: <why>` if it is the site's own fixed HTML)")
+                break
+        if not with_api and re.search(r"^\s*[\"']use server[\"']", code, re.MULTILINE) and re.search(
+                r"\bdb\.\w+\.(create|update|upsert|delete)(Many)?\(", code) and not re.search(
+                r"require(User|Permission)\(|\bauth\(\)|// public:", code):
+            problems.append(f"{_rel(path)}: these server actions change data without checking who is signed in: call "
+                            "requireUser()/requirePermission() first (or add `// public: <why>` for a public form)")
+    if (site / "prisma" / "schema.prisma").exists() and not with_api:
+        problems += field_problems(schema_fields(_read(site / "prisma" / "schema.prisma")))
+    return problems
+
+
+def check_security(site: bool, service: bool) -> None:
+    problems = (site_security_problems() if site else []) + (service_security_problems() if service else [])
+    unique = list(dict.fromkeys(problems))[:15]
+    if unique:
+        block("The security baseline (see the \"secure by default\" skill) is not met yet. Fix these:\n- "
+              + "\n- ".join(unique))
+
+
 def check_api_developer() -> None:
     """UI + dedicated API, API lane: the service type-checks, follows the layered layout, and a report
     answers the task and its bugs."""
@@ -864,8 +1207,15 @@ def check_qa() -> None:
     task = os.environ.get("GAGESITE_TASK", "")
     started = float(os.environ.get("GAGESITE_RUN_STARTED") or 0)
     check = ROOT / "docs" / "04-check.json"
-    if not check.exists() or check.stat().st_mtime < started:
-        block("Run `npm run site:check` first: your verdict must rest on this turn's self-test.")
+    if task == "FINAL":  # a single task's QA reads the code; the Developer already ran the self-test
+        if not check.exists() or check.stat().st_mtime < started:
+            block("Run `npm run site:check` first: your verdict must rest on this turn's self-test.")
+        try:
+            quick = "quick" in json.loads(check.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            quick = False
+        if quick:
+            block("The final check needs the full self-test: run `npm run site:check` with no pages named.")
     verdict_path = ROOT / "docs" / "04-qa" / f"{task}.json"
     if not verdict_path.exists():
         block(f"Write your verdict docs/04-qa/{task}.json before finishing (see your role instructions).")
@@ -1116,7 +1466,10 @@ ROLE_CHECKS = {"advisor": check_advisor, "dev": check_developer, "api_dev": chec
 PLATFORM_ENV = {"DATABASE_URL", "AUTH_SECRET", "NEXTAUTH_SECRET", "AUTH_TRUST_HOST", "AUTH_URL", "NEXTAUTH_URL",
                 "NODE_ENV", "VERCEL", "VERCEL_URL", "VERCEL_ENV", "NEXT_RUNTIME", "NEXT_DIST_DIR", "PORT",
                 # "UI + dedicated API": set by the platform on the service and the website.
-                "API_URL", "NEXT_PUBLIC_API_URL", "SERVICE_JWT_SECRET", "ALLOWED_ORIGINS"}
+                "API_URL", "NEXT_PUBLIC_API_URL", "SERVICE_JWT_SECRET", "ALLOWED_ORIGINS",
+                # Security: made once per project by the platform, kept encrypted, never by the owner.
+                "DATA_ENCRYPTION_KEY", "DATA_ENCRYPTION_KEYS_OLD", "SITE_PROXY_SECRET", "TRUST_PROXY",
+                "STACKEE_PREVIEW"}
 
 
 def check_deploy() -> None:
@@ -1205,6 +1558,125 @@ CHECKS = {
 }
 
 
+# ---------- Bots the owner made that may change code (any language) ----------
+# The code files a bot changed in this run (newer than GAGESITE_RUN_START) are read for the common mistakes
+# the secure-coding skill rules out. A line marked `security-ok: <why>` (on it or just above) is a decision.
+CODE_EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".java", ".kt", ".rb", ".php", ".cs", ".rs"}
+SKIP_DIRS = {"node_modules", ".git", ".next", "dist", "build", "out", ".venv", "venv", "__pycache__", "coverage",
+             ".turbo", "vendor", "target", ".pytest_cache", ".mypy_cache", "migrations"}
+# Tests, fixtures and demo seed data may hold made-up passwords (real-looking keys are still caught there).
+TEST_FILE = re.compile(r"(^|[\\/])(tests?|__tests__|spec|fixtures?|seeds?)[\\/]|\.(test|spec)\.\w+$|(^|[\\/])test_\w+\.py$"
+                       r"|(^|[\\/])seed\w*\.\w+$")
+_PLACEHOLDER = re.compile(r"example|changeme|change-me|your[-_]|xxx|\*\*\*|<|dummy|placeholder|test|sample|fake", re.I)
+LINE_RULES: list[tuple[re.Pattern, str, bool]] = [  # (pattern, what to do, also in test files)
+    (re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|\b(?:sk-(?:live|proj)?[-_A-Za-z0-9]{20,}"
+                r"|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})"),
+     "a real-looking key or token is written in the code: move it to an environment variable", True),
+    (re.compile(r"\$(?:queryRawUnsafe|executeRawUnsafe)\s*\(|\b(?:query|execute|raw|exec)\w*\(\s*`[^`]*\b(?:SELECT|INSERT|"
+                r"UPDATE|DELETE)\b[^`]*\$\{|\.execute\(\s*f[\"']|\.execute\(\s*[\"'][^\"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b"
+                r"[^\"']*[\"']\s*(?:%|\+|\.format)", re.I),
+     "SQL built from text: use query parameters or the ORM", False),
+    (re.compile(r"(?<![\w.])eval\s*\(|new\s+Function\s*\(|(?<![\w.])exec\s*\(\s*(?![\"'])\w|shell\s*=\s*True|"
+                r"child_process[^\n]*\bexec(?:Sync)?\s*\(\s*`[^`]*\$\{|\bexec(?:Sync)?\s*\(\s*`[^`]*\$\{"),
+     "code or a shell command run from text: call the function or program directly with fixed arguments", False),
+    (re.compile(r"(?=.*passw)(?:.*\b(?:md5|sha1)\b|.*createHash\(\s*[\"'](?:md5|sha1)[\"'])", re.I),
+     "passwords hashed with a fast hash: use bcrypt (cost 12+) or argon2id", False),
+    (re.compile(r"(?:bcrypt\.hash(?:Sync)?\([^,]+,\s*|genSalt(?:Sync)?\(\s*|gensalt\(\s*(?:rounds\s*=\s*)?)(?:[0-9]|1[01])\b"),
+     "bcrypt cost below 12: use 12", False),
+    (re.compile(r"algorithms?\s*[=:]\s*\[?\s*[\"']none[\"']|verify_signature[\"']?\s*:\s*False|ignoreExpiration\s*:\s*true|"
+                r"\bjwt\.decode\([^)]*verify\s*=\s*False", re.I),
+     "a token is accepted without checking its signature or expiry: verify it, with the algorithm pinned", False),
+    (re.compile(r"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\"']?0|\bverify\s*=\s*False\b|"
+                r"InsecureSkipVerify\s*:\s*true|CERT_NONE"),
+     "certificate checks switched off: keep HTTPS verification on", False),
+    (re.compile(r"(?:localStorage|sessionStorage)\.setItem\([^)]*(?:token|jwt|session|auth)", re.I),
+     "a sign-in token kept in localStorage/sessionStorage: use httpOnly cookies", False),
+    (re.compile(r"(?=.*\b(?:token|secret|password|otp|nonce|reset|code)\w*\s*[=:])(?=.*Math\.random\(\))", re.I),
+     "a secret made with Math.random: use crypto.randomBytes / crypto.randomUUID", False),
+    (re.compile(r"\b(?:res|reply|ctx|c)\.(?:json|send|body)\([^\n]*\b(?:err|error|e|exc)\.stack|[\"']?(?:stack|trace|traceback)"
+                r"[\"']?\s*:\s*(?:err|error|e|exc)\.stack|traceback\.format_exc\(\)[^\n]*(?:return|Response|JSONResponse|jsonify)|"
+                r"(?:return|Response|JSONResponse|jsonify)[^\n]*traceback\.format_exc\(\)"),
+     "a stack trace sent to the user: log it on the server and send the standard error shape", False),
+    (re.compile(r"\byaml\.load\((?![^)]*Loader\s*=\s*yaml\.(?:Safe|CSafe)Loader)|\bpickle\.loads?\("),
+     "untrusted data loaded unsafely: use yaml.safe_load / JSON", False),
+]
+SECRET_ASSIGN = re.compile(r"\w*(?:api[_-]?key|secret|passw(?:or)?d|token|private[_-]?key)[\"']?\s*[:=]\s*"
+                           r"[\"']([^\"'\s]{12,})[\"']", re.I)
+EMPTY_CATCH = re.compile(r"catch\s*(?:\([^)]*\))?\s*\{\s*\}|except[^:\n]*:\s*\n\s*pass\b")
+CORS_ANY = re.compile(r"origin\s*:\s*(?:[\"']\*[\"']|true)\b|allow_origins\s*=\s*\[\s*[\"']\*[\"']|"
+                      r"Access-Control-Allow-Origin[\"']?\s*,\s*[\"']\*")
+CORS_CREDENTIALS = re.compile(r"credentials\s*:\s*true|allow_credentials\s*=\s*True|Access-Control-Allow-Credentials")
+
+
+def _changed_code(start: float) -> list[Path]:
+    """Code files under repo/, site/ and service/ changed since `start` (at most 400)."""
+    found: list[Path] = []
+    for top in ("repo", "site", "service"):
+        base = ROOT / top
+        if not base.is_dir():
+            continue
+        for folder, dirs, files in os.walk(base):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+            for name in files:
+                path = Path(folder) / name
+                if path.suffix in CODE_EXTENSIONS:
+                    try:
+                        if path.stat().st_mtime >= start - 1:
+                            found.append(path)
+                    except OSError:
+                        continue
+                if len(found) >= 400:
+                    return found
+    return found
+
+
+def _decided(lines: list[str], index: int) -> bool:
+    return any("security-ok:" in lines[i] for i in (index, index - 1) if 0 <= i < len(lines))
+
+
+def code_bot_problems(start: float) -> list[str]:
+    problems: list[str] = []
+    for path in _changed_code(start):
+        code = _read(path)
+        lines = code.splitlines()
+        in_test = bool(TEST_FILE.search(_rel(path)))
+        for number, line in enumerate(lines):
+            if len(line) > 2000 or _decided(lines, number):
+                continue
+            for pattern, fix, tests_too in LINE_RULES:
+                if (tests_too or not in_test) and pattern.search(line):
+                    problems.append(f"{_rel(path)}:{number + 1}: {fix}")
+            secret = SECRET_ASSIGN.search(line)
+            if secret and not in_test and not _PLACEHOLDER.search(secret.group(1)) and "env" not in line.lower():
+                problems.append(f"{_rel(path)}:{number + 1}: a secret is written in the code: read it from an "
+                                "environment variable")
+        if not in_test:
+            for match in EMPTY_CATCH.finditer(code):
+                number = code.count("\n", 0, match.start())
+                if not _decided(lines, number):
+                    problems.append(f"{_rel(path)}:{number + 1}: an error is caught and ignored: handle it, or let it "
+                                    "reach the error handler")
+            if CORS_ANY.search(code) and CORS_CREDENTIALS.search(code):
+                problems.append(f"{_rel(path)}: any site may call this with the user's cookies: list the allowed "
+                                "sites instead of *")
+    return list(dict.fromkeys(problems))
+
+
+def check_code_bot() -> None:
+    try:
+        start = float(os.environ.get("GAGESITE_RUN_START") or 0)
+    except ValueError:
+        start = 0
+    if not start:
+        return
+    problems = code_bot_problems(start)
+    if problems:
+        block("The code you changed has security or error-handling mistakes (see your secure-coding skill). Fix "
+              "each one. If a line is intended (a public route, test data), add a comment on it or just above it "
+              "starting `security-ok:` with the reason, and say so in your report:\n- "
+              + "\n- ".join(problems[:15]) + (f"\n- ...and {len(problems) - 15} more" if len(problems) > 15 else ""))
+
+
 def main() -> None:
     try:
         payload = json.load(sys.stdin)
@@ -1231,6 +1703,8 @@ def main() -> None:
     check = ROLE_CHECKS.get(role) if role else CHECKS.get(os.environ.get("PIPELINE_STAGE", ""))
     if check:
         check()
+    elif os.environ.get("GAGESITE_CODE_BOT") == "1":
+        check_code_bot()
     sys.exit(0)
 
 

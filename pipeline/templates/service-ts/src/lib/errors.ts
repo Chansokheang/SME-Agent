@@ -25,3 +25,14 @@ export const Unauthorized = kind(401, "unauthorized");
 export const Forbidden = kind(403, "forbidden");
 export const NotFound = kind(404, "not_found");
 export const Conflict = kind(409, "conflict");
+export const Locked = kind(423, "locked");
+
+/** 429: too many attempts; app.ts adds the Retry-After header. */
+export class TooManyRequests extends AppError {
+  retryAfter: number;
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message, "too_many_requests");
+    this.status = 429;
+    this.retryAfter = Math.max(1, Math.ceil(retryAfterSeconds));
+  }
+}

@@ -22,7 +22,7 @@ import {
   type Approval,
   BROWSER_BOTS,
   BUILT_IN,
-  BUILT_IN_SKILLS,
+  builtInSkillsFor,
   type CustomAgent,
   CUSTOM_TOOLS,
   HELPERS,
@@ -85,6 +85,8 @@ export default function BotSettings({
   const turns = prefs.turns[key] ?? look.turns;
   const notes = prefs.notes[key] ?? "";
   const toolPrefs = prefs.tools[key] ?? {};
+  // Stackee's own skills on it (a bot you made gets secure-coding while it may change code).
+  const ownBuiltIn = builtInSkillsFor(key, !!agent.custom, toolPrefs.code ?? false);
   const attached = prefs.helpers[key] ?? [];
   const approval = prefs.approval[key] ?? "ask";
   const builtIn = (BUILT_IN[key] ?? []).filter((m) => !m.apiOnly || isApi);
@@ -156,7 +158,7 @@ export default function BotSettings({
         description="Know-how it follows on every run."
         hint={t("{n} on", {
           n:
-            (BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length +
+            ownBuiltIn.filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)).length +
             library.filter((s) => !(prefs.libraryOff?.[key] ?? []).includes(s.id)).length +
             (prefs.skills?.[key] ?? []).filter((x) => x.enabled).length,
         })}
@@ -164,7 +166,7 @@ export default function BotSettings({
         <Skills
           value={prefs.skills?.[key] ?? []}
           onChange={(skills) => update((p) => ({ ...p, skills: { ...p.skills, [key]: skills } }))}
-          builtIn={BUILT_IN_SKILLS[key] ?? []}
+          builtIn={ownBuiltIn}
           off={prefs.skillsOff?.[key] ?? []}
           onOffChange={(off) => update((p) => ({ ...p, skillsOff: { ...p.skillsOff, [key]: off } }))}
           library={library}

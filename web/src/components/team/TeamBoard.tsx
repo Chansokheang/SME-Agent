@@ -24,6 +24,7 @@ import {
   type BuildSetup,
   type ChatFile,
   type DeployQuick,
+  type HandoverBot,
   type LeadInfo,
   type LeadMode,
   type Message,
@@ -40,7 +41,7 @@ import {
   type AgentState,
   type AgentView,
   type Canvas,
-  BUILT_IN_SKILLS,
+  builtInSkillsFor,
   type CustomAgent,
   customLook,
   emptyCanvas,
@@ -650,21 +651,28 @@ ${layout}`;
     if (kind === "saved" && library.some((s) => s.id === tail)) return addItem({ kind: "saved", id: tail }, undefined, from);
     return undefined;
   };
-  // A bot the Chief designed for a handover that no bot in the catalogue covers: made here, wired after `from`.
-  const addDesigned = (name: string, job: string, n: number, from: string = LEAD) => {
+  // A bot the Chief designed for a handover that no bot in the catalogue covers: made here, with the
+  // instructions it wrote and the skills the owner saw on its card, wired after `from`.
+  const addDesigned = (bot: HandoverBot, n: number, from: string = LEAD) => {
     const id = `${newId()}${n}`;
+    const notes = [`Your job on this team: ${bot.job}`, bot.instructions?.trim()].filter(Boolean).join("\n\n");
+    const skills = (bot.skills ?? []).map((s, i) => ({ id: `${id}-skill-${i}`, name: s.name, description: s.description, body: s.body, enabled: true }));
     update((p) => {
       const c = p.canvas ?? emptyCanvas();
       return {
         ...p,
-        custom: [...p.custom, { id, name, does: job, color: AGENT_COLORS[n % AGENT_COLORS.length], icon: "sparkle", after: "" }],
-        notes: { ...p.notes, [id]: `Your job on this team: ${job}` },
+        custom: [...p.custom, { id, name: bot.name, does: bot.job, color: AGENT_COLORS[n % AGENT_COLORS.length], icon: "sparkle", after: "" }],
+        notes: { ...p.notes, [id]: notes },
+        skills: skills.length ? { ...p.skills, [id]: skills } : p.skills,
         canvas: { ...c, nodes: { ...c.nodes, [id]: freeSpot(c) } },
       };
     });
     wireTo(id, from);
     return id;
   };
+  /** One more line into `to` (a bot that waits for several others). */
+  const addEdge = (from: string, to: string) =>
+    setCanvas((c) => (c.edges.some((e) => e.from === from && e.to === to) ? c : { ...c, edges: [...c.edges, { from, to }] }));
   const createBot = (agent: Omit<CustomAgent, "id">, notes = "") => {
     const id = newId();
     update((p) => {
@@ -786,15 +794,25 @@ ${layout}`;
       .then((chat) => {
         const card = chat.messages.find((m) => m.id === message)?.cards[index];
         if (!card || card.type !== "handover" || card.handover !== "pending" || card.project !== projectId) return;
-        // In a row, in the Chief's order, as the built-in team: each bot waits for the one before it
-        // (its work done and approved). The GitHub bot hangs off the lead beside the row: the lead calls
-        // it when it's needed, and nothing waits for it (as in a ready-made team, main.py _GITHUB).
+        // Wired as the Chief said: a bot waits for the earlier bots it names ("after"; none: it starts
+        // right after the lead, beside the others). Without that, in a row in the Chief's order, each bot
+        // after the one before it. The GitHub bot hangs off the lead beside the row: the lead calls it when
+        // it's needed, and nothing waits for it (as in a ready-made team, main.py _GITHUB).
         let expect = 0;
         let prev = LEAD;
+        const made: Record<string, string> = {}; // a bot's name on the card -> its key here
         card.bots.forEach((b, n) => {
           const aside = b.id.endsWith(":agent-github");
-          const key = b.new ? addDesigned(b.name, b.job, n, prev) : addCatalogued(b.id, aside ? LEAD : prev);
+          const froms = aside
+            ? [LEAD]
+            : b.after
+              ? b.after.map((name) => made[name.toLowerCase()]).filter((k): k is string => !!k)
+              : [prev];
+          const from = froms[0] ?? LEAD;
+          const key = b.new ? addDesigned(b, n, from) : addCatalogued(b.id, from);
           if (!key) return;
+          froms.slice(1).forEach((f) => addEdge(f, key));
+          made[b.name.toLowerCase()] = key;
           expect++;
           if (!aside) prev = key;
         });
@@ -837,11 +855,9 @@ ${layout}`;
       const name = t(byKey[key]?.look.name ?? key);
       try {
         await api.approve(projectId, key);
-        note(
-          auto
-            ? t("{name} finished, and I approved it automatically, as you set.", { name })
-            : t("Approved {name}'s work.", { name }),
-        );
+        // A bot made in Stackee: its work card in the chat turns into the approved state (or its pull request).
+        if (auto) note(t("{name} finished, and I approved it automatically, as you set.", { name }));
+        else if (!byKey[key]?.custom) note(t("Approved {name}'s work.", { name }));
         refresh();
       } catch (e) {
         note(
@@ -1039,6 +1055,8 @@ ${layout}`;
               ready={approvable}
               shipping={shipping}
               approval={prefs.approval}
+              attached={prefs.connectors ?? {}}
+              onAttachService={(bot, id) => serviceMap.onAttach(bot, id, true)}
               onSend={send}
               onDecide={decide}
               onApprove={(key) => approve(key)}
@@ -1174,7 +1192,7 @@ ${layout}`;
             notes: prefs.notes[key] ?? "",
             // Stackee's own skills it keeps on, then the ones added to it.
             skills: [
-              ...(BUILT_IN_SKILLS[key] ?? []).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)),
+              ...builtInSkillsFor(key, !!agents.find((a) => a.stage.key === key)?.custom, prefs.tools[key]?.code ?? false).filter((b) => !(prefs.skillsOff?.[key] ?? []).includes(b.id)),
               ...(prefs.skills?.[key] ?? []).filter((k) => k.enabled),
             ].map((k) => ({ name: k.name, description: k.description, body: "body" in k ? k.body : undefined })),
           })}
@@ -1282,6 +1300,8 @@ ${layout}`;
             ready={approvable}
             shipping={shipping}
             approval={prefs.approval}
+            attached={prefs.connectors ?? {}}
+            onAttachService={(bot, id) => serviceMap.onAttach(bot, id, true)}
             onSend={send}
               onDecide={decide}
             onApprove={(key) => approve(key)}
@@ -1535,6 +1555,8 @@ ${layout}`;
           ready={approvable}
           shipping={shipping}
           approval={prefs.approval}
+          attached={prefs.connectors ?? {}}
+          onAttachService={(bot, id) => serviceMap.onAttach(bot, id, true)}
           onSend={send}
               onDecide={decide}
           onApprove={(key) => approve(key)}

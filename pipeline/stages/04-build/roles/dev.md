@@ -32,8 +32,12 @@ loading states you added.
 - Use `site:typecheck` while you work (and `site:lint`, `site:build` when useful).
 - When a page of your task works, set it to `done` in `docs/04-build.json` (as the
   instructions above describe), and API addresses likewise.
-- **Before you hand over, run `npm run site:check`** (the same self-test QA runs) and
-  fix every problem it reports, then run it again until it says "No problems found".
+- **Before you hand over, run the quick check of your task's pages: `npm run site:check --
+  <your task's pages>`** (for example `npm run site:check -- /book /clinics/[clinic]`), plus
+  any page that links to them that you changed. Fix every problem it reports, then run it
+  again until it says "No problems found". A task with no pages (a shared part, a setup
+  task) runs the full `npm run site:check`. QA's final check runs the full test of the whole
+  website, so don't run the full one for a page task.
   It opens every finished page in a real browser, so it catches what type checks
   can't: errors Next.js shows on the page, broken links, pages that crash when logged
   in. Handing over work the self-test already flags only sends it straight back to you.
@@ -41,6 +45,10 @@ loading states you added.
   task owns and your change did not touch it): list it in your report under
   `check_problems_left`, each with why, so QA knows.
 - Never edit `docs/04-tasks.json`, `docs/04-qa/` or other tasks' reports.
+- Security (the "secure by default" skill): keep the starter's session layer, headers and
+  helpers; guard every private page AND every server action with `requireUser` /
+  `requirePermission`; list only Visitor pages in `middleware.ts`'s public paths; never
+  read, store or show a token in the browser; show sensitive values masked.
 
 ## Your report (required before you finish)
 Write `docs/04-runs/<task id>.json`:
@@ -50,7 +58,7 @@ Write `docs/04-runs/<task id>.json`:
   "task": "T03",
   "summary": "Built the login page and sign-in with the seed accounts.",
   "changed": ["site/src/app/login/page.tsx", "site/src/lib/auth.ts"],
-  "how_to_check": ["Open /login, sign in as admin@example.com / demo1234, you land on /dashboard"],
+  "how_to_check": ["Open /login, sign in as admin@example.com / Demo-pass-2026, you land on /dashboard"],
   "bugs": [{"id": "B02", "result": "fixed", "note": "Wrong password now shows a message"}],
   "check_problems_left": [],
   "notes": "Anything QA or the Advisor should know."
@@ -61,8 +69,8 @@ Write `docs/04-runs/<task id>.json`:
 `check_problems_left` is empty when the self-test passes; otherwise one entry per
 remaining problem: `{"page": "/about", "problem": "...", "why": "..."}`. Your turn
 can only end when the report exists, `site:typecheck` passes, and you ran
-`site:check` in this turn after your last change (with every problem it still
-reports listed in `check_problems_left`).
+`site:check` (the quick check of your task's pages is enough) in this turn after your
+last change (with every problem it still reports listed in `check_problems_left`).
 
 ## Your reply
 One or two plain sentences for the owner about what now works. No file names.

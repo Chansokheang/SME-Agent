@@ -124,6 +124,9 @@ class LeadTask(SQLModel, table=True):
     status: str = "todo"
     note: str | None = None
     position: int = 0
+    # The tasks it waits for (ids, comma-separated), when the lead planned them as a graph: "" waits for
+    # nothing and may run beside the others. None: the older rule (one task of a request after another).
+    depends_on: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -191,6 +194,35 @@ class SourceRepo(SQLModel, table=True):
     last_commit: str | None = None
     last_error: str | None = None
     last_pr_url: str | None = None  # the latest pull request Stackee opened
+
+
+class PullRequest(SQLModel, table=True):
+    """A pull request Stackee opened after the owner approved a bot's work (pull_requests.py). The owner
+    merges it from the team chat once GitHub's checks pass and Stackee's code review has read it."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: str = Field(index=True, foreign_key="project.id")
+    source: str  # "repo" (the connected repository, SourceRepo) or "website" (site/, GitHubConnection)
+    bot: str  # the bot whose work it is (its key); asking for changes sends them to it
+    repo: str  # "owner/name"
+    number: int
+    url: str
+    base: str
+    head: str
+    title: str
+    state: str = "open"  # open | merged | closed
+    head_sha: str | None = None
+    mergeable: bool | None = None  # None while GitHub works it out
+    merge_state: str | None = None  # GitHub's mergeable_state (clean, dirty, blocked, unstable, behind...)
+    files: str | None = None  # JSON: [{name, status, additions, deletions}]
+    checks: str | None = None  # JSON: {state: passing|failing|pending|none, runs: [{name, state}]}
+    review: str | None = None  # JSON: {sha, state: reviewing|done|failed, verdict, summary, findings}
+    fixing: bool = False  # the owner asked for changes: the bot's next save goes to this branch
+    error: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    refreshed_at: datetime | None = None
+    merged_at: datetime | None = None
+    merged_sha: str | None = None
 
 
 class VercelConnection(SQLModel, table=True):

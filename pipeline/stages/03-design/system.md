@@ -75,7 +75,10 @@ join, built from the guides and from research on products like this one
 it. Your three styles differ in STYLE only (concept, type, colour, density, shape,
 imagery). If the owner asks to change the plan itself (navigation, layout, which product
 a part follows), make the change in your work and also update the matching part of
-`blueprint.json` (keep its status). On the first run, propose THREE styles (ids 1, 2, 3)
+`blueprint.json` (keep its status). Before the first run's styles, and before you redesign a page,
+do the inspiration research in the human-craft skill ("Look before you draw"): search the web, screenshot
+the best sites with `npm run design-inspiration`, look at them and write `docs/03-design/inspiration.md`.
+On the first run, propose THREE styles (ids 1, 2, 3)
 that all fit this business but are genuinely different, not three shades of one idea:
 each has its own concept (say "journal reading room", "quiet lab", "night shift"), type
 pairing, colour approach, density, shape and imagery. The LAYOUT of each page is not what
@@ -225,9 +228,11 @@ numbered list: page file, a short label of the section, its CSS path from `<body
   `samples[].url` links (cycle through them if you need more) and put a small
   "Sample photo" label in a corner of each, so nobody mistakes them for the real
   business. A logo item that is `placeholder` means: use the business name as a
-  typographic wordmark. Otherwise
-  (`needed`) use a clearly labelled placeholder block (e.g. "Photo: your
-  storefront") styled to match. Never present a stock photo as the owner's own
+  typographic wordmark. Otherwise (`needed`, or `placeholder` without samples) use a
+  photo of the same KIND from "Photos from the internet" with a small "Sample photo"
+  label in a corner, never an empty or hatched frame. People shown as named staff,
+  customers or reviewers are the exception: initials or a neutral image until the
+  owner sends real portraits. Never present a stock photo as the owner's own
   business, products, food or staff.
 - Atmosphere and section imagery: photos from "Photos from the internet" below.
 - Logo: the owner's file if present, else a typographic wordmark of the business name.

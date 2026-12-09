@@ -37,11 +37,12 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from sqlmodel import Session, select
 
-from . import claude_accounts, errors, memory, openai_accounts, references, workspace
+from . import claude_accounts, errors, github, memory, openai_accounts, references, workspace
 from .config import settings
 from .db import LeadTask, Message, Project, Run, StageState, engine, utcnow
 
@@ -49,7 +50,7 @@ LEAD = "00-lead"  # the lead chat's stage key in the Message table
 MODES = ("sequence", "lead", "both")
 MAX_STEPS = 8  # bot runs per owner message, so the lead can't loop on its own
 MAX_AUTO_ANSWERS = 3  # bot questions the lead answers in a row before it asks the owner
-MAX_TASKS = 6  # tasks in one plan
+MAX_TASKS = 16  # tasks in one plan (a big request: a graph of tasks, some side by side)
 # Bots that never work at the same time, whatever the wiring: the code mustn't change while it goes online.
 APART = {"04-build": {"05-deploy"}, "05-deploy": {"04-build"}}
 # A task closed without the owner's review because a newer task for the same bot was queued (_supersede).
@@ -60,6 +61,7 @@ _kick: dict[str, asyncio.Event] = {}  # wakes the loop: a new message, an approv
 _next_text: dict[int, str] = {}  # what a task's bot hears next (the owner's answer), instead of its brief
 _settled: dict[int, str] = {}  # the lead's own answers to a bot's questions, held while the owner answers the rest
 _files: dict[int, list[str]] = {}  # the owner's files that go with a task's first message
+_proofs: dict[int, str] = {}  # a Build team task's before pictures, waiting for their after (proof.py)
 _questions: dict[int, str] = {}  # the question a waiting task asked the owner ("permit": the owner's OK to start)
 _allowed: set[int] = set()  # tasks the owner said yes to (or asked for directly)
 _replaced: set[int] = set()  # tasks stopped mid-way because the owner's newer request changes them
@@ -561,11 +563,17 @@ def _add_tasks(project_id: str, request: str, items: list[dict], team: list[dict
     """Puts the planned tasks on the board (in the team's order: the ids come back in that order) and,
     when asked, shows the plan in the chat, after the lead's word on it."""
     items = _in_order(items, team)
+    graph = any("after" in t for t in items)  # the lead said what waits for what
     with Session(engine) as session:
         start = len(session.exec(select(LeadTask.id).where(LeadTask.project_id == project_id)).all())
         rows = [LeadTask(project_id=project_id, request=_short(request, 200), title=_short(t["title"]),
                          detail=t["detail"], bot=t["bot"], position=start + i) for i, t in enumerate(items)]
         session.add_all(rows)
+        session.flush()
+        if graph:
+            refs = {t["ref"]: r.id for t, r in zip(items, rows) if t.get("ref")}
+            for t, r in zip(items, rows):
+                r.depends_on = ",".join(str(refs[a]) for a in t.get("after") or [] if a in refs and refs[a] != r.id)
         session.commit()
         ids = [r.id for r in rows]
     if announce and items:
@@ -583,6 +591,17 @@ def _stages(project_id: str) -> dict[str, str]:
     with Session(engine) as session:
         rows = session.exec(select(StageState).where(StageState.project_id == project_id)).all()
         return {r.stage_key: r.status for r in rows}
+
+
+def _holds_back(project_id: str, key: str) -> bool:
+    """Whether a bot not approved yet holds back the bots wired after it: a pipeline step always does; a
+    bot the owner made only when it has work waiting for approval (one that never ran holds nothing)."""
+    from . import custom_bots, main
+
+    if not custom_bots.is_custom(project_id, key):
+        return True
+    with Session(engine) as session:
+        return main._unapproved_work(session, project_id, key)
 
 
 def _ready(project_id: str, key: str) -> bool:
@@ -750,7 +769,8 @@ Rules:
   wants its work to go on without them: settle its preference questions yourself too.
 - Always ask the owner (ask_owner, "permission": true), whatever a bot's approval: running anything
   outside the project's folder (commands on the owner's own computer or server); signing up for,
-  connecting or paying for a service, or using the owner's keys or accounts somewhere new.
+  connecting or paying for a service, or using the owner's keys or accounts somewhere new. Not when the
+  owner's own words just asked for exactly that (a new repository, say): then it's done, not asked.
 - For a bot whose approval is "ask", also ask the owner before: putting the website online or changing a
   live one; saving to GitHub; deleting or starting over work the owner made or approved; changing who can
   see or reach something (sharing, permissions, access). For a bot whose approval is "auto", the owner left
@@ -908,7 +928,22 @@ def _web_capable(project: Project | None, key: str) -> bool:
     return key in WEB_CAPABLE or _made(project, key)
 
 
+# What built-in bots always do on the web, whatever their switches (stages.py gives them the tools).
+WEB_ALWAYS = {
+    "03-design": (" Web: always on for design: before it draws or redraws pages it searches the web for "
+                  "well-designed sites and screenshots them for inspiration, and it finds openly licensed photos "
+                  "from the internet (labelled \"Sample photo\" where they stand in for the owner's own)."),
+}
+PHOTOS_ALWAYS = {"04-build": " It can also find openly licensed photos from the internet when the design has none."}
+
+
 def _web_text(project: Project | None, key: str) -> str:
+    if key in WEB_ALWAYS:
+        return WEB_ALWAYS[key]
+    return _web_switch_text(project, key) + PHOTOS_ALWAYS.get(key, "")
+
+
+def _web_switch_text(project: Project | None, key: str) -> str:
     if not _web_capable(project, key):
         return " Web: none (it can't open websites)."
     text = " Web search: on." if web_on(project, key) else " Web search: off (it can't open websites)."
@@ -1064,14 +1099,16 @@ def roster(project_id: str, team: list[dict]) -> str:
     shared: dict[str, list[str]] = {}
     for key, (lock, _label) in accounts.items():
         shared.setdefault(lock, []).append(names[key])
+    per = max(1, settings.runs_per_account)
     out += ["", "## Working at the same time",
-            "- The tasks of one request go one at a time, in the order you list them: the next bot starts once "
-            "the one before has finished and its work is approved (at once for a bot set to approve on its own). "
-            f"Separate requests can run side by side, up to {settings.max_concurrent_runs} runs at once."]
+            "- You decide what waits for what: each task lists the tasks it needs first (\"after\"). Tasks that "
+            "need nothing from each other start together, each on its own bot; a task with \"after\" starts once "
+            "those are finished and approved (at once for a bot set to approve on its own). One bot does one "
+            f"task at a time. Up to {settings.max_concurrent_runs} runs go at once in all."]
     for group in shared.values():
         if len(group) > 1:
-            out.append(f"- {', '.join(group)} run on the same account, so they take turns (one run per account "
-                       "at a time). Giving them different accounts in their settings lets them work together.")
+            out.append(f"- {', '.join(group)} run on the same account, so at most {per} of them work at a time "
+                       "(the rest queue). Giving them different accounts in their settings lets them all work together.")
     if "04-build" in names and "05-deploy" in names:
         out.append("- The builder and the deploy bot never run together (deploying needs the finished build).")
     out += ["", "## Handing out work",
@@ -1110,6 +1147,56 @@ def _team_text(project_id: str, team: list[dict]) -> str:
 
 # ---------- cards: what the owner can act on right in the chat ----------
 
+# The well-known services the chat can add in one tap (web/src/components/connectors/catalog.ts), by brand,
+# with the names an owner might use for them.
+SERVICE_BRANDS = {
+    "github": ("github",), "vercel": ("vercel",), "sentry": ("sentry",), "playwright": ("playwright",),
+    "supabase": ("supabase",), "neon": ("neon",), "notion": ("notion",), "slack": ("slack",),
+    "telegram": ("telegram",), "kakao": ("kakao", "kakaotalk", "kakao talk", "kakao (playmcp)", "playmcp"),
+    "resend": ("resend",), "obsidian": ("obsidian",), "linear": ("linear",), "stripe": ("stripe",),
+    "figma": ("figma",),
+}
+
+
+# A pasted key's look, to tell which service it's for (the key itself is never kept).
+KEY_LOOKS = [
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})"), "github", "GitHub"),
+    (re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}"), "stripe", "Stripe"),
+    (re.compile(r"\bxox[abpr]-[A-Za-z0-9\-]{20,}"), "slack", "Slack"),
+    (re.compile(r"\bre_[A-Za-z0-9]{20,}"), "resend", "Resend"),
+    (re.compile(r"\bsbp_[A-Za-z0-9]{20,}"), "supabase", "Supabase"),
+    (re.compile(r"\bnapi_[A-Za-z0-9]{20,}"), "neon", "Neon"),
+    (re.compile(r"\blin_api_[A-Za-z0-9]{20,}"), "linear", "Linear"),
+    (re.compile(r"\b\d{8,10}:[A-Za-z0-9_\-]{35}\b"), "telegram", "Telegram"),
+]
+
+
+def key_card(project_id: str, text: str) -> bool:
+    """The owner pasted a key in the chat (refused, never kept): when it's plainly one service's, the lead
+    puts that service's form in the chat to paste it into instead. True when it did."""
+    found = next(((brand, name) for pattern, brand, name in KEY_LOOKS if pattern.search(text or "")), None)
+    if not found:
+        return False
+    from . import custom_bots
+
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        team = _team(project_id, project) if project else []
+    # GitHub: the repository of a bot that works on one, else the service (or the website's account).
+    repo_bot = next((b["key"] for b in team if found[0] == "github" and custom_bots.tools(project, b["key"]).get("github")
+                     and b["key"] != "05-deploy"), None)
+    cards = _cards(project_id, team, [{"type": "connect", "what": found[0], "bot": repo_bot}])
+    if not cards:
+        return False
+    say(project_id, f"That looked like a {found[1]} key, so I didn't send it or keep it anywhere. Put it in the "
+                    "form below instead: it's saved encrypted and never shown in the chat.", kind="note", cards=cards)
+    return True
+
+
+def _service_brand(what: str) -> str | None:
+    what = what.strip().lower()
+    return next((brand for brand, names in SERVICE_BRANDS.items() if what in names), None)
+
 # What the lead may put under its words (the chat draws each as a card with its own buttons).
 CARDS_FIELD = ('"cards": [<0 to 2 cards under your words, only when the owner would act on one now. One of: '
                '{"type": "connect", "what": "github | vercel | database | repo | <a service\'s name>", "bot": "<key>"} '
@@ -1118,13 +1205,18 @@ CARDS_FIELD = ('"cards": [<0 to 2 cards under your words, only when the owner wo
                'time>", "repeat": "daily | weekdays | weekly | monthly | hours | once", "at_time": "HH:MM", '
                '"days": [<0=Monday .. 6=Sunday, for weekly>], "every_hours": <1, 2, 3, 4, 6, 8 or 12, for hours>, '
                '"on_date": "<YYYY-MM-DD, for once>"} | {"type": "add_bot", "bot": "<an id from Bots the owner can add, '
-               'in your CLAUDE.md>", "why": "<one short sentence: the job it would do here>"}>]')
+               'in your CLAUDE.md>", "why": "<one short sentence: the job it would do here>"} '
+               '| {"type": "create_repo", "name": "<new repository\'s name, lower case with dashes>", "bot": "<key>"}>]')
 CARDS_RULES = """Cards (under your words in the chat, so the owner acts right there instead of opening panels):
 - "connect": something must be connected before work can go on, or the owner asks how to connect it. "what":
   github, vercel or database (the website's accounts Ship Bot goes online with), repo (a made bot's GitHub
-  repository), or the name of a service (from your CLAUDE.md or the owner's words, e.g. GitHub as a service
-  a bot uses, Notion, Slack). The card has the form to connect it right in the chat: point to the card, not
-  to settings pages, and never ask the owner to paste a key, token or password in the chat.
+  repository; also "github" with the "bot" of a bot whose GitHub repository switch is on), or the name of
+  a service (from your CLAUDE.md or the owner's words: GitHub as a service a bot uses, Notion, Slack,
+  Stripe, Supabase, Neon, Linear, Sentry, Resend, Telegram, Kakao, Figma, Vercel, Playwright, Obsidian,
+  even when it isn't set up yet: the card adds it). Put the bot that will use it in "bot". The card has
+  the form to connect it right in the chat, and it uses the owner's accounts and keys already saved, so
+  nothing is asked twice: point to the card, not to settings pages, and never ask the owner to paste a
+  key, token or password in the chat.
 - "work": the owner should look at a bot's work (a plan, a design, a report) before deciding.
 - "site": the owner asks about their website or its address, or should look at it.
 - "board": the owner asks how the work is going or what's left: the live task board.
@@ -1140,19 +1232,38 @@ CARDS_RULES = """Cards (under your words in the chat, so the owner acts right th
   would do; the card adds it to the team in one tap, and the owner then tells you to go ahead. No "options"
   to add it (the card's button does that), no work for it until it is on your team, and don't suggest it
   again if the owner said no.
+- "create_repo": the owner asks for a new GitHub repository for the project (or for a bot). Not a card: Stackee
+  creates it right away, private, on the owner's GitHub account that's already connected, and connects it
+  for the bots with the GitHub repository switch on. Their asking is the OK: don't ask again, don't ask
+  private or public (private, unless they said public: then say it's made private and they can switch it on
+  GitHub), and pick the name yourself from their words or the project's name. In your words just say
+  you're creating it; Stackee posts the link when it's done, or the card to do it by hand if it can't.
+- Pull requests: Stackee posts each pull request's card in the chat itself, with its changes, the PR
+  reviewer's verdict and GitHub's checks; the owner merges, asks for changes or closes it right there. Don't
+  repeat what the card shows, and never send them to GitHub to merge.
 - A card's form or button does the job itself: don't also offer "options" that do the same.
 No card when your words already say all they need, and never the same card twice in a row."""
 
 
 def _cards(project_id: str, team: list[dict], raw) -> list[dict]:
     """The lead's cards, checked against the team and what exists; anything unclear is dropped."""
-    from . import automations
+    from . import automations, custom_bots
     from .db import Connector
 
     keys = {b["key"] for b in team}
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+    # The bots that work on the owner's GitHub repository (their "GitHub repository" switch is on).
+    repo_bots = {k for k in keys if custom_bots.tools(project, k).get("github")}
     out: list[dict] = []
     addable: dict[str, dict] | None = None  # the bots the owner could add, read when an add_bot card comes
     for card in raw if isinstance(raw, list) else []:
+        if isinstance(card, dict) and card.get("type") == "create_repo":
+            # Not a card: the lead does it (once per answer), and says how it went when it's done.
+            if not any(c.get("type") == "create_repo" for c in raw[:raw.index(card)] if isinstance(c, dict)):
+                bot = card.get("bot") if card.get("bot") in repo_bots else next(iter(sorted(repo_bots)), None)
+                _start_create_repo(project_id, _repo_name(str(card.get("name") or ""), project.name if project else ""), bot)
+            continue
         if isinstance(card, dict) and card.get("type") == "add_bot":
             if addable is None:
                 from . import bot_catalog
@@ -1166,7 +1277,7 @@ def _cards(project_id: str, team: list[dict], raw) -> list[dict]:
                             "why": re.sub(r"\s+", " ", str(card.get("why") or "")).strip()[:300]})
             continue
         try:
-            made = _card(card, keys, automations, Connector)
+            made = _card(card, keys, automations, Connector, repo_bots)
         except Exception:  # the model's JSON, badly shaped: that card is left out
             made = None
         if made:
@@ -1180,7 +1291,70 @@ def _cards(project_id: str, team: list[dict], raw) -> list[dict]:
     return unique[:2]
 
 
-def _card(card, keys: set[str], automations, Connector) -> dict | None:
+def _repo_name(text: str, project_name: str) -> str:
+    """A repository name GitHub takes: the lead's pick, else the project's name, lower case with dashes."""
+    for raw in (text, project_name, "my-project"):
+        name = re.sub(r"[^a-z0-9_.-]+", "-", (raw or "").strip().lower().split("/")[-1]).strip("-.")[:80]
+        if name:
+            return name
+    return "my-project"
+
+
+_creating: set[str] = set()  # projects whose new repository is being made right now
+_creating_guard = threading.Lock()
+
+
+def _start_create_repo(project_id: str, name: str, bot: str | None) -> None:
+    """Once per request: not while one is being made, and not when that repository is already connected
+    (the lead's next look at the chat still sees the owner asking)."""
+    from .db import SourceRepo
+
+    with Session(engine) as session:
+        row = session.get(SourceRepo, project_id)
+    if row and row.repo.split("/")[-1].lower() == name.lower():
+        return
+    with _creating_guard:
+        if project_id in _creating:
+            return
+        _creating.add(project_id)
+    threading.Thread(target=_create_repo, args=(project_id, name, bot), daemon=True).start()
+
+
+def _create_repo(project_id: str, name: str, bot: str | None) -> None:
+    """The owner asked for a new repository: made private on their GitHub account and connected, then the
+    lead says how it went (or why not, with the card to do it by hand)."""
+    try:
+        _make_repo(project_id, name, bot)
+    finally:
+        with _creating_guard:
+            _creating.discard(project_id)
+
+
+def _make_repo(project_id: str, name: str, bot: str | None) -> None:
+    from . import custom_bots, source_repo
+
+    try:
+        found = source_repo.create_for_owner(project_id, name)
+    except github.GitHubError as exc:
+        say(project_id, f"I couldn't create the repository: {exc}", kind="note",
+            cards=[{"type": "connect", "what": "repo", "bot": bot}])
+        return
+    except Exception:
+        errors.log.exception("Creating a repository for %s failed", project_id)
+        say(project_id, "I couldn't create the repository: something went wrong on Stackee's side.", kind="note",
+            cards=[{"type": "connect", "what": "repo", "bot": bot}])
+        return
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+    team = _team(project_id, project) if project else []
+    names = [b.get("name") or b["key"] for b in team if custom_bots.tools(project, b["key"]).get("github")]
+    who = (f" {', '.join(names[:-1]) + ' and ' + names[-1] if len(names) > 1 else names[0]} "
+           f"{'work' if len(names) > 1 else 'works'} on it from now on.") if names else ""
+    say(project_id, f"Created the private repository [{found['repo']}]({found['url']}) on your GitHub account and "
+                    f"connected it to this project.{who}", kind="note")
+
+
+def _card(card, keys: set[str], automations, Connector, repo_bots: set[str] = frozenset()) -> dict | None:
     """One card from the lead, checked: None when it's unclear or names something that isn't there."""
     if not isinstance(card, dict):
         return None
@@ -1197,6 +1371,9 @@ def _card(card, keys: set[str], automations, Connector) -> dict | None:
         with Session(engine) as session:
             found = next((c for c in session.exec(select(Connector)).all()
                           if c.name.strip().lower() == what or c.id == what), None) if what else None
+        # GitHub for a bot that works on the owner's repository is that repository, not the website's.
+        if what in ("github", "repo") and bot in repo_bots:
+            return {"type": "connect", "what": "repo", "bot": bot}
         # The website's accounts belong to Ship Bot: without it on the team, GitHub (say) is the service.
         if what in ("github", "vercel", "database") and "05-deploy" in keys and (bot in (None, "05-deploy") or not found):
             return {"type": "connect", "what": "accounts", "focus": what}
@@ -1204,6 +1381,9 @@ def _card(card, keys: set[str], automations, Connector) -> dict | None:
             return {"type": "connect", "what": "repo", "bot": bot if bot in keys else None}
         elif found:
             return {"type": "connect", "what": "service", "service": found.id,
+                    "bot": bot if bot in keys else None}
+        elif _service_brand(what):  # a well-known service not added yet: the card adds it
+            return {"type": "connect", "what": "new_service", "brand": _service_brand(what),
                     "bot": bot if bot in keys else None}
     elif kind == "automation" and bot in keys:
         name, instruction = str(card.get("name") or "").strip(), str(card.get("instruction") or "").strip()
@@ -1261,8 +1441,8 @@ AI bots, so the owner can follow them on a board (To do, In progress, Done).
 The team, in the order the owner wired it (each bot does only its own part), and where each bot is
 now. What each bot can do, what it's connected to and who can work at the same time is in your
 CLAUDE.md (the team roster). The owner drew lines between the bots: a bot starts after the bots listed
-as "Starts after". The tasks you list go one at a time, in your order: each waits for the one before to
-be finished and approved.
+as "Starts after". You say which of your tasks wait for which ("after"): tasks that don't depend on each
+other run at the same time.
 {team}
 
 What the plan already says (may be empty):
@@ -1290,7 +1470,7 @@ Answer with JSON only:
   "also_answer": [{{"bot": "<key of one of the OTHER bots waiting on the owner (see above)>", "answer": "<the part of this message that answers that bot's questions, complete and faithful>"}}],
   {remember},
   {cards},
-  "tasks": [{{"bot": "<key>", "title": "<the result, in at most 8 plain words>", "detail": "<the complete brief for that bot: what to do, with the owner's wishes passed on faithfully>", "if_busy": "<queue | ask_to_stop | stop>", "needs_web": <true or false>}}]}}
+  "tasks": [{{"id": "<t1, t2...>", "after": ["<ids of EARLIER tasks in this list it needs finished first; [] when none>"], "bot": "<key>", "title": "<the result, in at most 8 plain words>", "detail": "<the complete brief for that bot: what to do, with the owner's wishes passed on faithfully>", "if_busy": "<queue | ask_to_stop | stop>", "needs_web": <true or false>}}]}}
 
 Rules:
 - Each task goes to the ONE bot from the team above whose job it is. Give work only to the bots the
@@ -1300,10 +1480,20 @@ Rules:
   outside that (a bot that never changes code gets no code fix; a service it can't use yet stays
   unused). When no bot on the team can do part of the request, or a bot needs a connection or key the
   owner hasn't set, say so in "note" (or "ask"), naming what the owner can add, instead of a task.
-- The tasks run one at a time in the order you list them, each after the one before is approved. List them
-  in the team's order, the work others build on first.
-- 1 to {max_tasks} tasks, each with one clear result. Split a request that touches several bots; don't
-  chop one bot's single job into tiny steps.
+- Plan the work as a graph: list the work others build on first, and give each task "after" with the
+  ids of the earlier tasks it truly needs (their files, their decisions). Tasks with nothing in common
+  get "after": [] and run at the same time, on different bots (research and image making while the
+  database is designed, two separate pages). When in doubt whether one needs the other, it does.
+- Quality is part of the work, not extra. When the plan changes code and the team has a bot that
+  reviews or tests (a QA, a reviewer, a bug hunter), end the code tasks with a check task for it
+  ("after" them): lint and type errors, logic with real inputs (empty, wrong, twice, no permission),
+  error handling (every failure caught and shown plainly) and security (permissions checked on the
+  server, inputs validated, no secrets in the browser). What it finds goes back to the builder as a
+  fix task. Stackee's website builder runs its own QA, so it needs no extra check task.
+- Never refuse or shrink a request because it's big. A large project becomes more tasks (1 to {max_tasks}),
+  in phases: the first working version now; say in "note" what the next phase holds, to plan once this
+  one is done. Each task has one clear result. Split a request that touches several bots; don't chop
+  one bot's single job into tiny steps.
 - Titles are for the owner: plain words ("Add a booking page", "Pick warmer colours"), no jargon.
 - Talking with the owner ("reply", and {{"tasks": []}}): questions about the project, the team, the
   website or their business; general questions (how something works, what a word means, what's usual
@@ -1341,6 +1531,9 @@ Rules:
 - Ask instead of guessing when the request is unclear, or when a choice really is the owner's (two
   reasonable directions, throwing work away, a cost): "ask" with no tasks, and "options" they can tap.
   Never ask what the plan, the documents or this conversation already answer.
+- The owner built this team so work gets done without them. When their words already say what to do, do
+  it: no question to confirm it, no "A) or B)" with a recommended pick (take the recommended pick yourself
+  and say what you chose), and no asking permission for what they just asked for.
 - A bot waiting on the owner (see above): decide whether the message answers its questions ("answer",
   and no task for that bot) or is a new request: a change of direction, a reference to follow, other
   work. A new request for that bot is a task (its open questions go along with it); never squeeze a
@@ -1387,15 +1580,23 @@ def _plan_tasks(project_id: str, project: Project, team: list[dict], request: st
     memory.apply(project_id, answer.get("remember"), by="Owner")
     found = answer.get("tasks") or []
     planned = []
+    seen: set[str] = set()  # the ids of the tasks read so far: "after" may only name these
     for item in found if isinstance(found, list) else []:
         if not isinstance(item, dict) or item.get("bot") not in keys:
             continue
         title, detail = str(item.get("title") or "").strip(), str(item.get("detail") or "").strip()
         busy = item.get("if_busy")
-        if title and detail:
-            planned.append({"bot": item["bot"], "title": title, "detail": detail,
-                            "if_busy": busy if busy in ("queue", "ask_to_stop", "stop") else "queue",
-                            "needs_web": item.get("needs_web") is True})
+        if title and detail and len(planned) < MAX_TASKS:
+            task = {"bot": item["bot"], "title": title, "detail": detail,
+                    "if_busy": busy if busy in ("queue", "ask_to_stop", "stop") else "queue",
+                    "needs_web": item.get("needs_web") is True}
+            ref = str(item.get("id") or "").strip()[:20]
+            if isinstance(item.get("after"), list):
+                task["after"] = [str(a).strip() for a in item["after"] if str(a).strip() in seen]
+            if ref and ref not in seen:
+                task["ref"] = ref
+                seen.add(ref)
+            planned.append(task)
     options = answer.get("options") if isinstance(answer.get("options"), list) else []
     # The other waiting bots this message answers too: each hears its part.
     also = []
@@ -1471,7 +1672,8 @@ def _review(project: Project, name: str, title: str, reply: str, auto: bool = Fa
     """The lead reads a finished bot's report: its note for the owner, the questions the report leaves
     open, the lead's own answers to the ones it can settle, and the ones only the owner can answer."""
     found = _json(_brain(project, REVIEW_PROMPT.format(
-        project=project.name, name=name, title=title or "(none)", reply=reply[:6000],
+        # A long report (a build's step-by-step notes) ends with its summary: keep the start and the end.
+        project=project.name, name=name, title=title or "(none)", reply=_ends(reply, 1500, 6500),
         owner=_owner_words(project.id), plan=_plan(project.id) or "(no plan yet)", recent=_recent(project.id),
         lean=" ".join(x for x in (AUTO_LEAN.format(name=name) if auto else "", SCOPE_CARD if card else "") if x),
         memory=memory.for_prompt(project.id), remember=memory.REMEMBER, remember_rules=memory.REMEMBER_RULES),
@@ -1554,6 +1756,11 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
     working = set(running) | {r.bot for r in rows if r.status == "doing"}
     start: list[LeadTask] = []
     waits: dict[int, str] = {}
+    from . import custom_bots
+
+    needed = {int(x) for r in rows if r.depends_on for x in r.depends_on.split(",") if x.isdigit()}
+    with Session(engine) as session:
+        ended = {d.id: d for d in session.exec(select(LeadTask).where(LeadTask.id.in_(needed)))} if needed else {}
     for i, t in enumerate(rows):
         if t.status != "todo":
             continue
@@ -1564,11 +1771,40 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
             waits[t.id] = f"After {names[t.bot]}'s current task"
             continue
         busy.add(t.bot)  # its later tasks wait for this one
+        if t.depends_on is not None:
+            # Planned as a graph: it waits for the tasks it names (finished and approved), and nothing else
+            # of its request. Pipeline steps still need the steps wired before them approved.
+            deps = [ended.get(int(x)) for x in t.depends_on.split(",") if x.isdigit()]
+            stopped = next((d for d in deps if d and d.status in ("failed", "cancelled")), None)
+            pending = next((d for d in deps if d and d.status != "done"), None)
+            ups = upstream(project, t.bot)
+            if ups is None:
+                ups = set(order[: order.index(t.bot)])
+            unapproved = next((k for k in order if k in ups and not custom_bots.is_custom(project_id, k)
+                               and stages.get(k) not in (None, "approved")), None)
+            apart = next((k for k in APART.get(t.bot, ()) if k in working), None)
+            if stopped:
+                waits[t.id] = (f"Blocked: {names.get(stopped.bot, stopped.bot)}'s task \"{_short(stopped.title, 40)}\" "
+                               "stopped. Tell the lead how to carry on")
+            elif pending:
+                who = names.get(pending.bot, pending.bot)
+                waits[t.id] = (f"Waits for your answer to {who}" if pending.status == "waiting" and pending.note != "Ready for your review"
+                               else f"Waits for {who}'s work to be approved" if pending.status == "waiting"
+                               else f"Waits for {who}")
+            elif unapproved:
+                waits[t.id] = f"Waits for {names[unapproved]}'s work to be approved"
+            elif apart:
+                waits[t.id] = f"Waits for {names.get(apart, apart)} to finish"
+            else:
+                start.append(t)
+                working.add(t.bot)
+            continue
         ups = upstream(project, t.bot)
         if ups is None:  # no lines sent: the team's order
             ups = set(order[: order.index(t.bot)])
         before = next((r for r in rows if r.bot in ups and r.id != t.id), None)
-        unapproved = next((k for k in order if k in ups and stages.get(k) not in (None, "approved")), None)
+        unapproved = next((k for k in order if k in ups and stages.get(k) not in (None, "approved")
+                           and _holds_back(project_id, k)), None)
         apart = next((k for k in APART.get(t.bot, ()) if k in working), None)
         # The task before it in the same request, still open: being done, asking the owner, or in review.
         prior = next((r for r in reversed(rows[:i]) if r.request == t.request and r.bot != t.bot), None)
@@ -1646,6 +1882,29 @@ def busy(project_id: str) -> bool:
 
 
 # ---------- the loop ----------
+
+LOOP: asyncio.AbstractEventLoop | None = None  # the server's loop (set at start), for work handed in from threads
+
+
+def give(project_id: str, bot: str, title: str, detail: str) -> int | None:
+    """Stackee itself hands a bot a task (a pull request to review, say): it goes on the board like the
+    lead's own, and the lead starts it when the bot is free. Safe to call from any thread."""
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+    if not project or not project.team_config:
+        return None
+    team = _team(project_id, project)
+    if not any(b["key"] == bot for b in team):
+        return None
+    ids = _add_tasks(project_id, title, [{"bot": bot, "title": title, "detail": detail}], team, announce=False)
+    try:
+        asyncio.get_running_loop()
+        _run(project_id)
+    except RuntimeError:  # another thread: wake the lead on the server's loop
+        if LOOP and not LOOP.is_closed():
+            LOOP.call_soon_threadsafe(_run, project_id)
+    return ids[0] if ids else None
+
 
 def start(project_id: str, owner_text: str, files: list[str] | None = None, files_json: str | None = None) -> None:
     """The owner wrote in the lead's chat: save it, and the lead takes it in (now, or as soon as it
@@ -2222,8 +2481,9 @@ async def decide_for_owner(project_id: str) -> None:
     _run(project_id)
 
 
-async def _decide(project_id: str, project: Project, team: list[dict], event: str):
-    """Ask the lead's brain what to do; act on everything but a handoff, which is returned as (bot, text)."""
+async def _decide(project_id: str, project: Project, team: list[dict], event: str, quiet: bool = False):
+    """Ask the lead's brain what to do; act on everything but a handoff, which is returned as (bot, text).
+    quiet: an empty tell_owner says nothing (the chat already shows it)."""
     allowed = [b["key"] for b in team]
     if state(project)["status"] != "waiting_owner":
         save_state(project_id, status="thinking", detail=None)
@@ -2240,6 +2500,10 @@ async def _decide(project_id: str, project: Project, team: list[dict], event: st
             bot=bot["key"] if bot else None, cards=action.get("cards"))
         save_state(project_id, status="waiting_owner", bot=bot["key"] if bot else None, question=message)
         return None
+    if quiet and not message:
+        if state(project)["status"] == "thinking":
+            save_state(project_id, status="idle", detail=None)
+        return None
     say(project_id, message or "Noted.", kind="note", cards=action.get("cards"))
     return None
 
@@ -2255,7 +2519,8 @@ async def _approve(project_id: str, bot: dict, message: str) -> bool:
         except HTTPException as exc:
             say(project_id, f"I couldn't approve {bot.get('name')}'s work: {exc.detail}", kind="note", bot=bot["key"])
             return False
-    say(project_id, f"Approved {bot.get('name')}'s work. {message}".strip(), kind="note", bot=bot["key"])
+    if message:
+        say(project_id, f"Approved {bot.get('name')}'s work. {message}", kind="note", bot=bot["key"])
     _hand_on(project_id, bot["key"])
     _queue_next(project_id, bot["key"])
     await asyncio.to_thread(_go_online_if_auto, project_id)
@@ -2319,9 +2584,11 @@ async def _what_next(project_id: str, key: str) -> None:
              "them does (findings, failed checks or open items for a bot that fixes code, say), and what the owner "
              "asked for covers it, send_to_bot that bot with a complete brief: exactly what to do, with the files "
              "and findings from the report. Pick the most important items, at most a handful. Send nothing to "
-             f"{name} for this task. If the report needs no more work, or only the owner can decide it, "
-             "tell_owner in a line or two. After a fix, a reviewer may re-check it once; don't loop.")
-    decided = await _decide(project_id, project, team, event)
+             f"{name} for this task. If only the owner can decide something the report leaves open, ask_owner. "
+             "If the report needs no more work: tell_owner with an empty message. The owner already read the "
+             "report and its cards (a pull request's card shows its review), so don't sum it up again. After a "
+             "fix, a reviewer may re-check it once; don't loop.")
+    decided = await _decide(project_id, project, team, event, quiet=True)
     if decided is None:
         return
     nxt, text = decided
@@ -2389,6 +2656,41 @@ def _hand_on(project_id: str, key: str, not_started_only: bool = False) -> None:
                       "project, building on the earlier work in the project's files."}], team, announce=False)
 
 
+async def _proof_before(project_id: str, task: int, target: dict, title: str, detail: str) -> None:
+    """A Build team task on a website with finished pages: Stackee photographs what the task will
+    change before the team starts, so the owner can compare it with the result (proof.py)."""
+    from . import proof
+
+    if not proof.wanted(project_id, target["key"]):
+        return
+    save_state(project_id, status="thinking", detail="Taking before pictures of your website")
+    try:
+        with Session(engine) as session:
+            project = session.get(Project, project_id)
+        proof_id = await asyncio.to_thread(proof.plan, project, project_id, task, title, detail)
+        if proof_id and await asyncio.to_thread(proof.take, project_id, proof_id, "before"):
+            _proofs[task] = proof_id
+    except Exception:  # the pictures are a help, never a reason for the task not to start
+        errors.log.exception("Before pictures failed on project %s", project_id)
+
+
+async def _proof_after(project_id: str, task: int, target: dict) -> None:
+    """The task's bot is done: the same views again, and the pairs in the chat."""
+    from . import proof
+
+    proof_id = _proofs.pop(task, None)
+    if not proof_id:
+        return
+    save_state(project_id, status="thinking", detail="Taking after pictures of your website")
+    try:
+        await asyncio.to_thread(proof.add_new_pages, project_id, proof_id)
+        if await asyncio.to_thread(proof.take, project_id, proof_id, "after"):
+            say(project_id, proof.note(proof.read(project_id, proof_id) or {}), kind="note", bot=target["key"],
+                cards=[{"type": "proof", "id": proof_id}])
+    except Exception:
+        errors.log.exception("After pictures failed on project %s", project_id)
+
+
 async def _work_on(project_id: str, target: dict, task: int) -> None:
     """One task: hand it to its bot, then go on with what the bot answers (its questions, another
     round) until the task is done, needs the owner, or hands work to another bot (a new task)."""
@@ -2408,6 +2710,7 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
     with Session(engine) as session:
         row = session.get(LeadTask, task)
         title = row.title if row else ""
+        detail = row.detail if row else ""
         follow_up = _next_text.pop(task, None)
         # A new task carries the finished documents it builds on; a follow-up in the same task doesn't need them again.
         refs = [] if follow_up else _references(project_id, target["key"])
@@ -2420,6 +2723,8 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
             say(project_id, f"I can't give this to {name}: {exc.detail}", kind="note", bot=target["key"])
             return
     files = _files.pop(task, None)
+    if not follow_up and task not in _proofs:
+        await _proof_before(project_id, task, target, title, detail)
     answers = 0
     for _ in range(MAX_STEPS):
         _set_task(task, "doing")
@@ -2436,7 +2741,10 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
             say(project_id, f"You stopped {name} before it finished. What it made so far is kept. Tell me to "
                             "try again when you want it to carry on.", kind="note", bot=target["key"])
             return
-        say(project_id, reply[:6000], kind="from_bot", bot=target["key"], brief=gist(final))
+        from . import pull_requests
+
+        if not pull_requests.reported(project_id, target["key"]):  # a review already shows on its card
+            say(project_id, reply[:6000], kind="from_bot", bot=target["key"], brief=gist(final))
         _reports[(project_id, target["key"])] = (title or "", reply)
         if failed and claude_accounts.limit_hit(reply):
             # Its account is at its usage limit: say which and until when, with the switch right there.
@@ -2469,6 +2777,8 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
             # the owner reviews it first. The bots wired after it start once it's approved.
             from . import custom_bots
 
+            await _proof_after(project_id, task, target)  # the owner sees before and after first
+
             pushing = custom_bots.push_waiting(project_id, target["key"])
             asked = (custom_bots.source_repo.push_request(project_id, target["key"]) or {}) if pushing else {}
             commits = asked.get("commits") or []
@@ -2495,8 +2805,9 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                 _set_task(task, "waiting", "Ready to save to GitHub")
                 say(project_id, f"{name} has changes ready to save to GitHub: {what}"
                                 + (f"\n\n{asked['summary']}" if asked.get("summary") else "")
-                                + ("\n\nApprove its work to open a pull request with them, on a new branch. Nothing "
-                                   f"changes on {repo_row.branch if repo_row else 'your branch'} until you merge it on GitHub."
+                                + ("\n\nApprove its work to open a pull request with them, on a new branch. Stackee "
+                                   "reviews it, and nothing changes on "
+                                   f"{repo_row.branch if repo_row else 'your branch'} until you merge it here in the chat."
                                    if as_pr else "\n\nApprove its work to commit and push them. Nothing is saved until you do."),
                     kind="approve", bot=target["key"])
                 save_state(project_id, status="waiting_owner", bot=target["key"], question="approve",
@@ -2576,11 +2887,13 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                 save_state(project_id, status="waiting_owner", bot=target["key"], question="ask", detail=None)
                 return
             _set_task(task, "done")
+            await _proof_after(project_id, task, target)
             return
         nxt, nxt_text = decided
         if nxt["key"] != target["key"]:
             # Work for another bot: a task of its own, which starts when the wiring lets it.
             _set_task(task, "done")
+            await _proof_after(project_id, task, target)
             _add_tasks(project_id, nxt_text, [{"bot": nxt["key"], "title": nxt_text, "detail": nxt_text}], team,
                        announce=False)
             return

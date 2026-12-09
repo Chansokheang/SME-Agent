@@ -3,6 +3,8 @@
 
 Services raise these (never fastapi.HTTPException): they know the rule, not HTTP."""
 
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -40,6 +42,20 @@ class Conflict(AppError):
     status, code = 409, "conflict"
 
 
+class Locked(AppError):
+    status, code = 423, "locked"
+
+
+class TooManyRequests(AppError):
+    """429: too many attempts; the handler adds the Retry-After header."""
+
+    status, code = 429, "too_many_requests"
+
+    def __init__(self, message: str, retry_after: float):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after + 0.999))
+
+
 HTTP_CODES = {400: "invalid_input", 401: "unauthorized", 403: "forbidden", 404: "not_found",
               405: "method_not_allowed", 409: "conflict", 429: "too_many_requests"}
 
@@ -54,7 +70,8 @@ def _body(code: str, message: str, fields: dict | None = None) -> dict:
 def register(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError):
-        return JSONResponse(_body(exc.code, exc.message, exc.fields), status_code=exc.status)
+        headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, TooManyRequests) else None
+        return JSONResponse(_body(exc.code, exc.message, exc.fields), status_code=exc.status, headers=headers)
 
     # Starlette's HTTPException also covers FastAPI's and unknown addresses (404).
     @app.exception_handler(HTTPException)
@@ -66,7 +83,11 @@ def register(app: FastAPI) -> None:
         fields = {".".join(str(p) for p in e["loc"][1:]) or "body": e["msg"] for e in exc.errors()}
         return JSONResponse(_body("invalid_input", "Some fields need fixing", fields), status_code=400)
 
+    # Unexpected errors: logged with the request id, answered without any internals.
     @app.exception_handler(Exception)
-    async def server_error(_: Request, exc: Exception):
-        print(f"Error: {exc!r}")
-        return JSONResponse(_body("server_error", "Something went wrong."), status_code=500)
+    async def server_error(request: Request, exc: Exception):
+        request_id = getattr(request.state, "request_id", "")
+        logging.getLogger("app").exception("[%s] %s %s", request_id, request.method, request.url.path, exc_info=exc)
+        body = _body("server_error", "Something went wrong.")
+        body["error"]["requestId"] = request_id
+        return JSONResponse(body, status_code=500)

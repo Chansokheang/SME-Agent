@@ -115,6 +115,10 @@ export const ko: Record<string, string> = {
     "덜 보관해요: 카드 번호나 평문 비밀번호는 두지 않고, 민감 정보는 따로 두고, 동의를 기록해요.",
   "How it feels: instant presses, springs without bounce, physical dragging, comfort settings.":
     "사용감: 즉각적인 눌림, 튀지 않는 스프링, 실제 같은 드래그, 편의 설정.",
+  "Code it writes checks who may do what, validates input, handles errors without leaking details, and keeps secrets out.":
+    "작성하는 코드가 누가 무엇을 할 수 있는지 확인하고, 입력을 검증하고, 내부 정보를 드러내지 않게 오류를 처리하고, 비밀 정보를 코드에 두지 않아요.",
+  "Studies real, well-made sites first, then designs one memorable idea with no AI-slop patterns and the visitor's needs first.":
+    "먼저 잘 만든 실제 사이트를 살펴본 뒤, AI가 만든 티가 나는 패턴 없이 기억에 남는 하나의 아이디어로, 방문자를 먼저 생각해 디자인해요.",
   "The server checks who may do what, validates every input, and keeps secrets out of the page.":
     "서버가 누가 무엇을 할 수 있는지 확인하고, 모든 입력을 검증하고, 비밀 정보를 페이지에 드러내지 않아요.",
   "Before going online: no sample text, real details, working forms, titles and a 404 page.":

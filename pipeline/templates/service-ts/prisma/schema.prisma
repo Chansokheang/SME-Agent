@@ -10,11 +10,59 @@ datasource db {
 }
 
 // The starter's user table, used by the auth module. Replace it with the data design's user
-// table (same name and fields as docs/02-schema.prisma, the password only as passwordHash).
+// table (same name and fields as docs/02-schema.prisma) but KEEP the security fields below:
+// the password only as passwordHash, the sign-in lock, the disabled flag and sessionsValidFrom.
 model User {
-  id           String  @id @default(cuid())
-  email        String  @unique
-  name         String?
-  role         String  @default("user")
-  passwordHash String
+  id                String         @id @default(cuid())
+  email             String         @unique
+  name              String?
+  role              String         @default("user")
+  passwordHash      String
+  failedLogins      Int            @default(0)
+  lockedUntil       DateTime?
+  disabledAt        DateTime?
+  sessionsValidFrom DateTime?
+  passwordChangedAt DateTime?
+  lastLoginAt       DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  refreshTokens     RefreshToken[]
+}
+
+// One row per issued refresh token (only its SHA-256 hash). `family` groups the tokens of one
+// sign-in: using a replaced token again means it was stolen, and the whole family is revoked.
+model RefreshToken {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  family     String
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([family])
+}
+
+// Who did what, when: sign-ins, failed sign-ins, sign-outs, role and permission changes, admin
+// actions and every change to sensitive data. Written by modules/audit, never edited or deleted
+// by the app.
+model AuditLog {
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  actorId   String?
+  action    String
+  target    String?
+  targetId  String?
+  ip        String?
+  userAgent String?
+  detail    String?
+
+  @@index([actorId])
+  @@index([action])
+  @@index([at])
 }

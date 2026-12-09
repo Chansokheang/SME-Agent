@@ -29,6 +29,8 @@ from .config import settings
 from . import workspace
 
 SITE_TEMPLATE = settings.pipeline_dir / "templates" / "site"
+# "UI + dedicated API": the website's sign-in session layer (cookies, token refresh, API client, guards).
+SITE_API_TEMPLATE = settings.pipeline_dir / "templates" / "site-api"
 # "UI + dedicated API": the separate API service's starter, by language.
 SERVICE_TEMPLATES = {"typescript": settings.pipeline_dir / "templates" / "service-ts",
                      "python": settings.pipeline_dir / "templates" / "service-py"}
@@ -78,20 +80,72 @@ def ensure_site(project_id: str) -> None:
     if not env.exists() and (site / ".env.example").exists():
         shutil.copy2(site / ".env.example", env)
     setup = read_setup(project_id)
-    if setup.get("setup") == "api_service":
-        ensure_service(project_id, setup.get("api_language") or "typescript")
+    with_service = setup.get("setup") == "api_service"
+    service_env = workspace.workspace_path(project_id) / "service" / ".env"
+    # One value for both sides: the API believes the visitor address only the website's server sends.
+    proxy = env_value(env, "SITE_PROXY_SECRET") or env_value(service_env, "SITE_PROXY_SECRET") or secrets.token_urlsafe(32)
+    # One encryption key for the project, as online (platform_secret): what one side encrypts, the other reads.
+    # The API's key wins when it has one: its database holds the encrypted data.
+    data_key = env_value(service_env, "DATA_ENCRYPTION_KEY") or env_value(env, "DATA_ENCRYPTION_KEY") or secrets.token_urlsafe(32)
+    fill_local_secrets(env, ["AUTH_SECRET", "DATA_ENCRYPTION_KEY"] + (["SITE_PROXY_SECRET"] if with_service else []),
+                       {"SITE_PROXY_SECRET": proxy, "DATA_ENCRYPTION_KEY": data_key})
+    if with_service:
+        ensure_service(project_id, setup.get("api_language") or "typescript", proxy, data_key)
 
 
-def ensure_service(project_id: str, language: str) -> None:
-    service = workspace.workspace_path(project_id) / "service"
-    if not service_proc.exists(workspace.workspace_path(project_id)):
+PLACEHOLDER = re.compile(r"dev-only|change-me", re.I)
+NEWLINE = chr(10)
+
+
+def _env_text_value(text: str, name: str) -> str:
+    found = re.search(rf"^{name}=(.*)$", text, re.MULTILINE)
+    value = found.group(1).strip().strip("'\"") if found else ""
+    return "" if not value or PLACEHOLDER.search(value) else value
+
+
+def env_value(env: Path, name: str) -> str:
+    """A real (not placeholder) value of NAME in a .env file, else ""."""
+    return _env_text_value(env.read_text(encoding="utf-8", errors="replace"), name) if env.exists() else ""
+
+
+def fill_local_secrets(env: Path, names: list[str], shared: dict[str, str] | None = None) -> None:
+    """Gives a local .env its own random secrets: fills placeholders ("dev-only-...") and missing names.
+    A real value already there is never changed (data encrypted with it must stay readable)."""
+    text = env.read_text(encoding="utf-8", errors="replace") if env.exists() else ""
+    changed = False
+    for name in names:
+        if _env_text_value(text, name):
+            continue
+        line = f'{name}="{(shared or {}).get(name) or secrets.token_urlsafe(32)}"'
+        pattern = re.compile(rf"^{name}=.*$", re.MULTILINE)
+        if pattern.search(text):
+            text = pattern.sub(lambda _: line, text, count=1)
+        else:
+            text = (text.rstrip(NEWLINE) + NEWLINE if text.strip() else "") + line + NEWLINE
+        changed = True
+    if changed:
+        env.write_text(text, encoding="utf-8")
+
+
+def ensure_service(project_id: str, language: str, proxy_secret: str | None = None, data_key: str | None = None) -> None:
+    root = workspace.workspace_path(project_id)
+    service = root / "service"
+    if not service_proc.exists(root):
         shutil.copytree(SERVICE_TEMPLATES.get(language, SERVICE_TEMPLATES["typescript"]), service, dirs_exist_ok=True)
     env = service / ".env"
     if not env.exists() and (service / ".env.example").exists():
-        # A local signing secret of its own, never the example's.
-        text = (service / ".env.example").read_text(encoding="utf-8")
-        env.write_text(re.sub(r'SERVICE_JWT_SECRET="[^"]*"', f'SERVICE_JWT_SECRET="{secrets.token_urlsafe(32)}"', text),
-                       encoding="utf-8")
+        shutil.copy2(service / ".env.example", env)
+    # Local secrets of its own, never the example's.
+    fill_local_secrets(env, ["SERVICE_JWT_SECRET", "DATA_ENCRYPTION_KEY", "SITE_PROXY_SECRET"],
+                       {"SITE_PROXY_SECRET": proxy_secret or "", "DATA_ENCRYPTION_KEY": data_key or ""})
+    # The website's session layer, for sites that don't talk to the API yet (never over existing code).
+    site = site_path(project_id)
+    if (site / "package.json").exists() and SITE_API_TEMPLATE.exists() and not (site / "src" / "lib" / "api.ts").exists()             and not (site / "src" / "middleware.ts").exists():
+        shutil.copytree(SITE_API_TEMPLATE, site, dirs_exist_ok=True)
+        # The starter's database client belongs to the API here (the website has no database of its own).
+        db_file = site / "src" / "lib" / "db.ts"
+        if db_file.exists() and db_file.read_bytes() == (SITE_TEMPLATE / "src" / "lib" / "db.ts").read_bytes():
+            db_file.unlink()
 
 
 def page_slug(path: str) -> str:
@@ -271,7 +325,8 @@ class PreviewManager:
 
     def _run(self, preview: Preview) -> None:
         site = site_path(preview.project_id)
-        env = child_env.safe_env({"PORT": str(preview.port), "NEXT_TELEMETRY_DISABLED": "1"})
+        # STACKEE_PREVIEW: the website may be shown inside Stackee's window (next.config.ts framing rules).
+        env = child_env.safe_env({"PORT": str(preview.port), "NEXT_TELEMETRY_DISABLED": "1", "STACKEE_PREVIEW": "1"})
         # The owner's keys (a model's address and key, an email key...): only the running website
         # gets the values, never the AI's runs or any file in the workspace.
         from . import project_keys

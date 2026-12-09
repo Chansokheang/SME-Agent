@@ -140,6 +140,9 @@ services:
     environment:
       - DATABASE_URL
       - SERVICE_JWT_SECRET
+      - DATA_ENCRYPTION_KEY
+      - SITE_PROXY_SECRET
+      - TRUST_PROXY
       - ALLOWED_ORIGINS
     ports:
       - "127.0.0.1:{port}:{INNER_PORT}"
@@ -331,7 +334,9 @@ def point_website(project_id: str, api_url: str) -> str | None:
         project = {"id": row.vercel_project_id, "name": row.vercel_project_name or row.vercel_project_id}
         deployment_id = row.deployment_id
     try:
-        vercel.set_env(token, project["id"], {"API_URL": api_url, "NEXT_PUBLIC_API_URL": api_url})
+        vercel.set_env(token, project["id"], {
+            "API_URL": api_url, "NEXT_PUBLIC_API_URL": api_url,
+            "SITE_PROXY_SECRET": project_keys.platform_secret(project_id, "SITE_PROXY_SECRET")})
         started = vercel.redeploy(token, project, deployment_id)
         result = vercel.wait(token, started["id"])
     except vercel.VercelError as exc:
@@ -413,13 +418,19 @@ class Job:
                 secret = secrets.token_urlsafe(32)
                 self.save(encrypted_secret=secrets_store.encrypt(secret))
             python = is_python(self.project_id)
+            platform = {name: project_keys.platform_secret(self.project_id, name) for name in project_keys.PLATFORM_SECRETS}
             env = {
                 "DATABASE_URL": runtime_url(db_url, python, target),
                 "SERVICE_JWT_SECRET": secret,
+                # Stable for the project's life: a new encryption key would make encrypted data unreadable.
+                **platform,
+                # Reached only through the tunnel (or this computer): its X-Forwarded-For is the visitor's address.
+                "TRUST_PROXY": "true",
                 "ALLOWED_ORIGINS": allowed_origins(self.project_id),
                 **saved_service_settings(self.project_id),
             }
-            self.secrets = [env["DATABASE_URL"], secret, db_url, *saved_service_settings(self.project_id).values()]
+            self.secrets = [env["DATABASE_URL"], secret, db_url, *platform.values(),
+                            *saved_service_settings(self.project_id).values()]
 
             self.step("files", "running", "Connecting to your server" if target == "ssh" else "")
             try:

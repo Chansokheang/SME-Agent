@@ -1398,6 +1398,14 @@ export interface HandoverBot {
   new?: boolean;
   color?: string;
   character?: string;
+  /** A new bot's instructions for this project, from the Chief. */
+  instructions?: string;
+  /** Skills the Chief found on GitHub for a new bot: shown on the card, given to the bot on yes. */
+  skills?: { name: string; description: string; body: string; source: string }[];
+  /** Skill links that couldn't be used, with why. */
+  skill_problems?: string[];
+  /** The earlier bots on the card it waits for, by name ([]: starts right away). Missing: the one before it. */
+  after?: string[];
 }
 
 /** The Chief's handover: a new project's brief, and the team that takes it (designed or ready-made). */
@@ -1549,6 +1557,55 @@ export async function checkConnection(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** One changed file with its lines, as GitHub lists a pull request's files. */
+export interface DiffFile {
+  name: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  patch?: string;
+  too_long?: boolean;
+}
+
+/** A pull request Stackee opened and the owner merges from the team chat (backend pull_requests.py). */
+export interface PullRequestView {
+  id: number;
+  source: "repo" | "website";
+  bot: string;
+  repo: string;
+  number: number;
+  url: string;
+  base: string;
+  head: string;
+  title: string;
+  state: "open" | "merged" | "closed";
+  head_sha: string;
+  mergeable: boolean | null;
+  merge_state: string | null;
+  files: { name: string; status: string; additions: number; deletions: number }[];
+  checks: { state: "passing" | "failing" | "pending" | "none"; runs: { name: string; state: string; url?: string | null }[] };
+  review: {
+    sha: string;
+    /** none: no PR reviewer on the team; waiting / reviewing: the reviewer bot has it. */
+    state: "none" | "waiting" | "reviewing" | "done" | "failed";
+    /** The reviewer bot's name. */
+    name?: string;
+    verdict?: "looks_good" | "concerns";
+    summary?: string;
+    /** What the reviewer ran and what it showed. */
+    checks?: string;
+    findings?: { file: string; line: number | null; severity: "blocker" | "major" | "minor"; problem: string; fix: string }[];
+    stale?: boolean;
+  } | null;
+  reviewing: boolean;
+  fixing: boolean;
+  error: string | null;
+  blockers: string[];
+  created_at: string;
+  merged_at: string | null;
+  merged_sha: string | null;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -2650,9 +2707,25 @@ export const api = {
   getBotArtifact: (id: string, key: string) =>
     request<BotArtifact>(`/api/projects/${id}/stages/${encodeURIComponent(key)}/artifact`),
   getRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo`),
-  connectRepo: (id: string, body: { repo: string; token: string; branch: string }) =>
+  connectRepo: (id: string, body: { repo: string; token: string; branch: string; new?: boolean }) =>
     request<RepoInfo>(`/api/projects/${id}/repo`, { method: "PUT", body: JSON.stringify(body) }),
   pullRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo/pull`, { method: "POST" }),
+  pullRequest: (id: string, pr: number) => request<PullRequestView>(`/api/projects/${id}/pull-requests/${pr}`),
+  pullRequests: (id: string) => request<{ pull_requests: PullRequestView[] }>(`/api/projects/${id}/pull-requests`),
+  pullRequestFiles: (id: string, pr: number) =>
+    request<{ files: DiffFile[] }>(`/api/projects/${id}/pull-requests/${pr}/files`).then((r) => r.files),
+  /** The repository copy's changes not saved to GitHub yet (a bot's work before it's approved). */
+  repoChanges: (id: string) =>
+    request<{ repo: string | null; branch: string | null; files: DiffFile[] }>(`/api/projects/${id}/repo/changes`),
+  mergePullRequest: (id: string, pr: number) =>
+    request<PullRequestView>(`/api/projects/${id}/pull-requests/${pr}/merge`, { method: "POST" }),
+  closePullRequest: (id: string, pr: number) =>
+    request<PullRequestView>(`/api/projects/${id}/pull-requests/${pr}/close`, { method: "POST" }),
+  askPullRequestChanges: (id: string, pr: number, text: string) =>
+    request<PullRequestView>(`/api/projects/${id}/pull-requests/${pr}/changes`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
   setRepoSaveMode: (id: string, mode: RepoSaveMode) =>
     request<RepoInfo>(`/api/projects/${id}/repo/save-mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
   disconnectRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo`, { method: "DELETE" }),

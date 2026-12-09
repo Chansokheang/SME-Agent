@@ -37,7 +37,10 @@ export interface Bot {
   from?: { template: string; id: string };
 }
 
-/** A bot as a card: its character big on a band of its colour, its name, and what it does. Click: its details. */
+/**
+ * A bot as a card: its character big on a band of its colour, its name, and what it does. Click: its details.
+ * On a phone a compact row instead (the face on a tint of its colour, then the words), so more fit on a screen.
+ */
 function BotCard({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
   const t = useT();
   const { name, does, color, character } = bot;
@@ -47,9 +50,10 @@ function BotCard({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
       type="button"
       onClick={onOpen}
       aria-label={t("{name}: see what it does", { name })}
-      className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface text-left transition duration-300 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_22px_44px_-28px_rgba(15,23,42,0.45)]"
+      className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface text-left transition duration-300 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_22px_44px_-28px_rgba(15,23,42,0.45)] max-sm:flex-row max-sm:items-center max-sm:gap-3.5 max-sm:p-3 max-sm:hover:translate-y-0"
+      style={{ "--tint": `${color}24` } as React.CSSProperties}
     >
-      <div className="relative h-[104px] w-full overflow-hidden" style={{ background: `linear-gradient(150deg, ${color}33, ${color}0d 75%)` }}>
+      <div className="relative h-[104px] w-full overflow-hidden max-sm:hidden" style={{ background: `linear-gradient(150deg, ${color}33, ${color}0d 75%)` }}>
         <div
           aria-hidden
           className="absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent_90%)]"
@@ -68,15 +72,15 @@ function BotCard({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
           {kind}
         </span>
       </div>
-      <span className="absolute left-4 top-[104px] -translate-y-1/2">
-        <span className="grid size-[68px] place-items-center overflow-hidden rounded-full bg-surface shadow-[0_6px_16px_-8px_rgba(15,23,42,0.35)] transition duration-300 group-hover:-rotate-6 group-hover:scale-105">
+      <span className="absolute left-4 top-[104px] -translate-y-1/2 max-sm:static max-sm:shrink-0 max-sm:translate-y-0">
+        <span className="grid size-[68px] place-items-center overflow-hidden rounded-full bg-surface shadow-[0_6px_16px_-8px_rgba(15,23,42,0.35)] transition duration-300 group-hover:-rotate-6 group-hover:scale-105 max-sm:size-16 max-sm:bg-[var(--tint)] max-sm:shadow-none">
           <OrbFace color={color} character={character} state="idle" size={58} />
         </span>
       </span>
-      <span className="flex w-full flex-1 flex-col px-4 pb-4 pt-10">
-        <span className="truncate text-[14px] font-semibold tracking-tight text-ink">{name}</span>
-        <span className="mt-0.5 line-clamp-2 min-h-[2.6em] text-[11.5px] leading-snug text-muted-foreground">{does || t("No description yet")}</span>
-        <span className="mt-auto flex min-h-8 items-center justify-between gap-2 pt-3">
+      <span className="flex w-full flex-1 flex-col px-4 pb-4 pt-10 max-sm:min-w-0 max-sm:p-0">
+        <span className="truncate text-[14px] font-semibold tracking-tight text-ink max-sm:text-[15px]">{name}</span>
+        <span className="mt-0.5 line-clamp-2 min-h-[2.6em] text-[11.5px] leading-snug text-muted-foreground max-sm:min-h-0 max-sm:text-[12.5px]">{does || t("No description yet")}</span>
+        <span className="mt-auto flex min-h-8 items-center justify-between gap-2 pt-3 max-sm:min-h-0 max-sm:pt-1.5">
           <span className="min-w-0 truncate text-[11px] text-faint">{bot.meta}</span>
           <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition group-hover:text-ink">
             {t("Details")} <ArrowRight size={13} weight="bold" className="transition group-hover:translate-x-0.5" />
@@ -427,7 +431,7 @@ export default function BotsHub() {
       title: t("Your bots"),
       hint: t("Bots you made. Open one to see what it does, or to change it."),
       bots: yours.filter(match),
-      empty: q ? t("None match.") : t("None yet. Make one with New bot."),
+      empty: q ? t("None match.") : t("None yet."),
     },
     {
       id: "dev",
@@ -450,19 +454,30 @@ export default function BotsHub() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-6 py-6">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-[21px] font-semibold tracking-tight text-ink">{t("Bots")}</h1>
+      <div className="mx-auto w-full max-w-[1180px] px-6 py-6 max-sm:px-4 max-sm:py-4">
+        {/* On a phone the title and New bot share one row: New bot as a round + beside the title. */}
+        <header className="flex flex-wrap items-end justify-between gap-4 max-sm:flex-nowrap max-sm:items-start max-sm:gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[21px] font-semibold tracking-tight text-ink max-sm:text-[24px]">{t("Bots")}</h1>
             <p className="mt-1 text-[12.5px] text-muted-foreground">{t("What each bot can do. Open one for its details, or make a new one.")}</p>
           </div>
-          <button type="button" onClick={() => setCreating(true)} className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85">
-            <Plus size={15} weight="bold" /> {t("New bot")}
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            aria-label={t("New bot")}
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85 max-sm:w-10 max-sm:justify-center max-sm:px-0 max-sm:active:scale-95"
+          >
+            <Plus size={15} weight="bold" className="max-sm:size-[18px]" /> <span className="max-sm:sr-only">{t("New bot")}</span>
           </button>
         </header>
 
-        <div className="sticky top-0 z-10 -mx-6 mt-5 flex flex-wrap items-center justify-between gap-3 bg-canvas/90 px-6 py-3 backdrop-blur-md">
-          <div role="tablist" aria-label={t("Kind of bot")} className="flex flex-wrap gap-1.5">
+        {/* On a phone: the kinds in one row that scrolls sideways, the search under them at full width. */}
+        <div className="sticky top-0 z-10 -mx-6 mt-5 flex flex-wrap items-center justify-between gap-3 bg-canvas/90 px-6 py-3 backdrop-blur-md max-sm:-mx-4 max-sm:mt-3 max-sm:gap-2.5 max-sm:px-4 max-sm:py-2.5">
+          <div
+            role="tablist"
+            aria-label={t("Kind of bot")}
+            className="flex flex-wrap gap-1.5 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:[scrollbar-width:none]"
+          >
             {(
               [
                 ["all", t("All"), sections.reduce((n, s) => n + s.bots.length, 0)],
@@ -477,7 +492,7 @@ export default function BotsHub() {
                   role="tab"
                   aria-selected={on}
                   onClick={() => setCategory(id as Category)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium transition ${
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium transition ${
                     on ? "bg-ink text-white" : "bg-surface text-muted-foreground ring-1 ring-line hover:text-ink"
                   }`}
                 >
@@ -487,7 +502,7 @@ export default function BotsHub() {
               );
             })}
           </div>
-          <label className="flex h-9 w-[240px] items-center gap-2 rounded-full bg-surface px-3 text-muted-foreground ring-1 ring-line focus-within:ring-line-strong">
+          <label className="flex h-9 w-[240px] items-center gap-2 rounded-full bg-surface px-3 text-muted-foreground ring-1 ring-line focus-within:ring-line-strong max-sm:h-10 max-sm:w-full">
             <MagnifyingGlass size={15} className="shrink-0" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search bots")} aria-label={t("Search bots")} className="min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none placeholder:text-faint" />
             {query && (
@@ -498,7 +513,7 @@ export default function BotsHub() {
           </label>
         </div>
 
-        <div className="space-y-9 pb-10 pt-3">
+        <div className="space-y-9 pb-10 pt-3 max-sm:space-y-7">
           {shown.map((s) => (
             <section key={s.id} aria-label={s.title}>
               <div className="mb-3 flex items-baseline gap-2">
@@ -507,13 +522,25 @@ export default function BotsHub() {
               </div>
               <p className="-mt-2 mb-3 text-[11.5px] text-muted-foreground">{s.hint}</p>
               {s.bots.length ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3 max-sm:gap-2">
                   {s.bots.map((b) => (
                     <BotCard key={b.id} bot={b} onOpen={() => setOpen(b.id)} />
                   ))}
                 </div>
               ) : (
-                <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[11.5px] text-muted-foreground">{s.empty}</p>
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[11.5px] text-muted-foreground">
+                  {s.empty}
+                  {/* Your own bots, none yet: the way to make one, right here (a phone's header shows only a +). */}
+                  {s.id === "yours" && !q && (
+                    <button
+                      type="button"
+                      onClick={() => setCreating(true)}
+                      className="hidden h-9 max-sm:inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-4 text-[12px] font-medium text-ink transition hover:bg-surface-2"
+                    >
+                      <Plus size={13} weight="bold" /> {t("New bot")}
+                    </button>
+                  )}
+                </div>
               )}
             </section>
           ))}

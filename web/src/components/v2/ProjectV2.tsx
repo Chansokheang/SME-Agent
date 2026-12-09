@@ -176,12 +176,6 @@ export default function ProjectV2(props: V2Props) {
     openedOnce = true;
     if (!solo && (phone || window.location.pathname === "/" || new URLSearchParams(window.location.search).has("chief"))) setPane({ kind: "chief" });
   }, [solo]);
-  // Leaving the Chief on the start page for this project's chats: the address becomes the project's.
-  const wasChief = useRef(false);
-  useEffect(() => {
-    if (pane.kind === "chief") wasChief.current = true;
-    else if (wasChief.current && window.location.pathname === "/") window.history.replaceState(null, "", `/${projectId}`);
-  }, [pane.kind, projectId]);
   const [side, setSide] = useState<Side>("details");
   // Shown or hidden, the right panel stays that way: across bots, the team chat, other projects and visits.
   // On a phone or tablet it slides over the chat instead, closed until the header is tapped.
@@ -236,6 +230,24 @@ export default function ProjectV2(props: V2Props) {
     else url.searchParams.set("view", s);
     window.history.replaceState(window.history.state, "", url);
   };
+  // The address says when the Chief's chat is on screen ("?chief"), so a reload opens it again. Leaving it
+  // (another chat, or Bots or Workflows) drops the mark, and on the start page the address becomes the project's.
+  const wasChief = useRef(false);
+  useEffect(() => {
+    if (solo) return;
+    const url = new URL(window.location.href);
+    if (pane.kind === "chief" && section === "chat") {
+      wasChief.current = true;
+      if (url.pathname === "/" || url.searchParams.has("chief")) return;
+      url.searchParams.set("chief", "");
+    } else {
+      if (!wasChief.current) return;
+      if (url.pathname === "/") url.pathname = `/${projectId}`;
+      url.searchParams.delete("chief");
+    }
+    const next = url.pathname + url.search.replace(/([?&]chief)=(?=&|$)/, "$1") + url.hash;
+    if (next !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, "", next);
+  }, [pane.kind, projectId, solo, section]);
   // The Chat list beside the rail: clicking Chat again while it's open hides it (and shows it again),
   // remembered on this browser.
   const [listHidden, setListHiddenNow] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("stackee:list-hidden") === "1");

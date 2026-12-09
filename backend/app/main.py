@@ -22,10 +22,11 @@ from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
+from . import pull_requests  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
-from .db import ApiServer, ChiefSettings, ClaudeAccount, Connector, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
+from .db import ApiServer, ChiefSettings, ClaudeAccount, Connector, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, PullRequest, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
@@ -51,7 +52,7 @@ DESIGN_MD = "docs/03-design.md"
 # Written when the owner skips UI Design to build a landing page (Stage 4 designs it itself).
 DESIGN_SKIP_JSON = "docs/03-design-skipped.json"
 # Folders the browser may load through the preview route (mockups and the owner's images).
-PREVIEW_ROOTS = ("docs/03-design/", "docs/04-screens/", "brand/", ".design-refs/")
+PREVIEW_ROOTS = ("docs/03-design/", "docs/04-screens/", "docs/proof/", "brand/", ".design-refs/")
 mimetypes.add_type("model/gltf-binary", ".glb")  # the owner's 3D model, loaded by mockups
 
 
@@ -59,6 +60,7 @@ mimetypes.add_type("model/gltf-binary", ".glb")  # the owner's 3D model, loaded 
 async def lifespan(_: FastAPI):
     errors.setup_logging()
     errors.catch_background_errors(asyncio.get_running_loop())
+    lead.LOOP = asyncio.get_running_loop()  # work Stackee hands to bots from other threads
     init_db()
     connectors.migrate()  # services older teams kept on each bot become connectors
     settings.workspaces_dir.mkdir(parents=True, exist_ok=True)
@@ -116,6 +118,7 @@ app.include_router(connector_tools.router)  # a connector's tools, listed on the
 app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
 app.include_router(automations.router)  # bots on a schedule
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
+app.include_router(pull_requests.router)  # pull requests the owner merges from the team chat
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
 app.add_middleware(errors.CatchAll)
 app.add_middleware(
@@ -460,9 +463,9 @@ def build_artifact(project_id: str) -> dict:
 
 
 async def after_build(project_id: str, message: str) -> None:
-    """After each successful build turn: start the preview for the owner, run the self-test
-    unless the end-of-turn check just did (it also refreshes the page screenshots), then save
-    the code to GitHub if connected."""
+    """After each successful build turn: start the preview for the owner and run the self-test
+    unless the end-of-turn check just did (it also refreshes the page screenshots). The code goes
+    to GitHub when the owner approves the work, as a pull request (pull_requests.save_website)."""
     try:
         if (site_runner.site_path(project_id) / "node_modules").is_dir():
             site_runner.previews.start(project_id)
@@ -471,14 +474,11 @@ async def after_build(project_id: str, message: str) -> None:
                     break
                 await asyncio.sleep(1.5)
             check = site_runner.read_check(project_id)
-            if not check or time.time() - float(check.get("checked_at") or 0) > 300:
+            # A quick check (a few pages) doesn't count: the screenshots and report must cover the whole site.
+            if not check or "quick" in check or time.time() - float(check.get("checked_at") or 0) > 300:
                 await asyncio.to_thread(site_runner.run_check, project_id)
     except Exception:  # the self-test is a help here, never a reason to fail the turn
         pass
-    try:
-        await save_to_github(project_id, message)
-    except github.GitHubError:
-        pass  # recorded on the connection; the owner sees it in the panel
 
 
 async def save_to_github(project_id: str, message: str) -> dict | None:
@@ -588,13 +588,26 @@ ARTIFACTS = {
 }
 
 
+def _unapproved_work(session: Session, project_id: str, key: str) -> bool:
+    """The bot is working, or finished work after its last approval that the owner hasn't approved."""
+    state = get_stage_state(session, project_id, key)
+    if state.status == "approved":
+        return False
+    runs = session.exec(select(Run).where(Run.project_id == project_id, Run.stage_key == key,
+                                          Run.status.in_(("running", "succeeded")))).all()
+    since = state.approved_at
+    return any(r.status == "running" or since is None or (r.finished_at or r.started_at) > since for r in runs)
+
+
 def require_earlier_approved(session: Session, project_id: str, stage_key: str) -> None:
     """A later stage waits while an earlier one is reopened: it builds on that stage's outputs.
     On a team the owner wired, "earlier" means the bots wired into this one (directly or through
     others); bots with no line between them don't wait for each other."""
     wired = lead.upstream(session.get(Project, project_id), stage_key)
     for key in sorted((wired or set()) - set(STAGES_BY_KEY)):
-        if custom_bots.is_custom(project_id, key) and get_stage_state(session, project_id, key).status != "approved":
+        # A bot the owner made waits only for work there is: a bot before it that never ran, or whose
+        # latest work is approved, holds nothing back (a Bug fixer asked for a small change goes ahead).
+        if custom_bots.is_custom(project_id, key) and _unapproved_work(session, project_id, key):
             name = (custom_bots.look(session.get(Project, project_id), key) or {}).get("name") or "A bot before it"
             raise HTTPException(409, f"{name}'s work isn't approved yet. Approve it first: this bot builds on it.")
     if stage_key not in STAGES_BY_KEY:  # a bot the owner made: only the wiring says what it waits for
@@ -1061,7 +1074,7 @@ _REVIEWER = {"id": "agent-reviewer", "name": "Code reviewer", "color": "#e2533c"
 _FIXER = {"id": "agent-fixer", "name": "Bug fixer", "color": "#5b6cff", "icon": "code", "character": "sprout",
           "does": "fixes the bugs on the reviewer's task board"}
 GITHUB_NOTES = 'You look after the owner\'s GitHub repository. Stackee copies it into repo/ and does all git work; the note in your message says what it just did.\n\nOn a task to bring the code in or update it: read repo/ and write your report: what the project is, its languages and frameworks, how it\'s organised (the main folders and what they hold), how to run and test it (from its README and config files), and its state (branch, latest commit). Your task board lists the project\'s main parts, one item each (kind "area", status "done", with the folder in file).\n\nOn a task to save changes to GitHub: describe the changes listed in your message in your report, and write push.json with a clear one-line commit message and a short summary for the owner. The owner\'s approval of your work saves them the way the owner set for the repository: a pull request from a new branch by default, a push straight to the branch, or not at all (clone only: then don\'t write push.json). Never save changes your task didn\'t ask for, and never change the code yourself.'
-REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first when it has written one (its report.md under docs/bots/).\n\n1. Feature analysis: what the project does, feature by feature: what each one is for, how it works, where its code lives, and how complete it is. Each feature is an item on your board, kind "feature" (status "done" when it works, "open" when it\'s unfinished or broken).\n2. Bug report: read the code carefully for bugs and risks: wrong logic, crashes and unhandled errors, security problems (secrets in the code, injection, missing permission checks), data loss, broken edge cases. Each one is an item, kind "bug" or "risk", with a priority (high: breaks something or is unsafe; medium; low), the file and line, what\'s wrong, how to see it happen, and the fix you suggest.\n\nReport only what you can point to in the code, and say how sure you are when you can\'t be certain. Never change the code. Your report starts with a short summary: the project in two lines, how many features, and the bugs by priority.'
+REVIEW_NOTES = 'Review the code in repo/. Read the GitHub bot\'s overview first when it has written one (its report.md under docs/bots/).\n\n1. Feature analysis: what the project does, feature by feature: what each one is for, how it works, where its code lives, and how complete it is. Each feature is an item on your board, kind "feature" (status "done" when it works, "open" when it\'s unfinished or broken).\n2. Bug report: read the code carefully for bugs and risks: wrong logic, crashes and unhandled errors, security problems (secrets in the code, injection, missing permission checks), data loss, broken edge cases. Your secure-coding skill is the checklist for security and error handling: go through every section of it for the code that handles sign-in, permissions, input, errors, secrets and sensitive data. Each one is an item, kind "bug" or "risk", with a priority (high: breaks something or is unsafe; medium; low), the file and line, what\'s wrong, how to see it happen, and the fix you suggest.\n\nReport only what you can point to in the code, and say how sure you are when you can\'t be certain. Never change the code. Your report starts with a short summary: the project in two lines, how many features, and the bugs by priority.'
 FIX_NOTES = 'Fix the open bugs and risks on the Code reviewer\'s task board (its output.json), most important first. For each one: read the code around it, make the smallest correct fix in repo/, and add an item to your board with the same title, source set to the reviewer\'s item id, status "done" and a note on what you changed, or "wont_do" with the reason when the fix needs the owner\'s decision or is too risky. Change nothing else. Never save to GitHub yourself: when the owner wants the fixes saved, the GitHub bot does it, with their OK.'
 
 
@@ -1134,7 +1147,7 @@ def github_review_template() -> Template:
         "Connect a GitHub repository: the GitHub bot copies it in, and the Code reviewer writes a feature "
         "analysis and a bug report, with a task board you can download.",
         [(_GITHUB, GITHUB_NOTES, {"github": True, "code": False}, "auto"),
-         (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask")])
+         (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask", ["secure-coding"])])
 
 
 def github_fix_template() -> Template:
@@ -1143,7 +1156,7 @@ def github_fix_template() -> Template:
         "The code review, then the Bug fixer fixes the bugs it found. The GitHub bot saves the fixes back "
         "to GitHub when you say so, after your OK.",
         [(_GITHUB, GITHUB_NOTES, {"github": True, "code": False}, "auto"),
-         (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask"),
+         (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask", ["secure-coding"]),
          (_FIXER, FIX_NOTES, {"github": True, "code": True}, "ask")])
 
 
@@ -1205,6 +1218,26 @@ IMAGER_NOTES = ('Make the images the owner or the lead asks for with your genera
                 'Facts only the owner knows (the brand, the product, who it is for) come from the owner: ask. In '
                 'report.md, list every image with its prompt and where it is meant to go.')
 
+# The pull request team: the GitHub bot opens and updates pull requests, the Bug fixer makes the changes,
+# the PR reviewer reviews each pull request; the owner merges from the card in the team chat.
+_PR_REVIEWER = {"id": "agent-pr-reviewer", "name": "PR reviewer", "color": "#c2410c", "icon": "verified",
+                "character": "bolt", "does": "reviews each pull request before you merge it, and runs the checks"}
+PR_GITHUB_NOTES = GITHUB_NOTES + (' When you save changes, follow your pr-description skill: the commit message '
+                                  'becomes the pull request\'s title and your summary its description.')
+PR_FIX_NOTES = ('Make the change the owner asks for in repo/, or the changes they ask for on an open pull request. '
+                'Read docs/system-map.md and the project\'s own rules (CLAUDE.md, CONTRIBUTING.md) first when they '
+                'exist. On "Changes for pull request #N", follow your pr-feedback skill: the copy is on that pull '
+                'request\'s branch, and you go through every item the owner and the reviewer raised. For a bug, '
+                'follow your root-cause-fix skill. Keep each change small and run the checks you have. Never save to '
+                'GitHub yourself and never merge: the GitHub bot saves your work as a pull request, and the owner '
+                'merges it. ')
+PR_REVIEW_NOTES = ('Review the pull request your message names, following your pr-review skill: Stackee puts the '
+                   'copy in repo/ on its branch (for the website, site/ holds it) and writes its changes to the diff '
+                   'file your message names. Read every change and the code around it, run the checks you have, and '
+                   'report only problems you can prove. Write review.json as the skill says: Stackee shows it on the '
+                   'pull request\'s card for the owner, who decides whether to merge. Never change the code, never '
+                   'merge, never approve for the owner. ')
+
 _CHECKS = {"github": True, "checks": True}
 # Each engineering bot as a link in a chain (look, instructions, switches, approval, skills).
 _LINKS = {
@@ -1215,10 +1248,16 @@ _LINKS = {
     "engineer": (_ENGINEER, ENGINEER_NOTES, {**_CHECKS, "code": True}, "ask",
                  ["root-cause-fix", "cross-layer-change", "system-map"]),
     "verifier": (_VERIFIER, VERIFIER_NOTES, {**_CHECKS, "code": False, "browser": True}, "ask",
-                 ["verify-with-evidence"]),
-    "reviewer": (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask"),
+                 ["verify-with-evidence", "secure-coding"]),
+    "reviewer": (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask", ["secure-coding"]),
     "docker": (_DOCKER, DOCKER_NOTES, {**_CHECKS, "code": True}, "ask", ["containerize", "system-map"]),
     "imager": (_IMAGER, IMAGER_NOTES, {"files": True, "links": True, "web": True, "code": False, "images": True}, "ask"),
+    "pr-github": (_GITHUB, PR_GITHUB_NOTES, {"github": True, "code": False}, "auto", ["pr-description"]),
+    "pr-fixer": (_FIXER, PR_FIX_NOTES + _CHECKS_NOTE, {**_CHECKS, "code": True}, "ask",
+                 ["pr-feedback", "root-cause-fix", "secure-coding"]),
+    # Approval "auto": its review goes on the pull request's card, where the owner decides.
+    "pr-reviewer": (_PR_REVIEWER, PR_REVIEW_NOTES + _CHECKS_NOTE, {**_CHECKS, "code": False}, "auto",
+                    ["pr-review", "secure-coding"]),
 }
 
 
@@ -1249,6 +1288,13 @@ HARNESSES = {
         "the Change engineer builds it in safe steps with a rollback plan, and the verifier checks every layer. "
         "The Docker builder updates the Dockerfiles and compose file when a feature adds a service.",
         "github", "mapper", "engineer", "verifier", "+docker"),
+    "pull-requests": _harness(
+        "pull-requests", "Pull requests",
+        "Work on your GitHub repository through pull requests you approve. Ask for a change: the Bug fixer makes "
+        "it, the GitHub bot opens a pull request with a clear description, and the PR reviewer reviews it and "
+        "runs the checks. You merge, ask for changes or close it from the card in the team chat; asked-for "
+        "changes go to the same pull request. Nothing reaches your main branch without your click.",
+        "pr-github", "pr-fixer", "+pr-reviewer"),
     "review-test": _harness(
         "review-test", "Review and test",
         "A code review with proof: the Code reviewer reports features and bugs, then the Change verifier runs "
@@ -1697,6 +1743,9 @@ def cancel_lead_task(project_id: str, task_id: int, session: Session = Depends(g
 async def tell_lead(project_id: str, body: LeadMessage, session: Session = Depends(get_session)):
     project = get_project(session, project_id)
     if project_keys.looks_secret(body.content):
+        if project.team_config and lead.key_card(project_id, body.content):
+            raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent or saved. "
+                                     "Put it in the form the lead just added to the chat.")
         raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent or saved. "
                                  "Add keys under Keys instead: Stackee keeps them encrypted.")
     if not project.team_config:
@@ -2164,7 +2213,7 @@ def rename_project(project_id: str, body: RenameProject, session: Session = Depe
 
 
 # Rows that belong to a project, removed with it (children before the project itself).
-PROJECT_TABLES = (LeadTask, MemoryNote, Message, Run, StageState, SourceDatabase, SourceRepo, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
+PROJECT_TABLES = (LeadTask, PullRequest, MemoryNote, Message, Run, StageState, SourceDatabase, SourceRepo, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
 
 
 @app.delete("/api/projects/{project_id}")
@@ -2789,6 +2838,8 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         if director_phase:
             handle.publish({"type": "storyboard"})
             return
+        if stage_key == pull_requests.REVIEWER:  # its verdict goes on the pull request's card
+            await asyncio.to_thread(pull_requests.after_run, project_id, stage_key, result.is_error)
         if stage_key == BUILD_STAGE:
             # Done: a finished website is previewed as its production build (what goes online).
             site_runner.previews.set_working(project_id, False)
@@ -2899,15 +2950,12 @@ def reopen_design_plan(project_id: str, session: Session = Depends(get_session))
 # ---------- Stage 4 as an agent team (docs/plans/stage4-agent-team.md) ----------
 
 async def team_after_dev(project_id: str, message: str) -> None:
-    """After each Developer task: show the owner the preview and save to GitHub. QA runs the self-test."""
+    """After each Developer task: show the owner the preview. QA runs the self-test; the code goes to
+    GitHub as a pull request once the owner approves the Build team's work."""
     try:
         if (site_runner.site_path(project_id) / "node_modules").is_dir():
             site_runner.previews.start(project_id)
     except Exception:
-        pass
-    try:
-        await save_to_github(project_id, message)
-    except github.GitHubError:
         pass
 
 
@@ -3732,7 +3780,28 @@ def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
             session.add(nxt)
     session.commit()
     sync_pipeline_file(session, project_id)
+    if stage_key == BUILD_STAGE and session.get(GitHubConnection, project_id):
+        _save_website(project_id)
     return {"ok": True}
+
+
+def _save_website(project_id: str) -> None:
+    """The Build team's approved work goes to GitHub as a pull request. A failure doesn't undo the
+    approval: the owner reads why in the team chat and saves again from the GitHub panel."""
+    title = "Website changes from Stackee"
+    with Session(engine) as session:
+        task = session.exec(select(LeadTask).where(LeadTask.project_id == project_id,
+                                                        LeadTask.bot == BUILD_STAGE)
+                            .order_by(LeadTask.id.desc())).first()
+        if task and task.title:
+            title = task.title[:200]
+    try:
+        said = pull_requests.save_website(project_id, title)
+    except github.GitHubError as exc:
+        lead.say(project_id, f"I couldn't save the website to GitHub: {exc}", kind="note", bot=BUILD_STAGE)
+        return
+    if said:
+        lead.say(project_id, said, kind="note", bot=BUILD_STAGE)
 
 
 @app.post("/api/projects/{project_id}/stages/{stage_key}/reopen")
@@ -4851,9 +4920,11 @@ async def push_github(project_id: str, session: Session = Depends(get_session)):
     if active_run(session, project_id):
         raise HTTPException(409, "Wait for Stackee to finish first")
     try:
-        await save_to_github(project_id, "Stackee: save the website")
+        said = await asyncio.to_thread(pull_requests.save_website, project_id, "Website changes from Stackee")
     except github.GitHubError as exc:
         raise HTTPException(400, str(exc)) from None
+    if said:
+        lead.say(project_id, said, kind="note", bot=BUILD_STAGE)
     session.expire_all()
     return github_info(session.get(GitHubConnection, project_id))
 

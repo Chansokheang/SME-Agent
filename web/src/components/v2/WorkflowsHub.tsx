@@ -15,9 +15,9 @@ import CreateWorkflowDialog from "./CreateWorkflowDialog";
 function FlowMap({ steps }: { steps: { key: string; name: string; look: AgentLook }[] }) {
   const t = useT();
   const node = (key: string, face: React.ReactNode, label: string) => (
-    <li key={key} className="flex w-[64px] shrink-0 flex-col items-center gap-1.5">
+    <li key={key} className="flex w-[72px] shrink-0 flex-col items-center gap-1.5">
       {face}
-      <span className="w-full truncate text-center text-[10px] text-muted-foreground" title={label}>
+      <span className="line-clamp-2 w-full text-center text-[10px] leading-tight text-muted-foreground" title={label}>
         {label}
       </span>
     </li>
@@ -71,7 +71,7 @@ export default function WorkflowsHub({
   const card = (w: Template) => {
     const steps = membersOf(w);
     return (
-      <article key={w.id} className="flex flex-col rounded-2xl border border-line bg-surface p-5 transition hover:border-line-strong">
+      <article key={w.id} className="flex flex-col rounded-2xl border border-line bg-surface p-5 transition hover:border-line-strong max-sm:p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="truncate text-[14px] font-semibold tracking-tight text-ink">{w.name}</h3>
@@ -134,18 +134,20 @@ export default function WorkflowsHub({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] space-y-9 px-6 py-6 pb-12">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-[21px] font-semibold tracking-tight text-ink">{t("Workflows")}</h1>
+      <div className="mx-auto w-full max-w-[1180px] space-y-9 px-6 py-6 pb-12 max-sm:space-y-7 max-sm:px-4 max-sm:py-4">
+        {/* On a phone the title and Create workflow share one row: a round + beside the title, as on Bots. */}
+        <header className="flex flex-wrap items-end justify-between gap-4 max-sm:flex-nowrap max-sm:items-start max-sm:gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[21px] font-semibold tracking-tight text-ink max-sm:text-[24px]">{t("Workflows")}</h1>
             <p className="mt-1 text-[12.5px] text-muted-foreground">{t("Bots that work one after another. Create one, then use it in any team.")}</p>
           </div>
           <button
             type="button"
             onClick={() => setSaving(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85"
+            aria-label={t("Create workflow")}
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85 max-sm:w-10 max-sm:justify-center max-sm:px-0 max-sm:active:scale-95"
           >
-            <Plus size={15} weight="bold" /> {t("Create workflow")}
+            <Plus size={15} weight="bold" className="max-sm:size-[18px]" /> <span className="max-sm:sr-only">{t("Create workflow")}</span>
           </button>
         </header>
 
@@ -155,9 +157,16 @@ export default function WorkflowsHub({
           t("Your workflows"),
           t("Workflows you made. Start a team with one and its bots work in that order."),
           mine,
-          <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[11.5px] text-muted-foreground">
-            {t("None yet. Make one with Create workflow.")}
-          </p>,
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[11.5px] text-muted-foreground">
+            {t("None yet.")}
+            <button
+              type="button"
+              onClick={() => setSaving(true)}
+              className="hidden h-9 max-sm:inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-4 text-[12px] font-medium text-ink transition hover:bg-surface-2"
+            >
+              <Plus size={13} weight="bold" /> {t("Create workflow")}
+            </button>
+          </div>,
         )}
         {section(t("Ready-made"), t("Developer teams that come with Stackee."), ready, null)}
       </div>

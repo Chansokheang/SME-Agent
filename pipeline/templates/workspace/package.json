@@ -13,6 +13,7 @@
     "site:motion": "node .claude/hooks/site.cjs motion",
     "design-images": "node .claude/hooks/images.cjs",
     "design-shot": "node .claude/hooks/design_shot.cjs",
+    "design-inspiration": "node .claude/hooks/inspiration.cjs",
     "design-fetch": "node .claude/hooks/stitch_fetch.cjs",
     "service:install": "node .claude/hooks/service.cjs install",
     "service:db": "node .claude/hooks/service.cjs db",

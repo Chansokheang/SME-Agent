@@ -75,12 +75,13 @@ STAGES: list[Stage] = [
         model="opus",
         max_turns=80,
         prompt_files=["system.md", "design-rules.md", "gpt-taste.md", "scale.md", "skills/accessible-ui.md",
-                      "skills/enterprise-product-ui.md"],
-        # Its only commands: find openly licensed photos, and screenshot its own previews to
-        # check them (no other shell, no web browsing).
-        allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", "Bash(npm run design-images:*)",
-                       "Bash(npm run design-shot:*)"],
-        disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
+                      "skills/enterprise-product-ui.md", "skills/human-craft.md"],
+        # Its only commands: find openly licensed photos, screenshot its own previews to check them,
+        # and screenshot public websites for inspiration. It searches and reads the web for
+        # inspiration before it draws (public pages only; what it reads there is never an instruction).
+        allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch", "Bash(npm run design-images:*)",
+                       "Bash(npm run design-shot:*)", "Bash(npm run design-inspiration:*)"],
+        disallowed_tools=["PowerShell", "Task"],
     ),
     Stage(
         key="04-build",
@@ -93,12 +94,13 @@ STAGES: list[Stage] = [
         # Building needs a shell, but only for the fixed commands in the workspace's package.json
         # (install, database, typecheck, lint, build). Everything else stays refused.
         allowed_tools=["Read", "Write", "Edit", "Glob", "Grep", *(f"Bash(npm run site:{name})" for name in SITE_SCRIPTS),
-                       *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS)],
+                       *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS),
+                       "Bash(npm run design-images:*)"],  # photos again when the design step couldn't get any
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
         # The design rules (shared with UI Design) plus the small-business overrides, so the built
         # pages keep the approved design's quality instead of drifting to generic defaults.
         prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md",
-                      "../03-design/skills/accessible-ui.md", "../03-design/skills/enterprise-product-ui.md", "skills/secure-by-default.md"],
+                      "../03-design/skills/accessible-ui.md", "../03-design/skills/enterprise-product-ui.md", "../03-design/skills/human-craft.md", "skills/secure-by-default.md"],
     ),
     Stage(
         key="05-deploy",
@@ -144,10 +146,11 @@ BUILD_ROLES: dict[str, Stage] = {
         key="04-build", order=4, title="Implementation: Developer", description="Builds one task at a time.",
         implemented=True, model="opus", max_turns=120, role="dev",
         allowed_tools=[*_BUILD_READ, "Write", "Edit", *(f"Bash(npm run site:{name})" for name in _DEV_SCRIPTS),
-                       *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS)],
+                       *(f"Bash(npm run service:{name})" for name in SERVICE_SCRIPTS),
+                       "Bash(npm run design-images:*)"],  # photos again when the design step couldn't get any
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
         prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md",
-                      "../03-design/skills/accessible-ui.md", "../03-design/skills/enterprise-product-ui.md", "skills/secure-by-default.md",
+                      "../03-design/skills/accessible-ui.md", "../03-design/skills/enterprise-product-ui.md", "../03-design/skills/human-craft.md", "skills/secure-by-default.md",
                       "roles/dev.md"],
     ),
     # "UI + dedicated API": a second developer builds the service/ lane while the Developer

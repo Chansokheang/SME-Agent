@@ -73,8 +73,12 @@ Two developers then work AT THE SAME TIME, each in their own lane: an API Develo
          "response": { "data": [{ "id": "p_1", "name": "Carbonic anhydrase 2", "status": "solved" }] },
          "errors": [{ "status": 401, "code": "unauthorized" }] } ] }
    ```
-   Every address the UI needs, including `/api/v1/auth/login` and `/api/v1/auth/me`, with real
-   field names from the data design. List the same paths in `api` in
+   Every address the UI needs, including the starter's sign-in addresses (`/api/v1/auth/login`,
+   `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/change-password`, `/auth/me`;
+   login and refresh answer `{ "data": { "accessToken", "refreshToken", "expiresIn",
+   "refreshExpiresAt", "user" } }`) and, when the plan has an admin, `/api/v1/audit-logs`, with real
+   field names from the data design. Every address lists the `roles` (or permission) allowed;
+   only sign-in addresses and pages for Visitors may be public. List the same paths in `api` in
    `docs/04-build.json`.
 2. Give EVERY task `"lane": "api"` or `"lane": "ui"`. API tasks build service parts and
    list API paths in `pages`; UI tasks build pages and list page paths. A task never

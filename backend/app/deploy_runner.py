@@ -155,6 +155,23 @@ def service_settings(project_id: str, saved: dict) -> dict[str, str]:
     return values
 
 
+def uses_encryption(site: Path) -> bool:
+    """Whether the website's own code encrypts fields (src/lib/security/crypto.ts, used somewhere)."""
+    src = site / "src"
+    if not src.is_dir():
+        return False
+    for path in src.rglob("*.ts*"):
+        if "security" in path.parts and path.name.startswith("crypto."):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "security/crypto" in text or "DATA_ENCRYPTION_KEY" in text:
+            return True
+    return False
+
+
 def has_database(project_id: str) -> bool:
     """Whether the website keeps data, so going online needs the owner's database. Database Design's
     plan says so; a team without that step (Scope, Build, Ship) has no plan, and then the website
@@ -283,7 +300,11 @@ class Job:
                 else:
                     service_schema = self.prepare_service_database(db_url)
                     api_url = self.deploy_service(vc_token, repo, known_service, db_url, service_schema, settings)
-                values = {"API_URL": api_url, "NEXT_PUBLIC_API_URL": api_url, **self.settings(None, settings, None)}
+                from . import project_keys
+
+                values = {"API_URL": api_url, "NEXT_PUBLIC_API_URL": api_url,
+                          "SITE_PROXY_SECRET": project_keys.platform_secret(self.project_id, "SITE_PROXY_SECRET", settings),
+                          **self.settings(None, settings, None)}
             else:
                 if has_database(self.project_id):
                     if not db_url:
@@ -480,10 +501,14 @@ class Job:
             saved["SERVICE_JWT_SECRET"] = secrets.token_urlsafe(32)
             self.save(encrypted_settings=secrets_store.encrypt(json.dumps(saved)))
         website_name = vercel.project_name(repo.split("/")[-1])
+        from . import project_keys
+
         values = {
             "DATABASE_URL": runtime_database_url(db_url),
             "SERVICE_JWT_SECRET": saved["SERVICE_JWT_SECRET"],
             "ALLOWED_ORIGINS": f"https://{website_name}.vercel.app",
+            # Stable for the project's life: a new encryption key would make encrypted data unreadable.
+            **{name: project_keys.platform_secret(self.project_id, name, saved) for name in project_keys.PLATFORM_SECRETS},
             **service_settings(self.project_id, saved),
         }
         files = site_files(self.service, schema)
@@ -524,6 +549,10 @@ class Job:
                 auth_secret = secrets.token_urlsafe(32)
                 self.save(encrypted_auth_secret=secrets_store.encrypt(auth_secret))
             values.update({"AUTH_SECRET": auth_secret, "NEXTAUTH_SECRET": auth_secret, "AUTH_TRUST_HOST": "true"})
+        if uses_encryption(self.site):
+            from . import project_keys
+
+            values["DATA_ENCRYPTION_KEY"] = project_keys.platform_secret(self.project_id, "DATA_ENCRYPTION_KEY", saved)
         for item in read_plan(self.project_id).get("env", []):
             name = item.get("name") if isinstance(item, dict) else None
             if not name or name in values:

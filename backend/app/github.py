@@ -8,6 +8,7 @@ never on a command line, in .git/config or in a log.
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -38,7 +39,8 @@ def _api(method: str, path: str, token: str, body: dict | None = None) -> dict:
         },
     )
     with urllib.request.urlopen(request, timeout=20) as response:
-        return json.load(response)
+        raw = response.read()
+        return json.loads(raw) if raw.strip() else {}
 
 
 def normalize_repo(value: str) -> str:
@@ -110,12 +112,14 @@ def account(token: str) -> dict:
     return {"login": me.get("login", ""), "repos": repos}
 
 
-def _create(repo: str, token: str) -> dict:
+def _create(repo: str, token: str, readme: bool = False, description: str = "Website built with Stackee") -> dict:
+    """A new private repository. `readme`: GitHub starts it with a README, so it has a first commit and a
+    default branch to clone and open pull requests into."""
     owner, name = repo.split("/")
     try:
         me = _api("GET", "/user", token)
         path = "/user/repos" if me.get("login", "").lower() == owner.lower() else f"/orgs/{owner}/repos"
-        return _api("POST", path, token, {"name": name, "private": True, "description": "Website built with Stackee"})
+        return _api("POST", path, token, {"name": name, "private": True, "description": description, "auto_init": readme})
     except urllib.error.HTTPError:
         raise GitHubError(
             f"The repository {repo} doesn't exist, and this token can't create it. "
@@ -163,6 +167,27 @@ def check_source(repo: str, token: str) -> dict:
             "can_push": bool((info.get("permissions") or {}).get("push")), "private": info.get("private", True)}
 
 
+def create_source(repo: str, token: str) -> dict:
+    """A new private repository for the bots to work on (the owner asked for one), started with a README
+    so it has a main branch. One that already exists is an error, never reused by surprise."""
+    repo = _with_owner(repo, token)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]{1,100}", repo):
+        raise GitHubError("Use letters, numbers, dashes, dots or underscores for the repository's name.")
+    try:
+        _api("GET", f"/repos/{repo}", token)
+        raise GitHubError(f"{repo} already exists. Connect it under Existing repository, or choose another name.")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise GitHubError("GitHub didn't accept that token. Check it was copied completely and hasn't expired.") from None
+        if exc.code != 404:
+            raise GitHubError(f"GitHub answered with an error ({exc.code}). Try again in a moment.") from None
+    except urllib.error.URLError:
+        raise GitHubError("GitHub couldn't be reached. Check the internet connection.") from None
+    info = _create(repo, token, readme=True, description="Code the Stackee bots work on")
+    return {"repo": info["full_name"], "url": info["html_url"], "branch": info.get("default_branch") or "main",
+            "can_push": True, "private": info.get("private", True)}
+
+
 def _fail(result: subprocess.CompletedProcess, what: str) -> None:
     if result.returncode == 0:
         return
@@ -204,6 +229,45 @@ def changes(dest: Path) -> list[str]:
         return []
     result = _git(dest, "status", "--porcelain", "--untracked-files=all")
     return [line.rstrip() for line in result.stdout.splitlines() if line.strip()]
+
+
+DIFF_CHARS = 300_000  # of the waiting changes shown to the owner (the rest is listed by name)
+
+
+def local_changes(dest: Path) -> list[dict]:
+    """The copy's waiting changes as GitHub shows a pull request's files: name, status (added, modified,
+    removed, renamed), additions, deletions and the patch (its hunks), new files included."""
+    if not (dest / ".git").is_dir():
+        return []
+    files: list[dict] = []
+    diff = _git(dest, "diff", "HEAD", "-M", "--no-color", "--no-ext-diff").stdout
+    for block in re.split(r"(?m)^diff --git ", diff)[1:]:
+        head, _, body = block.partition("\n@@")
+        name = next((ln[6:] for ln in head.splitlines() if ln.startswith("+++ b/")), None) \
+            or next((ln[10:] for ln in head.splitlines() if ln.startswith("rename to ")), None) \
+            or next((ln[6:] for ln in head.splitlines() if ln.startswith("--- a/")), "")
+        status = ("added" if "new file mode" in head else "removed" if "deleted file mode" in head
+                  else "renamed" if "rename from" in head else "modified")
+        patch = ("@@" + body) if body else ""
+        lines = patch.splitlines()
+        files.append({"name": name, "status": status, "patch": patch,
+                      "additions": sum(1 for ln in lines if ln.startswith("+")),
+                      "deletions": sum(1 for ln in lines if ln.startswith("-"))})
+    for name in _git(dest, "ls-files", "--others", "--exclude-standard").stdout.splitlines():
+        path = dest / name
+        try:
+            text = path.read_text(encoding="utf-8") if path.stat().st_size <= 200_000 else None
+        except (OSError, UnicodeDecodeError):
+            text = None
+        lines = text.splitlines() if text is not None else []
+        files.append({"name": name, "status": "added", "additions": len(lines), "deletions": 0,
+                      "patch": (f"@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + ln for ln in lines)) if lines else ""})
+    used = 0
+    for f in files:  # a huge change: the first files in full, the rest by name
+        used += len(f["patch"])
+        if used > DIFF_CHARS:
+            f["patch"], f["too_long"] = "", True
+    return files
 
 
 def changed_paths(dest: Path) -> set[str]:
@@ -282,7 +346,15 @@ def back_to(dest: Path, branch: str, token: str) -> str:
     """Puts the copy back on GitHub's `branch` exactly (after its changes went to a pull request branch).
     Returns the commit."""
     _fail(_git(dest, "fetch", "origin", branch, token=token), "bring in the latest changes")
-    _git(dest, "reset", "-q", "--hard", "FETCH_HEAD")
+    _git(dest, "checkout", "-q", "-f", "-B", branch, "FETCH_HEAD")  # on the branch again (after a pull request's)
+    _git(dest, "clean", "-fdq")
+    return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def checkout_branch(dest: Path, branch: str, token: str) -> str:
+    """Puts the copy on GitHub's `branch` (an open pull request's, to change it). Returns the commit."""
+    _fail(_git(dest, "fetch", "origin", branch, token=token), "bring in the pull request's branch")
+    _git(dest, "checkout", "-q", "-f", "-B", branch, "FETCH_HEAD")
     _git(dest, "clean", "-fdq")
     return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
 
@@ -345,3 +417,149 @@ def push(site: Path, repo: str, token: str, message: str) -> dict:
         raise GitHubError("Saving to GitHub failed. Try again in a moment.")
     head = _git(site, "rev-parse", "--short", "HEAD").stdout.strip()
     return {"commit": head}
+
+
+# ---------- pull requests: their state, checks, files, merging (pull_requests.py) ----------
+
+def _call(method: str, path: str, token: str, what: str, body: dict | None = None):
+    try:
+        return _api(method, path, token, body)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            raise GitHubError("GitHub didn't accept the token any more. Connect the repository again.") from None
+        if exc.code in (403, 404):
+            raise GitHubError(f"GitHub refused to {what}: the token needs the Pull requests permission "
+                              "(read and write) on this repository.") from None
+        raise GitHubError(f"GitHub answered with an error ({exc.code}) trying to {what}.") from None
+    except urllib.error.URLError:
+        raise GitHubError(f"GitHub couldn't be reached to {what}. Check the internet connection.") from None
+
+
+def pull_request(repo: str, number: int, token: str) -> dict:
+    """The pull request as GitHub has it now: state, merged, mergeable (None while GitHub works it out)."""
+    pr = _call("GET", f"/repos/{repo}/pulls/{number}", token, "read the pull request")
+    return {"state": "merged" if pr.get("merged") else pr.get("state", "open"), "mergeable": pr.get("mergeable"),
+            "merge_state": pr.get("mergeable_state"), "head_sha": (pr.get("head") or {}).get("sha"),
+            "url": pr.get("html_url"), "title": pr.get("title")}
+
+
+def pull_files(repo: str, number: int, token: str, pages: int = 3) -> list[dict]:
+    """The files the pull request changes (up to 300), each with its patch when GitHub gives one."""
+    found: list[dict] = []
+    for page in range(1, pages + 1):
+        batch = _call("GET", f"/repos/{repo}/pulls/{number}/files?per_page=100&page={page}", token,
+                      "list the pull request's files")
+        if not isinstance(batch, list):
+            break
+        found += [{"name": f.get("filename"), "status": f.get("status"), "additions": f.get("additions", 0),
+                   "deletions": f.get("deletions", 0), "patch": f.get("patch") or ""} for f in batch]
+        if len(batch) < 100:
+            break
+    return found
+
+
+PASSING = ("success", "neutral", "skipped")
+
+
+def checks(repo: str, sha: str, token: str) -> dict:
+    """GitHub's checks on a commit (check runs and commit statuses), summed up: passing, failing, pending,
+    or none when the repository runs no checks."""
+    runs: list[dict] = []
+    try:
+        listed = _call("GET", f"/repos/{repo}/commits/{sha}/check-runs?per_page=100", token, "read the checks")
+        for run in listed.get("check_runs", []):
+            if run.get("status") != "completed":
+                state = "pending"
+            else:
+                state = "passing" if run.get("conclusion") in PASSING else "failing"
+            runs.append({"name": run.get("name", "check"), "state": state, "url": run.get("html_url")})
+    except GitHubError:
+        pass  # a token without the Checks permission: commit statuses still tell
+    try:
+        combined = _call("GET", f"/repos/{repo}/commits/{sha}/status", token, "read the checks")
+    except GitHubError:
+        combined = {}
+    for status in combined.get("statuses", []):
+        state = {"success": "passing", "pending": "pending"}.get(status.get("state"), "failing")
+        runs.append({"name": status.get("context", "status"), "state": state, "url": status.get("target_url")})
+    if not runs:
+        return {"state": "none", "runs": []}
+    states = {r["state"] for r in runs}
+    overall = "failing" if "failing" in states else "pending" if "pending" in states else "passing"
+    return {"state": overall, "runs": runs[:30]}
+
+
+def merge_pull(repo: str, number: int, sha: str, title: str, token: str) -> str:
+    """Squash-merges the pull request, only if its head is still `sha` (the commit that was reviewed).
+    Returns the merge commit."""
+    try:
+        done = _api("PUT", f"/repos/{repo}/pulls/{number}/merge", token,
+                    {"merge_method": "squash", "sha": sha, "commit_title": f"{title[:200]} (#{number})"})
+    except urllib.error.HTTPError as exc:
+        try:
+            said = json.loads(exc.read() or b"{}").get("message", "")
+        except ValueError:
+            said = ""
+        if exc.code == 409:
+            raise GitHubError("New changes reached the pull request after it was reviewed. Stackee is reading "
+                              "them; merge once the review is done.") from None
+        if exc.code == 405:
+            raise GitHubError("GitHub won't merge it yet" + (f": {said}" if said else "") + ".") from None
+        if exc.code in (403, 404):
+            raise GitHubError("GitHub refused to merge: the token needs the Contents and Pull requests "
+                              "permissions (read and write) on this repository.") from None
+        raise GitHubError(f"GitHub answered with an error ({exc.code}) merging the pull request.") from None
+    except urllib.error.URLError:
+        raise GitHubError("GitHub couldn't be reached to merge. Check the internet connection.") from None
+    return str(done.get("sha") or "")[:12]
+
+
+def close_pull(repo: str, number: int, token: str) -> None:
+    _call("PATCH", f"/repos/{repo}/pulls/{number}", token, "close the pull request", {"state": "closed"})
+
+
+def delete_branch(repo: str, branch: str, token: str) -> None:
+    """Removes a merged or closed pull request's branch (never the base). Failing here changes nothing."""
+    try:
+        _api("DELETE", f"/repos/{repo}/git/refs/heads/{branch}", token)
+    except (urllib.error.HTTPError, urllib.error.URLError):
+        pass
+
+
+def branch_exists(repo: str, branch: str, token: str) -> bool:
+    try:
+        _api("GET", f"/repos/{repo}/branches/{branch}", token)
+        return True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise GitHubError(f"GitHub answered with an error ({exc.code}) looking for the branch {branch}.") from None
+    except urllib.error.URLError:
+        raise GitHubError("GitHub couldn't be reached. Check the internet connection.") from None
+
+
+def push_site_branch(site: Path, repo: str, token: str, branch: str, message: str) -> str:
+    """Commits everything in site/ and pushes it to `branch` (a pull request's branch). Returns the commit."""
+    if not ((site / "package.json").exists() or (site / "requirements.txt").exists()):
+        raise GitHubError("There is no website to save yet.")
+    if not (site / ".git").is_dir():
+        _git(site, "init", "-b", "main")
+    _git(site, "config", "user.name", AUTHOR[0])
+    _git(site, "config", "user.email", AUTHOR[1])
+    _git(site, "add", "-A")
+    committed = _git(site, "commit", "-m", message)
+    if committed.returncode != 0 and "nothing to commit" not in committed.stdout + committed.stderr:
+        raise GitHubError("The changes couldn't be prepared for saving.")
+    sent = _git(site, "push", f"https://github.com/{repo}.git", f"HEAD:refs/heads/{branch}", token=token)
+    _fail(sent, "save the website's changes")
+    return _git(site, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def align_site(site: Path, repo: str, base: str, token: str) -> None:
+    """After a merge: site/'s history becomes GitHub's `base` (the files stay as they are), so the next
+    pull request holds only what changed since."""
+    if not (site / ".git").is_dir():
+        return
+    fetched = _git(site, "fetch", f"https://github.com/{repo}.git", base, token=token)
+    if fetched.returncode == 0:
+        _git(site, "reset", "-q", "--mixed", "FETCH_HEAD")

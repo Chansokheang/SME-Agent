@@ -28,6 +28,7 @@ BUILT_IN: dict[str, dict[str, list[str]]] = {
         "enterprise-scale": ["scale.md"],
         "accessible-ui": ["skills/accessible-ui.md"],
         "enterprise-product-ui": ["skills/enterprise-product-ui.md"],
+        "human-craft": ["skills/human-craft.md"],
     },
     "04-build": {
         "gpt-taste": ["../03-design/gpt-taste.md", "gpt-taste-build.md"],
@@ -35,12 +36,17 @@ BUILT_IN: dict[str, dict[str, list[str]]] = {
         "apple-design": ["apple-design.md"],
         "accessible-ui": ["../03-design/skills/accessible-ui.md"],
         "enterprise-product-ui": ["../03-design/skills/enterprise-product-ui.md"],
+        "human-craft": ["../03-design/skills/human-craft.md"],
         "secure-by-default": ["skills/secure-by-default.md"],
     },
     "05-deploy": {
         "launch-checklist": ["skills/launch-checklist.md"],
         "safe-recovery": ["skills/safe-recovery.md"],
     },
+}
+# A bot the owner (or the Chief) made: its built-in skill when it may change code (custom_bots.stage adds it).
+CUSTOM_BUILT_IN: dict[str, list[str]] = {
+    "secure-coding": ["../../agents/engineering/secure-coding.md"],
 }
 MAX_OWN = 12  # owner skills per bot
 MAX_BODY = 20_000  # characters per SKILL.md
@@ -72,9 +78,12 @@ def apply(stage: Stage, project: Project | None) -> Stage:
     if project is None:
         return stage
     bot = _bot(project, stage.key)
-    built_in = BUILT_IN.get(stage.key, {})
-    off = sorted(set(bot.get("skills_off") or []) & set(built_in))
+    built_in = BUILT_IN.get(stage.key) or (CUSTOM_BUILT_IN if stage.prompt_dir == "custom" else {})
     own = _own(bot)
+    # A copy of a built-in skill among its own (the Chief attaches secure-coding to a bot it designs):
+    # the built-in one is left out, so it never reads the same skill twice.
+    copies = {skill["name"] for skill in own} & set(built_in)
+    off = sorted((set(bot.get("skills_off") or []) & set(built_in)) | copies)
     library = skill_library.prompt_part(project, stage.key)  # the owner's library, for every bot
     if not off and not own and not library:
         return stage

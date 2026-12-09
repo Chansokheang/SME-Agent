@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # How many `claude -p` runs may execute at once (one subscription: keep at 1).
     # Runs at once across all projects: the agent team with a UI and an API developer needs 2.
     max_concurrent_runs: int = 3
+    # Runs at once on ONE account. 1 is the safe choice: parallel runs on one subscription use up its
+    # limit faster. Bots on different accounts run side by side whatever this says.
+    runs_per_account: int = 1
 
     cors_origins: list[str] = ["http://localhost:3000"]
 

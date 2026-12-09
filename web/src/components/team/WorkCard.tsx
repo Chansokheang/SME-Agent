@@ -1,6 +1,6 @@
 "use client";
 
-import { Browser, CaretDown, CaretLeft, CaretRight, CaretUp, CircleNotch, Globe, HandPointing, LockSimple, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
+import { Browser, CaretDown, CaretLeft, CaretRight, CaretUp, Check, CircleNotch, Globe, HandPointing, LockSimple, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -87,38 +87,204 @@ export function webActivity(steps: ReplyStep[]) {
   return { searches, sites, browser };
 }
 
-/** A bot's live run: its steps as they come, and the line it's on now. */
+/** One step of a live run, for the list of what the bot did and is doing. */
+export interface LiveStep {
+  id: string;
+  name: string;
+  summary: string;
+  /** Its result came back (a step with no result yet is still going). */
+  done: boolean;
+  failed: boolean;
+}
+
+/**
+ * A bot's live run: its steps as they come, and the line it's on now. `trail` is every step in order
+ * (each marked done when its result comes back); `said` is the bot's latest words while it writes them,
+ * cleared when it starts its next step.
+ */
 export function useRunSteps(runId: string | null) {
   const [steps, setSteps] = useState<ReplyStep[]>([]);
   const [now, setNow] = useState<string | null>(null);
   const [works, setWorks] = useState<WorkStep[]>([]);
+  const [trail, setTrail] = useState<LiveStep[]>([]);
+  const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {
     setSteps([]);
     setNow(null);
     setWorks([]);
+    setTrail([]);
+    setSaid(null);
     if (!runId) return;
     const source = new EventSource(api.eventsUrl(runId));
     let text = "";
+    let n = 0;
     source.onmessage = (message) => {
       const event = JSON.parse(message.data) as RunEvent;
       if (event.type === "message_start") text = "";
       else if (event.type === "text_delta") {
         text += event.text;
-        const line = text.trim().split(/\n+/).pop() ?? "";
-        if (line) setNow(line.replace(/[#*_`>]/g, "").slice(0, 160));
+        const line = (text.trim().split(/\n+/).pop() ?? "").replace(/[#*_`>]/g, "").slice(0, 160);
+        if (line) setNow(line);
+        // The whole message so far, kept as paragraphs (the newest part if it runs long).
+        const words = text.replace(/[#*_`>]/g, "").replace(/\n{3,}/g, "\n\n").trim();
+        if (words) setSaid(words.length > 1500 ? `...${words.slice(-1500)}` : words);
       } else if (event.type === "tool_use") {
         setSteps((s) => [...s, { t: "tool", name: event.name ?? "", summary: event.summary ?? "" }]);
         setNow(nowLine(event.name ?? "", event.summary ?? ""));
+        setSaid(null);
+        text = "";
+        const step = { id: event.id ?? `step-${n++}`, name: event.name ?? "", summary: event.summary ?? "", done: false, failed: false };
+        setTrail((t) => [...t.slice(-199), step]);
         const { id, view } = event;
         if (id && view) setWorks((w) => [...w.slice(-59), { id, name: event.name, summary: event.summary, view }]);
       } else if (event.type === "tool_result") {
         setWorks((w) => w.map((x) => (x.id === event.id ? { ...x, output: event.text, failed: event.is_error } : x)));
+        setTrail((t) => t.map((x) => (x.id === event.id ? { ...x, done: true, failed: Boolean(event.is_error) && String(event.is_error) !== "False" } : x)));
       } else if (event.type === "done") source.close();
     };
     source.onerror = () => source.close();
     return () => source.close();
   }, [runId]);
-  return { steps, now, works };
+  return { steps, now, works, trail, said };
+}
+
+/** A step in words, as it runs ("Reading page.tsx") or once done ("Read page.tsx"), and what it was on. */
+function stepWords(
+  name: string,
+  summary: string,
+  going: boolean,
+  t: (text: string, vars?: Record<string, string | number>) => string,
+): { label: string; detail?: string } {
+  const rest = summary.replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`), "").trim();
+  const say = (now: string, then: string, vars?: Record<string, string | number>) => t(going ? now : then, vars);
+  if (name === "Read") return { label: say("Reading {what}", "Read {what}", { what: rest }) };
+  if (name === "Write") return { label: say("Writing {what}", "Wrote {what}", { what: rest }) };
+  if (name === "Edit" || name === "MultiEdit") return { label: say("Editing {what}", "Edited {what}", { what: rest }) };
+  if (name === "Glob") return { label: say("Looking for files", "Looked for files"), detail: rest };
+  if (name === "Grep") return { label: say("Searching the code", "Searched the code"), detail: rest };
+  if (name === "Bash" || name === "PowerShell") return { label: say("Running a command", "Ran a command"), detail: rest };
+  if (name === "WebSearch") return { label: say('Searching the web for "{query}"', 'Searched the web for "{query}"', { query: rest }) };
+  if (name === "WebFetch") return { label: say("Reading {what}", "Read {what}", { what: domain(rest) ?? t("a page") }) };
+  if (name === "TodoWrite") return { label: say("Updating its checklist", "Updated its checklist") };
+  if (name.startsWith("mcp__browser__")) return { label: summary };
+  const tool = name.split("__").pop() || name;
+  return { label: say("Using {tool}", "Used {tool}", { tool }), detail: rest && rest !== tool ? rest : undefined };
+}
+
+/** The words a bot is writing, as they come: a quoted block that keeps its newest line in view. */
+function Said({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [text]);
+  return (
+    <div
+      ref={box}
+      className="ml-[7px] mt-1.5 max-h-40 overflow-y-auto whitespace-pre-line border-l-2 border-line py-0.5 pl-[15px] text-[12.5px] leading-relaxed text-muted-foreground"
+    >
+      {text}
+    </div>
+  );
+}
+
+/** How long since `since` (ms), ticking every second: "48s", "3m 05s", "1h 12m". */
+function useElapsed(since: number): string {
+  const t = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  if (s < 60) return t("{s}s", { s });
+  if (s < 3600) return t("{m}m {s}s", { m: Math.floor(s / 60), s: String(s % 60).padStart(2, "0") });
+  return t("{h}h {m}m", { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
+}
+
+/**
+ * What a working bot is doing, as a coding assistant shows it: its steps in order, the one going now
+ * at the bottom with a spinner (or its words, while it writes), the earlier ones ticked off, and how
+ * long it has been at it.
+ */
+function LiveSteps({ run, name, color, since }: { run: ReturnType<typeof useRunSteps>; name: string; color: string; since: number }) {
+  const t = useT();
+  const tText = useTText();
+  const elapsed = useElapsed(since);
+  const [all, setAll] = useState(false);
+  const { trail, said } = run;
+  const last = trail[trail.length - 1];
+  // Its words after its last step mean it's thinking or answering: every step so far is behind it.
+  const writing = said !== null;
+  const past = writing ? trail : trail.slice(0, -1);
+  const shown = all ? past : past.slice(-4);
+  const earlier = past.length - shown.length;
+  const row = (s: LiveStep, going: boolean) => {
+    const words = stepWords(s.name, s.summary, going, t);
+    return (
+      <li key={s.id} className="flex min-w-0 items-start gap-2">
+        <span className="mt-[2px] grid size-3.5 shrink-0 place-items-center">
+          {going ? (
+            <CircleNotch size={13} weight="bold" className="animate-spin" style={{ color }} />
+          ) : s.failed ? (
+            <Warning size={12} weight="fill" className="text-amber-600" />
+          ) : (
+            <Check size={12} weight="bold" className="text-emerald-600" />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate ${going ? "font-medium text-ink" : "text-muted-foreground"}`}>{words.label}</span>
+          {words.detail && <span className="block truncate font-mono text-[10.5px] text-faint">{words.detail}</span>}
+        </span>
+      </li>
+    );
+  };
+  return (
+    <div className="min-w-0 flex-1 overflow-hidden rounded-[18px] rounded-bl-[6px] bg-surface text-[12px]">
+      <div className="flex items-center justify-between gap-3 border-b border-line/70 px-3.5 py-1.5 text-[10.5px] text-faint">
+        <span>{trail.length === 0 ? t("{name} is getting started", { name: t(name) }) : trail.length === 1 ? t("1 step") : t("{n} steps", { n: trail.length })}</span>
+        <span className="tabular-nums" aria-label={t("Working for {time}", { time: elapsed })}>
+          {elapsed}
+        </span>
+      </div>
+      <ol className={`space-y-1.5 px-3.5 py-2.5 ${all ? "max-h-64 overflow-y-auto" : ""}`} aria-live="polite">
+        {earlier > 0 && (
+          <li>
+            <button type="button" onClick={() => setAll(true)} className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
+              {earlier === 1 ? t("Show 1 earlier step") : t("Show {n} earlier steps", { n: earlier })}
+            </button>
+          </li>
+        )}
+        {all && past.length > 4 && (
+          <li>
+            <button type="button" onClick={() => setAll(false)} className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
+              {t("Show fewer")}
+            </button>
+          </li>
+        )}
+        {shown.map((s) => row(s, false))}
+        {writing ? (
+          // Writing: a status row of its own, then what it has written so far as a paragraph under it.
+          <li className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="grid size-3.5 shrink-0 place-items-center">
+                <CircleNotch size={13} weight="bold" className="animate-spin" style={{ color }} />
+              </span>
+              <span className="font-medium text-ink">{t("Writing a message")}</span>
+            </div>
+            <Said text={tText(said ?? "")} />
+          </li>
+        ) : last ? (
+          row(last, !last.done)
+        ) : (
+          <li className="flex items-center gap-2 text-muted-foreground">
+            <CircleNotch size={13} weight="bold" className="animate-spin" style={{ color }} />
+            {t("Getting started")}
+          </li>
+        )}
+      </ol>
+    </div>
+  );
 }
 
 /** A tool step in words, for the line under a working bot. */
@@ -144,12 +310,15 @@ export interface WorkPiece {
   bot: AgentView;
   task: Talk;
   reply?: Talk;
+  /** The talk after its first answer: the answers to its questions, each with its reply. */
+  more?: { task: Talk; reply?: Talk }[];
   /** The bot's newest task in the chat: only that one can be the run going on now. */
   latest: boolean;
 }
 
 /** Where a task stands, from the board (and the bot's state for its newest task). */
-function workStatus({ bot, task, reply, latest }: WorkPiece, ctx: WorkContext): { status: Status; live: boolean; title: string } {
+function workStatus({ bot, task, reply: first, more, latest }: WorkPiece, ctx: WorkContext): { status: Status; live: boolean; title: string } {
+  const reply = more?.length ? more[more.length - 1].reply : first;
   const row = taskFor(ctx.tasks, bot.stage.key, task.at);
   const status: Status = (() => {
     if (row?.status === "waiting") return "waiting";
@@ -281,7 +450,12 @@ export default function WorkCard({ pieces, ctx, leadName = "Stackee" }: { pieces
 /** One task in the panel: the lead's message to the bot (@ it), the bot's answer or typing, and its extras. */
 function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: boolean; ctx: WorkContext; leadName: string }) {
   const t = useT();
-  const { bot, task, reply } = piece;
+  const { bot } = piece;
+  // The talk in turns: the task and its answer, then each follow-up and its answer. The last one plays
+  // out live (its answer, or the bot working on it); the earlier ones just show.
+  const turns = [{ task: piece.task, reply: piece.reply }, ...(piece.more ?? [])];
+  const { task, reply } = turns[turns.length - 1];
+  const earlier = turns.slice(0, -1);
   const key = bot.stage.key;
   const { look } = bot;
   const runId = live ? (ctx.activeRuns.find((r) => r.stage_key === key)?.id ?? null) : null;
@@ -296,15 +470,36 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
     if (live) return [];
     const until = reply ? reply.at + 15_000 : Infinity;
     return (ctx.messages[key] ?? [])
-      .filter((m) => m.role === "assistant" && time(m.created_at) >= task.at - 5_000 && time(m.created_at) <= until)
+      .filter((m) => m.role === "assistant" && time(m.created_at) >= piece.task.at - 5_000 && time(m.created_at) <= until)
       .flatMap(messageSteps);
-  }, [live, reply, ctx.messages, key, task.at]);
+  }, [live, reply, ctx.messages, key, piece.task.at]);
   const web = webActivity(live ? run.steps : saved);
 
   return (
     <div>
       {/* The exchange */}
       <div className="space-y-2">
+        {earlier.map((turn, i) => (
+          <div key={turn.task.at} className="space-y-2">
+            <Bubble
+              side="right"
+              avatar={<LeadOrb projectId={ctx.projectId} state="idle" size={18} />}
+              label={t("{from} to {to}", { from: t(leadName), to: t(look.name) })}
+              talk={turn.task}
+              more={t("Full task")}
+              to={i === 0 ? { name: look.name, color: look.color, onClick: () => ctx.openBot(key) } : undefined}
+            />
+            {turn.reply && (
+              <Bubble
+                side="left"
+                avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={18} />}
+                label={t("{from} to {to}", { from: t(look.name), to: t(leadName) })}
+                talk={turn.reply}
+                more={t("Full report")}
+              />
+            )}
+          </div>
+        ))}
         <motion.div
           initial={playing && !reduce ? { opacity: 0, x: 16, y: 6, scale: 0.96 } : false}
           animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
@@ -316,7 +511,8 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
             avatar={<LeadOrb projectId={ctx.projectId} state="idle" size={18} />}
             label={t("{from} to {to}", { from: t(leadName), to: t(look.name) })}
             talk={task}
-            to={{ name: look.name, color: look.color, onClick: () => ctx.openBot(key) }}
+            more={t("Full task")}
+            to={earlier.length ? undefined : { name: look.name, color: look.color, onClick: () => ctx.openBot(key) }}
           />
         </motion.div>
         <AnimatePresence mode="popLayout" initial={false}>
@@ -333,6 +529,7 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
                 avatar={<OrbFace color={look.color} character={look.character} icon={look.icon} state="idle" size={18} />}
                 label={t("{from} to {to}", { from: t(look.name), to: t(leadName) })}
                 talk={reply}
+                more={t("Full report")}
               />
             </motion.div>
           ) : live ? (
@@ -347,29 +544,9 @@ function Exchange({ piece, live, ctx, leadName }: { piece: WorkPiece; live: bool
               style={{ transformOrigin: "bottom left" }}
             >
               <OrbFace color={look.color} character={look.character} icon={look.icon} state="working" size={18} />
-              <div className="flex min-w-0 max-w-[85%] items-center gap-2 rounded-[18px] rounded-bl-[6px] bg-surface px-3 py-2 text-[12px] text-muted-foreground">
-                <span className="flex shrink-0 items-center gap-[3px]" aria-hidden>
-                  {[0, 1, 2].map((d) => (
-                    <span
-                      key={d}
-                      className="size-1.5 rounded-full bg-muted-foreground/70"
-                      style={reduce ? undefined : { animation: "typing-dot 1.2s ease-in-out infinite", animationDelay: `${d * 0.16}s` }}
-                    />
-                  ))}
-                </span>
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.span
-                    key={run.now ?? "start"}
-                    initial={reduce ? false : { opacity: 0, y: 5 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={reduce ? undefined : { opacity: 0, y: -5 }}
-                    transition={{ duration: 0.18 }}
-                    className="min-w-0 truncate"
-                    aria-live="polite"
-                  >
-                    {run.now ?? t("{name} is getting started", { name: t(look.name) })}
-                  </motion.span>
-                </AnimatePresence>
+              {/* Its steps as they happen: the one going now, the ones done, and the time it has taken. */}
+              <div className="flex min-w-0 max-w-[min(560px,92%)] flex-1">
+                <LiveSteps run={run} name={look.name} color={look.color} since={task.at} />
               </div>
             </motion.div>
           ) : null}

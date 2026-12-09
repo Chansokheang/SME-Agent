@@ -9,6 +9,7 @@ processes Stackee starts itself (the preview and the live site), never from the 
 
 import json
 import re
+import secrets
 
 from sqlmodel import Session
 
@@ -22,7 +23,11 @@ NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 # Set by Stackee itself; the owner never enters these.
 RESERVED = {"DATABASE_URL", "AUTH_SECRET", "NEXTAUTH_SECRET", "AUTH_TRUST_HOST", "AUTH_URL", "NEXTAUTH_URL",
             "NODE_ENV", "VERCEL", "VERCEL_URL", "VERCEL_ENV", "NEXT_RUNTIME", "NEXT_DIST_DIR", "PORT",
-            "API_URL", "NEXT_PUBLIC_API_URL", "SERVICE_JWT_SECRET", "ALLOWED_ORIGINS", "PATH"}
+            "API_URL", "NEXT_PUBLIC_API_URL", "SERVICE_JWT_SECRET", "ALLOWED_ORIGINS", "PATH",
+            "DATA_ENCRYPTION_KEY", "DATA_ENCRYPTION_KEYS_OLD", "SITE_PROXY_SECRET", "TRUST_PROXY", "STACKEE_PREVIEW"}
+# Secrets Stackee makes once per project for the live website and API, kept encrypted with the
+# settings and reused on every update: a new DATA_ENCRYPTION_KEY would make encrypted data unreadable.
+PLATFORM_SECRETS = ("DATA_ENCRYPTION_KEY", "SITE_PROXY_SECRET")
 
 # Text that looks like a secret key (checked before any chat message reaches the AI).
 SECRET_PATTERNS = [
@@ -125,6 +130,26 @@ def suggestions(project_id: str) -> list[dict]:
             out.append({"name": name, "purpose": str(item.get("purpose", "")),
                         "secret": item.get("secret", True) is not False})
     return out
+
+
+def platform_secret(project_id: str, name: str, saved: dict | None = None) -> str:
+    """The project's stable value for one of PLATFORM_SECRETS, made on first use. `saved` (a caller's
+    in-memory copy of the settings it will write back whole) gets the value too, so it isn't lost."""
+    if saved is not None and saved.get(name):
+        return str(saved[name])
+    with Session(engine) as session:
+        row = session.get(Deployment, project_id) or Deployment(project_id=project_id)
+        stored = json.loads(secrets_store.decrypt(row.encrypted_settings)) if row.encrypted_settings else {}
+        value = stored.get(name)
+        if not value:
+            value = secrets.token_urlsafe(32)
+            stored[name] = value
+            row.encrypted_settings = secrets_store.encrypt(json.dumps(stored))
+            session.add(row)
+            session.commit()
+    if saved is not None:
+        saved[name] = value
+    return str(value)
 
 
 FIRST_LOGIN = "__first_login__"  # the live site's first account, kept with the settings (never sent to Vercel)

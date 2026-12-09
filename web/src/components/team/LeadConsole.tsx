@@ -3,6 +3,8 @@
 import {
   ArrowDown,
   ArrowsOut,
+  CaretDown,
+  CaretRight,
   ArrowUp,
   At,
   ChatCircleDots,
@@ -35,15 +37,18 @@ import {
   type ChatFile,
   type DeployQuick,
   type DesignArtifact,
+  type DiffFile,
   type LeadInfo,
   type Message,
   type ProjectDetail,
+  type PullRequestView,
 } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
 import { AGENTS, type AgentView, joinNames, localNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
-import ChatCards, { ACCOUNTS_CHANGED, AccountsCard, type CardContext, type ChatCard, readCards, WorkCard as BotWork } from "./ChatCards";
+import ChatCards, { ACCOUNTS_CHANGED, AccountsCard, type CardContext, type ChatCard, PullRequestCard, readCards, WorkCard as BotWork } from "./ChatCards";
+import { DiffView, Part } from "./DiffView";
 import { hasPreview } from "./WorkPreview";
 import WorkCard, { type Talk, type WorkContext, type WorkPiece } from "./WorkCard";
 import { useDictation } from "./useDictation";
@@ -100,6 +105,9 @@ interface Item {
   full?: string;
   /** A task to a bot: the bot's answer, shown with it in one card. */
   reply?: Talk;
+  /** The talk after the bot's first answer, in the same card: the lead's answers to its questions (or the
+      owner's, passed on), each with the bot's reply to it. */
+  more?: { task: Talk; reply?: Talk }[];
   /** When the lead gave the task (`at` moves to the answer once there is one). */
   taskAt?: number;
   /** A task's reference documents: the earlier bots' finished work the lead attached. */
@@ -116,6 +124,11 @@ const time =(iso: string) =>
  * A long message in brief: its first whole sentences, never a cut-off word (the server stores
  * the same for new lines; this covers older ones). Stops at a list's lead-in ("Here's what's in it:").
  */
+/** A task still waiting on the bot's answer (to its last message, when the talk went on). */
+function awaiting(i: Item): boolean {
+  return i.more?.length ? !i.more[i.more.length - 1].reply : !i.reply;
+}
+
 function gist(text: string, limit = 220): string {
   const sentences: string[] = [];
   for (const raw of text.replace(/[#>*_`|]/g, "").split(/\r?\n/)) {
@@ -184,6 +197,9 @@ interface LeadProps {
   onAddToTeam: (key: string) => void;
   /** Adds a bot the lead suggested (an "add_bot" card's id); false when it can't be found. */
   onAddBot?: (id: string) => boolean;
+  /** The services switched on for each bot (its Connectors), and switching one on from a chat card. */
+  attached?: Record<string, string[]>;
+  onAttachService?: (bot: string, id: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   onClose: () => void;
   /** On its own page (the Chats view): the page's header names the chat, so no title here. */
@@ -200,6 +216,12 @@ interface LeadProps {
  * The Stackee lead, opened like any bot: its chat on the left (you, the lead, and every bot's
  * reports), the team on the right (who's working, who waits for you, what's ready to approve).
  */
+/** The ready-made PR reviewer (backend main._PR_REVIEWER): its work shows in the pull request's card. */
+const PR_REVIEWER = "agent-pr-reviewer";
+
+// A time from the server ("...+00:00Z" from older rows too).
+const when = (iso: string) => Date.parse(iso.replace(/\+00:00Z$/, "Z"));
+
 export default function LeadConsole(props: LeadProps) {
   const t = useT();
   const { agents, onTeam, onClose, lead } = props;
@@ -262,6 +284,8 @@ export function LeadChat({
   onApprove,
   onAddToTeam,
   onAddBot,
+  attached,
+  onAttachService,
   inputRef,
   bare = false,
   onOpenBot,
@@ -284,6 +308,26 @@ export function LeadChat({
   // "@" being typed: where it starts and what follows it, for the list of bots.
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [pick, setPick] = useState(0);
+  // The box's hint whole, never cut: the long one where it fits on its line, else the short one. Measured
+  // in the box's own font, so it holds in either language and at any width (a phone, a side panel open).
+  const longHint = t("Message the team, or @ a bot");
+  const [roomy, setRoomy] = useState(true);
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el || !pill) return;
+    const canvas = document.createElement("canvas").getContext("2d");
+    const check = () => {
+      if (!canvas) return;
+      const cs = getComputedStyle(el);
+      canvas.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      setRoomy(canvas.measureText(longHint).width <= room - 4);
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [inputRef, pill, longHint]);
   // The pill box: the + menu, and whether the text outgrew one line (it then takes the full width,
   // with the buttons on a row under it). `tallAt` is the length it outgrew at, so it doesn't flip
   // back and forth while the wider box fits the same text again.
@@ -384,14 +428,37 @@ export function LeadChat({
         const full = short.length < m.content.trim().length - 2 ? m.content : undefined;
         // A bot's answer joins the lead's task to it (the newest one it hasn't answered): one card for both,
         // placed at the answer, the latest news.
-        const task = kind === "from_bot" && bot ? [...list].reverse().find((i) => i.kind === "to_bot" && i.bot === bot && !i.reply) : undefined;
+        const task = kind === "from_bot" && bot ? [...list].reverse().find((i) => i.kind === "to_bot" && i.bot === bot && awaiting(i)) : undefined;
+        // A message that isn't a new task ("Your task from the Stackee lead: ...") follows up the bot's
+        // last one, answered: the answers to its questions. It joins that card, so the talk reads in order.
+        // The owner's own message to the bot, or anything after that work went to the owner for approval,
+        // is new work: a card of its own.
+        const follows = (i: Item) => !list.some((j) => j.kind === "approve" && j.bot === bot && j.at >= (i.taskAt ?? i.at));
+        const earlier =
+          kind === "to_bot" && bot && !/^(Your task from the Stackee lead|The owner wrote to you directly):/.test(m.content)
+            ? [...list].reverse().find((i) => i.kind === "to_bot" && i.bot === bot && follows(i))
+            : undefined;
         if (task) {
-          task.reply = { at, text: short, full };
-          task.taskAt = task.at;
+          const turn = task.more?.[task.more.length - 1];
+          if (turn) turn.reply = { at, text: short, full };
+          else {
+            task.reply = { at, text: short, full };
+            task.taskAt = task.at;
+          }
           task.at = at;
+        } else if (earlier && !awaiting(earlier)) {
+          const body = m.content
+            .replace(/^Your questions, answered by the Stackee lead[^\n]*\n+/, "")
+            .replace(/\n+Finish the work with these answers[\s\S]*$/, "")
+            .trim();
+          const said = gist(body);
+          earlier.more = [...(earlier.more ?? []), { task: { at, text: said, full: said.length < body.length - 2 ? m.content : undefined } }];
+          earlier.at = at;
         } else if (kind === "from_bot" && bot) list.push({ id: `l${m.id}`, at, who: bot, kind, text: short, full });
         else list.push({ id: `l${m.id}`, at, who: "lead", kind, bot, botName, text: short, full, refs: messageFiles(m).filter(isReference) });
       }
+      // The lead's line that it answered a bot's questions itself: the answers show in that bot's card.
+      else if (kind === "note" && bot && /asked a few things I could settle myself/.test(m.content)) continue;
       else {
         // A plan shown as its card: the words keep only the lead's note before the numbered list.
         const text = cards?.some((c) => c.type === "plan") ? m.content.split(/\n*Here's the plan, \d+ tasks?:/)[0].trim() : m.content;
@@ -459,10 +526,96 @@ export function LeadChat({
     return list.sort((a, b) => a.at - b.at);
   }, [agents, messages, notes, detail, byKey, lead, t]);
 
+  // Pull requests opened from a bot's approved work: they show in that work's card, in place.
+  const [prs, setPrs] = useState<PullRequestView[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .pullRequests(projectId)
+      .then((r) => live && setPrs(r.pull_requests))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [projectId, items.length]);
+  // Each finished piece of work from a bot made in Stackee (the lead's "finished" message) is one card,
+  // and the pull request its approval opened (the first one after it, by that bot) is that card's next state.
+  const units = useMemo(() => {
+    const out = new Map<string, PullRequestView | null>();
+    const asks = items.filter((i) => i.who === "lead" && i.kind === "approve" && i.bot?.custom);
+    for (const i of asks) out.set(i.id, null);
+    for (const pr of [...prs].sort((a, b) => when(a.created_at) - when(b.created_at))) {
+      const at = when(pr.created_at);
+      const owner = [...asks].reverse().find((i) => i.bot?.stage.key === pr.bot && i.at <= at + 60_000 && out.get(i.id) === null);
+      if (owner) out.set(owner.id, pr);
+    }
+    return out;
+  }, [items, prs]);
+  const newestUnit = useMemo(() => [...items].reverse().find((i) => units.has(i.id))?.id, [items, units]);
+  const kept = useMemo(() => {
+    const approvedLines = new Set(
+      agents.filter((a) => a.custom).flatMap((a) => [`Approved ${a.look.name}'s work.`, t("Approved {name}'s work.", { name: t(a.look.name) })]),
+    );
+    const opened = [...units.values()].filter((pr): pr is PullRequestView => !!pr);
+    const claimed = new Set(opened.map((pr) => String(pr.id)));
+    const numbers = new Set(opened.map((pr) => pr.number));
+    // The bot's own task card for that work: the work card holds its summary, preview and decision.
+    const folded = new Set<string>();
+    for (const u of items) {
+      if (!units.has(u.id) || !u.bot) continue;
+      const task = items.filter((i) => i.kind === "to_bot" && i.bot?.stage.key === u.bot!.stage.key && i.at <= u.at).pop();
+      if (task) folded.add(task.id);
+    }
+    // The lead's plain notes right after a work card, before the owner says anything: older replies that
+    // retold the card ("added the About section... approve it", "pull request #1 is open"). The card has it.
+    const retold = new Set<string>();
+    let after: Item | null = null;
+    for (const i of items) {
+      if (units.has(i.id)) after = i;
+      else if (i.who === "you") after = null;
+      else if (
+        after?.bot &&
+        i.who === "lead" &&
+        !i.kind &&
+        !i.cards?.length &&
+        !i.options?.length &&
+        (i.text.includes(after.bot.look.name) || /pull request/i.test(i.text))
+      )
+        retold.add(i.id);
+    }
+    // A question the owner has answered since (a message of theirs came after): a plain message, without
+    // its @Human, its choices or its GitHub panel; it's settled.
+    const lastOwner = Math.max(-Infinity, ...items.filter((i) => i.who === "you").map((i) => i.at));
+    const settle = (i: Item): Item =>
+      i.who === "lead" && (i.kind === "ask" || i.kind === "permit") && i.at < lastOwner
+        ? { ...i, kind: undefined, options: undefined, cards: i.cards?.filter((c) => !(c.type === "connect" && c.what === "repo")) }
+        : i;
+    return items.filter((i) => {
+      if (folded.has(i.id) || retold.has(i.id)) return false;
+      // The bare "Approved X's work." after the owner approved in a work card: the card shows it.
+      if (i.who === "lead" && i.kind !== "approve" && approvedLines.has(i.text.trim())) return false;
+      // "Opened / Updated / reviewed pull request #N" with its card: the work card already shows it.
+      if (
+        i.who === "lead" &&
+        i.cards?.length &&
+        i.cards.every((c) => c.type === "pull_request" && claimed.has(c.id)) &&
+        /pull request #\d+/i.test(i.text)
+      )
+        return false;
+      // The PR reviewer's task on a pull request shown there: its verdict is in that card.
+      if (i.bot?.stage.key === PR_REVIEWER) {
+        const n = /pull request #(\d+)/i.exec(i.text);
+        if (n && numbers.has(Number(n[1]))) return false;
+        if (i.kind !== "to_bot" && /^Approved /.test(i.text)) return false;
+      }
+      return true;
+    }).map(settle);
+  }, [items, units, agents, t]);
+
   // New messages that arrive together (a reply with its cards, the bots' news) come in one at a time,
   // as in a messaging app, with a typing pause between them. What was there on opening shows at once,
   // and so does everything waiting once the owner sends a message of their own.
-  const { visible, waiting, flush, fresh } = useReveal(items, (i) => ({
+  const { visible, waiting, flush, fresh } = useReveal(kept, (i) => ({
     id: i.id,
     at: i.at,
     mine: i.who === "you",
@@ -523,6 +676,11 @@ export function LeadChat({
     return ids;
   }, [items]);
   const reviewing = review ? byKey[review] : undefined;
+  // Bots whose latest finished work shows as its card in the chat (with its own Approve).
+  const unitBots = useMemo(
+    () => new Set(items.filter((i) => units.has(i.id) && latestAsk.has(i.id) && i.bot).map((i) => i.bot!.stage.key)),
+    [items, units, latestAsk],
+  );
   const cardCtx: CardContext = {
     projectId,
     projectName: detail.project.name,
@@ -532,6 +690,8 @@ export function LeadChat({
     openBot,
     send: (words: string) => onSend(words, []),
     addBot: onAddBot,
+    attached,
+    attachService: onAttachService,
     messages,
   };
   const team = agents.filter((a) => onTeam.has(a.stage.key));
@@ -749,10 +909,29 @@ export function LeadChat({
             const first = gap || sender(prev, work) !== sender(item, work);
             const last = !next || sender(next, work) !== sender(item, work) || next.at - item.at > GROUP_GAP;
             return (
-            <div key={item.id} className={`feed-item ${first && n > 0 ? "pt-3" : ""} ${group && fresh(item) ? "bubble-in" : ""}`}>
+            <div key={item.id} data-item={item.id} className={`feed-item ${first && n > 0 ? "pt-3" : ""} ${group && fresh(item) ? "bubble-in" : ""}`}>
             {gap && item.who !== "approved" && <p className="pb-3 pt-1 text-center text-[11px] font-medium text-faint">{chatTime(item.at)}</p>}
             {group && work ? (
               <WorkCard pieces={group.map((g) => workPiece(g, latestTask.has(g.id)))} ctx={work} />
+            ) : units.has(item.id) && item.bot ? (
+              <WorkUnit
+                older={item.id !== newestUnit}
+                agent={item.bot}
+                summary={item.text}
+                people={people}
+                title={[...(lead?.tasks ?? [])].reverse().find((tk) => tk.bot === item.bot!.stage.key && tk.status !== "todo")?.title}
+                pr={units.get(item.id) ?? null}
+                waiting={latestAsk.has(item.id) && needsYou.some((a) => a.stage.key === item.bot!.stage.key) && !!ready[item.bot.stage.key]}
+                saving={lead?.state.status === "waiting_owner" && lead.state.bot === item.bot.stage.key && !!lead.state.push}
+                approving={approving === item.bot.stage.key}
+                onApprove={() => approve(item.bot!.stage.key)}
+                onAsk={() => {
+                  setText(`@${item.bot!.look.name} `);
+                  window.setTimeout(() => inputRef.current?.focus(), 0);
+                }}
+                cardCtx={cardCtx}
+                refresh={items.length}
+              />
             ) : (
             <FeedItem
               first={first}
@@ -818,6 +997,10 @@ export function LeadChat({
                 </span>
                 {lead?.state.detail === "Planning the tasks"
                   ? t("The lead is reading your message and breaking it into tasks")
+                  : lead?.state.detail === "Taking before pictures of your website"
+                    ? t("Taking pictures of your website before the change")
+                    : lead?.state.detail === "Taking after pictures of your website"
+                      ? t("Taking pictures of your website after the change")
                   : lead?.state.detail?.startsWith("Reviewing ")
                     ? /^Reviewing (.+)'s work$/.test(lead.state.detail)
                       ? t("The lead is reviewing {name}'s work", { name: t(lead.state.detail.slice(10, -7)) })
@@ -826,14 +1009,24 @@ export function LeadChat({
               </p>
             </div>
           )}
-          {/* Bots whose task card is up already show their work there. */}
+          {/* Every bot still working says so at the bottom, so the chat never looks finished while one runs.
+              Its task card, when it's the last thing in the chat, says it already; when messages came after it,
+              this line stays and a tap scrolls up to the card. */}
           {/* The cards below come after the messages still on their way. */}
-          {!waiting.length && working.filter((a) => !shown.some((i) => i.kind === "to_bot" && i.bot === a && !i.reply && latestTask.has(i.id))).map((a) => (
+          {!waiting.length && working.flatMap((a) => {
+            const card = shown.find((i) => i.kind === "to_bot" && i.bot === a && awaiting(i) && latestTask.has(i.id));
+            if (card && shown[shown.length - 1] === card) return [];
+            return [{ a, card }];
+          }).map(({ a, card }) => (
             <button
               type="button"
               key={`w-${a.stage.key}`}
-              onClick={() => openBot(a.stage.key)}
-              title={t("Open {name}'s chat", { name: t(a.look.name) })}
+              onClick={() =>
+                card
+                  ? document.querySelector(`[data-item="${CSS.escape(card.id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  : openBot(a.stage.key)
+              }
+              title={card ? t("See {name}'s work", { name: t(a.look.name) }) : t("Open {name}'s chat", { name: t(a.look.name) })}
               className="group -mx-1.5 flex w-fit items-center gap-3 rounded-xl px-1.5 py-1 text-left transition hover:bg-surface-2"
               style={{ animation: "rise-in 260ms ease-out" }}
             >
@@ -859,7 +1052,7 @@ export function LeadChat({
                     />
                   ))}
                 </span>
-                <span className="text-xs font-medium text-faint opacity-0 transition group-hover:opacity-100">{t("See its chat")}</span>
+                <span className="text-xs font-medium text-faint opacity-0 transition group-hover:opacity-100">{card ? t("See its work") : t("See its chat")}</span>
               </span>
             </button>
           ))}
@@ -882,7 +1075,7 @@ export function LeadChat({
               onOpen={() => openWork("05-deploy")}
             />
           )}
-          {!waiting.length && needsYou.map((a) => {
+          {!waiting.length && needsYou.filter((a) => !unitBots.has(a.stage.key)).map((a) => {
             const key = a.stage.key;
             const off = !onTeam.has(key);
             const isReady = ready[key] && !off;
@@ -897,7 +1090,7 @@ export function LeadChat({
               >
                 <LeadAvatar />
                 <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-                  <p className="text-[13px] leading-relaxed">
+                  <p className="text-[13.5px] leading-relaxed">
                     <Named
                       name={t(a.look.name)}
                       text={
@@ -1262,7 +1455,9 @@ export function LeadChat({
               aria-autocomplete="list"
               placeholder={
                 pill && team.length
-                  ? t("Message the team, or @ a bot")
+                  ? roomy
+                    ? longHint
+                    : t("Message the team")
                   : team.length
                   ? t("Tell the lead what you need, or @ a bot...")
                   : t("Add bots to the team first, then tell the lead what you need...")
@@ -1467,7 +1662,7 @@ function StylePickCard({
     <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
       <LeadAvatar />
       <div className="min-w-0 flex-1 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-        <p className="text-[13px] leading-relaxed">
+        <p className="text-[13.5px] leading-relaxed">
           <Named name={t(name)} text={t("{name} drew {n} style samples. Pick one and it designs your pages in it.", { n: styles.length })} />
         </p>
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
@@ -1626,7 +1821,7 @@ function GoOnlineCard({
     <div className="flex gap-3" style={{ animation: "rise-in 260ms ease-out" }}>
       <LeadAvatar working={going} />
       <div className={`min-w-0 flex-1 rounded-2xl border px-4 py-3 ${going ? "border-line bg-surface" : "border-amber-200 bg-amber-50/70"}`}>
-        <p className="text-[13px] leading-relaxed">
+        <p className="text-[13.5px] leading-relaxed">
           {going ? (
             <Named
               name={t(name)}
@@ -1696,6 +1891,153 @@ function GoOnlineCard({
       </div>
     </div>
   );
+}
+
+/**
+ * One piece of a bot's finished work, in one card that stays where it is: the summary, a preview of the
+ * work (a repository's changes as GitHub shows them, the website, the pictures) and the owner's decision.
+ * Once approved, the pull request it opened takes the card's place, in the same three parts.
+ */
+function WorkUnit({
+  older,
+  agent,
+  summary,
+  people,
+  title,
+  pr,
+  waiting,
+  saving,
+  approving,
+  onApprove,
+  onAsk,
+  cardCtx,
+  refresh,
+}: {
+  /** Newer work came after it: folded to one line once it's no longer waiting on the owner. */
+  older: boolean;
+  agent: AgentView;
+  summary: string;
+  people: AgentView[];
+  title?: string;
+  pr: PullRequestView | null;
+  waiting: boolean;
+  saving: boolean;
+  approving: boolean;
+  onApprove: () => void;
+  onAsk: () => void;
+  cardCtx: CardContext;
+  refresh: number;
+}) {
+  const t = useT();
+  const tText = useTText();
+  const key = agent.stage.key;
+  const [changes, setChanges] = useState<DiffFile[] | null>(null);
+  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  const open = unfolded ?? !(older && !waiting);
+  useEffect(() => {
+    if (pr || !waiting) return;
+    let live = true;
+    api
+      .repoChanges(cardCtx.projectId)
+      .then((r) => live && setChanges(r.files))
+      .catch(() => live && setChanges([]));
+    return () => {
+      live = false;
+    };
+  }, [cardCtx.projectId, pr, waiting, refresh]);
+  const pictures = useMemo(() => {
+    const last = [...(cardCtx.messages?.[key] ?? [])].reverse().find((m) => m.role === "assistant");
+    return last ? messageSteps(last).filter((st) => st.t === "images") : [];
+  }, [cardCtx.messages, key]);
+  const body = (
+    <span className="block pl-9">
+      {pr ? (
+        <PullRequestCard id={pr.id} ctx={cardCtx} older={older} />
+      ) : !open ? (
+        <button
+          type="button"
+          onClick={() => setUnfolded(true)}
+          aria-expanded={false}
+          className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2 text-left text-[12px] transition hover:bg-surface-2/60"
+        >
+          <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state="idle" size={22} />
+          <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">
+            {t(agent.look.name)}
+            {title && <span className="font-normal text-muted-foreground"> · {tText(title)}</span>}
+          </span>
+          <span className="shrink-0 rounded-full bg-[#e7f6ee] px-2 py-0.5 text-[10.5px] font-semibold text-[#16714a]">{t("Approved")}</span>
+          <CaretRight size={12} weight="bold" className="shrink-0 text-muted-foreground" aria-hidden />
+        </button>
+      ) : (
+        <span className="block overflow-hidden rounded-xl border border-line bg-surface text-[12px] shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
+          <span className="flex items-center gap-2.5 border-b border-line bg-surface-2/50 px-3.5 py-2">
+            <OrbFace color={agent.look.color} character={agent.look.character} icon={agent.look.icon} state="idle" size={22} />
+            <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">
+              {t(agent.look.name)}
+              {title && <span className="font-normal text-muted-foreground"> · {tText(title)}</span>}
+            </span>
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${waiting ? "bg-amber-100 text-amber-800" : "bg-[#e7f6ee] text-[#16714a]"}`}
+            >
+              {waiting ? t("Needs your OK") : t("Approved")}
+            </span>
+            {!waiting && (
+              <button
+                type="button"
+                onClick={() => setUnfolded(false)}
+                aria-label={t("Fold")}
+                aria-expanded
+                className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-surface-2 hover:text-ink"
+              >
+                <CaretDown size={12} weight="bold" aria-hidden />
+              </button>
+            )}
+          </span>
+          <Part label={t("Summary")}>
+            <span className="block whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink">
+              <LeadText text={localNames(tText(summary), t)} people={people} />
+            </span>
+          </Part>
+          {hasPreview(key) ? (
+            <Part label={t("Preview")}>
+              <BotWork bot={key} ctx={cardCtx} startOpen={waiting} refresh={refresh} noStyles />
+            </Part>
+          ) : waiting && changes && changes.length > 0 ? (
+            <Part label={`${t("Preview")} · ${changes.length === 1 ? t("1 file changed") : t("{n} files changed", { n: changes.length })}`}>
+              <DiffView files={changes} />
+            </Part>
+          ) : pictures.length > 0 ? (
+            <Part label={t("Preview")}>
+              <ReplyImages steps={pictures} projectId={cardCtx.projectId} small />
+            </Part>
+          ) : null}
+          {waiting && (
+            <Part label={t("Your decision")}>
+              <span className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onApprove}
+                  disabled={approving}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-xs font-semibold text-white transition hover:bg-ink/85 active:scale-[0.97] disabled:opacity-60"
+                >
+                  {approving ? <CircleNotch size={13} className="animate-spin" /> : <SealCheck size={14} weight="bold" />}
+                  {saving || (changes && changes.length > 0) ? t("Approve and open a pull request") : t("Approve")}
+                </button>
+                <button
+                  type="button"
+                  onClick={onAsk}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink transition hover:bg-surface-2 active:scale-[0.97]"
+                >
+                  <ChatCircleDots size={14} weight="bold" /> {t("Ask for changes")}
+                </button>
+              </span>
+            </Part>
+          )}
+        </span>
+      )}
+    </span>
+  );
+  return <div style={{ animation: "rise-in 260ms ease-out" }}>{body}</div>;
 }
 
 function LeadAvatar({ working = false }: { working?: boolean }) {
@@ -2157,7 +2499,7 @@ function LeadText({ text, people }: { text: string; people: AgentView[] }) {
   const pattern = new RegExp(`@(${names.map(escape).join("|")})(?![\\w])`, "g");
   const marked = text.replace(pattern, (_, name: string) => `[@${name}](#mention:${encodeURIComponent(name)})`);
   return (
-    <div className="prose-doc whitespace-normal text-[13px] [&_li]:my-0.5 [&_ol]:my-1.5 [&_ul]:my-1.5">
+    <div className="prose-doc whitespace-normal text-[13.5px] [&_li]:my-0.5 [&_ol]:my-1.5 [&_ul]:my-1.5">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {marked}
       </ReactMarkdown>
@@ -2262,7 +2604,7 @@ function workRows(shown: Item[], work?: WorkContext) {
 
 /** A task item as a piece of the work panel. */
 function workPiece(i: Item, latest: boolean): WorkPiece {
-  return { id: i.id, bot: i.bot as AgentView, task: { at: i.taskAt ?? i.at, text: i.text, full: i.full }, reply: i.reply, latest };
+  return { id: i.id, bot: i.bot as AgentView, task: { at: i.taskAt ?? i.at, text: i.text, full: i.full }, reply: i.reply, more: i.more, latest };
 }
 
 /** Who a feed item is from, for grouping messages: a task card or a divider stands alone. */

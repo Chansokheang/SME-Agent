@@ -35,7 +35,9 @@ Change it only where something can't be built; say so in `docs/04-build.md`. Don
 the storyboard files.
 
 ## Check the motion, not just the page
-After the page works (`site:check` passes), run `npm run site:motion`. It scrolls the page
+After the page works (`site:check` passes, never while it runs), run `npm run site:motion`
+when this turn built or changed the page's sections, layout or motion; skip it for a
+change of words, prices or colours that moves nothing. It takes a few minutes. It scrolls the page
 like a visitor and writes contact sheets to `docs/04-motion/`: four frames per storyboard
 section on desktop, the hero before and after scrolling back up, and six frames down the
 page on a phone. Read every sheet with the Read tool and compare it with the storyboard:

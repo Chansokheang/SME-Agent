@@ -372,8 +372,9 @@ def qa_prompt(task: dict) -> str:
 
 
 FINAL_PROMPT = ("This is the FINAL check: every task has passed. Review the whole website's code the same way: lint, "
-                "the type check, logic and error handling. Then run the self-test once (it builds and tests the finished "
-                "production version) and report what breaks a page or a main action. "
+                "the type check, logic and error handling. Then run the full self-test once (`npm run site:check` with no "
+                "pages named: it builds and tests the finished production version) and report what breaks a page or a "
+                "main action. "
                 "Write your verdict to docs/04-qa/FINAL.json.")
 
 
