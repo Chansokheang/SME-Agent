@@ -39,6 +39,7 @@ import { loadLibrary } from "@/components/team/library";
 import { openSolo } from "@/components/v2/bots";
 import MenuButton from "@/components/v2/MenuButton";
 import { useT, useTText } from "@/lib/i18n";
+import { composerMax } from "@/lib/utils";
 
 const CHIEF_COLOR = "#ff6a3d";
 /** A bot's key in its own workspace (main.SOLO_KEY): its browser is keyed by it. */
@@ -186,7 +187,7 @@ export default function ChiefChat({
     const el = input.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, composerMax())}px`;
     setTall(text.includes("\n") || el.scrollHeight > 46);
   }, [text]);
   const dictation = useDictation((spoken) => setText((t) => (t.trim() ? `${t.replace(/\s+$/, "")} ${spoken}` : spoken)));
@@ -655,6 +656,11 @@ function HandoverCard({
             );
           })}
         </div>
+        {card.auto && (
+          <p className="mt-2.5 text-[12px] leading-relaxed text-muted-foreground">
+            {t("You left the decisions to the lead: it approves each step itself, and still asks you before installs, deleting, database changes, new services or keys.")}
+          </p>
+        )}
       </div>
 
       <div className="border-t border-line bg-surface-2/40 px-4 py-3">

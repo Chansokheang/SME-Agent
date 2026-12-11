@@ -87,7 +87,12 @@ export default function WorkScreen({ runId, steps, name }: { runId: string; step
       <Body key={step.id} runId={runId} step={step} live={following} big={false} />
       {full &&
         createPortal(
-          <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6" onClick={(e) => e.target === e.currentTarget && setFull(false)}>
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6" onClick={(e) => {
+            // Drawn over the page, but still inside the card in React: a click stops here, or it would
+            // reach the card and open the bot's chat.
+            e.stopPropagation();
+            if (e.target === e.currentTarget) setFull(false);
+          }}>
             <div role="dialog" aria-label={t("{name}'s screen", { name: t(name) })} className="w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
               {bar(true)}
               <Body key={step.id} runId={runId} step={step} live={following} big />

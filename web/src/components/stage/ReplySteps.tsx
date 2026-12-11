@@ -335,7 +335,11 @@ function ImageViewer({
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4 sm:p-8"
       style={{ animation: "rise-in 180ms ease-out" }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => {
+        // A click stops here: it would otherwise reach the message under the page (and what it opens).
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div role="dialog" aria-modal="true" aria-label={image.name} className="flex w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
         <div className="flex items-center gap-2 border-b border-line py-2 pl-4 pr-2">

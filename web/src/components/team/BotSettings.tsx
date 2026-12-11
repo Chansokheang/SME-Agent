@@ -308,9 +308,10 @@ export default function BotSettings({
                     onChange={(sites) => update((p) => ({ ...p, browserSites: { ...p.browserSites, [key]: sites } }))}
                   />
                 )}
+                {tool.id === "checks" && on && !agent.custom && <ComputerStatus projectId={projectId} />}
                 {tool.id === "checks" && on && agent.custom && (
                   <>
-                    <ComputerStatus projectId={projectId} />
+                    <ComputerStatus projectId={projectId} commands />
                     <CheckCommands
                       value={prefs.checks?.[key] ?? []}
                       onChange={(commands) => update((p) => ({ ...p, checks: { ...p.checks, [key]: commands } }))}

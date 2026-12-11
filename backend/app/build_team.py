@@ -306,8 +306,10 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
     runs.start(
         run_id=run_id,
         # Its web search switch, and a browser per developer working side by side (its lane's own).
-        stage=lead.with_browser(job.project_id, STAGE, lead.with_web(job.project_id, STAGE, stage),
-                                f"{STAGE}-{lane}" if lane else STAGE),
+        # and the bots' own computer for tests and checks the npm scripts don't cover.
+        stage=lead.with_computer(job.project_id, STAGE, lead.with_browser(
+            job.project_id, STAGE, lead.with_web(job.project_id, STAGE, stage), f"{STAGE}-{lane}" if lane else STAGE),
+            f"{STAGE}-{lane}" if lane else STAGE),
         workspace=workspace.workspace_path(job.project_id),
         prompt=prompt,
         session_id=session_id,

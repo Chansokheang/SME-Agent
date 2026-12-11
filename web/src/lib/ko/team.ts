@@ -226,6 +226,7 @@ export const ko: Record<string, string> = {
   "It isn't online yet.": "아직 공개되지 않았어요.",
   Online: "공개됨",
   "Open the website": "웹사이트 열기",
+  "The website's {page} page": "웹사이트의 {page} 페이지",
   Copied: "복사됨",
   "Copy the address": "주소 복사",
   "Hide it": "숨기기",
@@ -277,6 +278,7 @@ export const ko: Record<string, string> = {
   "None listed: it finds the project's tests and build itself. List them to make sure they always run.":
     "목록이 비어 있으면 프로젝트의 테스트와 빌드를 스스로 찾아요. 항상 실행되게 하려면 목록에 넣으세요.",
   "run commands, installs, builds and tests on its own Linux computer": "자기 리눅스 컴퓨터에서 명령, 설치, 빌드, 테스트를 실행해요",
+  "run tests and checks on its own Linux computer": "자기 리눅스 컴퓨터에서 테스트와 검사를 실행해요",
   "Set up the computer": "컴퓨터 설정하기",
   "Reset computer": "컴퓨터 초기화",
   "Checks it runs before it reports": "보고하기 전에 실행할 검사",
@@ -406,6 +408,7 @@ export const ko: Record<string, string> = {
   "{who} need you": "{who}에서 확인이 필요해요",
   "{who} needs you": "{who}에서 확인이 필요해요",
   "{who} reported back": "{who}에서 보고했어요",
+  "Your request is done": "요청하신 작업이 끝났어요",
   "{who} are up next": "다음 차례: {who}",
   "{who} is up next": "다음 차례: {who}",
   "{who} stopped": "{who}의 작업이 멈췄어요",

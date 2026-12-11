@@ -42,10 +42,11 @@ class LeadCase(unittest.TestCase):
                 s.add(StageState(project_id=P, stage_key=key, status=status))
             s.commit()
 
-    def task(self, id: int, bot: str, status: str, request: str = "brief", note: str | None = None, position: int = 0):
+    def task(self, id: int, bot: str, status: str, request: str = "brief", note: str | None = None, position: int = 0,
+             depends_on: str | None = None):
         with Session(self.engine) as s:
             s.add(LeadTask(id=id, project_id=P, request=request, title=f"task {id}", detail="", bot=bot,
-                           status=status, note=note, position=position))
+                           status=status, note=note, position=position, depends_on=depends_on))
             s.commit()
 
     def say(self, stage: str, role: str, text: str, steps: list | None = None):
@@ -67,6 +68,15 @@ class Order(LeadCase):
         self.assertEqual(start, [])
         self.assertEqual(waits[1], "Waits for Scope analyst's work to be approved")
 
+    def test_planned_task_waits_for_open_work_wired_before_it(self):
+        """A task planned as a graph still waits for a bot wired before it that was handed work later."""
+        self.team(CHAIN, {"01-scope": "approved", "02-database": "approved", "03-design": "locked"})
+        self.task(21, "03-design", "todo", position=0, depends_on="")
+        self.task(22, "02-database", "doing", request="handed on", position=1)
+        start, waits = self.schedule(CHAIN)
+        self.assertEqual(start, [])
+        self.assertEqual(waits[21], "Waits for Data architect")
+
     def test_closed_early_holds_the_next_bot(self):
         """A plan closed without review (a newer task took over) still holds the rest of its request."""
         self.team(STAR, {"01-scope": "active", "02-database": "locked", "03-design": "locked"})
@@ -86,6 +96,19 @@ class Order(LeadCase):
         start, _ = self.schedule(STAR)
         self.assertEqual(start, [12])
 
+    def test_a_new_plan_drops_tasks_blocked_by_a_failed_one(self):
+        self.task(1, "03-design", "failed")
+        self.task(2, "02-database", "todo", depends_on="1")  # blocked, but the new plan has no task for its bot
+        self.task(3, "01-scope", "todo", depends_on="1")
+        self.task(4, "04-build", "todo", depends_on="3")  # blocked through task 3
+        self.task(5, "04-build", "todo")  # not blocked: stays
+        self.task(6, "01-scope", "todo", depends_on="1")  # one of the new plan's own tasks: stays
+        dropped = lead._drop_blocked(P, {"01-scope", "04-build"}, {6})
+        self.assertEqual(sorted(dropped), [3, 4])
+        with Session(self.engine) as s:
+            self.assertEqual({t.id: t.status for t in s.query(LeadTask)},
+                             {1: "failed", 2: "todo", 3: "cancelled", 4: "cancelled", 5: "todo", 6: "todo"})
+
     def test_star_team_runs_side_by_side_across_requests(self):
         """Without lines, separate requests don't wait for each other (the order rule is per request)."""
         self.team(STAR, {"01-scope": "active", "02-database": "locked", "03-design": "locked"})
@@ -101,6 +124,42 @@ class Order(LeadCase):
             project = s.get(Project, P)
             self.assertEqual(lead.upstream(project, "03-design"), {"01-scope", "02-database"})
             self.assertEqual(lead.upstream(project, "01-scope"), set())
+
+
+class FinalAnswer(LeadCase):
+    def done(self, id: int, bot: str, status: str = "done", hours_ago: float = 0.1):
+        from datetime import timedelta
+        with Session(self.engine) as s:
+            s.add(LeadTask(id=id, project_id=P, request="brief", title=f"task {id}", detail="", bot=bot,
+                           status=status, finished_at=lead.utcnow() - timedelta(hours=hours_ago)))
+            s.commit()
+
+    def test_answered_once_everything_is_settled(self):
+        self.say(lead.LEAD, "user", "Build my board")
+        self.done(1, "01-scope")
+        self.task(2, "04-build", "doing")
+        self.assertEqual(lead._unanswered(P), [])  # still working
+        with Session(self.engine) as s:
+            row = s.get(LeadTask, 2)
+            row.status, row.finished_at = "done", lead.utcnow()
+            s.add(row)
+            s.commit()
+        self.assertEqual([r.id for r in lead._unanswered(P)], [1, 2])
+
+    def test_not_answered_twice(self):
+        self.done(1, "01-scope")
+        self.done(2, "04-build")
+        self.say(lead.LEAD, "assistant", "Ready.", [{"t": "lead", "kind": "done", "upto": 2}])
+        self.assertEqual(lead._unanswered(P), [])
+        self.done(3, "04-build")  # a later request
+        self.assertEqual([r.id for r in lead._unanswered(P)], [3])
+
+    def test_old_or_failed_work_gets_no_answer(self):
+        self.done(1, "04-build", hours_ago=30)  # finished long ago: not answered out of the blue
+        self.assertEqual(lead._unanswered(P), [])
+        self.say(lead.LEAD, "assistant", "Ready.", [{"t": "lead", "kind": "done", "upto": 1}])
+        self.done(2, "04-build", status="failed")  # nothing was done: the failure line says it all
+        self.assertEqual(lead._unanswered(P), [])
 
 
 class Questions(LeadCase):
@@ -149,6 +208,165 @@ class Questions(LeadCase):
         self.assertEqual([a["bot"] for a in got], ["01-scope", "03-design"])
         self.assertTrue(got[0]["review"])
         self.assertEqual(got[1]["questions"][0]["options"], ["Warm", "Cool"])
+
+
+class LeadDecides(LeadCase):
+    """The owner leaving the decisions to the lead: the whole team approves automatically, and its bots
+    don't ask the owner to press Approve."""
+
+    def test_brief_words(self):
+        from app.chief import LEAD_DECIDES
+
+        for said in ["The owner wants the lead to decide everything on its own.", "let the lead decide everything",
+                     "they don't want to approve each step", "Go ahead without my approval"]:
+            self.assertTrue(LEAD_DECIDES.search(said), said)
+        for said in ["The team decides the colours", "I want to approve the design", "The bot decides which answer fits"]:
+            self.assertFalse(LEAD_DECIDES.search(said), said)
+
+    def test_set_all_auto(self):
+        self.team(CHAIN, {})
+        lead.set_all_auto(P)
+        with Session(self.engine) as s:
+            data = json.loads(s.get(Project, P).team_config)
+        self.assertEqual({b["approval"] for b in data["bots"]}, {"auto"})
+        self.assertEqual(data["view"]["approval"], {b["key"]: "auto" for b in CHAIN})
+
+    def test_brief_on_auto_drops_the_approve_step(self):
+        task = LeadTask(id=1, project_id=P, request="r", title="Design", detail="Draw the pages.", bot="03-design", status="todo")
+        self.assertIn("don't ask the owner to review it or press Approve", lead._brief(task, auto=True))
+        self.assertNotIn("press Approve", lead._brief(task))
+
+    def test_build_team_computer_switch(self):
+        self.team(CHAIN, {})
+        with Session(self.engine) as s:
+            project = s.get(Project, P)
+        self.assertTrue(lead.computer_on(project, "04-build"))
+        self.assertFalse(lead.computer_on(project, "03-design"))
+        project.team_config = json.dumps({"bots": CHAIN, "view": {"tools": {"04-build": {"checks": False}}}})
+        self.assertFalse(lead.computer_on(project, "04-build"))
+
+
+class PreviewForBrowser(unittest.TestCase):
+    def test_build_team_gets_the_running_preview(self):
+        from app import site_runner
+
+        previews = site_runner.previews.previews
+        saved = previews.get(P)
+        try:
+            previews[P] = site_runner.Preview(project_id=P, port=3123, status="running")
+            self.assertEqual(lead._preview_port(P, "04-build"), 3123)
+            self.assertEqual(lead._preview_port(P, "03-design"), 0)  # only the Build team builds the site
+            previews[P].status = "stopped"
+            self.assertEqual(lead._preview_port(P, "04-build"), 0)
+        finally:
+            previews.pop(P, None)
+            if saved:
+                previews[P] = saved
+
+
+class FrontPage(unittest.TestCase):
+    """A one-page site is built as a landing page, without the product-screen skill, and its storyboard
+    is approved by the lead when the owner left the decisions to it."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from app import workspace
+
+        self._dir = tempfile.TemporaryDirectory()
+        self.root = Path(self._dir.name)
+        workspace._folders[P] = self.root
+        (self.root / "docs").mkdir()
+
+    def tearDown(self):
+        from app import workspace
+
+        workspace._folders.pop(P, None)
+        self._dir.cleanup()
+
+    def scope(self, pages: int, database: bool):
+        (self.root / "docs" / "01-scope.json").write_text(json.dumps({
+            "pages": [{"name": f"Page {i}"} for i in range(pages)],
+            "data_storage": {"needs_database": database}}), encoding="utf-8")
+
+    def test_one_page_without_database_is_a_front_page(self):
+        from app import bot_skills
+
+        self.scope(1, False)
+        self.assertTrue(bot_skills.front_page(P))
+        self.scope(19, True)
+        self.assertFalse(bot_skills.front_page(P))
+        self.scope(1, True)  # one page that keeps data (a booking tool) stays a product
+        self.assertFalse(bot_skills.front_page(P))
+
+    def test_product_screen_skill_only_for_software(self):
+        from app import bot_skills
+        from app.stages import STAGES_BY_KEY
+
+        project = Project(id=P, name="Test", team_config="{}")
+
+        def product_skill(key: str = "04-build") -> bool:
+            return any("enterprise-product-ui" in f for f in bot_skills.apply(STAGES_BY_KEY[key], project).prompt_files)
+
+        self.scope(1, False)  # a one-page site
+        for key in ("03-design", "04-build"):
+            self.assertFalse(product_skill(key), key)
+            self.assertTrue(any("gpt-taste" in f for f in bot_skills.apply(STAGES_BY_KEY[key], project).prompt_files))
+        shop = {"site_category": "shop", "data_storage": {"needs_database": True},
+                "pages": [{"type": t} for t in ("landing", "listing", "detail", "form")]}
+        (self.root / "docs" / "01-scope.json").write_text(json.dumps(shop), encoding="utf-8")
+        self.assertFalse(product_skill())  # a shop with several pages is still not a product
+        shop["pages"].append({"type": "dashboard"})
+        (self.root / "docs" / "01-scope.json").write_text(json.dumps(shop), encoding="utf-8")
+        self.assertTrue(product_skill())  # screens people work in: the product skill applies
+        (self.root / "docs" / "01-scope.json").write_text(json.dumps(
+            {"site_category": "saas-tool", "pages": [{"type": "landing"}, {"type": "chat"}]}), encoding="utf-8")
+        self.assertTrue(product_skill())
+
+    def test_one_page_site_is_set_up_as_a_landing_page_once(self):
+        self.scope(1, False)
+        self.assertTrue(lead._landing_for_one_page(P))
+        setup = json.loads((self.root / "docs" / "04-setup.json").read_text(encoding="utf-8"))
+        self.assertEqual(setup["setup"], "landing")
+        self.assertFalse(lead._landing_for_one_page(P))  # the owner's or an earlier setup is kept
+
+    def test_a_started_or_bigger_build_is_left_alone(self):
+        self.scope(19, True)
+        self.assertFalse(lead._landing_for_one_page(P))
+        self.scope(1, False)
+        (self.root / "docs" / "04-build.json").write_text("{}", encoding="utf-8")
+        self.assertFalse(lead._landing_for_one_page(P))
+        self.assertFalse((self.root / "docs" / "04-setup.json").exists())
+
+    def test_storyboard_waits_then_is_approved(self):
+        board = self.root / "docs" / "04-storyboard.json"
+        self.assertFalse(lead._storyboard_waiting(P, "04-build"))
+        board.write_text(json.dumps({"status": "draft", "sections": [{"id": "hero"}]}), encoding="utf-8")
+        self.assertTrue(lead._storyboard_waiting(P, "04-build"))
+        self.assertFalse(lead._storyboard_waiting(P, "03-design"))
+        lead._approve_storyboard(P)
+        self.assertEqual(json.loads(board.read_text(encoding="utf-8"))["status"], "approved")
+        self.assertFalse(lead._storyboard_waiting(P, "04-build"))
+
+    def test_motion_director_looks_wait_for_a_pick(self):
+        looks = self.root / "docs" / "04-directions.json"
+        looks.write_text(json.dumps({"status": "choose", "directions": [
+            {"id": "A", "name": "Morning market"}, {"id": "B", "name": "Blush field"}]}), encoding="utf-8")
+        question = lead._owner_pick(P, "04-build")
+        self.assertIn("Look A", question)
+        self.assertIn("Blush field", question)
+        looks.write_text(json.dumps({"status": "chosen", "chosen": "B", "directions": []}), encoding="utf-8")
+        self.assertEqual(lead._owner_pick(P, "04-build"), "")
+
+
+class LiveView(unittest.TestCase):
+    def test_stackee_notes_are_not_shown(self):
+        from app import work_view
+
+        for path in ["docs/memory.md", "docs/team/CLAUDE.md", "docs/pipeline.json", "site/CLAUDE.md"]:
+            self.assertIsNone(work_view.for_tool("Read", {"file_path": path}, ""), path)
+        self.assertEqual(work_view.for_tool("Read", {"file_path": "site/src/app/page.tsx"}, "")["kind"], "code")
 
 
 if __name__ == "__main__":

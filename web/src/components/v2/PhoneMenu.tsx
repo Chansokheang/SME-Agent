@@ -1,5 +1,6 @@
 "use client";
 
+import { prefetchTeam } from "@/lib/teamCache";
 import { ChatCircleDots, GearSix, Graph, MagnifyingGlass, PlusCircle, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -168,7 +169,7 @@ export default function PhoneMenu({
                   {body}
                 </button>
               ) : (
-                <Link key={c.id} href={`/${c.id}`} onClick={onClose} className={row(false)}>
+                <Link key={c.id} href={`/${c.id}`} onPointerEnter={() => prefetchTeam(c.id)} onPointerDown={() => prefetchTeam(c.id)} onFocus={() => prefetchTeam(c.id)} onClick={onClose} className={row(false)}>
                   {body}
                 </Link>
               );

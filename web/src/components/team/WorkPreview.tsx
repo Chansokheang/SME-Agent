@@ -192,6 +192,9 @@ function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refre
     });
   };
   const button = "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[11.5px] font-medium transition";
+  // What it looks like: the self-test's picture of the front page (else the first page photographed).
+  const shot = build.pages.find((p) => p.path === "/" && p.screenshot) ?? build.pages.find((p) => p.screenshot);
+  const picture = shot?.screenshot ? `${api.previewUrl(projectId, shot.screenshot)}?v=${shot.screenshot_at ?? 0}` : null;
   return (
     <Shell
       icon={<Browser size={14} weight="bold" />}
@@ -199,6 +202,27 @@ function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refre
       note={build.pages.length === 1 ? t("{done} of 1 page built", { done }) : t("{done} of {n} pages built", { done, n: build.pages.length })}
       onOpen={onOpen}
     >
+      {picture && (
+        <a
+          href={href ?? undefined}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => {
+            if (href) return;
+            e.preventDefault();
+            onOpen?.();
+          }}
+          title={href ? t("Open the website") : t("Full size")}
+          className="group block h-[280px] overflow-hidden border-b border-line bg-surface-2"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- a picture from Stackee's own server */}
+          <img
+            src={picture}
+            alt={t("The website's {page} page", { page: shot?.name ?? "" })}
+            className="w-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+          />
+        </a>
+      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
         <span className="flex min-w-[140px] flex-1 items-start gap-2">
           <span

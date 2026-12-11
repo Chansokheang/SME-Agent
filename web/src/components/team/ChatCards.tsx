@@ -62,7 +62,8 @@ export type ChatCard =
   | { type: "plan"; tasks: number[] }
   | { type: "board" }
   | { type: "site"; url?: string }
-  | { type: "work"; bot: string }
+  /** open: shown open, as when the lead approved the work (the work goes with the word). */
+  | { type: "work"; bot: string; open?: boolean }
   | { type: "account"; bot: string }
   /** Stackee's before-and-after pictures of a change to the website (backend proof.py). */
   | { type: "proof"; id: string }
@@ -185,7 +186,7 @@ function Card({ card, ctx }: { card: ChatCard; ctx: CardContext }) {
     case "site":
       return <SiteCard url={card.url} ctx={ctx} />;
     case "work":
-      return <WorkCard bot={card.bot} ctx={ctx} />;
+      return <WorkCard bot={card.bot} ctx={ctx} startOpen={card.open === true} />;
     case "account":
       return <AccountCard bot={card.bot} ctx={ctx} />;
     case "proof":

@@ -201,7 +201,7 @@ def _identity(project_id: str, project: Project, key: str, me: dict, allowed: di
             "off: you can't run commands; say which command the owner should run" if not allowed["checks"]
             else ("on: your `run` tool (mcp__sandbox__run) runs any shell command on your own Linux computer, "
                   "where the project folder is /work (pick `site`, `service` or `repo` with `folder`). Install, build, "
-                  "test and try things there; never ask the owner to run commands for you"
+                  "test and try things there; never ask the owner to run commands for you. " + sandbox.NO_BROWSER
                   + (". Before you report, run these checks and quote the part of their output that matters: "
                      + "; ".join(f"`{c}`" for c in check_commands(project, key)) if check_commands(project, key) else
                      ". When you changed code, run its tests or build before you report, and quote the result"))

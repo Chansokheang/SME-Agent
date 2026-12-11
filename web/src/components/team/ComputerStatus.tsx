@@ -10,7 +10,8 @@ import { useT, useTText } from "@/lib/i18n";
  * button when only the image is missing, and Reset, which wipes the project's computer (its installed
  * packages; never the project's files).
  */
-export default function ComputerStatus({ projectId }: { projectId: string }) {
+/** `commands`: the bot's list of checks follows (a bot of your own), so this heads it. */
+export default function ComputerStatus({ projectId, commands = false }: { projectId: string; commands?: boolean }) {
   const t = useT();
   const tText = useTText();
   const [status, setStatus] = useState<SandboxStatus | null>(null);
@@ -109,7 +110,7 @@ export default function ComputerStatus({ projectId }: { projectId: string }) {
         <p className="break-words font-mono text-[10.5px] text-danger">{status.build.error}</p>
       )}
       {note && <p className="text-muted-foreground">{tText(note)}</p>}
-      <p className="pt-1 text-[11px] font-medium text-muted-foreground">{t("Checks it runs before it reports")}</p>
+      {commands && <p className="pt-1 text-[11px] font-medium text-muted-foreground">{t("Checks it runs before it reports")}</p>}
     </div>
   );
 }

@@ -142,7 +142,55 @@ def sync(project_id: str) -> dict:
         else:
             index["missing"].append(f"page:{kind}")
     (out / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    recent = recent_heroes(project_id)
+    if recent:
+        (out / "recent-heroes.md").write_text(_recent_heroes_note(recent), encoding="utf-8")
     return index
+
+
+# ---------- The hero layouts of the owner's last websites (so the next one doesn't look the same) ----------
+
+TAKEN = 2  # the hero layouts of this many most recent websites are off limits for the next one
+
+
+def recent_heroes(project_id: str, limit: int = 6) -> list[dict]:
+    """The hero layout of each other project's chosen style (its `hero` in directions.json), newest
+    design first: [{"project", "hero", "at"}]. Projects without a chosen, named hero are left out."""
+    from sqlmodel import Session, select
+
+    from .db import Project, engine
+
+    with Session(engine) as session:
+        projects = [(p.id, p.name) for p in session.exec(select(Project)).all() if p.id != project_id]
+    found = []
+    for pid, name in projects:
+        folder = workspace.workspace_path(pid) / "docs" / "03-design"
+        try:
+            design = json.loads((folder / "design.json").read_text(encoding="utf-8"))
+            directions = json.loads((folder / "directions.json").read_text(encoding="utf-8"))
+            at = (folder / "design.json").stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        chosen = design.get("chosen_direction") if isinstance(design, dict) else None
+        style = next((d for d in directions if isinstance(d, dict) and str(d.get("id")) == str(chosen)), None) \
+            if isinstance(directions, list) and chosen is not None else None
+        hero = str((style or {}).get("hero") or "").strip().lower()
+        if hero:
+            found.append({"project": name, "hero": hero, "at": at})
+    found.sort(key=lambda f: -f["at"])
+    return found[:limit]
+
+
+def _recent_heroes_note(recent: list[dict]) -> str:
+    taken = []
+    for f in recent[:TAKEN]:
+        if f["hero"] not in taken:
+            taken.append(f["hero"])
+    lines = ["# Hero layouts of the owner's recent websites", "",
+             f"Taken (the last {TAKEN} websites used them; no style of this website may): "
+             + ", ".join(f"`{h}`" for h in taken) + ".", "", "Newest first:"]
+    lines += [f"- {f['project']}: `{f['hero']}`" for f in recent]
+    return "\n".join(lines) + "\n"
 
 
 # ---------- Researching the guides that don't exist yet (before UI Design) ----------

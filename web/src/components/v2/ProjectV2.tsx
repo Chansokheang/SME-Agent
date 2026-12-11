@@ -1,5 +1,6 @@
 "use client";
 
+import { prefetchTeam } from "@/lib/teamCache";
 import {
   Bell,
   CaretDown,
@@ -34,6 +35,7 @@ import { AddTeamDialog, NewProjectDialog } from "./Harnesses";
 import ModelPicker from "./ModelPill";
 import NeedsYou from "./NeedsYou";
 import TeamOrder from "./TeamOrder";
+import ServersList from "./ServersList";
 import BotsHub, { BotDetail } from "./BotsHub";
 import ChiefChat, { ChiefTile } from "./ChiefChat";
 import MenuButton from "./MenuButton";
@@ -594,7 +596,7 @@ export default function ProjectV2(props: V2Props) {
                   </span>
                 </button>
               ) : (
-                <Link key={c.id} href={`/${c.id}`} className={row(false)}>
+                <Link key={c.id} href={`/${c.id}`} onPointerEnter={() => prefetchTeam(c.id)} onPointerDown={() => prefetchTeam(c.id)} onFocus={() => prefetchTeam(c.id)} className={row(false)}>
                   <WorkingRing busy={c.busy && !c.needs_you} className="size-10">
                     <LeadOrb projectId={c.id} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={c.busy && !c.needs_you ? 32 : 40} mark={false} asleep />
                   </WorkingRing>
@@ -1014,6 +1016,7 @@ export default function ProjectV2(props: V2Props) {
               <p className="text-[12px] text-muted-foreground">{online ? t("Online") : t("Not online yet")}</p>
             </section>
           )}
+          {website.length > 0 && !bot && <ServersList key={projectId} projectId={projectId} />}
           {!solo && (
             <TeamOrder agents={agents.filter((a) => a.connected)} tasks={lead?.tasks ?? []} onMap={() => setPane({ kind: "map" })} />
           )}

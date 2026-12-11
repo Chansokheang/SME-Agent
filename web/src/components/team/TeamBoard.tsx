@@ -82,6 +82,7 @@ import StageDrawer, { type DrawerTab } from "./StageDrawer";
 import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
 import TeamCanvas, { type DropItem, type Engine } from "./TeamCanvas";
 import ProjectV2 from "@/components/v2/ProjectV2";
+import { keepTeam, teamLoading, teamSnap } from "@/lib/teamCache";
 import LogoLoader from "@/components/LogoLoader";
 import ProjectV3 from "@/components/v3/ProjectV3";
 
@@ -132,8 +133,10 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
 }) {
   const t = useT();
   const tText = useTText();
-  const [detail, setDetail] = useState<ProjectDetail | null>(null);
-  const [messages, setMessages] = useState<Record<string, Message[]>>({});
+  // A team opened before in this tab (or loaded as the owner pointed at it) shows at once from what it
+  // showed then, and refreshes in the background: no loader over the whole page, no chat filling in late.
+  const [detail, setDetail] = useState<ProjectDetail | null>(() => teamSnap(projectId)?.detail ?? null);
+  const [messages, setMessages] = useState<Record<string, Message[]>>(() => teamSnap(projectId)?.messages ?? {});
   /** The bot has a conversation already (so its work matters even when it's off the team). */
   const hasChat = (a: AgentView) => (messages[a.stage.key]?.length ?? 0) > 0;
   /** The project's keys that have a value (names only), to tell whether each MCP server is ready. */
@@ -154,9 +157,14 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
   const [ready, setReady] = useState<Record<string, boolean>>({});
   // Ship Bot has the website ready to go online, and it isn't online yet: the owner's button to press.
   const [shipping, setShipping] = useState<DeployQuick | null>(null);
-  const [lead, setLead] = useState<LeadInfo | null>(null);
+  const [lead, setLead] = useState<LeadInfo | null>(() => teamSnap(projectId)?.lead ?? null);
+  useEffect(() => {
+    if (detail) keepTeam(projectId, { detail, lead, messages });
+  }, [projectId, detail, lead, messages]);
   const [error, setError] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<Prefs>(emptyPrefs);
+  // This browser's copy of the team's layout from the first frame (the server's replaces it): a team
+  // opened from the list draws its bots right away, not empty first.
+  const [prefs, setPrefs] = useState<Prefs>(() => (typeof window === "undefined" ? emptyPrefs() : loadPrefs(projectId)));
   const [open, setOpen] = useState<{ key: string; tab: DrawerTab } | null>(
     null,
   );
@@ -206,13 +214,18 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
 
   const refresh = useCallback(async () => {
     try {
-      const d = await api.getProject(projectId);
+      // The team and its lead's chat together: the chat shows whole, not its first lines and then the rest.
+      await teamLoading(projectId);
+      const early = teamSnap(projectId);
+      if (early) {
+        // Loaded while the owner was on its way here: shown now, fetched fresh just below.
+        setDetail((was) => was ?? early.detail);
+        setLead((was) => was ?? early.lead);
+      }
+      const [d, l] = await Promise.all([api.getProject(projectId), api.getLead(projectId).catch(() => undefined)]);
+      if (l) setLead(l);
       setDetail(d);
       setError(null); // back after a failed try: the team shows again
-      api
-        .getLead(projectId)
-        .then(setLead)
-        .catch(() => undefined);
       api
         .getBotAccounts(projectId)
         .then((b) => {
@@ -620,12 +633,15 @@ ${layout}`;
       if (wire) wireTo(id, from);
       return id;
     } else if (item.kind === "template") {
-      // A ready-made bot: its settings and skills as in its team, wired to the bots here that feed it there.
+      // A ready-made bot: its settings and skills as in its team, wired to the bots here that feed it there
+      // (or, when it's added after a given bot, only after that one: its own team's order doesn't apply here).
       api
         .getTemplateView(item.template)
         .then(({ view }) =>
           update((p) => {
-            const { next } = mergeTeam(p, oneBot(view as Partial<Prefs>, item.id));
+            const one = oneBot(view as Partial<Prefs>, item.id);
+            if (wire && one.canvas) one.canvas = { ...one.canvas, edges: [] };
+            const { next } = mergeTeam(p, one);
             if (at && next.canvas?.nodes[item.id]) next.canvas = { ...next.canvas, nodes: { ...next.canvas.nodes, [item.id]: at } };
             return next;
           }),
@@ -779,7 +795,7 @@ ${layout}`;
   // "?handover=<message>.<card>" (the Chief's handover card, with the team it designed): put that team
   // together here, wired from the lead, then give the lead the brief once the bots are on the team, and
   // tell the Chief's card how it went. Out of the address at once, so a reload doesn't do it twice.
-  const handover = useRef<{ message: number; index: number; brief: string; expect: number; since: number } | null>(null);
+  const handover = useRef<{ message: number; index: number; brief: string; expect: number; since: number; auto: boolean } | null>(null);
   const [handoverTick, setHandoverTick] = useState(0);
   useEffect(() => {
     if (!layoutLoaded) return;
@@ -817,7 +833,7 @@ ${layout}`;
           if (!aside) prev = key;
         });
         note(t("The Chief put your team together: {names}.", { names: joinNames(card.bots.map((b) => t(b.name)), t) }));
-        handover.current = { message, index, brief: card.brief, expect, since: Date.now() };
+        handover.current = { message, index, brief: card.brief, expect, since: Date.now(), auto: !!card.auto };
         setHandoverTick((t) => t + 1);
       })
       .catch((e) => note(e instanceof Error ? e.message : t("Couldn't read the Chief's handover"), "error"));
@@ -833,6 +849,11 @@ ${layout}`;
       return () => window.clearTimeout(timer);
     }
     handover.current = null;
+    // The owner left the decisions to the lead: every bot on the team approves its work automatically.
+    if (h.auto) {
+      const keys = agents.filter((a) => a.connected).map((a) => a.stage.key);
+      update((p) => ({ ...p, approval: { ...p.approval, ...Object.fromEntries(keys.map((k) => [k, "auto" as const])) } }));
+    }
     send(h.brief, []).then((ok) =>
       api
         .chiefHanded(h.message, h.index, ok, ok ? "" : "no bot was on the team yet. Open the team, wire its bots and send the brief.")

@@ -18,8 +18,14 @@ export function useBotBrowser(projectId: string, botKey: string, enabled: boolea
   useEffect(() => {
     if (!enabled) return;
     load();
-    const timer = window.setInterval(load, 2000);
-    return () => window.clearInterval(timer);
+    // Only while the page is in view (a tab in the background asks nothing), and at once when it's back.
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), 2000);
+    const back = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+    };
   }, [enabled, load]);
   return { status, reload: load };
 }

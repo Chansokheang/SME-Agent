@@ -14,9 +14,17 @@ guides for this kind of site), `docs/03-design-kit.json` with `brand/` (logo, co
 photos, style notes, "avoid" list, 3D model), `docs/04-setup.json` (`landing_style`:
 `modern`, `3d` or `video`), `docs/03-design-skipped.json` (when present there is no approved
 design: your concept sets the look too) or the approved design in `docs/03-design/`, and
-`docs/04-landing-video.json` when it exists.
+`docs/04-landing-video.json` when it exists. When the team has them: the Design researcher's popular
+human-made designs (`docs/bots/agent-design-research/references.md` and its screenshots: their layouts and
+motion ideas feed your concept and your directions) and the Image maker's photos made for this site
+(`docs/bots/agent-site-imager/images/images.json`: plan the scroll around them, by their `for`).
 
 ## Step 1: offer directions first (no storyboard yet)
+**Skip this step when UI Design was done** (there is no `docs/03-design-skipped.json` and the approved
+design is in `docs/03-design/`): the look is already chosen. Don't offer directions: write the storyboard
+straight away in the approved design (its fonts, colours, layout and photos), and put your craft into
+the scroll story and the motion. Add `"direction": "design"` to it.
+
 Read `docs/04-directions.json` first.
 
 **When it doesn't exist** (or the owner asks for new directions), write ONLY the directions and stop.
@@ -65,6 +73,10 @@ Write `docs/04-directions.json`:
 ```
 In the chat, reply in 2 or 3 sentences: the directions are ready, give each one's name and line,
 and say they can pick one on the right (and add a note to mix in something from another).
+
+**When `status` is `"choose"` and the message picks one** (the owner's, or the Stackee lead's deciding for
+the owner, such as "Use look B"), record it first: set `status` to `"chosen"`, `chosen` to its id and
+`owner_note` to anything else the message asks for, then write the storyboard in the same turn as below.
 
 **When `status` is `"chosen"`**, the owner has picked `chosen` (plus `owner_note`, which may ask to mix
 in parts of another direction). Write the storyboard below IN that direction. Its `mood`, type,

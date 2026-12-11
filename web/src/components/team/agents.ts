@@ -151,6 +151,8 @@ export const TOOLS: Record<string, Tool[]> = {
     { id: "shots", name: "Screenshots", does: "QA opens each page", icon: Camera, on: true },
     { id: "web", name: "Web search", does: "look up library docs", icon: MagnifyingGlass, on: false },
     { id: "browser", name: "Use a browser", does: "click through the website it builds while you watch", icon: Browser, on: true },
+    // Its own Linux computer (backend lead.COMPUTER_CAPABLE): tests and checks its build commands don't cover.
+    { id: "checks", name: "Use a computer", does: "run tests and checks on its own Linux computer", icon: TestTube, on: true },
   ],
   "05-deploy": [
     { id: "files", name: "Project files", does: "fix what blocks the release", icon: FileText, required: true, on: true },

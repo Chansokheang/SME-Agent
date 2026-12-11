@@ -88,6 +88,8 @@ export const ko: Record<string, string> = {
   "Hand over to {team}": "{team}에 넘기기",
   "Hand over to this team": "이 팀에 넘기기",
   "Makes the team and gives its lead this brief.": "팀을 만들고 리드에게 이 요청 내용을 전달해요.",
+  "You left the decisions to the lead: it approves each step itself, and still asks you before installs, deleting, database changes, new services or keys.":
+    "결정을 리드에게 맡기셨어요. 리드가 단계마다 직접 승인하고, 설치·삭제·데이터베이스 변경·새 서비스·키는 먼저 여쭤봐요.",
 
   // ChiefChat: the card where the Chief asks one of the owner's bots
   "Waits for you": "확인 대기",

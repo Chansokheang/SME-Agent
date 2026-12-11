@@ -71,7 +71,8 @@ def main() -> None:
             slug = re.sub(r"[^a-z0-9]+", "-", rel.lower().removesuffix(".html")).strip("-")
             problems: list[str] = []
             for device, width, height in (("desktop", 1280, 800), ("phone", 390, 844)):
-                page = browser.new_page(viewport={"width": width, "height": height})
+                # Reduced motion, as some visitors see it: scroll effects never leave a section blank here.
+                page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
                 errors: list[str] = []
                 page.on("pageerror", lambda exc: errors.append(f"Script error: {exc}"))
                 try:
@@ -94,6 +95,8 @@ def main() -> None:
             for problem in dict.fromkeys(problems):
                 print(f"    PROBLEM: {problem}")
         browser.close()
+    print("These are taken with reduced motion on. Something missing here is motion without a reduced-motion "
+          "state: give it one (show the end state), never remove the motion itself.")
     print("Now LOOK at every screenshot with Read and fix what is wrong before you finish.")
 
 

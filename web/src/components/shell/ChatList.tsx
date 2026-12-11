@@ -1,5 +1,6 @@
 "use client";
 
+import { prefetchTeam } from "@/lib/teamCache";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LeadOrb } from "@/components/team/Orb";
@@ -178,6 +179,7 @@ export function ChatRows({ chats, activeId, variant }: { chats: LeadChatSummary[
           >
             <Link
               href={`/${c.id}`}
+              onPointerEnter={() => prefetchTeam(c.id)} onPointerDown={() => prefetchTeam(c.id)} onFocus={() => prefetchTeam(c.id)}
               aria-current={active ? "page" : undefined}
               className={
                 screen

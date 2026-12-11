@@ -11,10 +11,13 @@ Two ways, chosen by `choose`:
   account: a ChatGPT plan's image allowance, or an API key's billing. Codex saves each image under its
   CODEX_HOME's `generated_images/`; after the run Stackee copies the new ones into the bot's folder
   (`harvest`). With the switch off, custom bots on Codex don't get that tool (codex_runner).
-- Otherwise (a bot on Claude, or an API key picked for images in its settings, view "imageAccounts"),
-  the `generate_images` MCP tool below, which needs an API key: only an API key can call the Images
-  API. Which key: the one picked, else the bot's own account when that's an API key, else the first
-  API key saved in Stackee.
+- A bot on Claude with a ChatGPT sign-in available (a saved one, or this computer's Codex login): the
+  `generate_images` MCP tool below makes each image with `codex exec` on that ChatGPT plan (its image
+  allowance, no API key), up to MAX_PARALLEL at the same time. Claude writes the prompts; Codex only
+  draws. An API key picked for images in the bot's settings (view "imageAccounts") or a picked image
+  model still goes through the Images API.
+- Otherwise the same MCP tool on the Images API, which needs an API key: the one picked, else the bot's
+  own account when that's an API key, else the first API key saved in Stackee.
 
 The key never reaches the bot: the server is Stackee's own code and reads the encrypted key itself;
 its command line has only the account's id. Errors come back to the bot as plain sentences
@@ -24,10 +27,15 @@ its command line has only the account's id. Errors come back to the bot as plain
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -42,7 +50,10 @@ MODELS = ("gpt-image-2.5-flare", "gpt-image-2", "gpt-image-1.5", "gpt-image-1-mi
 SIZES = ("1024x1024", "1536x1024", "1024x1536", "auto")
 QUALITIES = ("low", "medium", "high", "auto")
 MAX_COUNT = 4
-FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(png|jpe?g|webp)$")
+MAX_PARALLEL = 5  # images made at the same time in one call (different prompts, or one prompt's variations)
+PLAN = "plan:"  # an account id with this in front: images on that ChatGPT plan, through `codex exec`
+PLAN_TIMEOUT = 600  # seconds for one image on the plan
+FILE =re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(png|jpe?g|webp)$")
 CODEX = "codex"  # choose(): the bot makes images with Codex's own tool, on the account it runs on
 # Marks a Codex run whose bot may make images (in Stage.allowed_tools; Claude ignores it).
 CODEX_TOOL = "CodexImageGeneration"
@@ -99,6 +110,10 @@ def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, 
     own = by_id.get(bot_account or "")
     if openai_accounts.is_openai(bot_account) and not model:  # runs on Codex: its own image tool, on that account
         return {"id": CODEX, "name": own.name if own else openai_accounts.COMPUTER, "hint": ""}, None
+    if not openai_accounts.is_openai(bot_account):  # runs on Claude: a ChatGPT plan first (no cost per image),
+        plan = _plan_account(saved)  # drawn by Codex. (An image model set for the API doesn't apply to it.)
+        if plan:
+            return plan, None
     if own and (own.kind or "api_key") == "api_key":
         return public(own), None
     if keys:
@@ -114,6 +129,19 @@ def choose(view: dict, key: str, bot_account: str | None) -> tuple[dict | None, 
     return None, ("Making images needs a ChatGPT plan or an OpenAI API key, and neither is set up in Stackee. "
                   "Sign in with ChatGPT in Settings, under AI accounts (it uses your ChatGPT plan's images), or add "
                   "an OpenAI API key there (paid per image, from platform.openai.com).")
+
+
+def _plan_account(saved: list) -> dict | None:
+    """A ChatGPT sign-in that can make images now: a saved one that is signed in, else this computer's
+    Codex login. {id: "plan:<account>", name, hint} or None."""
+    from . import openai_accounts
+
+    for a in saved:
+        if (a.kind or "api_key") != "api_key" and openai_accounts._cached_status(a.id, openai_accounts.home(a.id))["logged_in"]:
+            return {"id": PLAN + openai_accounts.PREFIX + a.id, "name": f"{a.name} (ChatGPT plan)", "hint": ""}
+    if openai_accounts.codex_login()["logged_in"]:
+        return {"id": PLAN + openai_accounts.COMPUTER_ID, "name": f"{openai_accounts.COMPUTER} (ChatGPT plan)", "hint": ""}
+    return None
 
 
 def mcp_entry(workspace: Path, key: str, account_id: str, model: str = "") -> dict:
@@ -212,14 +240,18 @@ def harvest(workspace: Path, key: str, codex_home: Path, since: float, prompts: 
     return new
 
 
+_NOTE_LOCK = threading.Lock()  # images made at the same time are listed one after another
+
+
 def _note(workspace: Path, key: str, entries: list[dict]) -> None:
     path = workspace / manifest(key)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        data = data if isinstance(data, list) else []
-    except (OSError, ValueError):
-        data = []
-    path.write_text(json.dumps(data + entries, indent=2, ensure_ascii=False), encoding="utf-8")
+    with _NOTE_LOCK:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data = data if isinstance(data, list) else []
+        except (OSError, ValueError):
+            data = []
+        path.write_text(json.dumps(data + entries, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 # ---------- making them ----------
@@ -347,30 +379,171 @@ def generate(workspace: Path, key: str, account_id: str, prompt: str, size: str 
     return saved
 
 
+# ---------- on a ChatGPT plan: Codex draws, one `codex exec` per image, several at once ----------
+
+SHAPES = {"1536x1024": "a wide landscape image (3:2, 1536x1024)", "1024x1536": "a tall portrait image (2:3, 1024x1536)",
+          "1024x1024": "a square image (1:1, 1024x1024)", "auto": "an image"}
+PICTURES = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _codex_image(account_key: str, prompt: str, size: str, folder: Path) -> Path:
+    """One image on the ChatGPT plan: Codex makes it with its image tool (read-only, in an empty folder) and
+    keeps it in its CODEX_HOME's generated_images/<conversation>/, where Stackee takes it. (Codex copying it
+    out itself fails on Windows: its sandbox locks the folder against Stackee.) Raises ImageError."""
+    from . import codex_runner, openai_accounts
+
+    env = {k: v for k, v in os.environ.items()}
+    openai_accounts.run_env(env, account_key)
+    env["NO_COLOR"] = "1"
+    home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
+    ask = ("Make exactly one image with your image generation tool, and nothing else: no files, no commands. "
+           f"Make {SHAPES.get(size, SHAPES['auto'])} of this:\n\n{prompt}\n\n"
+           "Then answer in one short sentence. If the image tool refuses the prompt, say why.")
+    command = [openai_accounts.codex_binary(), "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
+               "--sandbox", "read-only", "-C", str(folder), *codex_runner.sandbox_options(), "-"]
+    started = time.time()
+    try:
+        out = subprocess.run(command, input=ask, env=env, cwd=folder, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=PLAN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise ImageError(f"Codex took over {PLAN_TIMEOUT // 60} minutes on this image and was stopped.") from None
+    except (OSError, RuntimeError) as exc:
+        raise ImageError(f"Stackee couldn't start Codex to draw ({_clean(str(exc))}).") from None
+    thread, failure, said = None, None, ""
+    for line in out.stdout.splitlines():
+        try:
+            raw = json.loads(line)
+        except ValueError:
+            continue
+        if raw.get("type") == "thread.started":
+            thread = raw.get("thread_id")
+        elif raw.get("type") == "turn.failed":
+            failure = _clean(str((raw.get("error") or {}).get("message") or ""))
+        elif raw.get("type") == "item.completed" and (raw.get("item") or {}).get("type") == "agent_message":
+            said = _clean(str((raw.get("item") or {}).get("text") or ""))
+    found = []
+    if thread and (home / "generated_images" / thread).is_dir():
+        found = [p for p in (home / "generated_images" / thread).iterdir()
+                 if p.is_file() and p.suffix.lower() in PICTURES and p.stat().st_mtime >= started - 2]
+    if found:
+        return max(found, key=lambda p: p.stat().st_mtime)
+    lowered = f"{failure} {said}".lower()
+    if "usage limit" in lowered or "rate limit" in lowered or "quota" in lowered:
+        raise ImageError("The ChatGPT plan has reached its image limit for now. Wait, or ask the owner to add an "
+                         f"OpenAI API key for images. ({failure or said})")
+    if "log in" in lowered or "login" in lowered or "unauthor" in lowered:
+        raise ImageError("The ChatGPT sign-in for images has signed out. Ask the owner to sign in again in Settings, "
+                         "under AI accounts.")
+    raise ImageError(f"Codex made no image. {failure or said or 'It gave no reason.'}")
+
+
+def _generate_plan(workspace: Path, key: str, account_key: str, prompts: list[str], size: str) -> tuple[list[dict], list[str]]:
+    """Every prompt drawn on the ChatGPT plan, MAX_PARALLEL at a time, saved in the bot's folder.
+    (what was saved, in the prompts' order; a plain sentence for each prompt that failed)."""
+    target = workspace / folder(key)
+    target.mkdir(parents=True, exist_ok=True)
+
+    def one(prompt: str) -> Path:
+        scratch = Path(tempfile.mkdtemp(prefix="stackee-image-"))
+        try:
+            made = _codex_image(account_key, prompt, size, scratch)
+            keep = scratch / f"kept{made.suffix.lower()}"
+            shutil.copy2(made, keep)  # out of Codex's own folder before the scratch one goes
+            return keep
+        except Exception:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
+
+    saved, failed = [], []
+    with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as pool:
+        jobs = [(p, pool.submit(one, p)) for p in prompts]
+        for i, (prompt, job) in enumerate(jobs, 1):
+            try:
+                made = job.result()
+            except ImageError as exc:
+                failed.append(f"Image {i} ({gist_prompt(prompt)}): {exc}")
+                continue
+            except Exception as exc:
+                failed.append(f"Image {i} ({gist_prompt(prompt)}): Stackee's image tool failed ({type(exc).__name__}).")
+                continue
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            slug = re.sub(r"[^a-z0-9]+", "-", prompt.lower()).strip("-")[:40].strip("-") or "image"
+            file, n = f"{stamp}-{slug}{made.suffix}", 2
+            while (target / file).exists():
+                file, n = f"{stamp}-{slug}-{n}{made.suffix}", n + 1
+            shutil.move(str(made), target / file)
+            shutil.rmtree(made.parent, ignore_errors=True)
+            saved.append({"file": file, "prompt": prompt, "size": size, "quality": "",
+                          "model": "ChatGPT plan (Codex image tool)",
+                          "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    if saved:
+        _note(workspace, key, saved)
+    return saved, failed
+
+
+def gist_prompt(prompt: str) -> str:
+    return (prompt[:60] + "...") if len(prompt) > 60 else prompt
+
+
+def make(workspace: Path, key: str, account_id: str, prompts: list[str], size: str = "1024x1024",
+         quality: str = "medium", model: str = "") -> tuple[list[dict], list[str]]:
+    """Every prompt made (one image each), up to MAX_PARALLEL at the same time, on the plan or the API.
+    (what was saved; a plain sentence for each prompt that failed). Raises ImageError for a bad request."""
+    prompts = [str(p or "").strip() for p in prompts]
+    if not prompts or not all(prompts):
+        raise ImageError("Give a prompt for every image: what it should show.")
+    if len(prompts) > MAX_PARALLEL:
+        raise ImageError(f"At most {MAX_PARALLEL} images in one call. Make the rest in the next call.")
+    if any(len(p) > 30000 for p in prompts):
+        raise ImageError("A prompt is too long: keep each under 30,000 characters.")
+    if size not in SIZES:
+        raise ImageError(f"Size must be one of {', '.join(SIZES)}.")
+    if account_id.startswith(PLAN):
+        return _generate_plan(workspace, key, account_id[len(PLAN):], prompts, size)
+    saved, failed = [], []
+    with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as pool:
+        jobs = [(p, pool.submit(generate, workspace, key, account_id, p, size, 1, quality, model)) for p in prompts]
+        for i, (prompt, job) in enumerate(jobs, 1):
+            try:
+                saved += job.result()
+            except ImageError as exc:
+                failed.append(f"Image {i} ({gist_prompt(prompt)}): {exc}")
+    return saved, failed
+
+
 # ---------- the MCP server (stdio, one JSON-RPC message per line) ----------
 
-TOOL_SPEC = {
-    "name": TOOL,
-    "description": (
-        "Make images with OpenAI's image model and save them as PNG files in your folder "
-        "(docs/bots/<you>/images/). Returns the saved paths. Each image costs the owner money: make only "
-        "what your task needs, usually 1."
-    ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "prompt": {"type": "string", "description": "What the image shows, in detail: subject, style, "
-                       "composition, colours, any text to render in quotes."},
-            "size": {"type": "string", "enum": list(SIZES), "default": "1024x1024",
-                     "description": "1024x1024 square, 1536x1024 landscape, 1024x1536 portrait, or auto."},
-            "count": {"type": "integer", "minimum": 1, "maximum": MAX_COUNT, "default": 1,
-                      "description": "How many variations of this prompt."},
-            "quality": {"type": "string", "enum": list(QUALITIES), "default": "medium",
-                        "description": "low is quickest and cheapest; high for final images."},
+def tool_spec(account_id: str = "") -> dict:
+    """The tool as the bot sees it: on a ChatGPT plan the images come from the plan's allowance; on an API key
+    each one is billed."""
+    plan = account_id.startswith(PLAN)
+    return {
+        "name": TOOL,
+        "description": (
+            "Make images and save them in your folder (docs/bots/<you>/images/). Give `prompts` (up to "
+            f"{MAX_PARALLEL} different images) to have them all made AT THE SAME TIME: much faster than one call "
+            "per image. Returns the saved paths, and a reason for any image that wasn't made. "
+            + ("They are drawn by OpenAI's image model on the owner's ChatGPT plan (its image allowance, no cost per "
+               "image), each taking a minute or two: make what the task needs, not more."
+               if plan else "Each image costs the owner money: make only what your task needs.")
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompts": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_PARALLEL,
+                            "description": "One full prompt per image, all made at once: subject, setting, style, "
+                            "composition, light, mood, colours, any text to render in quotes."},
+                "prompt": {"type": "string", "description": "A single image's prompt (instead of `prompts`)."},
+                "size": {"type": "string", "enum": list(SIZES), "default": "1024x1024",
+                         "description": "For every image in this call: 1024x1024 square, 1536x1024 landscape, "
+                         "1024x1536 portrait, or auto."},
+                "count": {"type": "integer", "minimum": 1, "maximum": MAX_COUNT, "default": 1,
+                          "description": "With `prompt`: how many variations of it."},
+                **({} if plan else {"quality": {"type": "string", "enum": list(QUALITIES), "default": "medium",
+                                                "description": "low is quickest and cheapest; high for final images."}}),
+            },
         },
-        "required": ["prompt"],
-    },
-}
+    }
 
 
 def _answer(message_id, result=None, error=None) -> None:
@@ -386,19 +559,31 @@ def _text(text: str, is_error: bool = False) -> dict:
 
 def run_tool(workspace: Path, key: str, account_id: str, arguments: dict, model: str = "") -> dict:
     started = time.time()
+    many = arguments.get("prompts")
+    if isinstance(many, list) and many:
+        prompts = [str(p or "") for p in many]
+    else:
+        try:
+            count = max(1, min(MAX_COUNT, int(arguments.get("count") or 1)))
+        except (TypeError, ValueError):
+            count = 1
+        prompts = [str(arguments.get("prompt") or "")] * count
     try:
-        saved = generate(workspace, key, account_id, str(arguments.get("prompt") or ""),
-                         str(arguments.get("size") or "1024x1024"), arguments.get("count") or 1,
-                         str(arguments.get("quality") or "medium"), model)
+        saved, failed = make(workspace, key, account_id, prompts, str(arguments.get("size") or "1024x1024"),
+                             str(arguments.get("quality") or "medium"), model)
     except ImageError as exc:
         return _text(f"No image was made. {exc}", True)
     except Exception as exc:  # anything unexpected: say so plainly, never a traceback with paths
         return _text(f"No image was made: Stackee's image tool failed ({type(exc).__name__}). Tell the owner.", True)
+    if not saved:
+        return _text("No image was made.\n" + "\n".join(f"- {f}" for f in failed), True)
     lines = [f"Saved {len(saved)} image{'s' if len(saved) > 1 else ''} ({saved[0]['model']}, {saved[0]['size']}, "
-             f"quality {saved[0]['quality']}, {time.time() - started:.0f}s):"]
-    lines += [f"- {folder(key)}/{s['file']}" for s in saved]
-    lines.append("They show in your work view for the owner. List each in report.md with the prompt you used; "
-                 "you can look at one with Read to check it.")
+             f"{time.time() - started:.0f}s):"]
+    lines += [f"- {folder(key)}/{s['file']} (prompt: {gist_prompt(s['prompt'])})" for s in saved]
+    if failed:
+        lines += ["Not made:"] + [f"- {f}" for f in failed]
+    lines.append("They show in your work view for the owner. Look at each with Read before you use it, and list "
+                 "each in report.md with the prompt you used.")
     return _text("\n".join(lines))
 
 
@@ -424,7 +609,7 @@ def serve(argv: list[str]) -> None:
             _answer(message_id, {"protocolVersion": version, "capabilities": {"tools": {}},
                                  "serverInfo": {"name": SERVER, "version": "1.0"}})
         elif method == "tools/list":
-            _answer(message_id, {"tools": [TOOL_SPEC]})
+            _answer(message_id, {"tools": [tool_spec(account_id)]})
         elif method == "tools/call":
             params = message.get("params") or {}
             if params.get("name") != TOOL:

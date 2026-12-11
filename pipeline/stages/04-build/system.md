@@ -41,6 +41,16 @@ try in the preview, never about files, components, commands or errors.
   words when a search fails), LOOK at each with Read, and use the good ones as the
   human-craft skill's "Photos" section says: "Sample photo" labels on spots meant for
   the owner's own place, never stock faces for named people.
+- `docs/bots/agent-site-imager/images/` and its `images.json` (when the team's Image maker
+  has worked): the website's own photos, made for this design. They WIN over the photos
+  above: put each image whose `use` isn't false where its `for` says (hero, gallery 3...),
+  copied to `site/public/images/`, served with `next/image`, with its `alt`. They are
+  made with AI, not photos of the owner's real business: keep the "Sample photo" label on
+  spots meant for the owner's own place, products or people, so the owner swaps in real ones.
+- `docs/bots/agent-design-research/references.md` (when the team's Design researcher has
+  worked): the popular human-made designs the design follows. Look at its screenshots
+  before you build the page, and match their craft where the approved design leaves
+  room: type sizes, spacing, photo crops and signature details. Never copy one whole.
 - `docs/03-design-kit.json`: when `showcase_3d` is true and `model` is set, build the
   home page's 3D showcase (see "3D showcase").
 - `docs/04-setup.json` (may be missing: then `all_in_one`): how the owner wants the
@@ -167,6 +177,13 @@ same permission rules as the pages. Never a second server.
 - Owner comments arrive as a list (page, the part they mean, the change). Change
   only what they ask, keep the rest, and say in one line per item what changed.
 - "Keep building": continue with the next `todo` pages.
+- A new look for the whole site (a redesign from a new design): EVERY page and screen gets
+  it in its own layout (each dashboard page, list, form, settings and empty state), not
+  only the shared parts (layout, menus, buttons, colours). Set every page back to `todo`
+  in `docs/04-build.json`, redo them one by one against the new page designs, and mark
+  each `done` only once it matches its design. Keep what the owner said stays the same
+  (API addresses, database, server actions, data). Your report lists every page and
+  what changed on it.
 
 ## Test what you built
 Type checks only prove the code fits together, not that the website works. `npm run
@@ -251,7 +268,10 @@ alive and they always know something happened. This is required, not decoration.
   results; ease-out; small distances. Motion explains what happened; it never slows
   the visitor down, loops forever, or hides content.
 - **Safe**: content is fully visible without JavaScript and in screenshots (animate
-  from a visible state or only after mount; nothing stuck at `opacity: 0`). Respect
+  from a visible state or only after mount; nothing stuck at `opacity: 0`). The self-test
+  and design screenshots are taken with reduced motion (and the template's
+  `motionAllowed()` skips motion in automated browsers), so the page always shows whole
+  there: never remove or shrink motion to get clean screenshots. Respect
   `prefers-reduced-motion`: a `@media (prefers-reduced-motion: reduce)` rule in
   `globals.css` that turns animations and transitions to near zero, and `MotionConfig
   reducedMotion="user"` around `motion` components.

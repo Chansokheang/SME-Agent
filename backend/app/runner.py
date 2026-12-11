@@ -19,7 +19,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import bot_browser, child_env, codex_runner, openai_accounts, owner_lang, work_view
+from . import bot_browser, child_env, codex_runner, image_tool, openai_accounts, owner_lang, work_view
 from .config import settings
 from .stages import Stage
 
@@ -416,6 +416,9 @@ class RunManager:
         env["GAGESITE_PYTHON"] = sys.executable  # has the browser the website self-test needs
         if "mcp__sandbox" in stage.allowed_tools:
             env.setdefault("MCP_TOOL_TIMEOUT", str(17 * 60 * 1000))  # a command may run up to 15 minutes
+        if f"mcp__{image_tool.SERVER}" in stage.allowed_tools:
+            # Up to 5 images at once on a ChatGPT plan, each up to 10 minutes (image_tool.PLAN_TIMEOUT).
+            env.setdefault("MCP_TOOL_TIMEOUT", str(12 * 60 * 1000))
         if f"mcp__{bot_browser.SERVER}" in stage.allowed_tools:
             # A bot may wait for the owner in its browser (hand_to_owner): up to 15 minutes, plus a margin.
             env.setdefault("MCP_TOOL_TIMEOUT", str(17 * 60 * 1000))

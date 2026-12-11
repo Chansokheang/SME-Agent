@@ -242,7 +242,15 @@ function LiveSteps({ run, name, color, since }: { run: ReturnType<typeof useRunS
   return (
     <div className="min-w-0 flex-1 overflow-hidden rounded-[18px] rounded-bl-[6px] bg-surface text-[12px]">
       <div className="flex items-center justify-between gap-3 border-b border-line/70 px-3.5 py-1.5 text-[10.5px] text-faint">
-        <span>{trail.length === 0 ? t("{name} is getting started", { name: t(name) }) : trail.length === 1 ? t("1 step") : t("{n} steps", { n: trail.length })}</span>
+        <span>
+          {trail.length === 1
+            ? t("1 step")
+            : trail.length > 1
+              ? t("{n} steps", { n: trail.length })
+              : writing
+                ? t("Working")
+                : t("{name} is getting started", { name: t(name) })}
+        </span>
         <span className="tabular-nums" aria-label={t("Working for {time}", { time: elapsed })}>
           {elapsed}
         </span>
@@ -932,7 +940,14 @@ export function PageShot({
       </div>
       {full &&
         createPortal(
-          <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3 sm:p-8" onClick={() => setFull(false)}>
+          <div
+            className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3 sm:p-8"
+            onClick={(e) => {
+              // A click stops here: it would otherwise reach the card under the page and open the bot's chat.
+              e.stopPropagation();
+              setFull(false);
+            }}
+          >
             <div role="dialog" aria-label={t("{name}'s computer", { name: t(name) })} className="w-full max-w-5xl overflow-hidden rounded-2xl bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
                 <Globe size={15} className="shrink-0 text-muted-foreground" />
@@ -1118,7 +1133,11 @@ export function BrowserPeek({
           // Over the whole page (the card's own animation would otherwise hold a fixed panel inside it).
           <div
             className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6"
-            onClick={(e) => e.target === e.currentTarget && setFull(false)}
+            onClick={(e) => {
+              // A click stops here: it would otherwise reach the card under the page and open the bot's chat.
+              e.stopPropagation();
+              if (e.target === e.currentTarget) setFull(false);
+            }}
           >
             <div role="dialog" aria-label={t("{name}'s computer", { name: t(name) })} className="max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-surface p-4 shadow-xl">
               <div className="flex items-center gap-2">

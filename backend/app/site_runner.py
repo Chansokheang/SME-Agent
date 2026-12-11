@@ -207,6 +207,12 @@ class PreviewManager:
         else:
             self.working.discard(project_id)
         current = self.get(project_id)
+        # A build run with none running starts one, so the Build team's browser can check its pages (only
+        # once the site's packages are in: it never installs under the bot's feet).
+        active = current and current.status in ("installing", "building", "starting", "running")
+        if working and not active and (site_path(project_id) / "node_modules").is_dir():
+            self.start(project_id)
+            return
         if current and current.status in ("installing", "building", "starting", "running")                 and current.mode != self.wanted_mode(project_id):
             self.stop(project_id)
             self.start(project_id)
@@ -219,15 +225,23 @@ class PreviewManager:
 
     def info(self, project_id: str) -> dict:
         preview = self.get(project_id)
+        # A separate API service ("UI + dedicated API"): it starts and stops with the website.
+        has_api = service_proc.exists(workspace.workspace_path(project_id))
         if not preview:
-            return {"status": "stopped", "mode": self.wanted_mode(project_id), "url": None, "api_url": None, "log": []}
+            return {"status": "stopped", "mode": self.wanted_mode(project_id), "url": None, "api_url": None,
+                    "port": None, "api_port": None, "has_api": has_api, "log": []}
         running = preview.status == "running"
+        up = preview.status in ("installing", "building", "starting", "running")
         return {
             "status": preview.status,
             "mode": preview.mode,
             "url": preview.url if running else None,
             # "UI + dedicated API": where its own API answers (its docs are at /docs), to try it directly.
             "api_url": f"http://localhost:{preview.service_port}" if running and preview.service_port else None,
+            # The ports it holds on this computer, while it runs or starts (the servers list shows them).
+            "port": preview.port if up else None,
+            "api_port": preview.service_port if up and preview.service_port else None,
+            "has_api": has_api,
             "log": list(preview.log)[-40:],
         }
 

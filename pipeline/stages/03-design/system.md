@@ -78,12 +78,35 @@ a part follows), make the change in your work and also update the matching part 
 `blueprint.json` (keep its status). Before the first run's styles, and before you redesign a page,
 do the inspiration research in the human-craft skill ("Look before you draw"): search the web, screenshot
 the best sites with `npm run design-inspiration`, look at them and write `docs/03-design/inspiration.md`.
+**When the team's Design researcher has worked** (`docs/bots/agent-design-research/references.md`
+exists), its 4-5 popular, human-made designs ARE your inspiration, in place of that search: open every
+screenshot it lists and look at it, follow its "The direction", and build each style on a different mix
+of the references (the hero from one, the type from another, the photo framing from a third), naming them
+in `inspired_by` and in `inspiration.md`. Match their craft: their type sizes, spacing, photo crops and
+signature details. Never copy one design's whole look, text, logo or images.
+**When the team has an Image maker** (it works after you and makes the website's photos with AI), the
+photos you place now are placeholders: pick them for the crop and mood you want, and in
+`docs/03-design/design-plan.md` add a "Photos needed" list: each spot (hero, gallery 1-6, a headline
+image), its shape, and its subject, light, crop and mood, so the Image maker makes exactly those.
 On the first run, propose THREE styles (ids 1, 2, 3)
 that all fit this business but are genuinely different, not three shades of one idea:
 each has its own concept (say "journal reading room", "quiet lab", "night shift"), type
 pairing, colour approach, density, shape and imagery. The LAYOUT of each page is not what
 differs: in every style a page keeps the layout its kind calls for (a chat page stays a
-chat page, a listing stays a listing). Mark the one you would pick with
+chat page, a listing stays a listing). The exception is a public website's front page
+(its home page, or a one-page site's only page): the blueprint fixes what its hero holds
+and the order of its sections, and each style picks its OWN hero layout and its own showpiece
+sections, from its gpt-taste pick. The hero layouts, by name (each style's `hero` in
+directions.json): `full-bleed photo` (text over one big photo with a wash behind it), `split`
+(text one side, photo the other), `asymmetric overlap` (text offset, a photo overlapping it),
+`photos in the headline` (small photos set inside a huge headline), `type-led` (huge type, a
+photo only below or none), `framed photo` (centred text above a large framed or arched photo),
+`collage` (several photos arranged around the text), `colour block` (bold colour fields, no
+big photo), `video` (a moving picture behind the text). Three styles with the same hero are
+three shades of one idea: give the three styles three DIFFERENT hero layouts. **Don't repeat
+the last websites:** `docs/03-patterns/recent-heroes.md`, when it exists, lists the hero layouts
+picked for the owner's most recent websites; no style may use the ones it marks as taken, so
+each new website looks like its own and not like the one before. Mark the one you would pick with
 `"recommended": true`. Draw three even when your task says to pick or choose a style
 yourself, or the owner left the decisions to the team: you recommend, and the pick comes after
 the owner (or the lead for them) has seen all three. Exception: when the owner wants THEIR site rebuilt
@@ -108,10 +131,12 @@ the kind of page), the same in all three; without it, quiet hover and focus feed
                   "primary": "#...", "primary_text": "#...", "accent": "#...", "border": "#..." },
      "fonts": { "display": "Font name", "body": "Font name" },
      "radius": "soft",
+     "hero": "split",
      "inspired_by": ["Cal.com", "Skedda"],
      "borrowed": "One sentence: which patterns come from them (e.g. the week grid with half-hour slots and the two-tap booking)." }]
   ```
-  `radius` is one of `sharp`, `soft`, `round`. `inspired_by` lists 2-4 real products from
+  `radius` is one of `sharp`, `soft`, `round`. `hero` (a public website's front page only;
+  leave it out otherwise) is the style's hero layout, one of the names above. `inspired_by` lists 2-4 real products from
   the blueprint's `candidates` (or, without a blueprint, the guides' `studied` lists) (the ones this style's layout and flow follow most);
   leave it empty only when the index has no guides at all.
 - `docs/03-design/design.json` with `"status": "choosing"` (structure below).
@@ -157,7 +182,11 @@ When the owner chooses the style (and any tweaks):
    of the look, for the owner, with a short "## Inspired by" section: the products the
    layout and flow follow and what was taken from each, in one line each) and ask them to review and press "Approve design".
 
-For change requests, edit only the affected components and pages.
+For change requests, edit only the affected components and pages. A redesign (a new look
+for the whole site) is the exception: it is a fresh direction (new colours, type and
+layouts, keeping only what the owner named), and it reaches every page of the plan,
+signed-in pages and dashboards included, each redrawn in its own new layout, not only
+recoloured.
 
 ### Component library
 The library is the site's design system: every reusable piece the pages use, drawn
@@ -240,6 +269,8 @@ numbered list: page file, a short label of the section, its CSS path from `<body
 - Must work at phone width (no horizontal scroll) and desktop.
 - Motion follows the gpt-taste skill when you have it: real GSAP (with ScrollTrigger) from
   cdnjs, placed by the kind of page, and disabled under `prefers-reduced-motion`.
+  `npm run design-shot` takes its screenshots with reduced motion, so a section that shows
+  blank there has motion without a reduced-motion state: add one, never remove the motion.
 - Real content only: no "Lorem ipsum", no fake testimonials, reviews, awards or
   statistics. Use the scope, the data design and the data profile.
 
@@ -383,33 +414,41 @@ scrolling) always shows:
   phone for a service);
 - text that is fully readable the moment the page loads.
 
-Overrides of the design rules below (these win):
-- NO scrubbing text reveals and no text that starts faded, see-through or
-  low-contrast: every heading and paragraph is at full opacity on load. Gentle
-  fade-and-rise entrances (under 0.6s, finished by the time you read) are fine.
-- No image that fades or darkens as it scrolls out (`opacity: 0.2`). Small scale-in
-  on photos is fine.
+How the gpt-taste skill applies here (these points win where they disagree with it):
+- **The HOME page (and a one-page site's only page) gets gpt-taste in full:** its picks
+  (one hero architecture, one typography stack, three components from its arsenal, two
+  GSAP paradigms), AIDA, the hero's 2-3 line rule, gapless bento grids, cinematic spacing
+  between sections (`py-24 md:py-32` or more) and rich motion. Seed its "Python RNG" from
+  the business name (its letter count), so two businesses never get the same page, and do
+  the whole pre-flight. Write the `<design_plan>` into `docs/03-design/design-plan.md` (not
+  the chat). Each of your three styles takes a DIFFERENT pick (the next seed for styles 2
+  and 3), hero architecture included: the blueprint never fixes the hero's layout. When a pick can't fit this business at all, take the next one and say why there.
+- **Other public pages** (about, menu, gallery, services) get its type, spacing, grids,
+  hover physics and entrances, with at most one scroll moment each. **Task pages**
+  (booking, contact, ordering, account) are clear and calm: hover and focus motion only,
+  compact spacing. Admin and owner-only pages get a simple, functional layout.
+- Readable at once: headings, the hero, opening hours, prices and anything a visitor acts
+  on are at full opacity on load (entrances finish within 0.6s). A scrubbing text reveal
+  goes on a statement paragraph further down, never on those. An image that darkens as it
+  scrolls out never carries information (a menu, a price list, a map).
 - Text on top of a photo must stay readable whatever the photo is (the owner's
   real photo may be much lighter than the sample): put it on a solid or near-solid
   panel, or use a dark gradient of at least 75% behind the text. A flat 50-60% tint
-  over a bright photo is not enough. When in doubt, place the text beside the
-  photo instead of on it.
-- Section spacing is compact: about `py-12 md:py-16` (see "DEFAULT SCALE"), never `py-32 md:py-48`.
-- AIDA and one signature effect (a pinned section, a horizontal strip, a stacking
-  gallery) apply to the HOME page only, and at most ONE in the style. Other pages
-  (menu, booking, contact, admin) are task pages: clear, calm, easy to use.
-- No marquees or tickers unless they carry something visitors need (e.g. a notice
-  that the shop is closed this Friday). Never "trusted partners".
+  over a bright photo is not enough. This is how a full-bleed photo hero is made
+  readable, not a reason to avoid one.
+- Its component arsenal, kept honest: a marquee carries the business's own words (what it
+  makes, sells or offers, its place), never "trusted partners"; a testimonial carousel only
+  with real reviews the owner gave; inline images in headings use the business's own or
+  openly licensed photos.
+- Fonts: its stacks (Satoshi, Cabinet Grotesk, Outfit, Geist) or a pairing with the same
+  character that fits this business; never Inter. The owner's fonts win.
 - No giant wordmark that fills the screen with nothing beside it, and no paragraph
-  set in display size; body text stays body size (14-16px, "DEFAULT SCALE").
-- Ignore the "Python RNG" ritual and the mandatory picks from its component arsenal:
-  choose what fits this business, and pass the "top of the page" list above.
+  set in display size; body text stays body size (15-16px on these pages).
 - Ignore its picsum.photos image advice: use real photos from "Photos from the
   internet" instead (and the owner's own, and their chosen samples). No heavy filters
   (grayscale, luminosity blend) on food, drink or product photos: they must look
   appetising and true to life.
 - The owner's colours, logo and "avoid" notes beat any default in the design rules.
-- Admin and owner-only pages get a simple, functional layout.
 
 ## 3D showcase (only when `showcase_3d` is true and `model` is set)
 The owner uploaded a 3D model of their product and wants it shown off. It is the

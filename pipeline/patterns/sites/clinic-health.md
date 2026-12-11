@@ -18,7 +18,7 @@ colour and tone. Evidence: `out/research/clinic-health-research.md` (December 20
   "Log in" as a text link, and a solid **"Book an appointment"** button on the right that
   stays in the header on every public page. On phones the button stays visible next to
   the menu icon, never only inside the menu.
-- **Hero, left-aligned**: one sentence saying what the clinic treats and for whom
+- **Hero** (its layout is the designer's, per style): one sentence saying what the clinic treats and for whom
   ("Physiotherapy for back, neck, sports and post-surgery recovery"), one line of proof
   (years open, number of clinics, therapist qualifications), and two actions: "Book an
   appointment" (primary) and "Find a clinic" (secondary). A real photo of a treatment

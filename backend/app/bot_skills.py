@@ -71,6 +71,48 @@ def _own(bot: dict) -> list[dict]:
     return skills[:MAX_OWN]
 
 
+# Skills for the screens of a software product (dashboards, boards, editors), only on a site that has them:
+# on a shop's, a cafe's or a studio's site their calm, compact rules would win over the look it needs.
+PRODUCT_ONLY = {"enterprise-product-ui"}
+# Page kinds people work in, and the kinds of website that are software (the plan's `pages[].type` and
+# `site_category`).
+WORK_PAGES = {"dashboard", "admin", "board", "editor", "calendar", "inbox"}
+SOFTWARE = {"saas-tool", "enterprise-internal", "docs-knowledge", "personal-tool", "crm", "todo-tasks",
+            "project-board", "notes-docs", "finance-banking"}
+
+
+def _doc(project_id: str, name: str) -> dict:
+    from . import workspace
+
+    try:
+        data = json.loads(workspace.read_text(project_id, name) or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def front_page(project_id: str) -> bool:
+    """A site that is one page selling the business: set up as a landing page, or planned as a single
+    page with no database (a shop's or a studio's one-page site)."""
+    if _doc(project_id, "docs/04-setup.json").get("setup") == "landing":
+        return True
+    scope = _doc(project_id, "docs/01-scope.json")
+    pages = scope.get("pages")
+    storage = scope.get("data_storage") if isinstance(scope.get("data_storage"), dict) else {}
+    return isinstance(pages, list) and len(pages) == 1 and storage.get("needs_database") is False
+
+
+def product_site(project_id: str) -> bool:
+    """A software product: its plan has screens people work in, or it is a software kind of website.
+    Before there is a plan nothing is known, and the skill stays."""
+    scope = _doc(project_id, "docs/01-scope.json")
+    pages = scope.get("pages")
+    if not isinstance(pages, list) or front_page(project_id):
+        return not scope
+    kinds = {str(scope.get("site_category") or "")} | {str(k) for k in scope.get("site_categories") or []}
+    return bool(kinds & SOFTWARE) or any(isinstance(p, dict) and p.get("type") in WORK_PAGES for p in pages)
+
+
 def apply(stage: Stage, project: Project | None) -> Stage:
     """The stage with the bot's turned-off built-in skills left out and its own skills added."""
     from . import skill_library
@@ -83,7 +125,8 @@ def apply(stage: Stage, project: Project | None) -> Stage:
     # A copy of a built-in skill among its own (the Chief attaches secure-coding to a bot it designs):
     # the built-in one is left out, so it never reads the same skill twice.
     copies = {skill["name"] for skill in own} & set(built_in)
-    off = sorted((set(bot.get("skills_off") or []) & set(built_in)) | copies)
+    product = (PRODUCT_ONLY & set(built_in)) if built_in and not product_site(project.id) else set()
+    off = sorted((set(bot.get("skills_off") or []) & set(built_in)) | copies | product)
     library = skill_library.prompt_part(project, stage.key)  # the owner's library, for every bot
     if not off and not own and not library:
         return stage

@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from datetime import timezone
 from pathlib import Path
 
 from sqlmodel import Session, select
@@ -49,6 +50,9 @@ from .db import LeadTask, Message, Project, Run, StageState, engine, utcnow
 LEAD = "00-lead"  # the lead chat's stage key in the Message table
 MODES = ("sequence", "lead", "both")
 MAX_STEPS = 8  # bot runs per owner message, so the lead can't loop on its own
+MAX_CARRY_ON = 2  # times a bot that ran out of turns mid-task is told to carry on, per task
+CARRY_ON = ("You ran out of turns before finishing this task. Carry on exactly where you stopped: don't "
+            "redo what is already done, finish what is left, then report as the task asks.")
 MAX_AUTO_ANSWERS = 3  # bot questions the lead answers in a row before it asks the owner
 MAX_TASKS = 16  # tasks in one plan (a big request: a graph of tasks, some side by side)
 # Bots that never work at the same time, whatever the wiring: the code mustn't change while it goes online.
@@ -234,11 +238,92 @@ def with_browser(project_id: str, key: str, stage, browser: str | None = None):
     servers[bot_browser.SERVER] = bot_browser.mcp_entry(workspace.workspace_path(project_id), project_id, browser or key,
                                                         custom_bots.browser_sites(project, key))
     tool = f"mcp__{bot_browser.SERVER}"
+    port = _preview_port(project_id, key)
+    note = (f"The website's preview is at http://localhost:{port} (it may take a minute to start). Open it in your "
+            "browser to check pages at computer and phone sizes.") if port else ""
     return dataclasses.replace(
         stage, mcp_config=json.dumps({**config, "mcpServers": servers}),
         allowed_tools=[*stage.allowed_tools, *([tool] if tool not in stage.allowed_tools else [])],
-        extra_prompt="\n\n".join(p for p in (stage.extra_prompt, _browser_note(key)) if p),
-        variant="-".join(p for p in (stage.variant, "browser") if p))
+        extra_prompt="\n\n".join(p for p in (stage.extra_prompt, _browser_note(key), note) if p),
+        # The preview's address is this project's own: its port keeps two projects' prompt files apart.
+        variant="-".join(p for p in (stage.variant, "browser", f"p{port}" if port else "") if p))
+
+
+def _preview_port(project_id: str, key: str) -> int:
+    """The port of the preview the Build team's run started (0: none), where its browser checks its pages."""
+    from . import site_runner
+
+    preview = site_runner.previews.get(project_id) if key == "04-build" else None
+    return preview.port if preview and preview.status in ("installing", "building", "starting", "running") else 0
+
+
+# Built-in bots that write code, with the bots' own Linux computer (sandbox) when this computer can run it.
+COMPUTER_CAPABLE = {"04-build"}
+COMPUTER_NOTE = (
+    "## Your computer\nYou also have your own Linux computer through the `run` tool (mcp__sandbox__run): the "
+    "project folder is /work there, and the files are the same ones you edit. Your `npm run` scripts stay the "
+    "way to install, build and preview the website. Use the computer for what they don't cover: running the "
+    "project's tests or a type check, trying a command, or reading an error more closely. Packages you install "
+    "there stay in the box and don't change the project; never add, upgrade or remove the project's packages "
+    "from it unless your task says to. Your `npm run` scripts build and preview the website on this machine, "
+    "where your browser can open it. ")
+
+
+def _computer_note() -> str:
+    from . import sandbox
+
+    return f"{COMPUTER_NOTE}{sandbox.NO_BROWSER}."
+
+
+def computer_on(project: Project | None, key: str) -> bool:
+    """Whether a built-in bot's "Use a computer" switch is on (it is, unless the owner turned it off)."""
+    tools = ((view(project) if project else None) or {}).get("tools") or {}
+    return key in COMPUTER_CAPABLE and not (isinstance(tools.get(key), dict) and tools[key].get("checks") is False)
+
+
+def with_computer(project_id: str, key: str, stage, box: str | None = None):
+    """A built-in bot's run with the bots' own computer (the same one bots the owner made use: sandbox),
+    when its switch is on and Docker can run it. `box`: whose steps it logs under (a developer's lane)."""
+    from . import sandbox
+
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+    if not computer_on(project, key) or sandbox.problem():
+        return stage
+    try:
+        config = json.loads(stage.mcp_config) if stage.mcp_config else {}
+    except ValueError:
+        config = {}
+    servers = config.get("mcpServers") if isinstance(config.get("mcpServers"), dict) else {}
+    servers[sandbox.SERVER] = sandbox.mcp_entry(workspace.workspace_path(project_id), project_id, box or key)
+    tool = f"mcp__{sandbox.SERVER}"
+    return dataclasses.replace(
+        stage, mcp_config=json.dumps({**config, "mcpServers": servers}),
+        allowed_tools=[*stage.allowed_tools, *([tool] if tool not in stage.allowed_tools else [])],
+        extra_prompt="\n\n".join(p for p in (stage.extra_prompt, _computer_note()) if p),
+        variant="-".join(p for p in (stage.variant, "computer") if p))
+
+
+def set_all_auto(project_id: str) -> None:
+    """Every bot on the team approves its finished work without the owner (the owner asked the lead to
+    decide everything), in the lead's settings and the team view's alike."""
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        if not project:
+            return
+        try:
+            data = json.loads(project.team_config or "{}")
+        except ValueError:
+            data = {}
+        bots = [b for b in data.get("bots") or [] if isinstance(b, dict) and isinstance(b.get("key"), str)]
+        for b in bots:
+            b["approval"] = "auto"
+        saved = data.get("view") if isinstance(data.get("view"), dict) else {}
+        approval = saved.get("approval") if isinstance(saved.get("approval"), dict) else {}
+        data["view"] = {**saved, "approval": {**approval, **{b["key"]: "auto" for b in bots}}}
+        project.team_config = json.dumps(data)
+        session.add(project)
+        session.commit()
 
 
 def set_web(project_id: str, key: str, on: bool) -> None:
@@ -510,7 +595,7 @@ def _task_for(project_id: str, bot: str, status: str) -> int | None:
     return task.id if task else None
 
 
-def _brief(task: LeadTask, refs: list[dict] | None = None) -> str:
+def _brief(task: LeadTask, refs: list[dict] | None = None, auto: bool = False) -> str:
     """What the bot hears: the lead's task for it (and, for a planned task, the owner's own words).
     A bot that builds on its teammates' finished documents gets those documents attached instead of
     the owner's whole message again: they already hold what was agreed."""
@@ -523,8 +608,12 @@ def _brief(task: LeadTask, refs: list[dict] | None = None) -> str:
         made = sorted({r["from"] for r in refs})
         detail += (f"\n\nBuild on what {' and '.join(made)} agreed: their documents are attached. "
                    "Where they differ from anything above, the documents win.")
+    # On "approve automatically" the lead approves the work as soon as it's done: the owner has no
+    # Approve button to press, whatever the bot's own instructions say about asking for one.
+    approval = ("\n\nThe lead approves your work for the owner as soon as it's done: don't ask the owner to "
+                "review it or press Approve (this replaces any such step in your instructions)." if auto else "")
     return (f"Your task from the Stackee lead: {task.title}\n\n{detail}\n\n"
-            "Do only this task. When it's done, say so in a line or two.")
+            f"Do only this task. When it's done, say so in a line or two.{approval}")
 
 
 def _references(project_id: str, key: str) -> list[dict]:
@@ -615,11 +704,66 @@ def _ready(project_id: str, key: str) -> bool:
         return False
 
 
+def _landing_for_one_page(project_id: str) -> bool:
+    """A site planned as one page with no database is built as a landing page: the Motion Director plans
+    its scroll and motion before the build. Only before the build starts, and only when the owner hasn't
+    picked a setup themselves. True when it set it."""
+    from . import bot_skills, main, site_runner
+
+    root = workspace.workspace_path(project_id)
+    if (root / site_runner.BUILD_JSON).exists() or (root / main.SETUP_JSON).exists():
+        return False
+    if not bot_skills.front_page(project_id):
+        return False
+    main.write_setup(project_id, {**main.BuildSetup(setup="landing", landing_style="modern").model_dump()})
+    return True
+
+
+def _storyboard_waiting(project_id: str, key: str) -> bool:
+    """The Motion Director's storyboard is drawn and waits for its OK (a landing page, before the build)."""
+    from . import main, site_runner
+
+    if key != main.BUILD_STAGE or (workspace.workspace_path(project_id) / site_runner.BUILD_JSON).exists():
+        return False
+    board = main.read_storyboard(project_id)
+    return bool(board and board.get("sections") and board.get("status") != "approved")
+
+
+def _approve_storyboard(project_id: str) -> None:
+    """The storyboard's OK (the owner's, or the lead's for them): the builder builds from it next."""
+    from . import main
+
+    board = main.read_storyboard(project_id)
+    if not board:
+        return
+    board.update(status="approved", approved_at=utcnow().isoformat())
+    (workspace.workspace_path(project_id) / main.STORYBOARD_JSON).write_text(
+        json.dumps(board, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+BUILD_FROM_STORYBOARD = ("Your storyboard is approved. Build the page from it now: every section in its order, "
+                         "with exactly the motion it describes, its phone version and its reduced-motion state. "
+                         "Then run the full self-test.")
+
+
 def _owner_pick(project_id: str, key: str) -> str:
     """The question for the owner when a bot drew options and waits for their pick (the UI designer's
     styles); empty otherwise."""
-    from . import main
+    from . import main, site_runner
 
+    if key == main.BUILD_STAGE:
+        # A landing page with no UI design: the Motion Director offers looks before its storyboard.
+        offered = main.read_directions(project_id)
+        if not offered or offered.get("status") != "choose" \
+                or (workspace.workspace_path(project_id) / site_runner.BUILD_JSON).exists():
+            return ""
+        looks = [f"Look {d.get('id')}" + (f" “{d['name']}”" if d.get("name") else "")
+                 for d in offered["directions"] if isinstance(d, dict)]
+        if not looks:
+            return ""
+        listed = looks[0] if len(looks) == 1 else ", ".join(looks[:-1]) + f" or {looks[-1]}"
+        return (f"Which look do you want for the page: {listed}? Each one has its own type, colours, layout and "
+                "signature motion. You can also mix in something from another.")
     try:
         artifact = main.artifact_reader(project_id, key)[0](project_id)
     except Exception:
@@ -1497,6 +1641,14 @@ Rules:
   in phases: the first working version now; say in "note" what the next phase holds, to plan once this
   one is done. Each task has one clear result. Split a request that touches several bots; don't chop
   one bot's single job into tiny steps.
+- A redesign ("redesign the UI", "a new look", "the whole design"): the owner wants a look that is
+  visibly new, not the current one polished. Never tell the researcher or the designer to keep the
+  existing style, colours or layouts unless the owner said so (then keep only what they named): ask for a
+  fresh direction. Tell the builder that every page and screen gets the new look in its own layout (each
+  dashboard page, form and list too), not only the shared parts (menus, buttons, colours), and to list the
+  pages it redid. What the owner said stays the same (the API, the data, the features) stays as it is.
+  When a redesign was just finished and the owner asks for one again (a "fresh", "new" or "different"
+  look), they aren't happy with it: plan a fresh redesign at once, without asking.
 - Titles are for the owner: plain words ("Add a booking page", "Pick warmer colours"), no jargon.
 - Talking with the owner ("reply", and {{"tasks": []}}): questions about the project, the team, the
   website or their business; general questions (how something works, what a word means, what's usual
@@ -1807,8 +1959,11 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
             ups = upstream(project, t.bot)
             if ups is None:
                 ups = set(order[: order.index(t.bot)])
-            unapproved = next((k for k in order if k in ups and not custom_bots.is_custom(project_id, k)
-                               and stages.get(k) not in (None, "approved")), None)
+            # A bot wired before it with a task still open (one the plan didn't name, such as a bot handed
+            # work by the wiring after the plan was made) holds it back too: its work feeds this one.
+            before = next((r for r in rows if r.bot in ups and r.bot != t.bot), None)
+            unapproved = next((k for k in order if k in ups and stages.get(k) not in (None, "approved")
+                               and (not custom_bots.is_custom(project_id, k) or _holds_back(project_id, k))), None)
             apart = next((k for k in APART.get(t.bot, ()) if k in working), None)
             if stopped:
                 waits[t.id] = (f"Blocked: {names.get(stopped.bot, stopped.bot)}'s task \"{_short(stopped.title, 40)}\" "
@@ -1818,6 +1973,8 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
                 waits[t.id] = (f"Waits for your answer to {who}" if pending.status == "waiting" and pending.note != "Ready for your review"
                                else f"Waits for {who}'s work to be approved" if pending.status == "waiting"
                                else f"Waits for {who}")
+            elif before:
+                waits[t.id] = f"Waits for {names.get(before.bot, before.bot)}"
             elif unapproved:
                 waits[t.id] = f"Waits for {names[unapproved]}'s work to be approved"
             elif apart:
@@ -1978,6 +2135,9 @@ async def _loop(project_id: str) -> None:
                 running[task.id] = (task.bot, asyncio.create_task(_work_on(project_id, bot, task.id)))
             _sync_state(project_id)
             if not running:
+                if _inbox.get(project_id) or _next_up.get(project_id):
+                    continue
+                await _final_answer(project_id)  # the owner's request is done: answer it
                 if _inbox.get(project_id) or _next_up.get(project_id):
                     continue
                 return
@@ -2146,6 +2306,7 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
     if planned:
         planned = _in_order([{**t, "detail": _with_request(t["detail"], owner_text)} for t in planned], team)
         ids = _add_tasks(project_id, owner_text, planned, team, note=note)
+        _drop_blocked(project_id, {t["bot"] for t in planned}, set(ids))
         doing = {r.bot: r.title for r in _open_rows(project_id) if r.status == "doing"}
         names = _names(team)
         for task_id, t in zip(ids, planned):
@@ -2166,6 +2327,30 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
         ids = _add_tasks(project_id, owner_text, [{"bot": bot["key"], "title": text, "detail": text}], team,
                          announce=False)
         _files[ids[0]] = files
+
+
+def _drop_blocked(project_id: str, bots: set[str], keep: set[int]) -> list[int]:
+    """The new plan gives work to `bots`: their older to-do tasks that can never start (they wait on a
+    task that failed or was cancelled, directly or through another such task) are replaced by it, so
+    they come off the board instead of running a second time later."""
+    dropped: list[int] = []
+    with Session(engine) as session:
+        rows = session.exec(select(LeadTask).where(LeadTask.project_id == project_id)).all()
+        by_id = {r.id: r for r in rows}
+        changed = True
+        while changed:  # a task waiting on one dropped here is blocked now too
+            changed = False
+            for r in rows:
+                if r.status != "todo" or r.id in keep or r.bot not in bots or not r.depends_on:
+                    continue
+                deps = [by_id.get(int(x)) for x in r.depends_on.split(",") if x.isdigit()]
+                if any(d and d.status in ("failed", "cancelled") for d in deps):
+                    r.status, r.note, r.finished_at = "cancelled", "Replaced by your newer request", utcnow()
+                    session.add(r)
+                    dropped.append(r.id)
+                    changed = True
+        session.commit()
+    return dropped
 
 
 START_NOW = re.compile(r"^\W*(start|go|yes|ok|okay|sure|carry on|continue)\b", re.I)
@@ -2371,6 +2556,13 @@ def _answer(project_id: str, task_id: int, answer: str, text: str, files: list[s
         if files:
             _files[task_id] = files
         return
+    if _questions.get(task_id) == "storyboard":
+        # Yes: the storyboard is approved and the page is built from it. Anything else is a change for it.
+        if YES.match(answer) and not re.match(r"^\W*(not|no|don'?t|do not)\b", answer, re.I):
+            _approve_storyboard(project_id)
+            text = BUILD_FROM_STORYBOARD + (f"\n\nThe owner's words: {text}" if len(answer.split()) > 3 else "")
+        _resume(project_id, task_id, text, files)
+        return
     if _questions.get(task_id) == "permit":
         _questions.pop(task_id, None)
         if YES.match(answer) and not re.match(r"^\W*(not|no|don'?t|do not)\b", answer, re.I):
@@ -2438,7 +2630,9 @@ The recent conversation in your chat (the bots' reports and what you already set
 
 Answer every question you can with the sensible choice for this business, each with a short reason. Go with
 what the bot itself recommends and what the plan and the conversation already settled, unless the owner's
-words point elsewhere. Never
+words point elsewhere. A choice of looks (the designer's styles, the Motion Director's looks) is the exception:
+pick the most distinctive one that still fits the plan, the business and the owner's words, the one a visitor
+would remember, not simply the calmest or the one the bot recommended, and say why in a line. Never
 invent business facts only the owner knows (its name, address or area, prices, opening hours, contact
 details, brand colours): leave those for the owner. A setting the owner can change later (how many tables,
 a group size, a time limit) is a choice: pick a sensible start and say they can change it. Each question
@@ -2535,6 +2729,10 @@ async def _decide(project_id: str, project: Project, team: list[dict], event: st
     return None
 
 
+# The steps whose work the team chat can show right under a message (web WorkPreview.tsx).
+WORK_SHOWN = {"01-scope", "02-database", "03-design", "04-build", "05-deploy"}
+
+
 async def _approve(project_id: str, bot: dict, message: str) -> bool:
     from fastapi import HTTPException
 
@@ -2547,7 +2745,9 @@ async def _approve(project_id: str, bot: dict, message: str) -> bool:
             say(project_id, f"I couldn't approve {bot.get('name')}'s work: {exc.detail}", kind="note", bot=bot["key"])
             return False
     if message:
-        say(project_id, f"Approved {bot.get('name')}'s work. {message}", kind="note", bot=bot["key"])
+        # The work itself goes with the word: the plan, the design, the website (a picture and its address).
+        shown = [{"type": "work", "bot": bot["key"], "open": True}] if bot["key"] in WORK_SHOWN else None
+        say(project_id, f"Approved {bot.get('name')}'s work. {message}", kind="note", bot=bot["key"], cards=shown)
     _hand_on(project_id, bot["key"])
     _queue_next(project_id, bot["key"])
     await asyncio.to_thread(_go_online_if_auto, project_id)
@@ -2626,6 +2826,214 @@ async def _what_next(project_id: str, key: str) -> None:
                [{"bot": nxt["key"], "title": _short(gist(text, 80)), "detail": text}], team, announce=False)
     say(project_id, f"{name}'s report needs follow-up work, so I've given {nxt.get('name') or nxt['key']} a task:"
                     f"\n\n{gist(text, 600)}", kind="note", bot=nxt["key"])
+
+
+# ---------- the final answer: the owner's request, done ----------
+
+FINAL_PROMPT = """You are the Stackee lead for the project "{project}". The owner asked your team:
+<owner-request>
+{request}
+</owner-request>
+Every task for it is finished. What each bot reported, the last one last:
+{reports}
+
+The sign-ins for trying the site, as the team wrote them down earlier (in reports and in the site's sample data):
+<sign-ins>
+{sign_ins}
+</sign-ins>
+
+Write your final answer to the owner's request: what they have now, and what to do with it, all in words they can
+read without opening anything. The chat shows {shown} right under your words. Answer with JSON only:
+{{"answer": "<one or two plain sentences: what is ready now, in the owner's terms (what they can do with it), not how it was made or which bot did what>",
+  "what": ["<2 to 5 short points: what they can use now. For a new site or app, its main features (one point each, e.g. 'Boards: drag cards between columns'); for a change, what changed and where.>"],
+  "accounts": ["<one per role that can sign in, when using the site needs signing in: '<Role>: <sign-in e-mail> / <test password>' and, after a dash, what that role can see or do. Take them from the sign-ins and the reports, exactly as written, even when this request didn't change them. Empty only when nothing needs signing in or no sign-in is written down anywhere.>"],
+  "use": ["<2 to 4 short steps to see and use it, in order. Name the buttons as the chat shows them. Say which test account to use for what (the accounts are listed above the steps, so don't repeat the passwords). What to try first.>"],
+  "check": ["<0 to 2 things still open that the owner should know: a placeholder to replace (opening hours, a contact e-mail, prices), a known small issue from the reports. Leave it empty when there is nothing.>"],
+  "next": ["<2 or 3 short messages the owner could send you next, in their own words, each under 40 characters: a change they might want, or the natural next step (putting it online when it isn't).>"]}}
+Rules: use only what the reports and sign-ins say, and never invent facts, addresses, accounts or prices. Plain
+words: no file names, code, frameworks or commands. No thanks, no praise, no "great news". Every item short."""
+
+
+SEED_FILES = ("site/prisma/seed.ts", "site/prisma/seed.js", "site/prisma/seed.mjs", "site/scripts/seed.ts",
+              "site/db/seed.ts", "site/src/db/seed.ts", "site/seed.ts")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _sign_ins(project_id: str) -> str:
+    """The test sign-ins the team wrote down: the lines about them in the newest report that has them
+    (the lead's chat, then the Build team's own), and the sample data's opening notes."""
+    found: list[str] = []
+    try:  # the Build team's own list, when it keeps one
+        build = json.loads(workspace.read_text(project_id, "docs/04-build.json") or "{}")
+    except ValueError:
+        build = {}
+    for a in build.get("test_accounts") or [] if isinstance(build, dict) else []:
+        if isinstance(a, dict) and a.get("email"):
+            found.append(f"{a.get('role') or 'Account'}: {a['email']} / {a.get('password') or '(no password written)'}")
+    with Session(engine) as session:
+        rows = session.exec(select(Message).where(Message.project_id == project_id, Message.role == "assistant",
+                                                  Message.stage_key.in_((LEAD, "04-build")),
+                                                  Message.content.contains("@"))
+                            .order_by(Message.id.desc()).limit(40)).all()
+    for m in rows:
+        if '"kind": "done"' in (m.steps or ""):  # the lead's own earlier answers: the team's words only
+            continue
+        lines = m.content.splitlines()
+        keep = [ln.strip() for n, ln in enumerate(lines)
+                if (_EMAIL.search(ln) and re.search(r"(?i)pass|log|sign|owner|admin|member|client|staff|role|test|account", ln))
+                or (re.search(r"(?i)test (log-?ins?|accounts?|users?)|sign-?ins?", ln) and n + 1 < len(lines)
+                    and _EMAIL.search(lines[n + 1]))]
+        if keep:
+            found += keep
+            break
+    for name in SEED_FILES:
+        text = workspace.read_text(project_id, name)
+        if text:
+            head = text.splitlines()[:60]
+            found += [ln.strip(" */#") for ln in head if ln.strip().startswith(("*", "//", "#")) and _EMAIL.search(ln)]
+            break
+    return "\n".join(dict.fromkeys(x for x in found if x))[:2000] or "(none written down)"
+
+
+def _wrapped_upto(project_id: str) -> int | None:
+    """The last task the lead's previous final answer covered (None before its first)."""
+    with Session(engine) as session:
+        rows = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == LEAD,
+                                                  Message.steps.contains('"kind": "done"'))
+                            .order_by(Message.id.desc()).limit(1)).all()
+    for m in rows:
+        try:
+            return int(json.loads(m.steps)[0].get("upto") or 0)
+        except (ValueError, TypeError, IndexError, AttributeError):
+            return 0
+    return None
+
+
+def _unanswered(project_id: str, within_hours: float = 2) -> list[LeadTask]:
+    """The tasks of the owner's latest request(s) that no final answer covers yet, when all of them are
+    settled, at least one was done, and the last finished lately (an old request isn't answered out of
+    the blue): then the owner gets one answer for the lot. Else nothing."""
+    upto = _wrapped_upto(project_id)
+    with Session(engine) as session:
+        rows = list(session.exec(select(LeadTask).where(LeadTask.project_id == project_id)
+                                 .order_by(LeadTask.id)).all())
+        if any(r.status in ("todo", "doing", "waiting") for r in rows):
+            return []
+        if upto is None:  # no answer yet: the tasks since the owner's message that started the newest ones
+            if not rows:
+                return []
+            asked = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == LEAD,
+                                                       Message.role == "user",
+                                                       Message.created_at <= rows[-1].created_at)
+                                 .order_by(Message.id.desc()).limit(1)).first()
+            rows = [r for r in rows if not asked or r.created_at >= asked.created_at]
+        else:
+            rows = [r for r in rows if r.id > upto]
+    ended = max((r.finished_at for r in rows if r.finished_at), default=None)
+    if ended and ended.tzinfo is None:  # the database keeps times without their zone: UTC
+        ended = ended.replace(tzinfo=timezone.utc)
+    if not ended or (utcnow() - ended).total_seconds() > within_hours * 3600:
+        return []
+    return rows if any(r.status == "done" for r in rows) else []
+
+
+def _final_reports(project_id: str, rows: list[LeadTask]) -> tuple[str, str]:
+    """The owner's request behind `rows`, and each bot's last report on it (start and end of a long one)."""
+    first = rows[0].created_at
+    bots = []
+    for r in rows:
+        if r.status == "done" and r.bot not in bots:
+            bots.append(r.bot)
+    with Session(engine) as session:
+        asked = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == LEAD,
+                                                   Message.role == "user", Message.created_at <= first)
+                             .order_by(Message.id.desc()).limit(1)).first()
+        said = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == LEAD,
+                                                  Message.created_at >= first,
+                                                  Message.steps.contains('"kind": "from_bot"'))
+                            .order_by(Message.id)).all()
+    request = (asked.content if asked else rows[0].request)[:3000]
+    last: dict[str, str] = {}
+    for m in said:
+        try:
+            key = json.loads(m.steps)[0].get("bot")
+        except (ValueError, IndexError, AttributeError):
+            continue
+        if key in bots:
+            last[key] = m.content
+    titles = {r.bot: r.title for r in rows if r.status == "done"}
+    parts = [f'<report bot="{key}" task="{titles.get(key, "")}">\n{_ends(text, 700, 3300)}\n</report>'
+             for key, text in last.items()]
+    return request, "\n".join(parts)[-14000:] or "(no reports)"
+
+
+async def _final_answer(project_id: str, within_hours: float = 2) -> None:
+    """Every task of the owner's request is settled: the lead answers the request itself, in one message:
+    what is ready, how to use it, what is left, the work right under it, and next steps to tap."""
+    rows = _unanswered(project_id, within_hours)
+    if not rows or project_id in _answering:
+        return
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+    if not project or state(project)["status"] == "waiting_owner":
+        return
+    _answering.add(project_id)
+    save_state(project_id, status="thinking", detail="Writing up what's ready")
+    try:
+        text, step = await _compose_final(project_id, project, rows)
+        with Session(engine) as session:
+            session.add(Message(project_id=project_id, stage_key=LEAD, role="assistant", content=text,
+                                steps=json.dumps([step])))
+            session.commit()
+    finally:
+        _answering.discard(project_id)
+        with Session(engine) as session:
+            now = session.get(Project, project_id)
+        if now and state(now)["status"] == "thinking":
+            save_state(project_id, status="idle", detail=None)
+
+
+async def _compose_final(project_id: str, project: Project, rows: list[LeadTask]) -> tuple[str, dict]:
+    """The final answer's words and its chat step (the work under it, the next steps to tap)."""
+    names = _names(_team(project_id, project))
+    done = [r.bot for r in rows if r.status == "done"]
+    main_bot = "04-build" if "04-build" in done else done[-1]
+    shown = ("the website's preview, with a Start it button when it isn't running, and Full size"
+             if main_bot == "04-build" else f"{names.get(main_bot, main_bot)}'s work, with a See it button")
+    request, reports = _final_reports(project_id, rows)
+    answer: dict = {}
+    try:
+        answer = _json(await asyncio.to_thread(_brain, project, FINAL_PROMPT.format(
+            project=project.name, request=request, reports=reports, shown=shown,
+            sign_ins=_sign_ins(project_id))))
+    except Exception:  # no account, an unreadable answer: the plain line will do
+        errors.log.warning("The lead couldn't write the final answer on project %s", project_id)
+    said = str(answer.get("answer") or "").strip() or \
+        f"Everything you asked for is done: {', '.join(r.title for r in rows if r.status == 'done')}."
+
+    def items(key: str, most: int) -> list[str]:
+        got = answer.get(key) if isinstance(answer.get(key), list) else []
+        return [str(x).strip() for x in got if str(x).strip()][:most]
+
+    # A failed task its bot did again later (a retry after a restart, say) was finished after all.
+    unfinished = [f"{r.title} ({names.get(r.bot, r.bot)})" for r in rows if r.status == "failed"
+                  and not any(o.bot == r.bot and o.id > r.id and o.status == "done" for o in rows)]
+    sections = [("What you have", items("what", 5), "- "), ("Test accounts", items("accounts", 6), "- "),
+                ("How to use it", items("use", 4), None), ("Worth checking", items("check", 2), "- "),
+                ("Not finished", unfinished, "- ")]
+    text = said
+    for title, lines, mark in sections:
+        if lines:
+            text += f"\n\n**{title}**\n" + "\n".join(f"{mark or f'{n}. '}{x}" for n, x in enumerate(lines, 1))
+    step = {"t": "lead", "kind": "done", "bot": main_bot, "upto": max(r.id for r in rows),
+            "cards": [{"type": "work", "bot": main_bot, "open": True}]}
+    nxt = items("next", 3)
+    if nxt:
+        step["options"] = [x[:60] for x in nxt]
+    return text, step
+
+
+_answering: set[str] = set()
 
 
 def _go_online_if_auto(project_id: str) -> None:
@@ -2741,8 +3149,12 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
         follow_up = _next_text.pop(task, None)
         # A new task carries the finished documents it builds on; a follow-up in the same task doesn't need them again.
         refs = [] if follow_up else _references(project_id, target["key"])
-        text = follow_up or (_brief(row, refs) if row else "")
+        text = follow_up or (_brief(row, refs, target.get("approval") == "auto") if row else "")
         brief = gist(follow_up) if follow_up else (title or gist(text))
+        if target["key"] == "04-build" and _landing_for_one_page(project_id):
+            say(project_id, f"This site is one page, so I'm building it as a landing page: {name}'s Motion "
+                            "Director plans its scroll and motion first, then the page is built from that plan.",
+                kind="note", bot=target["key"])
         try:  # a finished bot reopens for a new task; one that hasn't started opens
             main.open_for_lead(session, project_id, target["key"])
         except HTTPException as exc:
@@ -2752,7 +3164,7 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
     files = _files.pop(task, None)
     if not follow_up and task not in _proofs:
         await _proof_before(project_id, task, target, title, detail)
-    answers = 0
+    answers = carried = 0
     for _ in range(MAX_STEPS):
         _set_task(task, "doing")
         _sync_state(project_id)
@@ -2784,6 +3196,13 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
                             "I'll start it again, or tell me to wait for the reset.",
                 kind="note", bot=target["key"], cards=[{"type": "account", "bot": target["key"]}])
             return
+        if failed and main.TURN_LIMIT in reply and carried < MAX_CARRY_ON:
+            # It only used up its turns, midway through: carry it on, so a big task finishes hands-off.
+            carried += 1
+            say(project_id, f"{name} used up its round of work before finishing, so I asked it to carry on "
+                            f"({carried} of {MAX_CARRY_ON}).", kind="note", bot=target["key"])
+            text, brief = CARRY_ON, gist(CARRY_ON)
+            continue
         if failed:
             _set_task(task, "failed", f"{name} stopped with a problem")
             say(project_id, f"{name} stopped with a problem. Tell me to try again, or open its chat.",
@@ -2797,6 +3216,23 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
         mode = config(project)["mode"]
         team = _team(project_id, project)
         me = next((b for b in team if b["key"] == target["key"]), target)
+        if _storyboard_waiting(project_id, target["key"]):
+            # A landing page's storyboard (its scroll and motion, planned before the build): the lead
+            # approves it when the owner left the decisions to it, else the owner says go or what to change.
+            if me.get("approval") == "auto":
+                _approve_storyboard(project_id)
+                say(project_id, f"{name}'s Motion Director planned the page's scroll and motion (the storyboard is "
+                                "in its chat). You left the decisions to me, so I approved it: the page is built "
+                                "from it now.", kind="note", bot=target["key"])
+                text, brief = BUILD_FROM_STORYBOARD, "Build the page from the storyboard"
+                continue
+            _questions[task] = "storyboard"
+            _set_task(task, "waiting", "Needs your answer")
+            say(project_id, f"{name}'s Motion Director planned the page's scroll and motion: the storyboard is in "
+                            f"its chat. Say yes to build the page from it, or tell me what to change.",
+                kind="ask", bot=target["key"])
+            save_state(project_id, status="waiting_owner", bot=target["key"], question="ask", detail=None)
+            return
         ready = _ready(project_id, target["key"])
 
         if ready and mode in ("sequence", "both"):
@@ -2890,9 +3326,14 @@ async def _work_on(project_id: str, target: dict, task: int) -> None:
         # the chat asks for the pick right after, so the project waits on the owner (or on "Let the lead
         # decide"). A bot on auto gets the lead's own pick instead.
         if _owner_pick(project_id, target["key"]):
-            event += ("\nIt's waiting for a pick of one of its styles. The owner left the decisions to you: pick "
-                      "one yourself with send_to_bot (its own pick, unless the owner's words point elsewhere), "
-                      "and say in the message which one and why." if me.get("approval") == "auto" else
+            looks = target["key"] == "04-build"  # the Motion Director's looks for a landing page
+            event += ("\nIt's waiting for a pick of one of its " + ("looks" if looks else "styles") + ". The owner "
+                      "left the decisions to you: pick one yourself with send_to_bot. Pick the most distinctive one "
+                      "that still fits the plan, the business and the owner's words (the one a visitor would "
+                      "remember), not simply the calmest or the one the bot recommended, and say in the message "
+                      "which one and why." if me.get("approval") == "auto" else
+                      "\nIt's waiting for the owner to pick one of its looks. Use tell_owner: describe the looks in "
+                      "a few plain sentences, without asking; the chat asks for the pick right after." if looks else
                       "\nIt's waiting for the owner to pick one of its styles. Use tell_owner: describe the "
                       "styles in a few plain sentences, without asking; the chat asks for the pick right after. "
                       "Say plainly that they are style samples: each shows the look of the parts (buttons, forms, "
@@ -2961,8 +3402,8 @@ def after_owner_approved(project_id: str, stage_key: str) -> None:
         names = _names(team)
         say(project_id, f"You approved {names.get(stage_key, stage_key)}'s work. Handing on to "
                         f"{' and '.join(names.get(r.bot, r.bot) for r in started)}.", kind="note")
-    if any(r.status == "todo" for r in _open_rows(project_id)):
-        _run(project_id)
+    if any(r.status == "todo" for r in _open_rows(project_id)) or _unanswered(project_id):
+        _run(project_id)  # more work, or the request is done and the lead answers it
     else:
         _sync_state(project_id)
 

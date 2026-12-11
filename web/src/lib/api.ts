@@ -1416,6 +1416,8 @@ export interface HandoverCard {
   name: string;
   brief: string;
   bots: HandoverBot[];
+  /** The owner left the decisions to the lead: the team's bots approve their work automatically. */
+  auto?: boolean;
   /** The ready-made team that fits best, if one does. */
   team?: string;
   team_name?: string;
@@ -1662,6 +1664,12 @@ export interface PreviewInfo {
   url: string | null;
   /** "UI + dedicated API": where the website's own API answers locally; its docs are at /docs. */
   api_url?: string | null;
+  /** The website's port on this computer while it runs or starts. */
+  port?: number | null;
+  /** The separate API service's port, once it runs. */
+  api_port?: number | null;
+  /** Whether the project has a separate API service (it starts and stops with the website). */
+  has_api?: boolean;
   log: string[];
 }
 

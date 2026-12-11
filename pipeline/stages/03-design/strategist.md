@@ -34,6 +34,13 @@ jargon, no file names, no JSON, no emojis.
    expect from the leading products (search, keyboard shortcuts, bulk actions, roles):
    leaving those out makes it feel unfinished, not simple.
 5. Every page of the plan gets a decision.
+6. **A front page's hero is the designer's.** For the home page of a public website (a
+   `landing` or `content` page that introduces the business, or a one-page site), decide
+   what the hero HOLDS and in which order the sections come, never how the hero is
+   ARRANGED (split, centred, full-bleed photo, text beside or over the image): each of the
+   designer's styles picks its own hero layout. Write it as "Hero: <what it holds>; layout
+   chosen per style" and add no "Hero layout" decision. A software product's main screen
+   is different: its layout is yours, as above.
 
 ## What to write: `docs/03-design/blueprint.json`
 ```json

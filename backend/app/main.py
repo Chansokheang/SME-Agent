@@ -1220,6 +1220,59 @@ IMAGER_NOTES = ('Make the images the owner or the lead asks for with your genera
                 'Facts only the owner knows (the brand, the product, who it is for) come from the owner: ask. In '
                 'report.md, list every image with its prompt and where it is meant to go.')
 
+# Two bots for a website team (the Chief puts them in every website team with a UI designer): the Design
+# researcher before the UI designer, the Image maker after it, before the Build team.
+_DESIGN_RESEARCH = {"id": "agent-design-research", "name": "Design researcher", "color": "#7c3aed", "icon": "sparkle",
+                    "character": "mochi",
+                    "does": "finds 4-5 popular human-made designs for this kind of website on Dribbble, for the design to follow"}
+DESIGN_RESEARCH_NOTES = (
+    'Find the human-made designs this website should learn from, before anything is designed. Read the plan '
+    '(docs/01-scope.json: the business, the kind of website, its pages) and docs/memory.md when it exists.\n'
+    '1. In your browser, open Dribbble\'s most popular web designs for this kind of business, for example '
+    'https://dribbble.com/search/shots/popular/web-design?q=flower-shop-website and a second wording ("florist '
+    'landing page"). Close pop-ups and cookie banners (pick "Reject all" or "Necessary only"). Never sign in, and '
+    'never try to get past a bot check or CAPTCHA: if Dribbble shows one, use https://www.awwwards.com, '
+    'https://land-book.com or https://godly.website instead, the same way. Pinterest needs a sign-in: skip it.\n'
+    '2. Pick the 4 or 5 best shots that are really for this kind of business (skip results for other products, '
+    'however popular), well made, and different from each other. Open each shot\'s own page and take a screenshot '
+    'of the design at full size (browser_take_screenshot, with a clear filename like ref-1-shopname.png), then '
+    'LOOK at each one with Read.\n'
+    '3. Write docs/bots/agent-design-research/references.md for the UI designer, the Image maker and the Build '
+    'team: for each reference its title, designer, link and screenshot file, then exactly what to take from it '
+    '(the hero\'s layout, the type and its sizes, the colours, how photos are framed and cropped, the grid, the '
+    'signature details, any motion it suggests) and what not to take (anything that would be unreadable, fake '
+    'content, or wrong for this business). End with "The direction": one combined plan that takes a different '
+    'thing from each reference: the hero, each section and its layout, the type, the colours, the photography '
+    '(what photos the page needs, with their subject, light, crop and mood, for the Image maker) and the motion. '
+    'Also write references.json: [{"title", "designer", "url", "screenshot", "take": [...], "avoid": [...]}].\n'
+    'Never copy one design\'s whole look, text, logo, illustrations or photos: they are other designers\' work. '
+    'Take ideas from several. Never change code. In your reply, name the references and the direction in a few '
+    'plain lines for the owner.')
+
+_SITE_IMAGER = {"id": "agent-site-imager", "name": "Image maker", "color": "#d9468f", "icon": "image",
+                "character": "mochi",
+                "does": "makes the website's photos with the ChatGPT plan's image model, in the design's style"}
+SITE_IMAGER_NOTES = (
+    'Make the photos and images this website needs, so it doesn\'t depend on photos found on the internet. Read '
+    'first: the plan (docs/01-scope.json), the approved design (docs/03-design/design.json, design-plan.md and the '
+    'chosen style\'s page in docs/03-design/), the photos the design uses now (docs/03-design/imagery.json: those '
+    'are placeholders you replace) and the Design researcher\'s references (docs/bots/agent-design-research/'
+    'references.md: its photography notes) when they exist.\n'
+    '1. List every image the page needs and where it goes: the hero, each gallery photo, section backgrounds, small '
+    'images inside headlines. Pick the size for each spot (1536x1024 wide, 1024x1536 tall, 1024x1024 square).\n'
+    '2. Write each prompt in full, all in ONE consistent style so the page looks like one shoot: the subject, the '
+    'setting, the light, the lens and crop, the colours (from the design\'s palette), the mood, "no text, no logos". '
+    'Real-looking photography unless the design calls for illustration. Never real people\'s faces, real brands or '
+    'a living artist\'s style; facts only the owner knows (their real products, their shop) stay as the owner gave '
+    'them.\n'
+    '3. Make them with generate_images, giving up to 5 prompts in one call: they are made at the same time. Make '
+    'the next 5 in the next call. Then LOOK at every image with Read and make any that is wrong again (odd hands, '
+    'garbled text, wrong flowers, off-style).\n'
+    '4. In docs/bots/agent-site-imager/images/images.json, add to each image you keep "for" (where it goes, like '
+    '"hero" or "gallery 3") and "alt" (a one-line description for screen readers), and set "use": false on any you '
+    'rejected. The Build team puts the kept ones on the website. In your reply and report.md, list each image, '
+    'where it goes and its prompt. Never change code.')
+
 # The pull request team: the GitHub bot opens and updates pull requests, the Bug fixer makes the changes,
 # the PR reviewer reviews each pull request; the owner merges from the card in the team chat.
 _PR_REVIEWER = {"id": "agent-pr-reviewer", "name": "PR reviewer", "color": "#c2410c", "icon": "verified",
@@ -1254,6 +1307,10 @@ _LINKS = {
     "reviewer": (_REVIEWER, REVIEW_NOTES, {"github": True, "code": False}, "ask", ["secure-coding"]),
     "docker": (_DOCKER, DOCKER_NOTES, {**_CHECKS, "code": True}, "ask", ["containerize", "system-map"]),
     "imager": (_IMAGER, IMAGER_NOTES, {"files": True, "links": True, "web": True, "code": False, "images": True}, "ask"),
+    "design-research": (_DESIGN_RESEARCH, DESIGN_RESEARCH_NOTES,
+                        {"files": True, "links": True, "web": True, "browser": True, "code": False}, "ask"),
+    "site-imager": (_SITE_IMAGER, SITE_IMAGER_NOTES,
+                    {"files": True, "links": False, "web": False, "browser": False, "code": False, "images": True}, "ask"),
     "pr-github": (_GITHUB, PR_GITHUB_NOTES, {"github": True, "code": False}, "auto", ["pr-description"]),
     "pr-fixer": (_FIXER, PR_FIX_NOTES + _CHECKS_NOTE, {**_CHECKS, "code": True}, "ask",
                  ["pr-feedback", "root-cause-fix", "secure-coding"]),
@@ -1311,8 +1368,16 @@ HARNESSES = {
         "image-studio", "Image studio",
         "Pictures for your team: the Image maker reads what the team is building and makes illustrations, "
         "product shots, banners and icons with OpenAI's image model, then lists each one with its prompt. It "
-        "needs an OpenAI API key in Settings.",
+        "uses your ChatGPT plan when you're signed in with ChatGPT (up to 5 images at once), else an OpenAI API "
+        "key from Settings.",
         "imager"),
+    "website-design-media": _harness(
+        "website-design-media", "Design research and images",
+        "Two helpers for a website team. The Design researcher finds 4-5 popular, human-made designs for this kind "
+        "of website on Dribbble and writes what the design should take from each. The Image maker makes the "
+        "website's photos in the design's style with your ChatGPT plan, up to 5 at once, instead of photos from "
+        "the internet. The Chief adds both to every website team it puts together.",
+        "design-research", "site-imager"),
     "docker-setup": _harness(
         "docker-setup", "Docker setup",
         "Get your code ready to run in Docker: the System mapper reads it, the Docker builder writes a Dockerfile "
@@ -2597,16 +2662,20 @@ class SendMessage(BaseModel):
     references: list[str] = PydanticField(default_factory=list, max_length=5)
 
 
+# The start of the note for a run that used up its turns: the lead looks for it to carry the bot on.
+TURN_LIMIT = "Stackee paused after a long round of work."
+
+
 def friendly_run_error(error: str | None, stage_key: str) -> str:
     """What the owner reads when a turn ends badly: plain words, never the tool's own name or output."""
     text = (error or "").lower()
     if "stopped by the owner" in text:
         return "Stopped. Send a message when you want Stackee to carry on."
     if "max_turns" in text or "maximum number of turns" in text:
-        return (
-            "Stackee paused after a long round of work. Say \"Keep building\" to continue where it stopped."
+        return TURN_LIMIT + (
+            " Say \"Keep building\" to continue where it stopped."
             if stage_key == BUILD_STAGE
-            else "Stackee paused after a long round of work. Send a message to continue."
+            else " Send a message to continue."
         )
     if claude_accounts.limit_hit(error):
         when = claude_accounts.reset_phrase(error)
@@ -2670,17 +2739,23 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     stage = lead.with_models(session.get(Project, project_id), stage_key, stage)
     # The bot's permissions from its settings: read only, and a folder outside the project it may read.
     stage, access_note = local_access.apply(stage, project_id, stage_key)
-    # Its own browser ("Use a browser"): the design bot looks at real sites in the owner's field.
-    stage = lead.with_browser(project_id, stage_key, stage)
-    # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).
-    stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, project_id), project_id, stage_key)
-    extra_env.update(mcp_env)
-    attached =chat_files.describe(project_id, body.attachments)
+    # The message is checked first: a run that can't start leaves the preview as it was.
+    attached = chat_files.describe(project_id, body.attachments)
     if len(attached) != len(body.attachments[:chat_files.MAX_PER_MESSAGE]):
         raise HTTPException(400, "An attached file is missing. Attach it again.")
     content = body.content.strip()
     if not content and not attached:
         raise HTTPException(400, "Message is empty")
+    if stage_key == BUILD_STAGE and not director_phase and (site_runner.site_path(project_id) / "node_modules").is_dir():
+        # The preview starts with the run (as below), early enough that its address goes in the browser note.
+        site_runner.previews.set_working(project_id, True)
+    # Its own browser ("Use a browser"): the design bot looks at real sites in the owner's field.
+    stage = lead.with_browser(project_id, stage_key, stage)
+    # Its own Linux computer ("Use a computer"): the Build team runs tests and checks there.
+    stage = lead.with_computer(project_id, stage_key, stage)
+    # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).
+    stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, project_id), project_id, stage_key)
+    extra_env.update(mcp_env)
     if not content:
         content = "Please look at the attached " + ("file." if len(attached) == 1 else "files.")
     refs = references.describe(project_id, body.references)

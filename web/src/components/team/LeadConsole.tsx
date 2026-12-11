@@ -10,6 +10,7 @@ import {
   At,
   ChatCircleDots,
   Check,
+  CheckCircle,
   CircleNotch,
   Eye,
   FileText,
@@ -45,6 +46,7 @@ import {
   type PullRequestView,
 } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
+import { composerMax } from "@/lib/utils";
 import { AGENTS, type AgentView, joinNames, localNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
@@ -98,7 +100,7 @@ interface Item {
   text: string;
   tone?: "error";
   /** The lead's lines: a handoff to a bot, or a question for the owner. */
-  kind?: "to_bot" | "from_bot" | "ask" | "approve" | "permit";
+  kind?: "to_bot" | "from_bot" | "ask" | "approve" | "permit" | "done";
   bot?: AgentView;
   /** The bot's name when it isn't on the canvas any more. */
   botName?: string;
@@ -463,7 +465,7 @@ export function LeadChat({
       else {
         // A plan shown as its card: the words keep only the lead's note before the numbered list.
         const text = cards?.some((c) => c.type === "plan") ? m.content.split(/\n*Here's the plan, \d+ tasks?:/)[0].trim() : m.content;
-        list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" ? kind : undefined, bot, botName, text, options, cards });
+        list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" || kind === "done" ? kind : undefined, bot, botName, text, options, cards });
       }
     }
     for (const agent of agents) {
@@ -590,7 +592,9 @@ export function LeadChat({
     const settle = (i: Item): Item =>
       i.who === "lead" && (i.kind === "ask" || i.kind === "permit") && i.at < lastOwner
         ? { ...i, kind: undefined, options: undefined, cards: i.cards?.filter((c) => !(c.type === "connect" && c.what === "repo")) }
-        : i;
+        : i.who === "lead" && i.kind === "done" && i.at < lastOwner
+          ? { ...i, options: undefined } // the owner wrote since: its next steps are settled
+          : i;
     return items.filter((i) => {
       if (folded.has(i.id) || retold.has(i.id)) return false;
       // The bare "Approved X's work." after the owner approved in a work card: the card shows it.
@@ -713,6 +717,11 @@ export function LeadChat({
               (i.bot?.stage.key ?? null) === (lead.state.bot ?? null),
           )?.id
       : undefined;
+  // The lead's final answer to the owner's request, while it's the newest word: its next steps are buttons.
+  const doneId = (() => {
+    const newest = [...items].reverse().find((i) => i.who === "you" || i.kind === "done");
+    return newest?.kind === "done" && !lead?.busy ? newest.id : undefined;
+  })();
   // The lead's open questions to the owner about the bot it waits on: the lead can answer them itself.
   const decideItem =
     lead?.state.status === "waiting_owner" && !["approve", "permit"].includes(lead.state.question ?? "")
@@ -743,7 +752,8 @@ export function LeadChat({
   // something older, the chat stays put (the arrow button brings them down) unless they send one.
   const atBottom = useRef(true);
   const userScroll = useRef(0);
-  useEffect(() => {
+  // Before the chat is drawn: opened, it shows its newest message at once, never its top for a moment.
+  useLayoutEffect(() => {
     const el = feed.current;
     if (!el) return;
     if (atBottom.current || items[items.length - 1]?.who === "you") el.scrollTop = el.scrollHeight;
@@ -826,7 +836,7 @@ export function LeadChat({
     const el = inputRef.current;
     if (!pill || !el) return;
     el.style.height = "auto";
-    if (text) el.style.height = `${Math.min(el.scrollHeight, 260)}px`; // empty: one line, its placeholder cut short
+    if (text) el.style.height = `${Math.min(el.scrollHeight, composerMax())}px`; // empty: one line, its placeholder cut short
     // Only what's written counts: an empty box measures its placeholder, which wraps on a narrow screen.
     if (!text) {
       if (tall) setTallAt(null);
@@ -941,7 +951,7 @@ export function LeadChat({
               people={people}
               onReview={openWork}
               onOpenBot={openBot}
-              onAnswer={item.id === permitId && !sending ? answer : undefined}
+              onAnswer={(item.id === permitId || item.id === doneId) && !sending ? answer : undefined}
               onDecide={item.id === decideId && onDecide && !sending ? decide : undefined}
               deciding={deciding}
               showWork={latestAsk.has(item.id) && !(pill && item.bot && hasPreview(item.bot.stage.key))}
@@ -2527,7 +2537,7 @@ function LeadText({ text, people }: { text: string; people: AgentView[] }) {
             href={href}
             target="_blank"
             rel="noreferrer"
-            className="break-all font-medium text-[#1d4ed8] underline decoration-[#1d4ed8]/35 underline-offset-2 hover:decoration-[#1d4ed8]"
+            className="font-medium text-[#1d4ed8] [overflow-wrap:anywhere] underline decoration-[#1d4ed8]/35 underline-offset-2 hover:decoration-[#1d4ed8]"
           >
             {children}
           </a>
@@ -2575,7 +2585,7 @@ function Linked({ text }: { text: string }) {
         href={url}
         target="_blank"
         rel="noreferrer"
-        className="break-all font-medium text-[#1d4ed8] underline decoration-[#1d4ed8]/35 underline-offset-2 hover:decoration-[#1d4ed8]"
+        className="font-medium text-[#1d4ed8] [overflow-wrap:anywhere] underline decoration-[#1d4ed8]/35 underline-offset-2 hover:decoration-[#1d4ed8]"
       >
         {url}
       </a>,
@@ -2790,9 +2800,17 @@ function FeedItem({
       <Mention name={item.botName} color="#64748b" />
     ) : null;
     const forOwner = item.kind === "ask" || item.kind === "approve" || item.kind === "permit";
-    // A bubble like a messaging app's: grey, amber when it waits on the owner, red for a problem.
+    const done = item.kind === "done";
+    // A bubble like a messaging app's: grey, amber when it waits on the owner, green for the final answer
+    // to the owner's request, red for a problem.
     const tone =
-      item.tone === "error" ? "bg-danger-soft text-danger" : forOwner ? "border border-amber-200 bg-amber-50 text-ink" : "bg-surface-2 text-ink";
+      item.tone === "error"
+        ? "bg-danger-soft text-danger"
+        : forOwner
+          ? "border border-amber-200 bg-amber-50 text-ink"
+          : done
+            ? "border border-[#bfe3cf] bg-[#f1faf4] text-ink"
+            : "bg-surface-2 text-ink";
     return (
       <div className={`flex items-end gap-2 ${pop}`}>
         <span className="w-7 shrink-0">{last && <LeadAvatar />}</span>
@@ -2800,6 +2818,11 @@ function FeedItem({
           {first && <p className="mb-1 pl-3 text-[11px] font-medium text-muted-foreground">{t("Stackee lead")}</p>}
           <div title={stamp(item.at)} className={`${THEIRS} ${tone} ${first ? "" : "rounded-tl-[6px]"}`}>
             {forOwner && <Mention name="Human" color={HUMAN} />}
+            {done && (
+              <span className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#16714a]">
+                <CheckCircle size={14} weight="fill" /> {t("Your request is done")}
+              </span>
+            )}
             {item.kind === "to_bot" && botTag}
             <span className={`whitespace-pre-wrap ${item.kind === "to_bot" ? "text-muted-foreground" : ""}`}>
               <LeadText text={local(split ? item.text.slice(0, split) : item.text)} people={people} />
@@ -2886,6 +2909,21 @@ function FeedItem({
               >
                 {item.options?.[1] ? tText(item.options[1]) : t("Don't allow")}
               </button>
+            </div>
+          )}
+          {/* The final answer's next steps: tap one to send it, or write your own below. */}
+          {onAnswer && done && item.options && (
+            <div className="anim-in mt-1.5 flex flex-wrap gap-2" style={beat(3)}>
+              {item.options.map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  onClick={() => onAnswer(o)}
+                  className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3.5 text-xs font-medium text-ink shadow-xs transition hover:bg-accent active:scale-[0.97]"
+                >
+                  {tText(o)}
+                </button>
+              ))}
             </div>
           )}
           {/* The lead's question: tap a reply (like a messaging app's quick replies), or write your own below. */}

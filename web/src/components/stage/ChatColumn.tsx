@@ -27,6 +27,7 @@ import { describeTool, ReplyImages, splitReply, StepsFold } from "@/components/s
 import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread";
 import type { TeamTask } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
+import { composerMax } from "@/lib/utils";
 
 /** What can be attached to a message: images and screenshots, PDFs, text, Word and PowerPoint. */
 const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx";
@@ -141,7 +142,7 @@ export default function ChatColumn({
     if (!box) return;
     box.style.height = "auto";
     // Empty, one line (its placeholder is cut with an ellipsis); else as tall as the text.
-    if (!pill || input) box.style.height = `${pill ? Math.min(box.scrollHeight, 260) : box.scrollHeight}px`;
+    if (!pill || input) box.style.height = `${pill ? Math.min(box.scrollHeight, composerMax()) : box.scrollHeight}px`;
     if (!pill) return;
     // Only what's written counts: an empty box measures its placeholder, which wraps when it's long.
     if (!input) {

@@ -377,6 +377,13 @@ def mcp_entry(workspace: Path, project_id: str, key: str) -> dict:
             "args": [str(LAUNCHER), "--workspace", str(workspace), "--project", project_id, "--bot", key]}
 
 
+# What the box can't do, for every bot that has it: it has no browser (and pages served in it can't be
+# opened from outside it), so a bot looks at pages with its own browser tools instead.
+NO_BROWSER = ("The computer has no browser and can't run one: don't install Playwright, Chrome or system packages "
+              "there, and don't start the website in it to look at it (nothing outside the box can open its pages). "
+              "To see pages, use your browser tools (browser_*) on the website's preview")
+
+
 # ---------- the tool server (sandbox_mcp.py) ----------
 
 VERSION = "2025-06-18"

@@ -19,11 +19,15 @@ Never copy a product's name, logo, wording or exact look.
 - **Header**, 60-72px, sticky and slightly translucent after scrolling: logo left; 4-6 text
   links (the main offer first, e.g. Courses / Services / Menu); right: a text link (Log in
   or phone number) and ONE filled button for the main action.
-- **Hero**: two layouts are standard, pick by content:
-  - *Split*: text left (about 50-55%), a real photo or product image right; best for
-    service businesses with good photos.
-  - *Centred*: headline and buttons centred, a wide image or product view below; best when
-    the visual is a product or a strong single photo.
+- **Hero**: its layout is a style choice, made by the designer for each style (the plan
+  only says what it holds). Layouts that work:
+  - *Cinematic*: headline and buttons centred over a full-bleed photo with a dark wash
+    (at least 75% behind the text); strong when there is one great photo.
+  - *Split*: text on one side (about 50-55%), a real photo or product image on the other.
+  - *Asymmetric*: text offset to one side, a photo overlapping it from a corner.
+  - *Type-led*: a wide headline with small photos set inside the words, the main image
+    below; strong for a business with many small, beautiful things.
+  - *Centred*: headline and buttons centred, a wide image or product view below.
   - Contents: an eyebrow (optional, short: location or category), a headline of 6-12 words
     saying what is offered and for whom, a 1-2 sentence subline (max about 560px wide),
     a primary button + a secondary button or text link, then a small proof line (rating
@@ -80,14 +84,22 @@ Never copy a product's name, logo, wording or exact look.
 - Keep total page length reasonable: 6-9 sections, not 15.
 
 ## Motion
-- Hero content eases in on load (opacity + 12-16px rise, 400-600ms, 60-80ms stagger
-  between headline, subline, buttons). Images fade in, no zoom bursts.
-- Sections reveal once as they enter the viewport (fade + 16-24px, 400-500ms), never on
-  every scroll back and never on text people are already reading.
-- Hover: cards lift 2-4px with a soft shadow, buttons darken/scale 1.02, 150-200ms.
-- Logo rows may scroll slowly in a loop only if they are decoration; anything people must
-  read is static. No auto-rotating hero carousels, no parallax-heavy scroll-jacking, no
-  scroll-pinned storytelling for a small business site.
+A landing page is where motion earns its place: it follows the gpt-taste skill in full (its two
+GSAP paradigms and hover physics), for a small business as much as for a product launch.
+- Hero content eases in on load (opacity + rise, 400-600ms, 60-80ms stagger between
+  headline, subline, buttons); the hero photo may scale in or drift slowly.
+- Sections reveal once as they enter the viewport, never on every scroll back and never on
+  text people are already reading.
+- One or two signature scroll moments, picked for this business: a pinned title with the
+  gallery scrolling past it, cards or photos that stack, images that scale up as they
+  arrive, a horizontal strip, a statement paragraph that scrubs in word by word. The
+  practical parts (hours, prices, the form, contact details) are never pinned, scrubbed or
+  faded: they are readable the moment they arrive.
+- Hover physics: photos scale inside their frames, cards lift with a soft shadow, buttons
+  respond on hover and press.
+- A slow looping strip may carry the business's own words (what it sells or makes);
+  anything people must read is static. No auto-rotating hero carousels, and no scroll
+  that takes control away from the visitor (scroll-jacking).
 - Easing `cubic-bezier(0.22, 1, 0.36, 1)`. With reduced motion: no transforms, content
   simply appears.
 

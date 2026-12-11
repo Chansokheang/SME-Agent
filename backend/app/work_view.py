@@ -74,6 +74,15 @@ def rel(path: str, root: str) -> str:
     return PurePosixPath(path.replace("\\", "/")).as_posix().lstrip("/")
 
 
+# Stackee's own notes about the project (its memory, the team's instructions, its settings): a bot reads
+# them to start, but they're not its work, so the live view doesn't show them.
+NOTES_FILE = re.compile(r"(^|/)(docs/memory\.md|docs/team/[^/]*|CLAUDE\.md|docs/(pipeline|keys|00-start)\.json)$", re.IGNORECASE)
+
+
+def notes(path: str) -> bool:
+    return bool(NOTES_FILE.search(path.replace("\\", "/")))
+
+
 def secret(path: str) -> bool:
     return bool(SECRET_FILE.search(path.replace("\\", "/")))
 
@@ -93,6 +102,8 @@ def for_tool(name: str, data: dict, root: str) -> dict | None:
     if not path:
         return None
     shown = rel(path, root)
+    if notes(shown):
+        return None
     if secret(shown):
         return {"kind": "code", "path": shown, "op": "read" if name == "Read" else "write", "hidden": True}
     if name == "Read":

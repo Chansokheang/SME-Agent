@@ -489,7 +489,8 @@ def main() -> None:
         links_checked: set[str] = set()
         try:
             for who, account in visitors:
-                context = browser.new_context(viewport={"width": 1440, "height": 900})
+                # Reduced motion: every page reads completely with motion off, and the screenshots show it whole.
+                context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
                 page = context.new_page()
                 errors: list[str] = []
                 page.on("pageerror", lambda exc: errors.append(f"Browser error: {exc}"))
