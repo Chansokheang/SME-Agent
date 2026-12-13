@@ -421,6 +421,7 @@ export const ko: Record<string, string> = {
     "사진, 스크린샷, PDF, Word, PowerPoint, 텍스트 파일을 첨부하세요 (여기에 붙여넣거나 끌어다 놓아도 돼요)",
   "Ready": "준비됨",
   "Please look at the attached files.": "첨부한 파일을 봐 주세요.",
+  "From Telegram": "텔레그램에서 보냄",
 };
 
 /** Text the server or the AI writes, with a changing part: pattern -> Korean ($1 for the parts). */

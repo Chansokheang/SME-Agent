@@ -376,14 +376,18 @@ def feed(session: Session, data: dict, now: datetime) -> None:
         if project:
             _post_progress(session, project, items, now)
             data["fed"] += [i["id"] for i in items]
+            from . import gateway
+
+            gateway.card_alert({"type": "team_update", "project": project.id, "project_name": project.name, "items": items})
 
 
 # ---------- telling ----------
 
 def _say(card: dict) -> None:
-    from . import chief
+    from . import chief, gateway
 
     chief.say("", [card], role=chief.UPDATE)
+    gateway.card_alert(card)  # the owner's phone too, as they picked
 
 
 def _due_brief(data: dict, now: datetime) -> bool:

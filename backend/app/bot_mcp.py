@@ -115,6 +115,15 @@ def apply(stage, project: Project | None, project_id: str, key: str):
         if server["transport"] == "stdio":
             parts = _split(server["command"])
             entry = {"command": parts[0], "args": parts[1:], "env": {k: "${" + k + "}" for k in names}}
+            if parts[0] == "stackee-telegram" and not values.get("TELEGRAM_CHAT_ID"):
+                # Stackee's gateway reads the bot's messages, so "the chat that last wrote" isn't there to
+                # find: the owner's paired chat is where a message without a chat goes.
+                from . import gateway
+
+                paired = gateway.state().get("chat")
+                if paired:
+                    entry["env"]["TELEGRAM_CHAT_ID"] = "${TELEGRAM_CHAT_ID}"
+                    env["TELEGRAM_CHAT_ID"] = str(paired)
         else:
             headers = {}
             for i, k in enumerate(names):

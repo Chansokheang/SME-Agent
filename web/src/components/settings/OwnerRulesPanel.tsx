@@ -1,8 +1,9 @@
 "use client";
 
-import { CheckCircle, CircleNotch, HandPalm, Prohibit, ShieldCheck, Sun } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, DeviceMobile, HandPalm, Prohibit, ShieldCheck, Sun } from "@phosphor-icons/react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type BriefSettings, type OwnerRule, type OwnerRules } from "@/lib/api";
+import { api, type BriefSettings, type OwnerRule, type OwnerRules, type PhoneSettings } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
 
 /**
@@ -25,6 +26,7 @@ export default function OwnerRulesPanel() {
         </p>
       </header>
       <BriefSection />
+      <PhoneSection />
       {problem && <p className="text-[12.5px] text-danger">{t(problem)}</p>}
       {!rules && !problem && <CircleNotch size={18} className="animate-spin text-faint" />}
       {rules && (
@@ -141,6 +143,165 @@ function BriefSection() {
           {sent ? t("Sent to the Chief's chat") : t("Send me the brief now")}
         </button>
       </div>
+    </section>
+  );
+}
+
+/** The owner's phone (Telegram): pair their chat once, then what reaches it, quiet hours and a limit. */
+function PhoneSection() {
+  const t = useT();
+  const [phone, setPhone] = useState<PhoneSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [tested, setTested] = useState(false);
+
+  useEffect(() => {
+    api.getPhone().then(setPhone).catch(() => setPhone(null));
+  }, []);
+  // While a pairing code is out: look again every few seconds, so the page shows it paired.
+  const waiting = !!phone?.code && !phone.paired;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => api.getPhone().then(setPhone).catch(() => {}), 3000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  const act = async (run: () => Promise<PhoneSettings>) => {
+    setBusy(true);
+    setProblem("");
+    try {
+      setPhone(await run());
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!phone) return null;
+  const link = phone.code && phone.bot ? `https://t.me/${phone.bot}?start=${phone.code}` : "";
+
+  return (
+    <section className="rounded-xl border border-line bg-surface px-4 py-3.5">
+      <h2 className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+        <DeviceMobile size={18} weight="fill" className="text-[#2a7ab8]" />
+        {t("Your phone (Telegram)")}
+      </h2>
+      <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+        {t("Write to your Chief from Telegram and get its answers there, plus the alerts you pick below. Only your own chat is listened to; anyone else who writes to your bot is ignored. Anything that needs your OK still waits for you in Stackee.")}
+      </p>
+
+      {!phone.connected && (
+        <p className="mt-3 text-[12.5px] text-ink">
+          {t("First make a bot: in Telegram, message @BotFather, send /newbot and copy the token it gives. Then add it under")}{" "}
+          <Link href="/settings/connectors" className="font-medium underline underline-offset-2">
+            {t("Connectors")}
+          </Link>
+          .
+        </p>
+      )}
+
+      {phone.connected && !phone.paired && (
+        <div className="mt-3 space-y-2">
+          {!phone.code ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => act(api.pairPhone)}
+              className="inline-flex h-8 items-center rounded-lg bg-ink px-3 text-[12px] font-medium text-white transition hover:opacity-90 disabled:opacity-60"
+            >
+              {t("Pair my phone")}
+            </button>
+          ) : (
+            <div className="rounded-lg bg-surface-2 px-3 py-2.5 text-[12.5px] text-ink">
+              {link && (
+                <a href={link} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+                  {t("Open your bot in Telegram and press Start")}
+                </a>
+              )}
+              <p className="mt-1 text-muted-foreground">
+                {phone.bot
+                  ? t("Or send this code to @{bot}: {code}", { bot: phone.bot, code: phone.code })
+                  : t("Send this code to your bot: {code}", { code: phone.code })}
+              </p>
+              <p className="mt-1 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                <CircleNotch size={13} className="animate-spin" />
+                {t("Waiting for your message. The code works for an hour.")}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {phone.paired && (
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink">
+            <CheckCircle size={16} weight="fill" className="text-[#16714a]" />
+            {t("Paired with {name}", { name: phone.chat_name || t("your chat") })}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                await act(api.testPhone);
+                setTested(true);
+              }}
+              className="ml-1 inline-flex h-7 items-center rounded-lg border border-line px-2.5 text-[12px] font-medium transition hover:bg-surface-2"
+            >
+              {tested ? t("Sent. Check Telegram") : t("Send a test message")}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => act(api.unpairPhone)}
+              className="inline-flex h-7 items-center rounded-lg px-2 text-[12px] text-muted-foreground transition hover:bg-surface-2"
+            >
+              {t("Unpair")}
+            </button>
+          </div>
+          <Switch
+            on={phone.on}
+            disabled={busy}
+            onChange={(on) => act(() => api.setPhone({ on }))}
+            label={t("Use my phone")}
+            note={t("Off: Stackee neither reads your bot's messages nor sends anything to Telegram.")}
+          />
+          {phone.on && (
+            <>
+              <Switch on={phone.urgent} disabled={busy} onChange={(urgent) => act(() => api.setPhone({ urgent }))}
+                label={t("When a team is stuck on me")} note={t("A question, a review or a bot waiting for you in its browser.")} />
+              <Switch on={phone.daily} disabled={busy} onChange={(daily) => act(() => api.setPhone({ daily }))}
+                label={t("The daily brief")} note={t("The same brief as in the Chief's chat.")} />
+              <Switch on={phone.finished} disabled={busy} onChange={(finished) => act(() => api.setPhone({ finished }))}
+                label={t("When a request is done")} note={t("The lead's answer, a site going online, and work that stopped.")} />
+              <Switch on={phone.every_task} disabled={busy} onChange={(every_task) => act(() => api.setPhone({ every_task }))}
+                label={t("Every task a bot finishes")} note={t("Many messages on a busy day.")} />
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink">
+                <span>{t("Quiet hours")}</span>
+                <input type="time" value={phone.quiet_from} disabled={busy}
+                  onChange={(e) => e.target.value && act(() => api.setPhone({ quiet_from: e.target.value }))}
+                  aria-label={t("Quiet hours start")} className="h-8 rounded-md border border-line bg-surface px-2 text-[12.5px]" />
+                <span>{t("to")}</span>
+                <input type="time" value={phone.quiet_to} disabled={busy}
+                  onChange={(e) => e.target.value && act(() => api.setPhone({ quiet_to: e.target.value }))}
+                  aria-label={t("Quiet hours end")} className="h-8 rounded-md border border-line bg-surface px-2 text-[12.5px]" />
+                <span className="ml-2">{t("At most")}</span>
+                <select value={phone.per_hour} disabled={busy}
+                  onChange={(e) => act(() => api.setPhone({ per_hour: Number(e.target.value) }))}
+                  aria-label={t("Alerts an hour")} className="h-8 rounded-md border border-line bg-surface px-2 text-[12.5px]">
+                  {[2, 4, 8, 20].map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+                <span>{t("an hour")}</span>
+              </div>
+              <p className="text-[12px] leading-relaxed text-muted-foreground">
+                {t("Alerts held back by quiet hours or the limit come together in one message later. Your messages and the Chief's answers are never held.")}
+                {phone.held > 0 && " " + t("{n} held now.", { n: phone.held })}
+              </p>
+            </>
+          )}
+        </div>
+      )}
+      {(problem || phone.problem) && <p className="mt-2 text-[12.5px] text-danger">{problem || t(phone.problem)}</p>}
     </section>
   );
 }

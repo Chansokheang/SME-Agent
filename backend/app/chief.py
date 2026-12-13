@@ -660,18 +660,27 @@ def files_folder() -> Path:
 
 def out(m: ChiefMessage) -> dict:
     return {"id": m.id, "role": m.role, "content": m.content, "cards": _cards_of(m), "files": _files_of(m),
-            "created_at": m.created_at}
+            "via": m.via or "", "created_at": m.created_at}
 
 
 def say(content: str, cards: list[dict] | None = None, role: str = "chief",
-        files: list[dict] | None = None) -> ChiefMessage:
+        files: list[dict] | None = None, via: str = "") -> ChiefMessage:
     with Session(engine) as session:
         row = ChiefMessage(role=role, content=content, cards=json.dumps(cards) if cards else None,
-                           files=json.dumps(files) if files else None)
+                           files=json.dumps(files) if files else None, via=via)
         session.add(row)
         session.commit()
         session.refresh(row)
         return row
+
+
+def stamp() -> dict:
+    """What changed in the Chief's chat, cheaply: the open chat polls it and reloads only when it differs
+    (a message from the owner's phone, an update card growing, the Chief starting or finishing)."""
+    with Session(engine) as session:
+        last = session.exec(select(ChiefMessage).order_by(ChiefMessage.id.desc())).first()
+    mark = f"{last.id}:{len(last.content or '')}:{len(last.cards or '')}" if last else "0"
+    return {"stamp": f"{mark}:{int(_busy)}", "busy": _busy}
 
 
 def chat() -> dict:
@@ -711,10 +720,11 @@ def resume() -> bool:
     return True
 
 
-def start(text: str, files: list[dict] | None = None) -> None:
-    """The owner wrote to the Chief (with files, from files_folder()): save it and answer in the background."""
+def start(text: str, files: list[dict] | None = None, via: str = "") -> None:
+    """The owner wrote to the Chief (with files, from files_folder()): save it and answer in the background.
+    `via`: where they wrote it when not this chat ("telegram"): the answer goes back there too."""
     global _busy, _task
-    say(text, role="user", files=files)
+    say(text, role="user", files=files, via=via)
     if _busy:
         return  # it reads the conversation, the new line included, when it answers
     _busy = True
@@ -723,16 +733,23 @@ def start(text: str, files: list[dict] | None = None) -> None:
 
 async def _answer_soon() -> None:
     global _busy
+    from . import gateway
+
+    from_phone = 0  # the owner's message came from their phone (gateway): the answer goes back there
     try:
         while True:
             with Session(engine) as session:
                 last = session.exec(select(ChiefMessage).where(ChiefMessage.role != UPDATE).order_by(ChiefMessage.id.desc())).first()
             if not last or last.role != "user":
                 return
+            from_phone = last.id if last.via else 0
             follow, target = await asyncio.to_thread(_answer, last.content, None, _files_of(last))
             if follow and target:
                 await _continue(*target, follow)
             await _start_auto()
+            if from_phone:
+                await asyncio.to_thread(gateway.answer_back, from_phone)
+                from_phone = 0
     except Exception as exc:  # the answer failed: the owner sees why, plainly
         errors.log.exception("The Chief couldn't answer")
         text = str(exc)
@@ -742,6 +759,8 @@ async def _answer_soon() -> None:
                 + ". Pick another default account in Settings, then write to me again.")
         else:
             say("I couldn't answer just now: " + _short(claude_accounts.scrub(text), 200) + " Try again in a moment.")
+        if from_phone:
+            await asyncio.to_thread(gateway.answer_back, from_phone)
     finally:
         _busy = False
 

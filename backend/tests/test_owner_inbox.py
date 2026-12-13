@@ -10,7 +10,7 @@ from unittest import mock
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app import bot_browser, chief, lead, owner_inbox, owner_rules
+from app import bot_browser, chief, gateway, lead, owner_inbox, owner_rules
 from app.db import ChiefMessage, Deployment, LeadTask, Message, Project
 
 TEAM = {"bots": [{"key": "01-scope", "name": "Scope analyst", "connected": True, "wave": 1},
@@ -23,7 +23,7 @@ class Base(unittest.TestCase):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         SQLModel.metadata.create_all(self.engine)
         self.dir = tempfile.TemporaryDirectory()
-        self.patches = [mock.patch.object(m, "engine", self.engine) for m in (lead, chief, owner_inbox)]
+        self.patches = [mock.patch.object(m, "engine", self.engine) for m in (lead, chief, owner_inbox, gateway)]
         self.patches.append(mock.patch.object(bot_browser, "ROOT", Path(self.dir.name) / "browsers"))
         for p in self.patches:
             p.start()

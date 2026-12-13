@@ -23,7 +23,7 @@ from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
 from . import pull_requests  # noqa: E402
-from . import owner_inbox, owner_rules  # noqa: E402
+from . import dreaming, gateway, owner_inbox, owner_rules  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
@@ -114,11 +114,17 @@ async def lifespan(_: FastAPI):
     scheduler = asyncio.create_task(automations.watch_forever())
     # What reaches the owner: the urgent at once in the Chief's chat, the rest in a daily brief.
     inbox = asyncio.create_task(owner_inbox.watch_forever())
+    # Once a day after 03:00: the memories tidied from what the owner said (dreaming.py).
+    dreamer = asyncio.create_task(dreaming.watch_forever())
+    # Messages from the owner's phone (Telegram) into the Chief's inbox; answers and alerts back out.
+    phone = asyncio.create_task(gateway.watch_forever())
     # Stopping (Ctrl-C reaches the bots' own processes too): a run cut off by it isn't the bot's failure.
     lead.watch_shutdown()
     yield
     lead.STOPPING = True
     inbox.cancel()
+    dreamer.cancel()
+    phone.cancel()
     reaper.cancel()
     watcher.cancel()
     scheduler.cancel()
@@ -135,7 +141,8 @@ app.include_router(connector_tools.router)  # a connector's tools, listed on the
 app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
 app.include_router(automations.router)  # bots on a schedule
 app.include_router(owner_inbox.router)  # the daily brief and what can't wait
-app.include_router(owner_rules.router)  # what bots do alone, ask first, never do
+app.include_router(owner_rules.router)
+app.include_router(gateway.router)  # the owner's phone: pairing Telegram, what reaches it  # what bots do alone, ask first, never do
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
 app.include_router(pull_requests.router)  # pull requests the owner merges from the team chat
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
@@ -1758,6 +1765,12 @@ async def chief_chat():
     """The Chief's chat (its welcome on a first visit), and whether it's answering."""
     chief.watch()  # bots it asked before a restart: their answers still reach the owner
     return await asyncio.to_thread(chief.chat)
+
+
+@app.get("/api/chief/stamp")
+def chief_stamp():
+    """Whether the Chief's chat changed: polled often by the open chat, which reloads only when it did."""
+    return chief.stamp()
 
 
 @app.post("/api/chief/messages")

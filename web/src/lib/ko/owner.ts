@@ -123,6 +123,42 @@ export const ko: Record<string, string> = {
   "They take ideas from several sites, never a copy.": "여러 사이트에서 아이디어만 얻고, 베끼지 않아요.",
   "Put sample data or test accounts into your live database": "실제 데이터베이스에 샘플 데이터나 테스트 계정 넣기",
   "Only your own account goes online.": "사장님 계정만 온라인에 올라가요.",
+  // Your phone (Telegram), backend gateway.py
+  "Your phone (Telegram)": "내 휴대폰 (텔레그램)",
+  "Write to your Chief from Telegram and get its answers there, plus the alerts you pick below. Only your own chat is listened to; anyone else who writes to your bot is ignored. Anything that needs your OK still waits for you in Stackee.":
+    "텔레그램에서 Chief에게 메시지를 보내고 답을 받을 수 있어요. 아래에서 고른 알림도 받아요. 사장님 채팅만 받고, 다른 사람이 봇에 보낸 메시지는 무시해요. 승인이 필요한 일은 여전히 Stackee에서 기다려요.",
+  "First make a bot: in Telegram, message @BotFather, send /newbot and copy the token it gives. Then add it under":
+    "먼저 봇을 만드세요: 텔레그램에서 @BotFather에게 /newbot을 보내고 받은 토큰을 복사한 뒤, 다음에 추가하세요:",
+  "Pair my phone": "내 휴대폰 연결하기",
+  "Open your bot in Telegram and press Start": "텔레그램에서 봇을 열고 시작을 누르세요",
+  "Or send this code to @{bot}: {code}": "또는 @{bot}에게 이 코드를 보내세요: {code}",
+  "Send this code to your bot: {code}": "봇에게 이 코드를 보내세요: {code}",
+  "Waiting for your message. The code works for an hour.": "메시지를 기다리는 중이에요. 코드는 1시간 동안 쓸 수 있어요.",
+  "Paired with {name}": "{name}과(와) 연결됨",
+  "your chat": "사장님 채팅",
+  "Send a test message": "테스트 메시지 보내기",
+  "Sent. Check Telegram": "보냈어요. 텔레그램을 확인하세요",
+  Unpair: "연결 해제",
+  "Use my phone": "휴대폰 사용",
+  "Off: Stackee neither reads your bot's messages nor sends anything to Telegram.": "끄면 Stackee가 봇 메시지를 읽지도, 텔레그램으로 보내지도 않아요.",
+  "When a team is stuck on me": "팀이 저를 기다릴 때",
+  "A question, a review or a bot waiting for you in its browser.": "질문, 검토 요청, 브라우저에서 기다리는 봇.",
+  "The daily brief": "오늘의 브리핑",
+  "The same brief as in the Chief's chat.": "Chief 채팅과 같은 브리핑이에요.",
+  "When a request is done": "요청한 일이 끝났을 때",
+  "The lead's answer, a site going online, and work that stopped.": "리드의 답변, 사이트 공개, 멈춘 작업.",
+  "Every task a bot finishes": "봇이 끝내는 모든 작업",
+  "Many messages on a busy day.": "바쁜 날에는 메시지가 많아요.",
+  "Quiet hours": "방해 금지 시간",
+  "Quiet hours start": "방해 금지 시작",
+  "Quiet hours end": "방해 금지 끝",
+  to: "~",
+  "At most": "최대",
+  "Alerts an hour": "시간당 알림 수",
+  "an hour": "개 / 시간",
+  "Alerts held back by quiet hours or the limit come together in one message later. Your messages and the Chief's answers are never held.":
+    "방해 금지 시간이나 한도 때문에 보류된 알림은 나중에 한 메시지로 모아 보내요. 사장님 메시지와 Chief의 답은 보류하지 않아요.",
+  "{n} held now.": "지금 {n}개 보류 중.",
 };
 
 export const patterns: [RegExp, string][] = [];

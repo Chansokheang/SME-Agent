@@ -1443,6 +1443,30 @@ export interface OwnerRules {
   never: OwnerRule[];
 }
 
+/** The owner's phone (backend gateway.py): their Telegram chat, paired once, and what reaches it. */
+export interface PhoneSettings {
+  /** The Telegram connector has a bot token. */
+  connected: boolean;
+  paired: boolean;
+  chat_name: string;
+  /** The bot's username, for its t.me link (known after a pairing code was made). */
+  bot: string;
+  /** A pairing code still valid, or null. */
+  code: string | null;
+  problem: string;
+  /** Alerts held for quiet hours or the limit, sent together later. */
+  held: number;
+  on: boolean;
+  urgent: boolean;
+  daily: boolean;
+  finished: boolean;
+  every_task: boolean;
+  quiet_from: string;
+  quiet_to: string;
+  per_hour: number;
+  events: { id: number; status: "new" | "routed" | "paired" | "ignored"; text: string; from: string; at: string }[];
+}
+
 /** When the Chief tells the owner things: the daily brief (on, at HH:MM in tz) and what can't wait (now). */
 export interface BriefSettings {
   on: boolean;
@@ -1557,6 +1581,8 @@ export interface ChiefMessage {
   cards: ChiefCard[];
   /** Files the owner attached (in the Chief's own folder: api.chiefFileUrl). */
   files?: ChatFile[];
+  /** Where the owner wrote it when not this chat ("telegram": their phone). */
+  via?: string;
   created_at: string;
 }
 
@@ -3057,6 +3083,14 @@ export const api = {
   setBrief: (body: Partial<BriefSettings>) =>
     request<BriefSettings>(`/api/brief`, { method: "PUT", body: JSON.stringify(body) }),
   briefNow: () => request<{ sent: boolean }>(`/api/brief/now`, { method: "POST" }),
+  /** Whether the Chief's chat changed since `stamp` was read (cheap; polled by the open chat). */
+  chiefStamp: () => request<{ stamp: string; busy: boolean }>(`/api/chief/stamp`),
+  getPhone: () => request<PhoneSettings>(`/api/phone`),
+  setPhone: (body: Partial<PhoneSettings>) =>
+    request<PhoneSettings>(`/api/phone`, { method: "PUT", body: JSON.stringify(body) }),
+  pairPhone: () => request<PhoneSettings>(`/api/phone/pair`, { method: "POST" }),
+  unpairPhone: () => request<PhoneSettings>(`/api/phone/unpair`, { method: "POST" }),
+  testPhone: () => request<PhoneSettings>(`/api/phone/test`, { method: "POST" }),
   /** What bots do on their own, what they ask the owner first, and what they never do (owner_rules.py). */
   ownerRules: () => request<OwnerRules>(`/api/rules`),
   chiefCard: (messageId: number, index: number, go: boolean, choice?: "designed" | "ready", project?: string) =>

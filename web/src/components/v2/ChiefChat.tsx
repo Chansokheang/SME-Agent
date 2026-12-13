@@ -75,7 +75,8 @@ export function ChiefAvatar({ size = 40, busy = false }: { size?: number; busy?:
 /** Sent when the Chief's settings or history change elsewhere (its details panel): its chat reloads. */
 export const CHIEF_EVENT = "stackee:chief";
 
-/** The Chief's chat, kept fresh: every 2 seconds while it answers, every 4 while a bot it asked works, else every 20. */
+/** The Chief's chat, kept fresh: every 2 seconds while it answers, every 4 while a bot it asked works, else every 20,
+ *  and at once (within 2 seconds) when anything new lands in it, such as a message from the owner's phone. */
 export function useChief() {
   const [chat, setChat] = useState<Chat | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -100,6 +101,21 @@ export function useChief() {
     const timer = window.setInterval(() => document.visibilityState === "visible" && load(), busy ? 2000 : asking ? 4000 : 20000);
     return () => window.clearInterval(timer);
   }, [load, busy, asking]);
+  // A small "anything new?" every 2 seconds: the whole chat is read only when it changed.
+  const seen = useRef("");
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const { stamp } = await api.chiefStamp();
+        if (seen.current && stamp !== seen.current) load();
+        seen.current = stamp;
+      } catch {
+        // the next look tries again
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [load]);
   return { chat, setChat, problem, reload: load };
 }
 
@@ -375,6 +391,7 @@ export default function ChiefChat({
                     {tText(m.content)}
                   </p>
                 )}
+                {m.via === "telegram" && <span className="text-[10.5px] text-faint">{t("From Telegram")}</span>}
               </div>
             ) : (
               <ChiefReply fresh={fresh(m)}>

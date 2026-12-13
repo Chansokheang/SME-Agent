@@ -463,6 +463,20 @@ class ChiefMessage(SQLModel, table=True):
     cards: str | None = None
     # Files the owner attached (JSON list of {file, name, kind}), kept in the Chief's files folder.
     files: str | None = None
+    # Where the owner wrote it from when not the Chief's chat ("telegram", gateway.py): its answer goes back there.
+    via: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class InboxEvent(SQLModel, table=True):
+    """One message that reached Stackee from outside (gateway.py), saved before anything acts on it."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    source: str  # "telegram"
+    sender: str  # the chat's id
+    sender_name: str = ""
+    text: str
+    status: str = "new"  # new | routed (to the Chief) | paired | ignored (not the owner, or not text)
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -484,6 +498,10 @@ class ChiefSettings(SQLModel, table=True):
     # What reaches the owner and when (owner_inbox.py), JSON: {"on", "at": "HH:MM", "tz", "last_day",
     # "last_at", "seen": {item: first seen}, "pinged": [items told at once]}.
     brief: str = "{}"
+    # The nightly memory tidy-up (dreaming.py), JSON: {"day", "at", "changed", "log": [what it changed]}.
+    dreamt: str = "{}"
+    # The owner's phone (gateway.py), JSON: the paired Telegram chat, what reaches it, quiet hours, held alerts.
+    phone: str = "{}"
     updated_at: datetime = Field(default_factory=utcnow)
 
 
