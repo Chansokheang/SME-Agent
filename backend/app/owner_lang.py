@@ -7,6 +7,7 @@ data folder.
 """
 
 import json
+import re
 
 from .config import settings
 
@@ -28,6 +29,35 @@ def set_(lang: str) -> str:
     _FILE.parent.mkdir(parents=True, exist_ok=True)
     _FILE.write_text(json.dumps({"language": lang}), encoding="utf-8")
     return lang
+
+
+_HANGUL = re.compile("[가-힣]")
+
+
+def talk(project_id: str) -> str | None:
+    """The language the owner last wrote in for this project (in any of its chats): "ko" or "en", or
+    None when they haven't written. A bot or a call that doesn't see the owner's message itself (a
+    brief, a summary for an approval) goes by this instead of the app's switch."""
+    from sqlmodel import Session, select
+
+    from .db import Message, engine
+
+    with Session(engine) as session:
+        last = session.exec(select(Message.content).where(Message.project_id == project_id, Message.role == "user")
+                            .order_by(Message.id.desc()).limit(1)).first()
+    if not last or not last.strip():
+        return None
+    return "ko" if _HANGUL.search(last) else "en"
+
+
+def told(lang: str | None) -> str:
+    """One line for a prompt or a brief: the language the owner writes in, when it's known."""
+    if lang == "ko":
+        return ("The owner writes in Korean: write everything the owner reads (your reply, report, summary, "
+                "questions and their choices) in natural, polite Korean (해요체).")
+    if lang == "en":
+        return "The owner writes in English: write everything the owner reads in English."
+    return ""
 
 
 def prompt_part() -> str:

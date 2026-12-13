@@ -141,7 +141,11 @@ the kind of page), the same in all three; without it, quiet hover and focus feed
   leave it empty only when the index has no guides at all.
 - `docs/03-design/design.json` with `"status": "choosing"` (structure below).
 
-Respect the owner's colours, logo and notes in every style. Then start your reply
+Respect the owner's colours, logo and notes in every style. Every style has one brand
+colour: a real hue, not black, white or grey, with a clear job (the main buttons, the
+selection, links and focus). A style in black and greys alone looks unfinished to an owner,
+also for a quiet writing or developer tool; there the brand colour stays small. The owner's own
+colours come first when they gave some. Then start your reply
 with one sentence on what the design is based on, naming the products (e.g. "All three
 follow how Cal.com and Skedda handle booking: a week grid, two taps to book, a clear
 confirmation."), then say plainly that these are style samples (the look of the parts, such

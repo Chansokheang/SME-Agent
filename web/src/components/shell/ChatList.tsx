@@ -1,6 +1,7 @@
 "use client";
 
-import { prefetchTeam } from "@/lib/teamCache";
+import { keep } from "@/lib/keep";
+import { prefetchTeam, teamLoading } from "@/lib/teamCache";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LeadOrb } from "@/components/team/Orb";
@@ -15,6 +16,25 @@ let chatsCache: LeadChatSummary[] | null = null;
 /** Sent when a lead chat changed (a message went out), so the list reloads at once. */
 export const CHATS_EVENT = "gagesite:chats-changed";
 
+/**
+ * Once per page, when the browser is idle: the teams in the list load in the background, so opening any
+ * of them (a tap, the keyboard, not only a mouse pointing first) draws it at once, with no loader.
+ */
+let warmed = false;
+function warm(list: LeadChatSummary[]) {
+  if (warmed || typeof window === "undefined") return;
+  warmed = true;
+  const later = (go: () => void) =>
+    typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(go, { timeout: 4000 }) : window.setTimeout(go, 1500);
+  // One at a time (each waits for the last to arrive), so the open chat's own requests always go first.
+  const next = (n: number) => {
+    if (n >= Math.min(list.length, 12)) return;
+    prefetchTeam(list[n].id);
+    (teamLoading(list[n].id) ?? Promise.resolve()).then(() => later(() => next(n + 1)));
+  };
+  later(() => next(0));
+}
+
 /** The lead chats, refreshed every few seconds while the page is in view. null: not loaded yet. */
 export function useLeadChats(): LeadChatSummary[] | null {
   const [chats, setChats] = useState<LeadChatSummary[] | null>(chatsCache);
@@ -24,7 +44,8 @@ export function useLeadChats(): LeadChatSummary[] | null {
         .leadChats()
         .then((list) => {
           chatsCache = list;
-          setChats(list);
+          setChats(keep(list));
+          warm(list);
         })
         .catch(() => undefined);
     load();
@@ -48,7 +69,7 @@ export function useSoloChats(): SoloChatSummary[] | null {
         .soloChats()
         .then((list) => {
           soloCache = list;
-          setChats(list);
+          setChats(keep(list));
         })
         .catch(() => undefined);
     load();
@@ -87,9 +108,10 @@ export function preview(chat: LeadChatSummary): string {
   if (!last) return tr("Say hello to the lead");
   if (last.role === "user") return tr("You: {text}", { text: last.text });
   const text = plain(last.text);
-  if (last.kind === "to_bot") return `@${last.bot_name ?? tr("a bot")} ${text}`;
+  if (last.kind === "to_bot") return tr("Lead to {name}: {text}", { name: last.bot_name ?? tr("a bot"), text });
   if (last.kind === "from_bot") return tr("{name}: {text}", { name: last.bot_name ?? tr("A bot"), text });
-  if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return `@Human ${text}`;
+  // Waiting on the owner: said plainly, not as the chat's internal "@Human" mention.
+  if (last.kind === "ask" || last.kind === "permit" || last.kind === "approve") return tr("Needs you: {text}", { text });
   return tr("Lead: {text}", { text });
 }
 

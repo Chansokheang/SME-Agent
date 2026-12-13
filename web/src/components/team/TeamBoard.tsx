@@ -82,6 +82,7 @@ import StageDrawer, { type DrawerTab } from "./StageDrawer";
 import SaveTemplateDialog from "@/components/templates/SaveTemplateDialog";
 import TeamCanvas, { type DropItem, type Engine } from "./TeamCanvas";
 import ProjectV2 from "@/components/v2/ProjectV2";
+import { keep } from "@/lib/keep";
 import { keepTeam, teamLoading, teamSnap } from "@/lib/teamCache";
 import LogoLoader from "@/components/LogoLoader";
 import ProjectV3 from "@/components/v3/ProjectV3";
@@ -223,15 +224,15 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
         setLead((was) => was ?? early.lead);
       }
       const [d, l] = await Promise.all([api.getProject(projectId), api.getLead(projectId).catch(() => undefined)]);
-      if (l) setLead(l);
-      setDetail(d);
+      if (l) setLead(keep(l));
+      setDetail(keep(d));
       setError(null); // back after a failed try: the team shows again
       api
         .getBotAccounts(projectId)
         .then((b) => {
           // Each bot's account, its own or the lead's (a bot with none follows the lead).
           const keys = ["lead", ...d.stages.map((s) => s.key), ...(d.bots ?? []).map((x) => x.key)];
-          setEngines(Object.fromEntries(keys.map((k) => [k, runsOn(b, k).startsWith("openai:") ? "openai" : "claude"])));
+          setEngines(keep(Object.fromEntries(keys.map((k) => [k, runsOn(b, k).startsWith("openai:") ? "openai" : "claude"])) as Record<string, Engine>));
         })
         .catch(() => undefined);
       const open = [
@@ -243,27 +244,32 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
           api.getMessages(projectId, key).catch(() => [] as Message[]),
         ),
       );
-      setMessages(Object.fromEntries(open.map((key, i) => [key, lists[i]])));
+      // Each bot's list kept as it was when nothing in it changed: the chats it feeds don't redraw.
+      setMessages((was) => {
+        const next = Object.fromEntries(open.map((key, i) => [key, keep(lists[i])(was[key])]));
+        const same = Object.keys(was).length === open.length && open.every((key) => next[key] === was[key]);
+        return same ? was : next;
+      });
       // Ship Bot open, or done with the website online: then only changes made since bring the card back.
       const deployOpen = d.stages.some((s) => s.key === "05-deploy" && (s.status === "active" || s.status === "approved"));
       if (deployOpen && !(d.active_runs ?? []).some((r) => r.stage_key === "05-deploy"))
         api
           .getDeployQuick(projectId)
-          .then((q) => setShipping(q.ready && (q.status !== "live" || q.changes) ? q : null))
+          .then((q) => setShipping(keep(q.ready && (q.status !== "live" || q.changes) ? q : null)))
           .catch(() => undefined);
       else setShipping(null);
       if (open.includes("04-build")) {
         api
           .getTeam(projectId)
-          .then(setTeam)
+          .then((x) => setTeam(keep(x)))
           .catch(() => undefined);
         api
           .getBuild(projectId)
-          .then(setBuild)
+          .then((x) => setBuild(keep(x)))
           .catch(() => undefined);
         api
           .getBuildSetup(projectId)
-          .then(setSetup)
+          .then((x) => setSetup(keep(x)))
           .catch(() => undefined);
       }
       // Whether the step waiting for the owner has finished its work (then the lead asks to approve).
@@ -281,7 +287,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       const checked = await Promise.all(
         candidates.map((key) => stageReady(projectId, key).catch(() => false)),
       );
-      setReady(Object.fromEntries(candidates.filter((_, i) => checked[i]).map((key) => [key, true])));
+      setReady(keep(Object.fromEntries(candidates.filter((_, i) => checked[i]).map((key) => [key, true]))));
     } catch (e) {
       // A team already on screen stays (the reconnecting notice says what's going on); the polling
       // below tries again, and the first answer brings it back.
@@ -387,6 +393,19 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
   const { bots, agents } = useMemo(() => {
     if (!detail) return { bots: [] as AgentView[], agents: [] as AgentView[] };
     const skipped = new Set(detail.handled_by_brief ?? []);
+    // Whose move it is once a bot has spoken: the owner's only when the bot waits on them (its finished
+    // work needs their OK, the lead passed its questions on, or it answered the owner's own message in
+    // its chat). A bot that reported back to the lead is the lead's to handle, so the owner isn't told
+    // "Your turn" (or counted as waited on) for it.
+    const ownersTurn = (key: string) => {
+      if (ready[key] && (prefs.approval[key] ?? "ask") !== "auto") return true;
+      if (lead?.asks?.some((a) => a.bot === key)) return true;
+      if (lead?.state.status === "waiting_owner" && lead.state.bot === key) return true;
+      const list = messages[key] ?? [];
+      if (list[list.length - 1]?.role !== "assistant") return false;
+      const asked = [...list].reverse().find((m) => m.role === "user");
+      return !asked || asked.author !== "lead";
+    };
     const core: AgentView[] = detail.stages.map((stage) => {
       const look = lookFor(stage);
       const teamRunning = stage.key === "04-build" && team?.state === "running";
@@ -398,7 +417,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       // A step that hasn't started (no messages yet) waits for the lead to hand it work: it doesn't
       // need the owner until it has asked something or finished.
       else if (stage.status === "active")
-        state = (messages[stage.key] ?? []).some((m) => m.role === "assistant") || ready[stage.key] ? "your_turn" : "idle";
+        state = ownersTurn(stage.key) ? "your_turn" : "idle";
 
       const log: string[] = [];
       let badge: string | null = null;
@@ -435,6 +454,8 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
         state,
         log: log.slice(-3),
         badge,
+        // The start of its latest reply: what it waits on, when it waits on the owner.
+        said: replies.length ? firstLine(replies[replies.length - 1].content, 240) : undefined,
         needs: [],
         wave: 0,
       };
@@ -447,7 +468,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       if (saved) {
         if (detail.active_runs?.some((r) => r.stage_key === custom.id)) state = "working";
         else if (saved.status === "approved") state = "done";
-        else state = replies.length || ready[custom.id] ? "your_turn" : "idle";
+        else state = ownersTurn(custom.id) ? "your_turn" : "idle";
       }
       const log = replies.slice(-2).map((m) => firstLine(m.content)).filter(Boolean);
       if (state === "done") log.push(t("approved {date}", { date: shortDate(saved?.approved_at ?? null) }));
@@ -467,6 +488,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
         state,
         log: log.slice(-3),
         badge: replies.length ? `${replies.length} report${replies.length === 1 ? "" : "s"}` : null,
+        said: replies.length ? firstLine(replies[replies.length - 1].content, 240) : undefined,
         needs: [],
         wave: 0,
       };
@@ -493,7 +515,7 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       .map((a, i) => ({ ...a, stage: { ...a.stage, order: i + 1 } }));
     return { bots: withPlan, agents: onTeam };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, messages, ready, team, build, prefs.custom, prefs.canvas, t]);
+  }, [detail, messages, ready, team, build, prefs.custom, prefs.canvas, prefs.approval, lead?.asks, lead?.state, t]);
 
   const onTeam = useMemo(
     () => new Set(agents.map((a) => a.stage.key)),
@@ -795,7 +817,7 @@ ${layout}`;
   // "?handover=<message>.<card>" (the Chief's handover card, with the team it designed): put that team
   // together here, wired from the lead, then give the lead the brief once the bots are on the team, and
   // tell the Chief's card how it went. Out of the address at once, so a reload doesn't do it twice.
-  const handover = useRef<{ message: number; index: number; brief: string; expect: number; since: number; auto: boolean } | null>(null);
+  const handover = useRef<{ message: number; index: number; brief: string; files: ChatFile[]; expect: number; since: number; auto: boolean } | null>(null);
   const [handoverTick, setHandoverTick] = useState(0);
   useEffect(() => {
     if (!layoutLoaded) return;
@@ -833,7 +855,7 @@ ${layout}`;
           if (!aside) prev = key;
         });
         note(t("The Chief put your team together: {names}.", { names: joinNames(card.bots.map((b) => t(b.name)), t) }));
-        handover.current = { message, index, brief: card.brief, expect, since: Date.now(), auto: !!card.auto };
+        handover.current = { message, index, brief: card.brief, files: card.project_files ?? [], expect, since: Date.now(), auto: !!card.auto };
         setHandoverTick((t) => t + 1);
       })
       .catch((e) => note(e instanceof Error ? e.message : t("Couldn't read the Chief's handover"), "error"));
@@ -854,7 +876,7 @@ ${layout}`;
       const keys = agents.filter((a) => a.connected).map((a) => a.stage.key);
       update((p) => ({ ...p, approval: { ...p.approval, ...Object.fromEntries(keys.map((k) => [k, "auto" as const])) } }));
     }
-    send(h.brief, []).then((ok) =>
+    send(h.brief, h.files).then((ok) =>
       api
         .chiefHanded(h.message, h.index, ok, ok ? "" : "no bot was on the team yet. Open the team, wire its bots and send the brief.")
         .catch(() => undefined),

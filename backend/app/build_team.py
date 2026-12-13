@@ -21,7 +21,7 @@ from sqlmodel import Session
 from . import api_server, bot_mcp, bot_skills, claude_accounts, site_runner, workspace
 from .db import Message, Project, Run, engine, utcnow
 from .runner import RunHandle, RunResult, runs
-from .stages import BUILD_ROLES, landing_stage
+from .stages import BUILD_ROLES, landing_stage, quick_stage
 
 BOARD = "docs/04-tasks.json"
 RUNS_DIR = "docs/04-runs"
@@ -267,6 +267,8 @@ async def run_role(job: Job, role: str, prompt: str, task: dict | None = None, t
     stage = BUILD_ROLES[role]
     if site_runner.read_setup(job.project_id).get("setup") == "landing":
         stage = landing_stage(stage)
+    elif site_runner.is_quick(job.project_id):
+        stage = quick_stage(stage)
     with Session(engine) as session:
         stage = bot_skills.apply(stage, session.get(Project, job.project_id))
         stage = lead.with_models(session.get(Project, job.project_id), STAGE, stage)

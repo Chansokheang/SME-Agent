@@ -5,9 +5,10 @@ Run from backend/:  .venv/Scripts/python -m unittest discover -s tests   (or .ve
 
 import json
 import unittest
+from unittest import mock
 
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 import app.lead as lead
 from app.db import LeadTask, Message, Project, StageState
@@ -96,6 +97,93 @@ class Order(LeadCase):
         start, _ = self.schedule(STAR)
         self.assertEqual(start, [12])
 
+    def test_a_planned_order_against_the_wiring_doesnt_deadlock(self):
+        """The plan puts a later bot first (the site, then the plan updated to match): the earlier bot's task
+        waits for it, so it doesn't hold the later bot back."""
+        self.team(CHAIN, {"01-scope": "approved", "02-database": "approved", "03-design": "approved"})
+        self.task(98, "01-scope", "todo", position=0, depends_on="99")
+        self.task(99, "02-database", "todo", position=1, depends_on="")
+        start, waits = self.schedule(CHAIN)
+        self.assertEqual(start, [99])
+        self.assertEqual(waits[98], "Waits for Data architect")
+
+    def test_carry_on_restarts_paused_work_without_planning_it_again(self):
+        import asyncio
+
+        self.team(CHAIN, {"01-scope": "approved"})
+        self.task(1, "02-database", "todo", note=lead.RESTART_PAUSED)
+        thought = []
+        real, lead._brain = lead._brain, lambda *a, **k: thought.append(a) or "{}"
+        try:
+            asyncio.run(lead._intake(P, "Carry on", []))
+        finally:
+            lead._brain = real
+        self.assertEqual(thought, [])  # nothing planned anew
+        with Session(self.engine) as s:
+            rows = s.exec(select(LeadTask).where(LeadTask.project_id == P)).all()
+        self.assertEqual([(r.id, r.note) for r in rows], [(1, None)])
+
+    def test_a_restart_says_what_stopped_and_carries_on_by_itself(self):
+        self.team(CHAIN, {"01-scope": "approved"})
+        self.task(1, "02-database", "todo", note=lead.RESTART_PAUSED)
+        lead.save_state(P, status="working", bot="02-database", question=None, detail="Data architect is working")
+        started = []
+        with mock.patch.object(lead, "_run", started.append):
+            lead.after_restart([(P, "02-database", "Make the tables")])
+        with Session(self.engine) as s:
+            note = s.exec(select(Message).where(Message.project_id == P).order_by(Message.id.desc())).first()
+            self.assertEqual(lead.state(s.get(Project, P))["status"], "idle")
+            self.assertIsNone(s.get(LeadTask, 1).note)  # no longer paused: the lead starts it again
+        self.assertIn("Make the tables", note.content)
+        self.assertIn("Carrying on", note.content)
+        self.assertNotIn("options", note.steps)  # nothing for the owner to tap
+        self.assertEqual(started, [P])
+
+    def test_a_message_the_lead_hadnt_taken_in_survives_a_restart(self):
+        import asyncio
+
+        self.team(CHAIN, {"01-scope": "approved"})
+        with mock.patch.object(lead, "_run"):
+            lead.start(P, "Add a contact page", ["a.png"], '[{"file": "a.png", "name": "a.png", "kind": "image"}]')
+        saved = lead._inbox[P][0][2]
+        lead._inbox.clear()  # the restart: the inbox in memory is gone
+        started = []
+        with mock.patch.object(lead, "_run", started.append):
+            self.assertEqual(lead.requeue(), [P])
+            self.assertEqual(lead.requeue(), [P])  # asked twice: still queued once
+        self.assertEqual(lead._inbox[P], [("Add a contact page", ["a.png"], saved)])
+        self.assertEqual(started, [P, P])
+        # Taken in: a later restart leaves it be.
+        took = []
+
+        async def intake(project_id, text, files):
+            took.append(text)
+            lead._inbox[P].clear()
+
+        with mock.patch.object(lead, "_intake", intake), mock.patch.object(lead, "_schedule", return_value=([], {})), \
+                mock.patch.object(lead, "_final_answer", mock.AsyncMock()), mock.patch.object(lead, "_sync_state"):
+            lead._inbox[P] = [("Add a contact page", ["a.png"], saved)]
+            asyncio.run(lead._loop(P))
+        self.assertEqual(took, ["Add a contact page"])
+        lead._inbox.clear()
+        with mock.patch.object(lead, "_run"):
+            self.assertEqual(lead.requeue(), [])
+
+    def test_planned_tasks_resume_after_a_restart_but_cut_off_work_waits(self):
+        started = []
+        real, lead._run = lead._run, started.append
+        try:
+            self.team(CHAIN, {"01-scope": "approved"})
+            self.task(1, "01-scope", "todo")
+            lead.resume_planned()
+            self.assertEqual(started, [P])
+            started.clear()
+            self.task(2, "02-database", "todo", note=lead.RESTART_PAUSED)  # cut off by the restart: the owner says when
+            lead.resume_planned()
+            self.assertEqual(started, [])
+        finally:
+            lead._run = real
+
     def test_a_new_plan_drops_tasks_blocked_by_a_failed_one(self):
         self.task(1, "03-design", "failed")
         self.task(2, "02-database", "todo", depends_on="1")  # blocked, but the new plan has no task for its bot
@@ -143,6 +231,21 @@ class FinalAnswer(LeadCase):
             row = s.get(LeadTask, 2)
             row.status, row.finished_at = "done", lead.utcnow()
             s.add(row)
+            s.commit()
+        self.assertEqual([r.id for r in lead._unanswered(P)], [1, 2])
+
+    def test_a_status_question_and_a_follow_up_dont_cut_the_request_short(self):
+        from datetime import timedelta
+        now = lead.utcnow()
+        with Session(self.engine) as s:
+            s.add(Message(project_id=P, stage_key=lead.LEAD, role="user", content="Change our hours",
+                          created_at=now - timedelta(minutes=30)))
+            s.add(LeadTask(id=1, project_id=P, request="Change our hours", title="hours", detail="", bot="04-build",
+                           status="done", created_at=now - timedelta(minutes=29), finished_at=now - timedelta(minutes=5)))
+            s.add(Message(project_id=P, stage_key=lead.LEAD, role="user", content="How is it going?",
+                          created_at=now - timedelta(minutes=20)))
+            s.add(LeadTask(id=2, project_id=P, request=f"{lead.FOLLOW_UP}Build team's report", title="plan", detail="",
+                           bot="01-scope", status="done", created_at=now - timedelta(minutes=4), finished_at=now))
             s.commit()
         self.assertEqual([r.id for r in lead._unanswered(P)], [1, 2])
 

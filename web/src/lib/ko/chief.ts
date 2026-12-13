@@ -15,6 +15,22 @@ export const ko: Record<string, string> = {
   "The Chief is thinking": "치프가 생각하고 있어요",
   "The Chief is typing": "치프가 입력하고 있어요",
   "Ask the Chief": "치프에게 물어보기",
+  "On hold: you wrote again after this.": "보류됨: 이후에 새 메시지를 보내셨어요.",
+  "Show the buttons": "버튼 보기",
+  "Show the conversation": "대화 보기",
+  "Show the conversation ({n} messages)": "대화 보기 (메시지 {n}개)",
+  // LeadWorkCard: a request the Chief passed to a team's lead, followed in the Chief's chat
+  "{name} lead": "{name} 리드",
+  "Sent to the lead": "리드에게 보냈어요",
+  "Sent to the lead · {done} of {n} tasks done": "리드에게 보냈어요 · 작업 {n}개 중 {done}개 완료",
+  "{n} more": "{n}개 더",
+  "The lead's answer": "리드의 답변",
+  "The lead is planning": "리드가 계획하고 있어요",
+  "The team is working": "팀이 작업하고 있어요",
+  "The lead is reading it": "리드가 읽고 있어요",
+  "Answer in the team chat": "팀 채팅에서 답하기",
+  "Sending to the lead": "리드에게 보내는 중",
+  "You to {to}": "나 → {to}",
   "Ask the Chief, or tell it what to set up": "치프에게 물어보거나 준비할 일을 말해 주세요",
   "Your message to the Chief": "치프에게 보낼 메시지",
   "Stop dictating": "받아쓰기 중지",
@@ -106,6 +122,8 @@ export const ko: Record<string, string> = {
   "{name} stopped": "{name} 중단됨",
   "Not passed to {name}": "{name}에게 맡기지 않았어요",
   "Open {name}'s chat": "{name} 채팅 열기",
+  "Open {name}'s team": "{name} 팀 열기",
+  "Reading the team's board and reports": "팀의 작업 보드와 보고를 읽는 중",
   "{from} to {to}": "{from} → {to}",
   "Stopped: {text}": "중단됨: {text}",
   "Full task": "작업 전체",
@@ -398,6 +416,11 @@ export const ko: Record<string, string> = {
   "Your live website, your database and its rows, any copy on GitHub": "공개된 웹사이트, 데이터베이스와 그 데이터, GitHub에 있는 사본",
   "Your database and its rows, any copy on GitHub": "데이터베이스와 그 데이터, GitHub에 있는 사본",
   "Removing...": "제거 중...",
+  // Files on the Chief's box (ChiefChat)
+  "Attach a photo, screenshot, PDF, Word, PowerPoint or text file (you can also paste or drop them here)":
+    "사진, 스크린샷, PDF, Word, PowerPoint, 텍스트 파일을 첨부하세요 (여기에 붙여넣거나 끌어다 놓아도 돼요)",
+  "Ready": "준비됨",
+  "Please look at the attached files.": "첨부한 파일을 봐 주세요.",
 };
 
 /** Text the server or the AI writes, with a changing part: pattern -> Korean ($1 for the parts). */

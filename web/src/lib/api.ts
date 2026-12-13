@@ -1340,14 +1340,128 @@ export type ChiefCard =
       to?: string;
       note?: string;
       result?: string;
+      /** It goes without the owner's OK (tell_lead): no buttons. */
+      auto?: boolean;
+      /** A sent tell_lead: the owner's message in the lead's chat that the lead's work on it starts from. */
+      thread?: number;
     }
   | HandoverCard
   | AskBotCard
-  | BotReplyCard;
+  | BotReplyCard
+  | BriefCard
+  | TeamUpdateCard;
 
-/** A task for one of the owner's own bots (each works on its own, outside any project). */
+/** A request the Chief passed to a team's lead, and the lead's work on it so far (lead.work_since). */
+export interface LeadWork {
+  project: string;
+  project_name: string;
+  status: "idle" | "thinking" | "working" | "waiting_owner";
+  finished: boolean;
+  /** The lead or a bot waits on the owner. */
+  waiting: boolean;
+  tasks: { id: number; title: string; bot: string; bot_name: string; status: "todo" | "doing" | "waiting" | "done" | "failed" }[];
+  /** The Chief's request first, then the lead's notes, its tasks to bots, their reports and its answer. */
+  lines: {
+    id: number;
+    /** owner: the owner's answer to the lead (a question's answer, "Carry on"). */
+    who: "chief" | "lead" | "bot" | "owner";
+    kind: string;
+    bot?: string | null;
+    bot_name?: string | null;
+    brief?: string | null;
+    text: string;
+    at: string;
+  }[];
+}
+
+/** One thing a team did (owner_inbox.progress): a task a bot finished or stopped on, the lead's answer to the
+ *  owner, or the website going live. */
+export interface TeamUpdateItem {
+  id: string;
+  kind: "done" | "failed" | "answer" | "live";
+  bot: string | null;
+  bot_name: string;
+  /** The task's title (done, failed). */
+  title: string;
+  /** In brief: the bot's own summary, the answer's first sentences, or the live address. */
+  text: string;
+  /** The whole report or answer, when it says more than the brief. */
+  full: string;
+  at: string;
+}
+
+/** A team's progress, posted into the Chief's chat as it happens: one card per project, so an owner running
+ *  several projects from the Chief sees which team each result came from. */
+export interface TeamUpdateCard {
+  type: "team_update";
+  project: string;
+  project_name: string;
+  items: TeamUpdateItem[];
+}
+
+/** One thing in the Chief's brief: waiting on the owner (question, review, lead, browser), finished
+ *  (done, live) or broken (failed), in one project. */
+export interface BriefItem {
+  id: string;
+  kind: "question" | "review" | "lead" | "browser" | "done" | "live" | "failed";
+  project: string;
+  project_name: string;
+  bot?: string | null;
+  bot_name?: string;
+  /** The question, the work's title, the browser's request, the tasks finished, or the live address. */
+  text: string;
+  /** Questions after the first one (question). */
+  more?: number;
+  /** Tasks finished (done). */
+  count?: number;
+  /** Why it stopped (failed). */
+  note?: string;
+  /** What a browser waits for: take_over or approve. */
+  ask?: string;
+}
+
+/** What reached the owner without them asking: "now" (can't wait) or the "daily" brief. */
+export interface BriefCard {
+  type: "brief";
+  mode: "now" | "daily";
+  items: BriefItem[];
+  /** Items left out of the card. */
+  more?: number;
+}
+
+/** One rule about what bots may do. "code": Stackee itself enforces it; "instructions": the bots are told
+ *  and their work is checked, but a bot could still get it wrong. */
+export interface OwnerRule {
+  text: string;
+  detail: string;
+  enforced: "code" | "instructions";
+}
+
+export interface OwnerRules {
+  own: OwnerRule[];
+  ask: OwnerRule[];
+  never: OwnerRule[];
+}
+
+/** When the Chief tells the owner things: the daily brief (on, at HH:MM in tz) and what can't wait (now). */
+export interface BriefSettings {
+  on: boolean;
+  now: boolean;
+  at: string;
+  /** IANA time zone; "" = this computer's. */
+  tz: string;
+  /** Each team's results, posted into the Chief's chat as they happen. */
+  feed: boolean;
+}
+
+/** A task for one of the owner's own bots (each works on its own, outside any project), or (ask_lead) a
+ *  question for a team's lead, which the Chief asks without the owner's OK: the same conversation card. */
 export interface AskBotCard {
-  type: "ask_bot";
+  type: "ask_bot" | "ask_lead";
+  /** ask_lead: the team's name. */
+  project_name?: string;
+  /** ask_bot: a question only, sent without the owner's OK (no buttons). */
+  auto?: boolean;
   status: "waiting" | "done" | "dismissed" | "failed";
   label: string;
   /** The bot's id (a saved bot's, or one made in a project), as /v2/bot/<id> opens it. */
@@ -1426,6 +1540,9 @@ export interface HandoverCard {
   choice: "designed" | "ready";
   project?: string;
   project_name?: string;
+  /** The owner's files that go with the brief (in the Chief's folder), and their copies in the new project. */
+  files?: ChatFile[];
+  project_files?: ChatFile[];
   /** After the button: the brief went to the lead, waits for the project's screen, or got stuck. */
   handover?: "sent" | "pending" | "stuck";
   result?: string;
@@ -1433,10 +1550,13 @@ export interface HandoverCard {
 
 export interface ChiefMessage {
   id: number;
-  /** "bot": one of the owner's bots answering what they asked it through the Chief. */
-  role: "user" | "chief" | "bot";
+  /** "bot": one of the owner's bots answering what they asked it through the Chief. "update": posted without
+   *  anyone writing (the brief, a team's progress). */
+  role: "user" | "chief" | "bot" | "update";
   content: string;
   cards: ChiefCard[];
+  /** Files the owner attached (in the Chief's own folder: api.chiefFileUrl). */
+  files?: ChatFile[];
   created_at: string;
 }
 
@@ -1910,8 +2030,22 @@ export interface BuildArtifact {
   preview: PreviewInfo;
   /** The last self-test: every finished page opened logged out and as each test account. */
   check: BuildCheck | null;
+  /** The feature tests: does each feature of the plan do what its "done when" lines say. */
+  features: FeatureTests | null;
   errors: string[];
   ready: boolean;
+}
+
+export interface FeatureTests {
+  checked_at: number | null;
+  /** Only some tests were run (the builder working on them), not the final run of all. */
+  partial: boolean;
+  passed: number;
+  failed: number;
+  skipped: number;
+  /** Must-have features with no test yet. */
+  missing: { feature: string; name: string }[];
+  results: { feature: string; name: string; status: "passed" | "failed" | "skipped"; problem: string; proves: string[] }[];
 }
 
 export interface BuildCheck {
@@ -2904,12 +3038,35 @@ export const api = {
       body: JSON.stringify({ bot, account_id: accountId }),
     }),
   getChief: () => request<ChiefChat>("/api/chief"),
-  tellChief: (content: string) => request<ChiefChat>("/api/chief/messages", { method: "POST", body: JSON.stringify({ content }) }),
+  tellChief: (content: string, attachments: string[] = []) =>
+    request<ChiefChat>("/api/chief/messages", { method: "POST", body: JSON.stringify({ content, attachments }) }),
+  /** A file for the owner's next message to the Chief: sent with it by its stored name. */
+  uploadChiefFile: async (file: File) => {
+    const body = new FormData();
+    body.append("file", file, file.name || "screenshot.png");
+    const response = await safeFetch(`${API_URL}/api/chief/files`, { method: "POST", body });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(detail.detail ?? `Upload failed (${response.status})`);
+    }
+    return (await response.json()) as ChatFile;
+  },
+  chiefFileUrl: (file: string) => `${API_URL}/api/chief/files/${encodeURIComponent(file)}`,
+  /** The daily brief and what can't wait: when the Chief tells the owner (owner_inbox.py). */
+  getBrief: () => request<BriefSettings>(`/api/brief`),
+  setBrief: (body: Partial<BriefSettings>) =>
+    request<BriefSettings>(`/api/brief`, { method: "PUT", body: JSON.stringify(body) }),
+  briefNow: () => request<{ sent: boolean }>(`/api/brief/now`, { method: "POST" }),
+  /** What bots do on their own, what they ask the owner first, and what they never do (owner_rules.py). */
+  ownerRules: () => request<OwnerRules>(`/api/rules`),
   chiefCard: (messageId: number, index: number, go: boolean, choice?: "designed" | "ready", project?: string) =>
     request<ChiefMessage>(`/api/chief/messages/${messageId}/cards/${index}`, {
       method: "POST",
       body: JSON.stringify({ go, choice, project }),
     }),
+  /** A sent tell_lead card: the lead's thread and tasks on that request. */
+  chiefLeadWork: (messageId: number, index: number) =>
+    request<LeadWork | Record<string, never>>(`/api/chief/messages/${messageId}/cards/${index}/work`),
   chiefHanded: (messageId: number, index: number, ok: boolean, problem = "") =>
     request<ChiefMessage>(`/api/chief/messages/${messageId}/cards/${index}/handed`, {
       method: "POST",

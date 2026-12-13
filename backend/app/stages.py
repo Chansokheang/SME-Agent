@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 # The only shell commands Stage 4 may run, each exactly `npm run site:<name>` (scripts in the
 # workspace's package.json). Listed one by one: in a permission rule, a trailing ":*" means
 # "followed by more words", which never matches names that contain their own colon.
-SITE_SCRIPTS = ("install", "db", "seed", "typecheck", "lint", "build", "check", "motion")
+SITE_SCRIPTS = ("install", "db", "seed", "typecheck", "lint", "build", "check", "features", "motion")
 # "UI + dedicated API": the separate API service's commands (service.cjs).
 SERVICE_SCRIPTS = ("install", "db", "seed", "typecheck")
 
@@ -128,12 +128,34 @@ def landing_stage(stage: Stage) -> Stage:
         return stage
     return replace(stage, variant="landing", prompt_files=[*stage.prompt_files, "landing.md"])
 
+
+# The design guides a full build follows to match UI Design's approved design. A quick build has no
+# approved design to match: it leaves them out and follows quick.md, which says how to pick the look.
+DESIGN_GUIDES = ("../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md",
+                 "gpt-taste-build.md", "apple-design.md", "../03-design/skills/enterprise-product-ui.md",
+                 "../03-design/skills/human-craft.md")
+
+
+def quick_stage(stage: Stage) -> Stage:
+    """Implementation for a quick build (docs/plans/fast-path.md): a small app built in one go from the
+    plan, with no UI Design (and usually no Database Design) before it. The design guides go; quick.md
+    says how to design the data and the look. QA and the API developer don't follow the guides anyway."""
+    if stage.role in ("api_dev", "qa", "director") or "quick.md" in stage.prompt_files:
+        return stage
+    files = [f for f in stage.prompt_files if f not in DESIGN_GUIDES]
+    if stage.role:  # the role's own file stays last, after the quick-build overrides
+        files = [*files[:-1], "quick.md", files[-1]]
+    else:
+        files.append("quick.md")
+    return replace(stage, variant="-".join(p for p in (stage.variant, "quick") if p), prompt_files=files,
+                   max_turns=min(stage.max_turns, 160))
+
 # Stage 4 as an agent team (docs/plans/stage4-agent-team.md): one job per agent, each with
 # its own instructions and tools. The platform, not the agents, moves tasks between them.
 _BUILD_READ = ["Read", "Glob", "Grep"]
 # The Developer runs the self-test too, before handing over: QA then tests independently. Without it the
 # Developer couldn't see problems only the self-test shows, and bounced the same bug back and forth.
-_DEV_SCRIPTS = ("install", "db", "seed", "typecheck", "lint", "build", "check", "motion")
+_DEV_SCRIPTS = ("install", "db", "seed", "typecheck", "lint", "build", "check", "features", "motion")
 BUILD_ROLES: dict[str, Stage] = {
     "advisor": Stage(
         key="04-build", order=4, title="Implementation: Advisor", description="Plans the build as tasks.",
@@ -169,7 +191,7 @@ BUILD_ROLES: dict[str, Stage] = {
         # No design guides: looks and motion aren't QA's job any more.
         implemented=True, model="sonnet", max_turns=40, role="qa",
         allowed_tools=[*_BUILD_READ, "Write", "Bash(npm run site:lint)", "Bash(npm run site:typecheck)",
-                       "Bash(npm run site:check)"],
+                       "Bash(npm run site:check)", "Bash(npm run site:features)"],
         disallowed_tools=["Edit", "PowerShell", "WebFetch", "WebSearch", "Task"],
         prompt_files=["system.md", "skills/secure-by-default.md", "roles/qa.md"],
     ),

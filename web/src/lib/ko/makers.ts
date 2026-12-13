@@ -345,6 +345,10 @@ export const ko: Record<string, string> = {
     "최종 테스트 통과: Stackee가 완성된 웹사이트를 실제 공개될 방식으로 만들고, 로그아웃 상태와 각 테스트 계정으로 모든 페이지와 API 주소 {n}개를 모두 테스트했어요.",
   "Final test passed: Stackee built the finished website the way it will run online and tested every page, logged out and with each test account.":
     "최종 테스트 통과: Stackee가 완성된 웹사이트를 실제 공개될 방식으로 만들고, 로그아웃 상태와 각 테스트 계정으로 모든 페이지를 테스트했어요.",
+  "Feature tests: {n} of {total} features proven to work": "기능 테스트: 기능 {total}개 중 {n}개가 제대로 작동함을 확인했어요",
+  "Feature tests: {n} of {total} features not working yet": "기능 테스트: 기능 {total}개 중 {n}개가 아직 제대로 작동하지 않아요",
+  "{n} can't be tried here": "{n}개는 여기서 시험할 수 없어요",
+  "no test yet": "아직 테스트 없음",
   "Stackee tested every finished page: each one opened without errors, logged out and with each test account.":
     "Stackee가 완성된 모든 페이지를 테스트했어요. 로그아웃 상태와 각 테스트 계정 모두에서 오류 없이 열렸어요.",
   "Stackee's test found 1 problem and is fixing it.": "Stackee의 테스트에서 문제 1개를 찾아 고치고 있어요.",

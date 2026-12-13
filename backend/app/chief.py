@@ -19,18 +19,22 @@ import subprocess
 import tempfile
 import time
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timezone
 from pathlib import Path
 
 from sqlmodel import Session, select
 
-from . import bot_browser, claude_accounts, errors, openai_accounts
+from . import bot_browser, chat_files, claude_accounts, errors, openai_accounts, sources
 from .config import settings as config
 from .db import ChiefMessage, ChiefNote, ChiefSettings, Connector, Project, engine, utcnow
 
 # The Chief's browser and services are keyed like a bot's: project "chief", bot "chief".
 ID = "chief"
 FOLDER = config.data_dir / "chief" / "work"  # where it answers from: its browser's screenshots stay here
+# What the owner attaches in the Chief's chat. Inside FOLDER, so its Read tool can be allowed this folder alone.
+FILES = FOLDER / "files"
+READ_FILES = "Read(./files/**)"
 TOOL_DEFAULTS = {"web": True, "browser": True}
 
 MAX_NOTES = 40
@@ -38,12 +42,17 @@ MAX_NOTE = 240
 _busy = False
 _task: asyncio.Task | None = None
 
-# Card types the Chief may put under its words; all but "open_project" wait for the owner's OK.
+# Card types the Chief may put under its words. "open_project" and "ask_lead" (a question, nothing changes)
+# go ahead at once, as do tell_lead (the owner's request passed to a team's lead: the lead then plans it with
+# its bots, which ask the owner themselves before what matters) and an ask_bot that only asks; the rest wait
+# for the owner's OK.
 ACTIONS = ("create_project", "rename_project", "remove_project", "add_team", "tell_lead", "switch_account",
-           "open_project", "handover", "ask_bot")
+           "open_project", "handover", "ask_bot", "ask_lead")
+TALKS = ("ask_bot", "ask_lead")  # cards where the Chief and a bot (or a team's lead) talk
 MAX_DESIGNED = 12  # bots in a team the Chief designs (a big project gets the team it needs)
 MAX_BOT_SKILLS = 3  # skills the Chief finds on the web for one new bot
 NEW_BOT = "new"  # a designed bot that isn't in the catalogue yet: the project makes it
+UPDATE = "update"  # a message posted into the chat without anyone writing (owner_inbox): not the Chief's turn
 # How an ask_bot card looks in ChiefMessage.cards while its bot works, and once it answered but the Chief
 # hasn't told the owner yet ("told" after that).
 WORKING, ANSWERED = '"asked": "working"', '"asked": "answered"'
@@ -134,11 +143,12 @@ Answer with one JSON object and nothing else:
     {{"type": "rename_project", "project": "<project id>", "name": "<new name>"}}
     {{"type": "remove_project", "project": "<project id>"}}
     {{"type": "add_team", "project": "<project id>", "team": "<a ready-made team's id>"}}
-    {{"type": "tell_lead", "project": "<project id>", "message": "<the owner's request for that lead, in the owner's words, complete>"}}
+    {{"type": "tell_lead", "project": "<project id>", "message": "<the owner's request for that lead, in the owner's words, complete>", "files": [<stored names of the owner's attached files that lead needs; [] for none>]}}
     {{"type": "switch_account", "project": "<project id, or all>", "to": "<account id>"}}
     {{"type": "open_project", "project": "<project id>"}}
-    {{"type": "handover", "name": "<short project name>", "brief": "<everything the owner told you about what to make, complete, for the new project's lead: what it is, who it's for, the parts or features, the look, what they ruled out; in their words, as a short list>", "team": "<the ready-made team that fits best, by id, or empty when none does>", "auto": <true when the owner said the team should go ahead on its own (the lead decides, no approving each step); false otherwise>, "bots": [<2 to {max_designed} bots: {{"id": "<a bot's id from the list>", "job": "<its job on this project, one line>", "after": [<names of EARLIER bots in this list whose work it needs first; [] when it can start right away>]}}, or for a job no bot in the list does: {{"id": "new", "name": "<its name, 1-3 words>", "job": "<its job, one line>", "code": "<write: it writes or changes code; review: it reviews or tests code; empty: neither>", "instructions": "<how it does this job well on this project: what to make, how, what to check; 3-8 short lines>", "skills": [<0 to 3 links to SKILL.md files on GitHub that teach this job>], "after": [<as above>]}}>]}}
-    {{"type": "ask_bot", "bot": "<one of the owner's own bots, by id>", "task": "<what the owner wants from it, complete and in their words, with everything it needs to know: it hasn't seen this chat>"}}>],
+    {{"type": "handover", "name": "<short project name>", "brief": "<everything the owner told you about what to make, complete, for the new project's lead: what it is, who it's for, the parts or features, the look, what they ruled out; in their words, as a short list>", "team": "<the ready-made team that fits best, by id, or empty when none does>", "auto": <true when the owner said the team should go ahead on its own (the lead decides, no approving each step); false otherwise>, "photos": <false for a tool or app that shows no photos (an editor, a dashboard, a calculator): then no Image maker is added; true for a site that shows off a business>, "files": [<stored names of the owner's attached files the team needs (a sample, photos, a document); [] for none>], "bots": [<2 to {max_designed} bots: {{"id": "<a bot's id from the list>", "job": "<its job on this project, one line>", "after": [<names of EARLIER bots in this list whose work it needs first; [] when it can start right away>]}}, or for a job no bot in the list does: {{"id": "new", "name": "<its name, 1-3 words>", "job": "<its job, one line>", "code": "<write: it writes or changes code; review: it reviews or tests code; empty: neither>", "instructions": "<how it does this job well on this project: what to make, how, what to check; 3-8 short lines>", "skills": [<0 to 3 links to SKILL.md files on GitHub that teach this job>], "after": [<as above>]}}>]}}
+    {{"type": "ask_bot", "bot": "<one of the owner's own bots, by id>", "task": "<what the owner wants from it, complete and in their words, with everything it needs to know: it hasn't seen this chat>", "only_asking": <true when it's only a question for the bot that changes nothing; false for a job>}}
+    {{"type": "ask_lead", "project": "<project id>", "question": "<what you want to know from that team's lead, complete: it hasn't seen this chat>"}}>],
   "options": [<0 to 3 short replies the owner can tap, in their words, when you asked them something>],
   "remember": [<0 to 3 changes to what you keep: {{"add": "<a lasting owner preference or fact that holds for every project>"}} or {{"remove": <note id>}}>]
 }}
@@ -146,12 +156,21 @@ Answer with one JSON object and nothing else:
 Rules:
 - Words: the owner calls each project a "team" (its bots are its bots). In everything the owner reads (reply,
   options, card names) say "team" for a project, never "project". A ready-made team is a starting set of bots.
-- A card does the job when the owner presses its button: say what it will do, never that it's done.
+- A card does the job when the owner presses its button (tell_lead and ask_lead go at once): say what it
+  will do, never that it's done.
 - Pick the project from the list by its name; when two could fit or none does, ask which one.
 - remove_project only when the owner clearly asks to remove or delete that project. Say that its chats and
   files in Stackee go, while a live website, its database and GitHub stay as they are.
-- tell_lead for anything about a project's work (changes, questions about its progress you can't answer
-  from the list above). Don't answer for the lead.
+- A question about a project (how it's going, what's stuck, what a bot found, what's next) that the list
+  above doesn't answer: ask_lead. It goes to that team's lead at once, without the owner's OK (asking
+  changes nothing); the owner watches you and the lead talk in the card, and you tell them the answer when
+  it comes. Say in "reply", in one short line, that you're asking the lead. When the question is about
+  several teams, one ask_lead each (up to 3). Don't guess for the lead.
+- tell_lead for anything the owner wants a project to do (a change, new work, an answer to a bot's
+  question): it goes to that team's lead at once, without the owner's OK, and the owner follows the lead's
+  work in the card. Say in "reply", in one short line, that you're passing it to the lead. Only what the
+  owner asked for or clearly agreed to; when it's unclear what they want, ask them first. Don't answer for
+  the lead.
 - Starting something new: find out what the owner wants to make before you set anything up. Ask what's
   missing (what it is, who it's for, the main parts), a few questions at a time with options to tap.
 - Never refuse or shrink a project because it's big or unusual (a chatbot that answers from documents, a
@@ -185,9 +204,28 @@ Rules:
   picking a team: the card has that choice. The card makes the project and gives its lead the brief. Don't also
   offer create_project for it. Website for a business: Stackee's website team ("gagesite"). Work on
   existing code in GitHub: a developer team, with the GitHub bot first.
+- A website or app: quick build or full team. It's small when it has about 10 pages or fewer, one or two
+  kinds of user (for example the owner and visitors), takes no payments online (a KakaoPay or bank
+  transfer link is fine), has no customer accounts with roles (the owner signing in is fine), uses at most
+  one outside service (one AI model, one map), and the owner hasn't asked for a standout, art-directed
+  look. A tool the owner runs only on their own computer (it isn't meant to go online) gets no Ship Bot.
+  Small: design the quick build, bot:01-scope, bot:04-build and bot:05-deploy in a row, and leave out
+  bot:02-database and bot:03-design: the Build team designs the data and a clean look itself, in one go,
+  which is much faster and cheaper. Add the Image maker before the Build team only when the site has
+  public pages that show off the business (a shop, a cafe); an app for the owner's own use needs none.
+  Set "team" to "gagesite", so the owner can pick the full team instead. Bigger, or a standout look: the
+  full team as before, with "team" "quick-build" as the other choice only when the owner asked for speed.
+  In your reply, say which you picked and why in one sentence, and that the other is one tap away.
+- Whether it keeps information (a database) and whether other programs reach it (a separate API) are the
+  owner's to decide, never yours or a bot's. Before you hand a website or app over, ask both in plain
+  words with your advice (for example "Should it keep your meals and who owes what? A) Yes B) No, it only
+  shows information" and "Will another program, like a phone app or your own spreadsheet, need to reach
+  it by itself? A) No B) Yes"), and put the owner's answers in the brief. If they leave it to you, say
+  what you'd pick and ask them to confirm.
 - create_project only when the owner asks for an empty project, or one with a team and no brief yet.
 - ask_bot for a job one of the owner's own bots does that isn't a project's work: a question for it, or a
-  task like fixing code, reviewing, making an image. You don't do the job yourself: pick the bot by what it
+  task like fixing code, reviewing, making an image. A question only ("only_asking": true) goes at once,
+  without the owner's OK; a job waits for it. You don't do the job yourself: pick the bot by what it
   does (when two fit, ask which). You and the bot talk in the card until the job is done, then you tell the
   owner. When the owner answers something the bot asked, pass it on with "to_bot" (see above).
   No bot does it: say so, and offer to set one up in a project instead.
@@ -323,7 +361,18 @@ def _history(session: Session, limit: int = 16) -> str:
             continue
         who = "Owner" if m.role == "user" else "You"
         cards = [c.get("label") for c in _cards_of(m) if c.get("label")]
-        lines.append(f"{who}: {_short(m.content, 600)}" + (f" [cards: {'; '.join(cards)}]" if cards else ""))
+        files = [f'{f.get("name")} (files/{f["file"]})' for f in _files_of(m)]
+        if m.content.strip() or cards or files:
+            lines.append(f"{who}: {_short(m.content, 600)}" + (f" [cards: {'; '.join(cards)}]" if cards else "")
+                         + (f" [attached: {'; '.join(files)}]" if files else ""))
+        for c in _cards_of(m):  # a team's progress, posted into your chat as it happened
+            if c.get("type") == "team_update":
+                for i in c.get("items") or []:
+                    who = i.get("bot_name") or "The lead"
+                    what = {"done": f'finished "{i.get("title")}"', "failed": f'stopped on "{i.get("title")}"',
+                            "answer": "answered the owner", "live": "put the website online"}.get(i.get("kind"), "")
+                    lines.append(f'  Team update, {c.get("project_name")} ({c.get("project")}): {who} {what}: '
+                                 f'{_short(i.get("text") or "", 300)}')
         for c in _cards_of(m):  # your conversation with a bot (inside the card), after the task
             if c.get("type") == "ask_bot" and c.get("status") == "done":
                 for t in _turns(c)[1:]:
@@ -596,14 +645,29 @@ def _cards_of(m: ChiefMessage) -> list[dict]:
     return [c for c in cards if isinstance(c, dict)] if isinstance(cards, list) else []
 
 
+def _files_of(m: ChiefMessage) -> list[dict]:
+    try:
+        files = json.loads(m.files or "[]")
+    except ValueError:
+        return []
+    return [f for f in files if isinstance(f, dict) and f.get("file")] if isinstance(files, list) else []
+
+
+def files_folder() -> Path:
+    FILES.mkdir(parents=True, exist_ok=True)
+    return FILES
+
+
 def out(m: ChiefMessage) -> dict:
-    return {"id": m.id, "role": m.role, "content": m.content, "cards": _cards_of(m),
+    return {"id": m.id, "role": m.role, "content": m.content, "cards": _cards_of(m), "files": _files_of(m),
             "created_at": m.created_at}
 
 
-def say(content: str, cards: list[dict] | None = None, role: str = "chief") -> ChiefMessage:
+def say(content: str, cards: list[dict] | None = None, role: str = "chief",
+        files: list[dict] | None = None) -> ChiefMessage:
     with Session(engine) as session:
-        row = ChiefMessage(role=role, content=content, cards=json.dumps(cards) if cards else None)
+        row = ChiefMessage(role=role, content=content, cards=json.dumps(cards) if cards else None,
+                           files=json.dumps(files) if files else None)
         session.add(row)
         session.commit()
         session.refresh(row)
@@ -627,10 +691,30 @@ def chat() -> dict:
     return {"messages": [out(m) for m in rows[-80:]], "busy": _busy, "asking": asking, "name": name}
 
 
-def start(text: str) -> None:
-    """The owner wrote to the Chief: save it and answer in the background."""
+RESUME_WITHIN = 24 * 3600  # seconds: an unanswered message older than this isn't answered out of the blue
+
+
+def resume() -> bool:
+    """At start: the owner's last message to the Chief that a restart cut off before it answered gets its
+    answer now (its chat is the inbox: what the owner wrote is saved). True when it started answering."""
     global _busy, _task
-    say(text, role="user")
+    with Session(engine) as session:
+        last = session.exec(select(ChiefMessage).where(ChiefMessage.role != UPDATE)
+                            .order_by(ChiefMessage.id.desc())).first()
+    if not last or last.role != "user" or _busy:
+        return False
+    at = last.created_at if last.created_at.tzinfo else last.created_at.replace(tzinfo=timezone.utc)
+    if (utcnow() - at).total_seconds() > RESUME_WITHIN:
+        return False
+    _busy = True
+    _task = asyncio.get_running_loop().create_task(_answer_soon())
+    return True
+
+
+def start(text: str, files: list[dict] | None = None) -> None:
+    """The owner wrote to the Chief (with files, from files_folder()): save it and answer in the background."""
+    global _busy, _task
+    say(text, role="user", files=files)
     if _busy:
         return  # it reads the conversation, the new line included, when it answers
     _busy = True
@@ -642,12 +726,13 @@ async def _answer_soon() -> None:
     try:
         while True:
             with Session(engine) as session:
-                last = session.exec(select(ChiefMessage).order_by(ChiefMessage.id.desc())).first()
+                last = session.exec(select(ChiefMessage).where(ChiefMessage.role != UPDATE).order_by(ChiefMessage.id.desc())).first()
             if not last or last.role != "user":
                 return
-            follow, target = await asyncio.to_thread(_answer, last.content)
+            follow, target = await asyncio.to_thread(_answer, last.content, None, _files_of(last))
             if follow and target:
                 await _continue(*target, follow)
+            await _start_auto()
     except Exception as exc:  # the answer failed: the owner sees why, plainly
         errors.log.exception("The Chief couldn't answer")
         text = str(exc)
@@ -661,7 +746,62 @@ async def _answer_soon() -> None:
         _busy = False
 
 
-def _answer(message: str, bot: dict | None = None) -> tuple[str, tuple[int, int] | None]:
+def _attached(files: list[dict]) -> str:
+    """What the Chief is told about the files with the owner's message: where they are, how to open them."""
+    if not files:
+        return ""
+    lines = []
+    for f in files:
+        path = f"files/{f['file']}"
+        if Path(f["file"]).suffix.lower() in (".docx", ".pptx"):
+            copy = FILES / (f["file"] + sources.TEXT_SUFFIX)
+            path = f"files/{copy.name}" if copy.exists() else path + " (no readable text copy could be made)"
+        lines.append(f'- {path} ({f.get("kind") or "file"}, named "{f.get("name") or f["file"]}" by the owner)')
+    return ("\n\n<attached-files>\nThe owner attached these files to this message. Open each with the Read tool "
+            "(the path as given: it shows images and reads PDFs and text) before you answer, and use what they show. "
+            "When a project's team needs them (a sample, a photo, a document), list their stored names in the "
+            "handover's or tell_lead's \"files\": the team gets a copy.\n" + "\n".join(lines) + "\n</attached-files>")
+
+
+def _recent_files(session: Session, limit: int = 16) -> list[dict]:
+    """The files the owner attached in the latest messages, newest last: what a handover carries when the
+    Chief didn't say which."""
+    rows = session.exec(select(ChiefMessage).where(ChiefMessage.role == "user")
+                        .order_by(ChiefMessage.id.desc()).limit(limit)).all()
+    found, seen = [], set()
+    for m in reversed(rows):
+        for f in _files_of(m):
+            if f["file"] not in seen:
+                seen.add(f["file"])
+                found.append(f)
+    return found[-chat_files.MAX_PER_MESSAGE:]
+
+
+def _picked_files(session: Session, action: dict, fallback: int) -> list[dict]:
+    """The owner's files a tell_lead or handover card passes on: the ones the Chief named, by stored name;
+    when it named none, those of the owner's latest `fallback` messages."""
+    names = action.get("files")
+    if not isinstance(names, list):
+        return _recent_files(session, fallback)
+    return chat_files.describe_in(files_folder(), [Path(str(n)).name for n in names][:chat_files.MAX_PER_MESSAGE])
+
+
+def _carry(project_id: str, files: list[dict]) -> list[dict]:
+    """Copy the owner's files from the Chief's folder into a project's chat files, for its lead."""
+    names = []
+    for f in files or []:
+        path = chat_files.find_in(files_folder(), str(f.get("file") or ""))
+        if not path:
+            continue
+        shutil.copy2(path, chat_files.folder(project_id) / path.name)
+        copy = path.with_name(path.name + sources.TEXT_SUFFIX)
+        if copy.exists():
+            shutil.copy2(copy, chat_files.folder(project_id) / copy.name)
+        names.append(path.name)
+    return chat_files.describe(project_id, names)
+
+
+def _answer(message: str, bot: dict | None = None, files: list[dict] | None = None) -> tuple[str, tuple[int, int] | None]:
     """Answer the owner's message, or (bot: {message, index, card}) take a bot's answer in a card: reply to it
     there, or tell the owner. Returns the Chief's next message to a bot ("" for none) and its card."""
     card = bot["card"] if bot else None
@@ -677,7 +817,7 @@ def _answer(message: str, bot: dict | None = None) -> tuple[str, tuple[int, int]
                                    bot=card["bot_name"], turns=_turns_text(card),
                                    last=("\nThis was its last round in this card: tell the owner where it stands now."
                                          if _rounds(card) >= MAX_ROUNDS else ""))
-                               if bot else OWNER_WROTE.format(message=message[:6000]),
+                               if bot else OWNER_WROTE.format(message=message[:6000]) + _attached(files or []),
                                open=OPEN_TALK.format(bot=open_card[2]["bot_name"]) if open_card else "",
                                name=me.name, instructions=_instructions_part(me),
                                skills=_skills_part(me), tools=_tools_part(on, services), summary=_summary_part(me))
@@ -720,7 +860,7 @@ class _Run:
 def _brain(prompt: str, on: dict | None = None) -> str:
     """One answer on the default account (Settings), with Sonnet. `on`: the tools it may use (its
     switches: web, its own browser, the owner's services); none (one turn, no tools) without it, as for
-    compacting. Never files or commands."""
+    compacting. Never commands, and no files but the ones the owner attached in its chat (read only)."""
     from . import bot_mcp, owner_lang
 
     if owner_lang.prompt_part():  # the language the owner uses Stackee in
@@ -740,8 +880,12 @@ def _brain(prompt: str, on: dict | None = None) -> str:
         if on["connectors"]:
             run, service_env, _ = bot_mcp.apply(run, None, ID, ID)  # connectors.attached_ids(None, "chief")
             env.update(service_env)
-    allowed = (["WebFetch", "WebSearch"] if web else []) + list(run.allowed_tools)
-    blocked = "Bash,Edit,Write,Read,Glob,Grep,Task,NotebookEdit,TodoWrite,PowerShell" + ("" if web else ",WebFetch,WebSearch")
+    # Reading: only the files the owner attached in its chat (FILES, under its folder), never anything else.
+    allowed = (["WebFetch", "WebSearch"] if web else []) + list(run.allowed_tools) + ([READ_FILES] if on else [])
+    blocked = ("Bash,Edit,Write,Glob,Grep,Task,NotebookEdit,TodoWrite,PowerShell" + ("" if on else ",Read")
+               + ("" if web else ",WebFetch,WebSearch"))
+    if on:
+        files_folder()
     folder = FOLDER if allowed else Path(tempfile.mkdtemp(prefix="gagesite-chief-"))
     folder.mkdir(parents=True, exist_ok=True)
     try:
@@ -812,6 +956,8 @@ def _card(session: Session, action) -> dict | None:
         return _handover_card(session, action)
     if kind == "ask_bot":
         return _ask_card(session, action)
+    if kind == "ask_lead":
+        return _ask_lead_card(session, action)
     if kind != "create_project" and not (kind == "switch_account" and action.get("project") == "all"):
         if not project or project.solo_bot:
             return None
@@ -840,7 +986,9 @@ def _card(session: Session, action) -> dict | None:
         text = str(action.get("message") or "").strip()[:4000]
         if not text:
             return None
-        card.update(project=project.id, message=text, label=f'Send to the lead of "{project.name}"')
+        # It goes at once (_start_auto): passing the owner's request on is not a change the owner OKs.
+        card.update(project=project.id, message=text, files=_picked_files(session, action, 1), auto=True,
+                    label=f'Send to the lead of "{project.name}"')
     elif kind == "switch_account":
         to = str(action.get("to") or "")
         try:
@@ -871,7 +1019,7 @@ SITE_IMAGER = "ready:website-design-media:agent-site-imager"
 IMAGERS = (SITE_IMAGER, "ready:image-studio:agent-imager")
 
 
-def _with_design_helpers(bots: list[dict], known: dict[str, dict]) -> None:
+def _with_design_helpers(bots: list[dict], known: dict[str, dict], photos: bool = True) -> None:
     """A website team (with its UI designer or Build team) always gets the Design researcher just before the
     UI designer (else the Build team) and the Image maker just before the Build team, in the card's row.
     Who waits for whom moves with them: the bot after each now waits for it."""
@@ -893,11 +1041,13 @@ def _with_design_helpers(bots: list[dict], known: dict[str, dict]) -> None:
         bots.insert(at, helper)
 
     ids = {b["id"] for b in bots}
-    if not ids & {"bot:03-design", "bot:04-build"}:
+    # A quick build (no UI designer: docs/plans/fast-path.md) designs its own look from the plan, so it
+    # gets no research; the Chief adds the Image maker itself when the site shows off a business.
+    if "bot:03-design" not in ids:
         return
     if RESEARCHER not in ids:
         put_before("bot:03-design" if "bot:03-design" in ids else "bot:04-build", RESEARCHER)
-    if not ids & set(IMAGERS):
+    if photos and not ids & set(IMAGERS):  # a tool (an editor, a dashboard) shows no photos: no Image maker
         put_before("bot:04-build", SITE_IMAGER)
 
 
@@ -943,9 +1093,17 @@ def _handover_card(session: Session, action: dict) -> dict | None:
             continue
         # Who it waits for: earlier bots on the card, by name. Left out: the one before it (a row).
         if isinstance(raw.get("after"), list):
-            earlier = {b["name"].lower(): b["name"] for b in bots[:-1]}
-            bots[-1]["after"] = [earlier[n] for n in (str(a).strip().lower() for a in raw["after"]) if n in earlier]
-    _with_design_helpers(bots, known)
+            # By name or by id (the Chief writes either); one it names that isn't on the card is dropped. When
+            # it named some and none matched, it waits for the bot before it rather than starting at once.
+            earlier = {}
+            for e in bots[:-1]:
+                earlier[e["name"].lower()] = e["name"]
+                if e["id"] != NEW_BOT:
+                    earlier[e["id"].lower()] = e["name"]
+            asked = [str(a).strip().lower() for a in raw["after"] if str(a).strip()]
+            picked = list(dict.fromkeys(earlier[n] for n in asked if n in earlier))
+            bots[-1]["after"] = picked or ([bots[-2]["name"]] if asked and len(bots) > 1 else [])
+    _with_design_helpers(bots, known, photos=action.get("photos") is not False)
     templates = {t["id"]: t for t in main.list_templates(session)}
     team = str(action.get("team") or "")
     team = team if team in templates else ""
@@ -955,6 +1113,7 @@ def _handover_card(session: Session, action: dict) -> dict | None:
     # (one that puts the site online when they said not to). The owner can still tap the other.
     pick = "designed" if bots else "ready"
     card = {"type": "handover", "status": "waiting", "name": name, "brief": brief, "bots": bots,
+            "files": _picked_files(session, action, 16),
             "choice": pick, "auto": action.get("auto") is True or bool(LEAD_DECIDES.search(brief)),
             "label": f'Hand "{name}" over to a team'}
     if team:
@@ -987,9 +1146,25 @@ def _ask_card(session: Session, action: dict) -> dict | None:
     bot = next((b for b in _askable(session) if b["id"] == str(action.get("bot") or "")), None)
     if not task or not bot:
         return None
-    return {"type": "ask_bot", "status": "waiting", "bot": bot["id"], "bot_name": bot["name"], "does": bot["does"],
+    card = {"type": "ask_bot", "status": "waiting", "bot": bot["id"], "bot_name": bot["name"], "does": bot["does"],
             "color": bot["color"], "character": bot["character"], "project": bot["project"], "task": task,
             "label": f'Ask {bot["name"]}'}
+    if action.get("only_asking") is True:
+        card["auto"] = True  # a question only: it goes at once (_start_auto), no button
+    return card
+
+
+def _ask_lead_card(session: Session, action: dict) -> dict | None:
+    """A question for a team's lead (how it's going, what's stuck): it goes at once, as asking changes
+    nothing; the lead's answer comes back into the card (_collect). None when the team or question is unclear."""
+    question = str(action.get("question") or action.get("message") or "").strip()[:3000]
+    project = session.get(Project, str(action.get("project") or ""))
+    if not question or not project or project.solo_bot:
+        return None
+    name = f"{project.name} lead"
+    return {"type": "ask_lead", "status": "done", "asked": "working", "bot": "lead", "bot_name": name,
+            "project": project.id, "project_name": project.name, "task": question,
+            "turns": [{"who": "chief", "text": question}], "label": f"Ask the lead of \"{project.name}\""}
 
 
 def _answer_of(session: Session, run) -> tuple[str, bool]:
@@ -1017,7 +1192,16 @@ def _collect() -> bool:
         for row in session.exec(select(ChiefMessage).where(ChiefMessage.cards.contains(WORKING))).all():
             cards = _cards_of(row)
             changed = False
-            for card in cards:
+            for i, card in enumerate(cards):
+                if card.get("type") == "ask_lead" and card.get("asked") == "working":
+                    got = _lead_heard(row.id, i, card)
+                    if got is None:
+                        working = True
+                    else:
+                        card.update(turns=_turns(card) + [{"who": "bot", "text": got[0], "failed": got[1]}],
+                                    asked="answered", answer=got[0], failed=got[1], waiting=False)
+                        changed = True
+                    continue
                 if card.get("type") != "ask_bot" or card.get("asked") != "working":
                     continue
                 run = session.get(Run, str(card.get("run") or ""))
@@ -1049,6 +1233,36 @@ def _collect() -> bool:
     return working
 
 
+# A team's lead answering the Chief: its own thread each (a minute at most), so the Chief keeps talking meanwhile.
+_lead_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="chief-asks-lead")
+_lead_jobs: dict[tuple[int, int], Future] = {}
+
+
+def _lead_heard(message_id: int, index: int, card: dict) -> tuple[str, bool] | None:
+    """The lead's answer to the Chief's latest question in this card: (text, failed), or None while it thinks
+    (asked now, if it wasn't yet: after a restart too)."""
+    from . import lead
+
+    key = (message_id, index)
+    job = _lead_jobs.get(key)
+    if job is None:
+        turns = _turns(card)
+        question = turns[-1]["text"] if turns and turns[-1].get("who") == "chief" else str(card.get("task") or "")
+        if len(turns) > 1:  # a follow-up: the lead sees what it already said in this card
+            question = ("Earlier in this conversation:\n" + _turns_text({**card, "turns": turns[:-1]})
+                        + "\n\nNow the Chief asks: " + question)
+        _lead_jobs[key] = _lead_pool.submit(lead.answer_chief, str(card.get("project") or ""), question)
+        return None
+    if not job.done():
+        return None
+    _lead_jobs.pop(key, None)
+    try:
+        return job.result(), False
+    except Exception as exc:
+        errors.log.exception("A lead couldn't answer the Chief")
+        return "It couldn't answer just now: " + _short(claude_accounts.scrub(str(exc)), 200), True
+
+
 def _next_answered() -> dict | None:
     """The oldest bot answer the Chief hasn't taken yet, marked told: {message, index, card}."""
     with Session(engine) as session:
@@ -1057,7 +1271,7 @@ def _next_answered() -> dict | None:
         if not row:
             return None
         cards = _cards_of(row)
-        index = next((i for i, c in enumerate(cards) if c.get("type") == "ask_bot" and c.get("asked") == "answered"), None)
+        index = next((i for i, c in enumerate(cards) if c.get("type") in TALKS and c.get("asked") == "answered"), None)
         if index is None:
             return None
         cards[index]["asked"] = "told"
@@ -1084,13 +1298,14 @@ async def _watch_bots() -> None:
                     if follow and target:
                         await _continue(*target, follow)
                         working = True
+                    await _start_auto()
                 except Exception:
                     errors.log.exception("The Chief couldn't pass on a bot's answer")
                     say(f'{answered["card"]["bot_name"]} answered: open the card above to read it.')
                 finally:
                     _busy = False
                 await _answer_soon_if_owner_wrote()
-            if not working and not _pending_answers():
+            if not working and not _pending_answers() and not _any_working():
                 return
             await asyncio.sleep(3)
     except Exception:
@@ -1110,13 +1325,16 @@ async def _continue(message_id: int, index: int, text: str) -> None:
         row = session.get(ChiefMessage, message_id)
         cards = _cards_of(row) if row else []
         card = cards[index] if 0 <= index < len(cards) else None
-        if not card or card.get("type") != "ask_bot" or card.get("asked") != "told" or _rounds(card) >= MAX_ROUNDS:
+        if not card or card.get("type") not in TALKS or card.get("asked") != "told" or _rounds(card) >= MAX_ROUNDS:
             return
         home = session.get(Project, str(card.get("project") or ""))
         name = card["bot_name"]
     problem, sent = "", {}
     if project_keys.looks_secret(text):
         problem = "it looked like it held a secret key, so it wasn't sent"
+    elif card["type"] == "ask_lead":  # the lead answers in its own thread (_collect asks it)
+        if not home:
+            problem = "that team isn't there any more"
     elif not home or home.solo_bot != card["bot"]:
         problem = "it isn't in your Bots any more"
     else:
@@ -1139,6 +1357,12 @@ async def _continue(message_id: int, index: int, text: str) -> None:
     _watch_soon()
 
 
+def _any_working() -> bool:
+    """A card the Chief started meanwhile (a question for a lead, say) that is still to be answered."""
+    with Session(engine) as session:
+        return session.exec(select(ChiefMessage.id).where(ChiefMessage.cards.contains(WORKING))).first() is not None
+
+
 def _pending_answers() -> bool:
     with Session(engine) as session:
         return session.exec(select(ChiefMessage.id).where(ChiefMessage.cards.contains(ANSWERED))).first() is not None
@@ -1148,10 +1372,26 @@ async def _answer_soon_if_owner_wrote() -> None:
     """The owner wrote while the Chief was passing on a bot's answer: answer them now."""
     global _busy
     with Session(engine) as session:
-        last = session.exec(select(ChiefMessage).order_by(ChiefMessage.id.desc())).first()
+        last = session.exec(select(ChiefMessage).where(ChiefMessage.role != UPDATE).order_by(ChiefMessage.id.desc())).first()
     if last and last.role == "user" and not _busy:
         _busy = True
         await _answer_soon()
+
+
+async def _start_auto() -> None:
+    """Cards in the Chief's last message that go without the owner's OK: a question for a team's lead (it
+    starts already working), a request passed to a team's lead, and an ask_bot that only asks. Then the watcher waits for their answers."""
+    with Session(engine) as session:
+        row = session.exec(select(ChiefMessage).where(ChiefMessage.role == "chief")
+                           .order_by(ChiefMessage.id.desc())).first()
+        cards = _cards_of(row) if row else []
+    for i, card in enumerate(cards):
+        if card.get("type") == "ask_bot" and card.get("auto") and card.get("status") == "waiting" and card.get("project"):
+            await act(row.id, i, True, project=card["project"])
+        elif card.get("type") == "tell_lead" and card.get("auto") and card.get("status") == "waiting":
+            await act(row.id, i, True)
+    if any(c.get("asked") == "working" for c in cards):
+        _watch_soon()
 
 
 def _watch_soon() -> None:
@@ -1167,6 +1407,20 @@ def watch() -> None:
             ChiefMessage.cards.contains(WORKING) | ChiefMessage.cards.contains(ANSWERED))).first()
     if found is not None:
         _watch_soon()
+
+
+def lead_work(message_id: int, index: int) -> dict:
+    """A request the Chief passed to a team's lead (a sent tell_lead card): the lead's work on it so far, for
+    the card to show in the Chief's chat. Empty when the card has no thread (sent before this was kept)."""
+    from . import lead
+
+    with Session(engine) as session:
+        row = session.get(ChiefMessage, message_id)
+        cards = _cards_of(row) if row else []
+    card = cards[index] if 0 <= index < len(cards) else None
+    if not card or card.get("type") != "tell_lead" or not isinstance(card.get("thread"), int):
+        return {}
+    return lead.work_since(str(card.get("project") or ""), card["thread"])
 
 
 async def act(message_id: int, index: int, go: bool, choice: str | None = None, project: str | None = None) -> dict:
@@ -1207,8 +1461,10 @@ async def act(message_id: int, index: int, go: bool, choice: str | None = None, 
                         raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent.")
                     if not project.team_config:
                         raise HTTPException(409, "This team has no bots yet: open it and add some first.")
-                    lead.start(project.id, card["message"])
-                    card.update(result="Sent. The lead is on it.")
+                    sent = _carry(project.id, card.get("files") or [])
+                    lead.start(project.id, card["message"], [f["file"] for f in sent], chat_files.dumps(sent))
+                    # Where the lead's thread on it starts: the card shows the lead's work from there (lead_work).
+                    card.update(result="Sent. The lead is on it.", thread=lead.last_owner_message(project.id))
                 elif kind == "handover":
                     pick = choice or card.get("choice") or "designed"
                     if pick == "ready" and not card.get("team"):
@@ -1219,11 +1475,13 @@ async def act(message_id: int, index: int, go: bool, choice: str | None = None, 
                         raise HTTPException(400, "The brief looks like it contains a secret key, so it wasn't sent.")
                     made = main.create_project(main.CreateProject(
                         name=card["name"], template=card["team"] if pick == "ready" else None), session)
-                    card.update(choice=pick, project=made.id, project_name=made.name)
+                    # The owner's files go with the brief: copied into the project, for its lead.
+                    sent = _carry(made.id, card.get("files") or [])
+                    card.update(choice=pick, project=made.id, project_name=made.name, project_files=sent)
                     if pick == "ready" and made.team_config:
                         if card.get("auto"):
                             lead.set_all_auto(made.id)
-                        lead.start(made.id, card["brief"])
+                        lead.start(made.id, card["brief"], [f["file"] for f in sent], chat_files.dumps(sent))
                         card.update(handover="sent", result=f'Made "{made.name}" from {card["team_name"]}. Its lead has your brief.')
                     else:
                         # The project's screen wires the designed team (its bots live in the page's library
@@ -1235,8 +1493,11 @@ async def act(message_id: int, index: int, go: bool, choice: str | None = None, 
                         raise HTTPException(409, f'{card["bot_name"]} isn\'t in your Bots any more.')
                     # Its own session, as a request's: saving this card below would expire the run that
                     # send_message's finishing step still reads.
+                    words = card["task"]
+                    if card.get("auto"):  # asked without the owner's OK: an answer only
+                        words = "Only answer this question; don't change anything.\n\n" + words
                     with Session(engine) as own:
-                        sent = await main.send_message(home.id, main.SOLO_KEY, main.SendMessage(content=card["task"]), own)
+                        sent = await main.send_message(home.id, main.SOLO_KEY, main.SendMessage(content=words), own)
                     card.update(project=home.id, run=sent.get("run_id"), asked="working",
                                 turns=[{"who": "chief", "text": card["task"]}],
                                 result=f'Sent. {card["bot_name"]} is on it: its answer shows here.')

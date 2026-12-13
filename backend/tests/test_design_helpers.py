@@ -20,6 +20,31 @@ class DesignHelpersOnTheCard(unittest.TestCase):
         self.assertEqual([b["id"] for b in bots], ["bot:01-scope", chief.RESEARCHER, "bot:03-design",
                                                    chief.SITE_IMAGER, "bot:04-build"])
 
+    def test_after_by_id_or_name_and_unknown_waits_for_the_one_before(self):
+        from sqlalchemy.pool import StaticPool
+        from sqlmodel import Session, SQLModel, create_engine
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        SQLModel.metadata.create_all(engine)
+        action = {"type": "handover", "name": "LaTeX", "brief": "- an editor", "photos": False, "bots": [
+            {"id": "bot:01-scope", "after": []},
+            {"id": "bot:03-design", "after": ["bot:01-scope"]},
+            {"id": "bot:04-build", "after": ["the designer"]}]}
+        with Session(engine) as s, mock.patch("app.main.list_templates", return_value=[]):
+            card = chief._handover_card(s, action)
+        engine.dispose()
+        after = {b["id"]: b.get("after") for b in card["bots"]}
+        self.assertEqual(after["bot:01-scope"], [])
+        self.assertEqual(after[chief.RESEARCHER], ["Scope analyst"])  # took over the designer's wait
+        self.assertEqual(after["bot:03-design"], ["Design researcher"])
+        self.assertEqual(after["bot:04-build"], ["UI designer"])  # unknown name: the bot before it
+
+    def test_a_tool_with_no_photos_gets_no_image_maker(self):
+        bots = [{"id": "bot:01-scope", "name": "Scope analyst"}, {"id": "bot:03-design", "name": "UI designer"},
+                {"id": "bot:04-build", "name": "Build team"}]
+        chief._with_design_helpers(bots, known(), photos=False)
+        self.assertEqual([b["id"] for b in bots], ["bot:01-scope", chief.RESEARCHER, "bot:03-design", "bot:04-build"])
+
     def test_waiting_moves_with_them(self):
         bots = [{"id": "bot:03-design", "name": "UI designer", "after": []},
                 {"id": "bot:04-build", "name": "Build team", "after": ["UI designer"]}]
@@ -31,10 +56,14 @@ class DesignHelpersOnTheCard(unittest.TestCase):
         self.assertEqual(by["bot:04-build"]["after"], ["Image maker"])
 
     def test_not_twice_and_not_for_other_teams(self):
-        bots = [{"id": "bot:04-build", "name": "Build team"}, {"id": "ready:image-studio:agent-imager", "name": "Image maker"}]
+        bots = [{"id": "bot:03-design", "name": "UI designer"}, {"id": "bot:04-build", "name": "Build team"},
+                {"id": "ready:image-studio:agent-imager", "name": "Image maker"}]
         chief._with_design_helpers(bots, known())
         self.assertEqual([b["id"] for b in bots].count(chief.RESEARCHER), 1)
         self.assertNotIn(chief.SITE_IMAGER, [b["id"] for b in bots])  # it has an image maker already
+        quick = [{"id": "bot:01-scope", "name": "Scope analyst"}, {"id": "bot:04-build", "name": "Build team"}]
+        chief._with_design_helpers(quick, known())  # a quick build (no UI designer) designs its own look
+        self.assertEqual([b["id"] for b in quick], ["bot:01-scope", "bot:04-build"])
         other = [{"id": "ready:engineering-team:agent-engineer", "name": "Change engineer"}]
         chief._with_design_helpers(other, known())
         self.assertEqual(len(other), 1)

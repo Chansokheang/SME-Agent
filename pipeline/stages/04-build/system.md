@@ -105,7 +105,11 @@ only, e.g. `next-auth`, `bcryptjs`, `zod`) and run `npm run site:install`.
    related table). Run `site:install`, then `site:db`. Write `site/prisma/seed.ts`
    with realistic content from the plan, the data profile and linked sites: enough
    rows that lists, filters and paging look real (20-60 per main list), plus one
-   test account per role when the site has logins. Run `site:seed`.
+   test account per role when the site has logins. Run `site:seed`. For an editor or
+   writing tool, the sample items are full, realistic work (a document of several pages
+   with headings, a table, a figure and references, not a few lines), so the main screen
+   looks like real use. A tool that starts empty for the owner (in Docker, or when installed)
+   also creates one such example on its first open, marked "Example" and easy to delete.
 3. Design system: put the tokens in `@theme` in `globals.css`, load the fonts with
    `next/font/google` in `layout.tsx`, and turn every entry of the component library
    into a typed React component under `src/components/` (shadcn/ui style: small,
@@ -176,6 +180,16 @@ same permission rules as the pages. Never a second server.
 ## Later turns
 - Owner comments arrive as a list (page, the part they mean, the change). Change
   only what they ask, keep the rest, and say in one line per item what changed.
+- Facts the owner gives (opening hours, prices, an address, a phone number,
+  names) are real, even on a test site and even if a brief says otherwise: show
+  them exactly as given, with no "placeholder" or "sample" mark on them, and set
+  their item in `docs/01-scope.json`'s `content_checklist` to `provided`. Only
+  what is still made up keeps a mark, on that part alone (for example "Tue-Fri
+  hours to be confirmed"), and your report says what is still made up.
+- A small change to what the site shows (hours, a price, a text, a colour): also
+  correct the same fact wherever `docs/01-scope.json` states it (its details,
+  features, content checklist, summary), so the plan matches the site. Change
+  nothing else in the plan, and say in your report that the plan matches.
 - "Keep building": continue with the next `todo` pages.
 - A new look for the whole site (a redesign from a new design): EVERY page and screen gets
   it in its own layout (each dashboard page, list, form, settings and empty state), not
@@ -215,6 +229,50 @@ open. It saves a screenshot of every page, seen by someone allowed to see it, in
   pages or shared parts (the layout, the header, a component used everywhere).
 - Never tell the owner a page works unless the self-test passed on it. Mention what
   you fixed in one short line.
+
+## Feature tests
+The self-test proves pages open; feature tests prove the features WORK. Every `must`
+feature in `docs/01-scope.json` needs one: a small Python file in `tests/features/`
+(next to `site/`, never inside it) that uses the website like a person would and checks
+the result against the feature's `done_when` lines. Name it after the feature id:
+
+```python
+"""F2 Split a bill evenly."""
+FEATURE = "F2"            # the feature's id in the plan
+PROVES = ["4 friends and a 40,000 won bill: each owes 10,000 won"]   # its done_when lines
+ACCOUNT = "owner"         # a test account's role or email from docs/04-build.json; None: logged out
+
+def run(t):
+    t.go("/bills/new")
+    t.page.get_by_label("Total").fill("40000")
+    t.page.get_by_role("button", name="Save").click()
+    t.see("10,000 won")                         # waits for the text, fails if it never shows
+    t.not_see("Something went wrong")
+    t.check(t.page.get_by_role("listitem").count() == 4, "All 4 friends are listed")
+```
+
+- `t.page` is a Playwright page (sync API: `get_by_role`, `get_by_label`, `fill`, `click`,
+  `select_option`, `set_input_files`...). `t.go(path)`, `t.login(role_or_email)` (to switch
+  account mid-test), `t.see(text)`, `t.not_see(text)` and `t.check(condition, "what should be
+  true")` are there to make checks read plainly.
+- Check RESULTS, not that a page opened: the number on screen after the action, the record
+  in the list after saving, the error message for bad input, a page another role must not
+  open. Use the plan's own numbers and examples when it gives them. Money: check the exact
+  amount shown.
+- Permissions: for each must feature that only some roles may use, also check that a role
+  without permission can't (it's sent away or sees no button).
+- Tests run against the local database: give anything a test creates a unique name (add
+  the time) so a second run doesn't collide, and delete it at the end when the site lets you.
+- A feature a browser can't prove here (it sends a real email or message, needs the
+  owner's own AI key or a paid service) sets `SKIP = "<why, in one plain sentence>"`
+  instead of `run`, and still proves what it can in another test (the form validates, the
+  "not set up yet" notice shows). Never skip a feature only because its test is hard.
+- `npm run site:features` runs just the feature tests on the preview (`npm run
+  site:features -- F2 F5` for some). Write each test right after its feature's pages are
+  done, run it, and fix the WEBSITE when a test shows the feature is wrong; change a test
+  only when the test itself is wrong (and never weaken a check to make it pass).
+- The final test runs every feature test on the production build and fails when one fails
+  or a must feature has no test. Results go to `docs/04-features.json`; the owner sees them.
 
 ## Quality bar
 The "Quality bar" of the design stage applies here too: real substance, information

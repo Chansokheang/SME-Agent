@@ -16,9 +16,9 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
-import { LeadOrb, OrbFace } from "@/components/team/Orb";
+import { LeadOrb, OrbFace, leadColor } from "@/components/team/Orb";
 import { useDictation } from "@/components/team/useDictation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -169,8 +169,44 @@ export default function ChatColumn({
     Date.now() - streamedAt.current < 4000,
   );
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  // Opening the chat lands on its newest message before anything is drawn (never its top for a moment,
+  // then a glide down), and stays there while the cards under the messages fill in, unless the owner
+  // scrolls first. After that, new words follow only while the owner is at the bottom (or just sent one):
+  // scrolled up to read, the chat stays put.
+  const landed = useRef(false);
+  useLayoutEffect(() => {
+    const end = bottomRef.current;
+    if (!end || !shownMessages.length) return;
+    let box: HTMLElement | null = end.parentElement;
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!landed.current) {
+      landed.current = true;
+      if (!box) return end.scrollIntoView();
+      const pane = box;
+      pane.scrollTop = pane.scrollHeight;
+      let touched = false;
+      const stop = () => (touched = true);
+      pane.addEventListener("wheel", stop, { passive: true });
+      pane.addEventListener("touchstart", stop, { passive: true });
+      pane.addEventListener("keydown", stop);
+      const until = Date.now() + 2500;
+      const hold = () => {
+        if (touched || Date.now() > until) {
+          pane.removeEventListener("wheel", stop);
+          pane.removeEventListener("touchstart", stop);
+          pane.removeEventListener("keydown", stop);
+          return;
+        }
+        pane.scrollTop = pane.scrollHeight;
+        requestAnimationFrame(hold);
+      };
+      requestAnimationFrame(hold);
+      return;
+    }
+    const mine = shownMessages[shownMessages.length - 1]?.role !== "assistant";
+    if (box && !mine && box.scrollHeight - box.scrollTop - box.clientHeight > 160) return;
+    end.scrollIntoView({ behavior: "smooth", block: "end" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a new message or new words, not on every change
   }, [shownMessages.length, typing, live?.text, live?.steps.length, liveGroups?.length]);
 
   async function submit() {
@@ -563,13 +599,49 @@ function KindIcon({ name }: { name: string }) {
   return <FileIcon size={20} />;
 }
 
+/** A team's bots by key and name, read once per team and shared by every message that needs it. */
+const botNames = new Map<string, Promise<Record<string, string>>>();
+function useBotNames(projectId?: string): Record<string, string> {
+  const [names, setNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!projectId) return;
+    if (!botNames.has(projectId))
+      botNames.set(
+        projectId,
+        api
+          .getProject(projectId)
+          .then((d) => Object.fromEntries((d.bots ?? []).map((b) => [b.key, b.name])))
+          .catch(() => ({})),
+      );
+    let live = true;
+    botNames.get(projectId)!.then((found) => live && setNames(found));
+    return () => {
+      live = false;
+    };
+  }, [projectId]);
+  return names;
+}
+
 /** The files sent with a message: images as thumbnails (open full size), other files as chips.
  *  Reference documents (an earlier bot's finished work the lead attached) open that bot's output. */
-function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: string }) {
+export function MessageFiles({
+  files,
+  projectId,
+  urlOf,
+}: {
+  files: ChatFile[];
+  projectId?: string;
+  /** Where a file is shown from, when it isn't a project's chat file (the Chief's). */
+  urlOf?: (file: string) => string;
+}) {
   const t = useT();
-  if (!files.length || !projectId) return null;
+  // Who made a document, by the bot's name: older messages kept a bot's internal key ("agent-...").
+  const names = useBotNames(files.some((f) => isReference(f) && f.from?.startsWith("agent-")) ? projectId : undefined);
+  if (!files.length || (!projectId && !urlOf)) return null;
   // The lead can attach the same document twice to one message (two tasks citing one report): show it once.
-  const shown = files.filter((f, i) => files.findIndex((g) => g.file === f.file) === i);
+  const shown = files
+    .filter((f, i) => files.findIndex((g) => g.file === f.file) === i)
+    .map((f) => (isReference(f) && f.from && names[f.from] ? { ...f, from: names[f.from] } : f));
   return (
     <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
       {shown.map((f) => {
@@ -590,7 +662,7 @@ function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: str
               </span>
             </a>
           );
-        const url = api.chatFileUrl(projectId, f.file);
+        const url = urlOf ? urlOf(f.file) : api.chatFileUrl(projectId ?? "", f.file);
         return f.kind === "image" ? (
           <a key={f.file} href={url} target="_blank" rel="noreferrer" title={f.name} className="block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -620,7 +692,11 @@ function MessageFiles({ files, projectId }: { files: ChatFile[]; projectId?: str
 }
 
 /** A bot's words on /v2: a grey bubble on the left (prose's own outer margins dropped). */
-const BOT_BUBBLE = `${THEIRS} bg-surface-2 text-ink [&>*:first-child]:mt-0 [&>*:last-child]:mb-0`;
+// The bot's answers are washed with its own colour (--bot-tint, set where the bot's messages are drawn),
+// as in the team chat, so they never look like the lead's task above them.
+const BOT_BUBBLE = `${THEIRS} bg-[color-mix(in_srgb,var(--bot-tint,#64748b)_11%,transparent)] text-ink [&>*:first-child]:mt-0 [&>*:last-child]:mb-0`;
+/** Sets the bot's colour for the bubbles inside. */
+const botTint = (color?: string) => (color ? ({ "--bot-tint": color } as React.CSSProperties) : undefined);
 
 /** The reply being written: its work so far folded into one line, the answer streaming under it. */
 function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; status: string; label?: string }) {
@@ -645,7 +721,7 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
             ? describeTool(tools[tools.length - 1].name, tools[tools.length - 1].summary, t).text
             : t("Getting started");
     return (
-      <div className="flex items-end gap-2" aria-live="polite">
+      <div className="flex items-end gap-2" aria-live="polite" style={botTint(face.color)}>
         <span className="shrink-0">
           <Avatar />
         </span>
@@ -665,7 +741,7 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
             </div>
           ) : (
-            <p className={`${THEIRS} flex items-center gap-2 bg-surface-2 text-muted-foreground`}>
+            <p className={`${THEIRS} flex items-center gap-2 bg-[color-mix(in_srgb,var(--bot-tint,#64748b)_11%,transparent)] text-muted-foreground`}>
               <CircleNotch size={13} className="shrink-0 animate-spin" />
               <span className="line-clamp-2 min-w-0 break-words">{now}</span>
             </p>
@@ -726,7 +802,7 @@ function ChatMessage({
   const beat = useBeat(fresh);
 
   if (role === "user" && face && author === "lead" && projectId) {
-    // The lead handing the bot a task: on the left, named, like the bot's replies.
+    // The lead handing the bot a task: on the left, named, in the lead's own colour (the bot answers in its own).
     const { brief, request, instructions } = leadBrief(text);
     // "to {name}": the bot's name keeps its colour wherever the language puts it.
     const [toBefore, toAfter = ""] = t("to {name}").split("{name}");
@@ -740,7 +816,7 @@ function ChatMessage({
             <span className="font-medium">{t("Stackee lead")}</span>
             {face.name ? <> {toBefore}<span className="font-medium" style={{ color: face.color }}>{face.name}</span>{toAfter}</> : null}
           </p>
-          <LeadTask brief={brief} request={request} instructions={instructions} />
+          <LeadTask brief={brief} request={request} instructions={instructions} color={leadColor(projectId)} />
           <MessageFiles files={files} projectId={projectId} />
         </div>
       </div>
@@ -789,7 +865,7 @@ function ChatMessage({
   // On /v2 the answer sits in a bubble, as in a messaging app, with the bot's face at its foot.
   const bubble = face ? BOT_BUBBLE : "";
   return (
-    <div className={`${face ? "flex items-end gap-2" : "flex gap-3"} ${pop}`}>
+    <div className={`${face ? "flex items-end gap-2" : "flex gap-3"} ${pop}`} style={botTint(face?.color)}>
       <span className="shrink-0">
         <Avatar />
       </span>
@@ -834,7 +910,18 @@ function ChatMessage({
 }
 
 /** The lead's task in the bot's chat: its title, a few lines, then the rest (and your request) under Full task. */
-function LeadTask({ brief, request, instructions }: { brief: string; request: string | null; instructions: boolean }) {
+function LeadTask({
+  brief,
+  request,
+  instructions,
+  color,
+}: {
+  brief: string;
+  request: string | null;
+  instructions: boolean;
+  /** The lead's colour: its task is washed with it, apart from the bot's answers. */
+  color: string;
+}) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const head = brief.match(/^Your task from the Stackee lead:\s*(.+)\n?/);
@@ -842,7 +929,7 @@ function LeadTask({ brief, request, instructions }: { brief: string; request: st
   const body = (head ? brief.slice(head[0].length) : brief).trim();
   const more = body.length > 200 || !!request;
   return (
-    <div className={`${THEIRS} bg-surface-2 text-ink`}>
+    <div className={`${THEIRS} text-ink`} style={{ background: `color-mix(in srgb, ${color} 11%, transparent)` }}>
       {title && <p className="font-semibold">{title}</p>}
       {body && <p className={`whitespace-pre-wrap break-words ${title ? "mt-1" : ""} ${more && !open ? "line-clamp-3 text-muted-foreground" : ""}`}>{body}</p>}
       {open && request && (

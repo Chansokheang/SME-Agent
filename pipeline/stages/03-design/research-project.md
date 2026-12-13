@@ -34,10 +34,20 @@ Read `brief.md` and every guide in `guides/` first.
    win customers (a home page, services, locations), include 1-2 of the best-designed websites
    of this kind of business in `visual.json` too, not only software screens.
 
+7. **Beyond its own category.** For a software product, 1-2 well-designed products its users
+   already like for the same kind of work, outside its category (for a LaTeX editor: writing
+   apps such as Notion, iA Writer, Craft or Bear, not only code editors). Developer tools are
+   rarely the right look for someone who isn't a developer.
+
 Use WebSearch and WebFetch on PUBLIC pages only: product pages, help centres, design
 systems, changelogs, reputable reviews and UX teardowns. Never sign in, fill a form, or
 get around a paywall or block; move on when a page can't be read. About 15-25 searches
 and fetches in all.
+
+When a product's real working screen needs a sign-in (Overleaf's editor, for example), you
+can't see it: say so in `visual.md` ("real screen not seen: needs a sign-in") instead of
+describing it from its help pages or blog posts as if you had. The Design researcher signs
+in with the owner's help and screenshots the real screens (`docs/bots/agent-design-research/`).
 
 ## What to write
 

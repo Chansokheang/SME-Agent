@@ -23,6 +23,7 @@ from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
 from . import pull_requests  # noqa: E402
+from . import owner_inbox, owner_rules  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
@@ -31,7 +32,7 @@ from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
 from .stages import (DESIGN_STRATEGIST, MOTION_DIRECTOR, PATTERN_RESEARCH, PROJECT_RESEARCH, STAGES, STAGES_BY_KEY,
-                     landing_stage)
+                     landing_stage, quick_stage)
 
 SCOPE_JSON = "docs/01-scope.json"
 SCOPE_MD = "docs/01-scope.md"
@@ -75,12 +76,14 @@ async def lifespan(_: FastAPI):
             session.add(run)
             if run.stage_key in STAGES_BY_KEY or custom_bots.is_custom(run.project_id, run.stage_key):  # say so in that stage's chat, instead of a silent missing reply
                 session.add(Message(project_id=run.project_id, stage_key=run.stage_key, role="error", run_id=run.id,
-                                    content="Stackee restarted before it could answer your last message, so nothing "
-                                            "was changed. Please send it again."))
+                                    content="Stackee restarted before this could finish. Anything already changed is "
+                                            "kept. Send your message again to carry on."))
         # The lead's tasks in progress stopped with it: back to To do, for the lead to pick up again.
+        paused: list[tuple[str, str, str]] = []
         for task in session.exec(select(LeadTask).where(LeadTask.status == "doing")):
-            task.status, task.note = "todo", "Paused: Stackee restarted. Tell the lead to carry on"
+            task.status, task.note = "todo", lead.RESTART_PAUSED
             session.add(task)
+            paused.append((task.project_id, task.bot, task.title))
         for row in session.exec(select(Deployment).where(Deployment.status == "running")):
             steps = json.loads(row.steps or "[]")
             for step in steps:
@@ -93,6 +96,14 @@ async def lifespan(_: FastAPI):
         session.commit()
     # Work waiting on the owner that a newer request already overtook: the owner hears what's next.
     lead.supersede_waiting()
+    # Each team whose work the restart cut off: it carries on by itself, and the owner hears so.
+    lead.after_restart(paused)
+    # The owner's messages the lead hadn't taken in yet: back in its inbox, and it starts on them.
+    lead.requeue()
+    # Tasks the lead planned that hadn't started yet: it carries on with them.
+    lead.resume_planned()
+    # The owner's message to the Chief that a restart cut off before it answered: it answers now.
+    chief.resume()
     # APIs on owners' servers: follow their tunnel's address when it changes (server restarts).
     api_server.watch_tunnels()
     # Bots' browsers ("Use a browser") left idle: closed after a while.
@@ -101,7 +112,13 @@ async def lifespan(_: FastAPI):
     watcher = asyncio.create_task(skill_library.watch_forever())
     # Bots on a schedule: due automations go to their bots.
     scheduler = asyncio.create_task(automations.watch_forever())
+    # What reaches the owner: the urgent at once in the Chief's chat, the rest in a daily brief.
+    inbox = asyncio.create_task(owner_inbox.watch_forever())
+    # Stopping (Ctrl-C reaches the bots' own processes too): a run cut off by it isn't the bot's failure.
+    lead.watch_shutdown()
     yield
+    lead.STOPPING = True
+    inbox.cancel()
     reaper.cancel()
     watcher.cancel()
     scheduler.cancel()
@@ -117,6 +134,8 @@ app.include_router(connectors.router)
 app.include_router(connector_tools.router)  # a connector's tools, listed on the Connectors page
 app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
 app.include_router(automations.router)  # bots on a schedule
+app.include_router(owner_inbox.router)  # the daily brief and what can't wait
+app.include_router(owner_rules.router)  # what bots do alone, ask first, never do
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
 app.include_router(pull_requests.router)  # pull requests the owner merges from the team chat
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
@@ -203,6 +222,21 @@ def scope_business_name(data: dict) -> str:
     return (business.get("name") or details.get("legal_name") or "").strip()
 
 
+def owners_answers(data: dict) -> list[dict]:
+    """The two questions that set how the system is built, which only the owner answers (never a bot):
+    does it keep information in a database, and do other programs reach it through a separate API.
+    The plan can't be approved until both are the owner's answers."""
+    rows = []
+    for key, field, flag, label in (("database", "data_storage", "needs_database",
+                                     "your answer: should it keep information (a database)?"),
+                                    ("api", "program_access", "needed",
+                                     "your answer: should other programs reach it (an API)?")):
+        part = data.get(field) if isinstance(data.get(field), dict) else {}
+        said = str(part.get("owner_said") or "").strip()
+        rows.append({"key": key, "label": label, "done": isinstance(part.get(flag), bool) and bool(said)})
+    return rows
+
+
 def scope_artifact(project_id: str) -> dict:
     raw, data, errors = read_json_artifact(project_id, SCOPE_JSON, validate_scope)
     data = data or {}
@@ -212,6 +246,8 @@ def scope_artifact(project_id: str) -> dict:
         {"key": "pages", "label": "at least one page", "done": bool(data.get("pages"))},
         {"key": "features", "label": "at least one feature", "done": bool(data.get("features"))},
     ]
+    if data.get("site_category") != "landing":  # a landing page keeps nothing: its brief says so
+        required += owners_answers(data)
     return {
         "exists": raw is not None,
         "data": data if raw is not None and data else None,
@@ -449,6 +485,7 @@ def build_artifact(project_id: str) -> dict:
         "check": {"ok": check.get("ok", False), "checked_at": check.get("checked_at"), "final": bool(check.get("final")),
                   "api": check.get("api", 0), "problems": check.get("problems", [])}
         if check else None,
+        "features": site_runner.read_features(project_id),
         "status": status,
         "pages": pages,
         "test_accounts": (build or {}).get("test_accounts", []),
@@ -1050,20 +1087,40 @@ BUILT_IN_BOTS = [
 ]
 
 
-def built_in_template() -> Template:
-    keys = [key for key, _, _ in BUILT_IN_BOTS]
-    bots = [{"key": key, "name": name, "does": does, "wave": i + 1, "connected": True, "needs": keys[max(0, i - 1):i],
-             "approval": "ask", "notes": "", "skills_off": [], "skills": []}
-            for i, (key, name, does) in enumerate(BUILT_IN_BOTS)]
+def _website_team(keys: list[str]) -> str:
+    """The team config for Stackee's website bots `keys`, in a row, each waiting for the one before."""
+    names = {key: (name, does) for key, name, does in BUILT_IN_BOTS}
+    bots = [{"key": key, "name": names[key][0], "does": names[key][1], "wave": i + 1, "connected": True,
+             "needs": keys[max(0, i - 1):i], "approval": "ask", "notes": "", "skills_off": [], "skills": []}
+            for i, key in enumerate(keys)]
     # Laid out as the team view's "usual team": the lead on top, the bots in a row below it.
-    canvas = {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": (i - 2) * 290, "y": 260} for i, key in enumerate(keys)}},
+    middle = (len(keys) - 1) / 2
+    canvas = {"nodes": {"lead": {"x": 0, "y": 0}, **{key: {"x": round((i - middle) * 290), "y": 260} for i, key in enumerate(keys)}},
               "edges": [{"from": "lead" if i == 0 else keys[i - 1], "to": key} for i, key in enumerate(keys)]}
+    return json.dumps({"mode": "both", "bots": bots, "view": {"canvas": canvas}})
+
+
+def built_in_template() -> Template:
     return Template(
         id=BUILT_IN_TEMPLATE, name="Website builder",
         description="Five bots build your website step by step: plan, database, design, build and put it online. "
                     "Each step waits for your OK.",
         created_at=utcnow(), source_name=None, start="{}",
-        team_config=json.dumps({"mode": "both", "bots": bots, "view": {"canvas": canvas}}))
+        team_config=_website_team([key for key, _, _ in BUILT_IN_BOTS]))
+
+
+QUICK_TEMPLATE = "quick-build"
+
+
+def quick_template() -> Template:
+    """A small website or app built in one go (docs/plans/fast-path.md): the plan, then the Build team
+    designs the data and a clean look itself, then Ship Bot. No Database Design or UI Design steps."""
+    return Template(
+        id=QUICK_TEMPLATE, name="Quick build",
+        description="For a small website or app: three bots agree the plan with you, build it in one go and put it "
+                    "online. Much faster and cheaper than the full team; add UI Design later for a standout look.",
+        created_at=utcnow(), source_name=None, start="{}",
+        team_config=_website_team(["01-scope", "04-build", "05-deploy"]))
 
 
 # Built-in pipelines of bots the owner could make themselves (custom bots), ready to use.
@@ -1228,23 +1285,37 @@ _DESIGN_RESEARCH = {"id": "agent-design-research", "name": "Design researcher", 
 DESIGN_RESEARCH_NOTES = (
     'Find the human-made designs this website should learn from, before anything is designed. Read the plan '
     '(docs/01-scope.json: the business, the kind of website, its pages) and docs/memory.md when it exists.\n'
-    '1. In your browser, open Dribbble\'s most popular web designs for this kind of business, for example '
+    '1. The real product first. When the website is a software product or tool modelled on a real product (the '
+    'owner named one, as in "like Overleaf", or the plan names the product it follows), open that product in your '
+    'browser and screenshot its real working screens: the main one, plus one or two that matter for this plan. Most '
+    'of these sit behind a sign-in. Then never settle for its help pages, blog posts or marketing pictures: call '
+    'hand_to_owner and ask the owner in plain words to sign in to their own account in your browser so you can see '
+    'the real screens (they type their own details; you never type a password, create an account or accept terms '
+    'for them), and carry on once they have. When the owner has no account, says no or doesn\'t answer, say so in '
+    'references.md and use the public pages that show the real interface largest, each marked "public page, not '
+    'the real screen".\n'
+    '2. In your browser, open Dribbble\'s most popular web designs for this kind of business, for example '
     'https://dribbble.com/search/shots/popular/web-design?q=flower-shop-website and a second wording ("florist '
-    'landing page"). Close pop-ups and cookie banners (pick "Reject all" or "Necessary only"). Never sign in, and '
-    'never try to get past a bot check or CAPTCHA: if Dribbble shows one, use https://www.awwwards.com, '
-    'https://land-book.com or https://godly.website instead, the same way. Pinterest needs a sign-in: skip it.\n'
-    '2. Pick the 4 or 5 best shots that are really for this kind of business (skip results for other products, '
+    'landing page"). Close pop-ups and cookie banners (pick "Reject all" or "Necessary only"). Don\'t sign in to '
+    'design galleries, and never try to get past a bot check or CAPTCHA: if Dribbble shows one, use '
+    'https://www.awwwards.com, https://land-book.com or https://godly.website instead, the same way. Pinterest '
+    'needs a sign-in: skip it. For a software product, also look beyond its own category at well-designed products '
+    'its users already like for the same kind of work (for a writing tool: Notion, iA Writer, Craft or Bear, not '
+    'only code editors): developer tools are rarely the right look for someone who isn\'t a developer.\n'
+    '3. Pick the 4 or 5 best shots that are really for this kind of business (skip results for other products, '
     'however popular), well made, and different from each other. Open each shot\'s own page and take a screenshot '
     'of the design at full size (browser_take_screenshot, with a clear filename like ref-1-shopname.png), then '
-    'LOOK at each one with Read.\n'
-    '3. Write docs/bots/agent-design-research/references.md for the UI designer, the Image maker and the Build '
+    'LOOK at each one with Read, and the real product\'s screens too.\n'
+    '4. Write docs/bots/agent-design-research/references.md for the UI designer, the Image maker and the Build '
     'team: for each reference its title, designer, link and screenshot file, then exactly what to take from it '
     '(the hero\'s layout, the type and its sizes, the colours, how photos are framed and cropped, the grid, the '
     'signature details, any motion it suggests) and what not to take (anything that would be unreadable, fake '
     'content, or wrong for this business). End with "The direction": one combined plan that takes a different '
-    'thing from each reference: the hero, each section and its layout, the type, the colours, the photography '
+    'thing from each reference: the hero, each section and its layout, the type, the colours (always one brand '
+    'colour with a clear job, such as the main buttons, the selection and the links, never greys alone), the photography '
     '(what photos the page needs, with their subject, light, crop and mood, for the Image maker) and the motion. '
-    'Also write references.json: [{"title", "designer", "url", "screenshot", "take": [...], "avoid": [...]}].\n'
+    'Also write references.json: [{"title", "designer", "url", "screenshot", "take": [...], "avoid": [...]}] '
+    '(the real product\'s screens too, with designer "the product itself").\n'
     'Never copy one design\'s whole look, text, logo, illustrations or photos: they are other designers\' work. '
     'Take ideas from several. Never change code. In your reply, name the references and the direction in a few '
     'plain lines for the owner.')
@@ -1461,7 +1532,8 @@ def bughunter_web_template() -> Template:
 
 BUGHUNTERS = {"bughunter-web": bughunter_web_template}
 
-BUILT_IN_TEMPLATES = {BUILT_IN_TEMPLATE: built_in_template, "github-review": github_review_template,
+BUILT_IN_TEMPLATES = {BUILT_IN_TEMPLATE: built_in_template, QUICK_TEMPLATE: quick_template,
+                      "github-review": github_review_template,
                       "github-fix": github_fix_template, **HARNESSES, **BUGHUNTERS}
 
 
@@ -1664,6 +1736,8 @@ def lead_chats(session: Session = Depends(get_session)):
 
 class ChiefSay(BaseModel):
     content: str = PydanticField(min_length=1, max_length=6000)
+    # Files uploaded first with POST /api/chief/files, by stored name.
+    attachments: list[str] = PydanticField(default_factory=list, max_length=10)
 
 
 class ChiefCard(BaseModel):
@@ -1691,14 +1765,35 @@ async def tell_chief(body: ChiefSay):
     if project_keys.looks_secret(body.content):
         raise HTTPException(400, "This message looks like it contains a secret key, so it wasn't sent or saved. "
                                  "Add keys in Settings instead: Stackee keeps them encrypted.")
-    chief.start(body.content.strip())
+    chief.start(body.content.strip(), chat_files.describe_in(chief.files_folder(), body.attachments))
     return chief.chat()
+
+
+@app.post("/api/chief/files")
+async def upload_chief_file(file: UploadFile = File(...)):
+    """A photo, screenshot, PDF, text or Office file for the owner's next message to the Chief."""
+    content = await _chat_upload(file)
+    return chat_files.save_in(chief.files_folder(), file.filename or "file", content)
+
+
+@app.get("/api/chief/files/{file}")
+def get_chief_file(file: str):
+    path = chat_files.find_in(chief.files_folder(), file)
+    if not path:
+        raise HTTPException(404, "File not found")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.post("/api/chief/messages/{message_id}/cards/{index}")
 async def chief_card(message_id: int, index: int, body: ChiefCard):
     """The owner's OK (or not) on one of the Chief's cards."""
     return await chief.act(message_id, index, body.go, body.choice, body.project)
+
+
+@app.get("/api/chief/messages/{message_id}/cards/{index}/work")
+def chief_card_work(message_id: int, index: int):
+    """A request the Chief passed to a team's lead: the lead's thread and tasks on it, for the card."""
+    return chief.lead_work(message_id, index)
 
 
 @app.post("/api/chief/messages/{message_id}/cards/{index}/handed")
@@ -2620,17 +2715,36 @@ def project_detail(project_id: str, session: Session = Depends(get_session)):
 def stage_messages(project_id: str, stage_key: str, session: Session = Depends(get_session)):
     """A bot's chat. Each message the lead sent it (a task, a follow-up) is marked author "lead", so the
     chat shows who is talking: the lead and the bot, with the owner's own messages apart."""
-    get_project(session, project_id)
+    project = get_project(session, project_id)
     rows = session.exec(
         select(Message)
         .where(Message.project_id == project_id, Message.stage_key == stage_key)
         .order_by(Message.id)
     ).all()
     briefs = _lead_briefs(session, project_id, stage_key) if stage_key != lead.LEAD else []
+    names = {b["key"]: b.get("name") for b in lead.config(project)["bots"] if b.get("name")}
     return [
-        {**m.model_dump(), "author": "lead" if m.role == "user" and _from_lead(m.content, briefs) else None}
+        {**m.model_dump(), "attachments": _named_refs(m.attachments, names),
+         "author": "lead" if m.role == "user" and _from_lead(m.content, briefs) else None}
         for m in rows
     ]
+
+
+def _named_refs(attachments: str | None, names: dict[str, str]) -> str | None:
+    """A bot's documents attached to a message say who made them by the bot's name ("from Design
+    researcher"), also on older messages that kept its internal key ("agent-design-research")."""
+    if not attachments or '"reference"' not in attachments:
+        return attachments
+    try:
+        files = json.loads(attachments)
+    except json.JSONDecodeError:
+        return attachments
+    if not isinstance(files, list):
+        return attachments
+    for f in files:
+        if isinstance(f, dict) and f.get("kind") == "reference" and f.get("from") in names:
+            f["from"] = names[f["from"]]
+    return json.dumps(files)
 
 
 def _lead_briefs(session: Session, project_id: str, stage_key: str) -> list[str]:
@@ -2660,6 +2774,13 @@ class SendMessage(BaseModel):
     # Bots (stage keys) whose finished documents this message builds on: the lead attaches them
     # instead of repeating what they say. The chat shows them as documents from those bots.
     references: list[str] = PydanticField(default_factory=list, max_length=5)
+    # A new piece of work (the lead's new task): a fresh Claude conversation with a short recap of this
+    # bot's recent one, instead of resuming its whole history (re-read on every turn: the main cost).
+    fresh: bool = False
+
+
+# A fresh conversation's recap of the bot's recent one (characters): enough to know where things stand.
+FRESH_RECAP = 8000
 
 
 # The start of the note for a run that used up its turns: the lead looks for it to carry the bot on.
@@ -2733,6 +2854,8 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         stage = MOTION_DIRECTOR
     elif stage_key == BUILD_STAGE and read_setup(project_id)["setup"] == "landing":
         stage = landing_stage(stage)
+    elif stage_key == BUILD_STAGE and site_runner.is_quick(project_id):
+        stage = quick_stage(stage)  # no UI Design before it: quick.md says how to pick the look
     # The bot's skills as the owner set them: built-in ones turned off, their own added.
     stage = bot_skills.apply(stage, session.get(Project, project_id))
     stage = bughunter.apply(stage, session.get(Project, project_id))  # a hunter bot's skill-pack index
@@ -2758,7 +2881,8 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     extra_env.update(mcp_env)
     if not content:
         content = "Please look at the attached " + ("file." if len(attached) == 1 else "files.")
-    refs = references.describe(project_id, body.references)
+    refs = references.describe(project_id, body.references,
+                               {b["key"]: b.get("name") for b in lead.config(session.get(Project, project_id))["bots"]})
     files_note = chat_files.prompt_block(project_id, attached) + references.prompt_block(refs)  # where they are, for the AI
     files_json = references.merge(chat_files.dumps(attached), refs)
     if team_build:
@@ -2787,12 +2911,17 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     # A new design: research products like this one and write the design plan first, then the
     # designer draws the styles on it, all in this one run (no separate approval of the plan).
     plan_phase = stage_key == DESIGN_STAGE and design_plan_missing(project_id)
+    fresh_start = False
     if director_phase:
         # The Director's own short conversation; the builder's conversation starts after approval.
         resume, run_session = False, str(uuid.uuid4())
         write_other_looks(session, project_id)
     else:
-        # The first message starts a new Claude session; later ones resume it.
+        # The first message starts a new Claude session; later ones resume it. A new task from the lead
+        # starts a fresh one: what the bot needs is in the brief, the project's files and a short recap.
+        if body.fresh and state.session_id is not None:
+            state.session_id = None
+            fresh_start = True
         resume = state.session_id is not None
         if not resume:
             state.session_id = str(uuid.uuid4())
@@ -2863,9 +2992,9 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     run_id, started_session, state_id = run.id, run_session, state.id
     began = time.time()  # images the bot saves from now on show under its reply
 
-    def recap() -> str:
+    def recap(limit: int = 24000) -> str:
         """The conversation so far in plain text, for when it has to continue in a fresh Claude
-        conversation (e.g. after switching Claude accounts)."""
+        conversation (e.g. after switching Claude accounts, or a new task: `limit` characters)."""
         with Session(engine) as s:
             rows = s.exec(
                 select(Message)
@@ -2877,7 +3006,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         lines, size = [], 0
         for m in rows:  # newest first, so the most recent part survives the size limit
             line = f"{'Owner' if m.role == 'user' else 'Stackee'}: {m.content.strip()}"
-            if size + len(line) > 24000:
+            if size + len(line) > limit:
                 break
             lines.append(line)
             size += len(line)
@@ -2929,6 +3058,11 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         earlier = recap()
         prompt = (f"<earlier-conversation>\n{earlier}\n</earlier-conversation>\n\n" if earlier else "") \
             + "The owner's message:\n" + prompt
+    elif fresh_start:
+        earlier = recap(FRESH_RECAP)
+        prompt = ((f"<your-recent-work>\nThe end of your earlier conversation on this project, for context (the "
+                   f"project's files hold the rest):\n{earlier}\n</your-recent-work>\n\n" if earlier else "")
+                  + prompt)
 
     runs.start(
         run_id=run.id,
@@ -3638,6 +3772,11 @@ def content_item(data: dict, index: int, name: str) -> dict:
 async def upload_chat_file(project_id: str, file: UploadFile = File(...), session: Session = Depends(get_session)):
     """A screenshot, PDF, text or Office file for the next message. Sent with the message by its stored name."""
     get_project(session, project_id)
+    return chat_files.add(project_id, file.filename or "file", await _chat_upload(file))
+
+
+async def _chat_upload(file: UploadFile) -> bytes:
+    """An attached file's bytes, once it's a kind the AI can read, not empty, not too big, and no secret."""
     if not chat_files.allowed(file.filename or ""):
         raise HTTPException(400, "Attach an image or screenshot, a PDF, a text file (.txt, .md, .csv, .json, .log), "
                                  "or a Word or PowerPoint file")
@@ -3649,7 +3788,7 @@ async def upload_chat_file(project_id: str, file: UploadFile = File(...), sessio
     if Path(file.filename or "").suffix.lower() in chat_files.TEXT_KINDS and             project_keys.looks_secret(content.decode("utf-8", errors="replace")):
         raise HTTPException(400, "This file looks like it contains a secret key, so it wasn't attached. Add keys under "
                                  "Keys & settings instead: Stackee keeps them encrypted and the AI never sees them.")
-    return chat_files.add(project_id, file.filename or "file", content)
+    return content
 
 
 @app.get("/api/projects/{project_id}/chat-files/{file}")
@@ -3820,6 +3959,10 @@ def approve_stage(project_id: str, stage_key: str, session: Session) -> dict:
     # The plan only needs its essentials; other stages still wait for Claude to mark them ready.
     if not artifact.get("approvable", artifact["ready"]):
         missing = [r["label"] for r in artifact.get("required", []) if not r["done"]]
+        yours = [m.split(": ", 1)[1] for m in missing if m.startswith("your answer: ")]
+        if yours and not artifact["errors"]:  # the owner's call: the lead never answers it for them
+            raise HTTPException(409, "Waiting for the owner's answer: " + " ".join(yours)
+                                + " Answer in the plan chat; no bot decides this.")
         reason = "; ".join(artifact["errors"]) or (f"add {', '.join(missing)}" if missing else "still a draft")
         raise HTTPException(409, "Not ready yet: " + reason)
     if stage_key not in STAGES_BY_KEY:

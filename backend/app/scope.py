@@ -226,6 +226,8 @@ class DataStorage(BaseModel):
     # Where the owner's information lives today: "database" (an existing database they can connect),
     # "spreadsheets", "other" (paper, an app, a booking platform...), or "" when not known.
     existing: Literal["", "database", "spreadsheets", "other"] = ""
+    # The owner's own answer, in their words: whether to keep data is theirs to decide, never a bot's.
+    owner_said: str = ""
 
 
 class ExistingSite(BaseModel):

@@ -38,9 +38,14 @@ def allowed(filename: str) -> bool:
 
 def add(project_id: str, filename: str, content: bytes) -> dict:
     """Save one file; a short random prefix keeps two files with the same name apart."""
+    return save_in(folder(project_id), filename, content)
+
+
+def save_in(where: Path, filename: str, content: bytes) -> dict:
+    """Save one file in a folder (a project's chat files, or the Chief's)."""
     original = Path(filename or "file").name
     name = f"{secrets.token_hex(3)}-{sources.safe_name(original)}"
-    path = folder(project_id) / name
+    path = where / name
     path.write_bytes(content)
     suffix = path.suffix.lower()
     if suffix in (".docx", ".pptx"):
@@ -54,18 +59,26 @@ def add(project_id: str, filename: str, content: bytes) -> dict:
 
 def find(project_id: str, file: str) -> Path | None:
     """A saved file by its stored name (no paths: only names inside the folder)."""
+    return find_in(folder(project_id), file)
+
+
+def find_in(where: Path, file: str) -> Path | None:
     name = Path(file or "").name
     if not name or name != file or not re.match(r"^[0-9a-f]{6}-", name):
         return None
-    path = folder(project_id) / name
+    path = where / name
     return path if path.is_file() else None
 
 
 def describe(project_id: str, files: list[str]) -> list[dict]:
     """The attachments of one message, for the history: stored name, original name, kind."""
+    return describe_in(folder(project_id), files)
+
+
+def describe_in(where: Path, files: list[str]) -> list[dict]:
     out = []
     for file in files[:MAX_PER_MESSAGE]:
-        path = find(project_id, file)
+        path = find_in(where, file)
         if path:
             out.append({"file": path.name, "name": path.name.split("-", 1)[1], "kind": KINDS.get(path.suffix.lower(), "other")})
     return out

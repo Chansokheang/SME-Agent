@@ -29,11 +29,13 @@ const commands = {
     return status;
   },
   check: () => selfTest("site_check.py"),
+  // Only the feature tests (tests/features/), on the preview: `npm run site:features -- F2 F5` for some.
+  features: () => selfTest("site_check.py", ["--features"]),
   // How a landing page moves as a visitor scrolls: contact sheets in docs/04-motion/.
   motion: () => selfTest("motion_check.py"),
 };
 
-function selfTest(name) {
+function selfTest(name, extra = []) {
   {
     // The self-test needs a browser, which the platform's Python has.
     const python = process.env.GAGESITE_PYTHON || (windows ? "python" : "python3");
@@ -67,7 +69,7 @@ function selfTest(name) {
       }
     }
     try {
-      const done = spawnSync(python, [script, ...process.argv.slice(3)], { cwd: root, stdio: "inherit" });
+      const done = spawnSync(python, [script, ...extra, ...process.argv.slice(3)], { cwd: root, stdio: "inherit" });
       return done.status ?? 1;
     } finally {
       fs.rmSync(lock, { force: true });

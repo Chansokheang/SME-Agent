@@ -461,6 +461,8 @@ class ChiefMessage(SQLModel, table=True):
     content: str
     # The Chief's cards under its words (JSON list): actions waiting for the owner's OK, and links.
     cards: str | None = None
+    # Files the owner attached (JSON list of {file, name, kind}), kept in the Chief's files folder.
+    files: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -479,6 +481,9 @@ class ChiefSettings(SQLModel, table=True):
     tools: str = "{}"
     # The setup page after signing in (accounts, GitHub, channels) was finished or skipped: it shows once.
     setup_done: bool = False
+    # What reaches the owner and when (owner_inbox.py), JSON: {"on", "at": "HH:MM", "tz", "last_day",
+    # "last_at", "seen": {item: first seen}, "pinged": [items told at once]}.
+    brief: str = "{}"
     updated_at: datetime = Field(default_factory=utcnow)
 
 

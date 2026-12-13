@@ -114,7 +114,7 @@ function BotAsk({
                 ? questions.length === 1
                   ? t("Answer this")
                   : t("Answer these {n}", { n: questions.length })
-                : t("Asked you something")}
+                : t("Waiting for your reply")}
           </span>
         </span>
         {first && <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-800">{t("First")}</span>}
@@ -219,7 +219,11 @@ function BotAsk({
           </div>
         </>
       ) : (
-        <div className="mt-2.5">
+        <div className="mt-2">
+          {/* No numbered questions to answer here: what it said, so the owner knows what it waits on. */}
+          {agent.said && (
+            <p className="mb-2 line-clamp-3 border-l-2 border-line pl-2.5 text-[12px] leading-relaxed text-muted-foreground">{agent.said}</p>
+          )}
           <button
             type="button"
             onClick={onOpen}

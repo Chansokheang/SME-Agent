@@ -37,6 +37,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import service_proc  # noqa: E402  (the separate API service, for "UI + dedicated API")
+import feature_tests  # noqa: E402  (tests/features/: does each feature do what the plan says)
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "site"
@@ -63,6 +64,26 @@ ERROR_TEXT = re.compile(
 )
 MAX_LINKS = 80
 FINAL = False  # set in main(): every page and API address is done, so test the production build
+
+
+PRISMA_CLIENT = SITE / "node_modules" / ".prisma" / "client"
+ENGINE_LOCK = re.compile(r"EPERM[^\n]*query_engine", re.IGNORECASE)
+GENERATE_STEP = re.compile(r"^\s*prisma generate\s*&&\s*|\s*&&\s*prisma generate\s*$")
+
+
+def prisma_client_current() -> bool:
+    """The generated client was made from the schema as it is now (Prisma keeps a copy next to it)."""
+    try:
+        return (PRISMA_CLIENT / "schema.prisma").read_bytes() == (SITE / "prisma" / "schema.prisma").read_bytes()
+    except OSError:
+        return False
+
+
+def without_generate(script: str) -> str | None:
+    """The build script minus a leading or trailing `prisma generate` step; None when it has no such step
+    (or generates somewhere else too, which isn't safe to skip)."""
+    rest = GENERATE_STEP.sub("", script, count=1).strip()
+    return rest if rest and rest != script.strip() and "prisma generate" not in rest else None
 
 
 def free_port() -> int:
@@ -154,8 +175,11 @@ class Server:
         if self.final:
             print("Final test: building the finished website the way it will be built online...", flush=True)
             shutil.rmtree(SITE / self.dist, ignore_errors=True)
-            built = subprocess.run([npm, "run", "build"], cwd=SITE, env={**env, "NODE_ENV": "production"},
+            build_env = {**env, "NODE_ENV": "production"}
+            built = subprocess.run([npm, "run", "build"], cwd=SITE, env=build_env,
                                    stdout=self.log, stderr=subprocess.STDOUT, timeout=900)
+            if built.returncode != 0 and ENGINE_LOCK.search("\n".join(self.read_log(0)[-60:])):
+                built = self.build_without_generate(build_env) or built
             if built.returncode != 0:
                 tail = "\n".join(line for line in self.read_log(0)[-40:] if line.strip())
                 self.log.close()
@@ -178,6 +202,27 @@ class Server:
         self.__exit__()
         fail(f"The website's server did not start. Its output:\n{tail}")
         return self
+
+    def build_without_generate(self, env: dict) -> subprocess.CompletedProcess | None:
+        """On Windows a running preview keeps Prisma's engine file loaded, so `prisma generate` can't
+        replace it (EPERM). When the client in node_modules was already generated from this exact schema,
+        regenerating would change nothing: build without that step. None when it can't be skipped."""
+        script = (json.loads((SITE / "package.json").read_text(encoding="utf-8")).get("scripts") or {}).get("build", "")
+        rest = without_generate(script)
+        if not rest or not prisma_client_current():
+            return None
+        for leftover in PRISMA_CLIENT.glob("query_engine*.tmp*"):  # half-written copies the failed rename left
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+        print("The preview holds Prisma's engine file and the client is already current: building without "
+              "regenerating it.", flush=True)
+        self.log.write("\n--- building again without `prisma generate` (client already current) ---\n")
+        self.log.flush()
+        path = os.pathsep.join([str(SITE / "node_modules" / ".bin"), env.get("PATH", os.environ.get("PATH", ""))])
+        return subprocess.run(rest, shell=True, cwd=SITE, env={**env, "PATH": path},
+                              stdout=self.log, stderr=subprocess.STDOUT, timeout=900)
 
     def log_size(self) -> int:
         try:
@@ -426,6 +471,36 @@ def page_arg(arg: str) -> str:
     return "/" + (found.group(1) or "").replace("\\", "/") if found else arg
 
 
+def run_features_only(accounts: list[dict], login_path: str, only: set[str]) -> None:
+    """The feature tests alone (all, or the ids/files named), on the owner's preview or a private
+    `next dev`: for writing and fixing them. The final test still runs them all on the production build."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("The feature tests can't run here (no browser available). Skipped.")
+        sys.exit(3)
+    if not feature_tests.TESTS.exists() or not any(feature_tests.TESTS.glob("*.py")):
+        print("No feature tests yet: write them in tests/features/ (see the build instructions).")
+        sys.exit(1)
+    with Server(final=False) as server, sync_playwright() as playwright:
+        browser = launch(playwright)
+        if browser is None:
+            print("The feature tests can't run here (no browser available). Skipped.")
+            sys.exit(3)
+        try:
+            tested = feature_tests.run_all(browser, server.url, accounts, login_path, only=only or None)
+        finally:
+            browser.close()
+    print(feature_tests.summary(tested))
+    for r in tested["results"]:
+        mark = {"passed": "PASS", "failed": "FAIL", "skipped": "SKIP"}[r["status"]]
+        print(f"- {mark} {r['file']} ({r['feature']})" + (f": {r['problem']}" if r.get("problem") else ""))
+    for m in tested["missing"]:
+        print(f"- MISSING: must-have feature {m['feature']} \"{m['name']}\" has no test")
+    if tested["problems"]:
+        sys.exit(1)
+
+
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):  # page text may be Korean etc.; Windows consoles default to cp949
         try:
@@ -457,6 +532,9 @@ def main() -> None:
         done_endpoints = []
     accounts = [a for a in build.get("test_accounts", []) if isinstance(a, dict) and a.get("email") and a.get("password")]
     login_path = next((p["path"] for p in build.get("pages", []) if re.search(r"log-?in|sign-?in", str(p.get("path", "")))), "/login")
+    if "--features" in sys.argv:  # `npm run site:features [-- F2 F5]`: only the feature tests, on the preview
+        run_features_only(accounts, login_path, {a for a in sys.argv[1:] if not a.startswith("-")})
+        return
     if not pages:
         print("No pages are marked done yet: nothing to check.")
         return
@@ -597,6 +675,15 @@ def main() -> None:
             api_called = check_api(server, done_endpoints, key, problem)
         if not quick and wants_showcase() and any(p.get("path") == "/" for p in pages):
             check_showcase(server, playwright, problem)
+        if FINAL:  # the finished website: every feature does what the plan says, proven by its test
+            browser = launch(playwright)
+            try:
+                tested = feature_tests.run_all(browser, server.url, accounts, login_path)
+            finally:
+                browser.close()
+            for item in tested["problems"]:
+                problem(item["page"], item["as"], item["problem"])
+            print(feature_tests.summary(tested), flush=True)
 
     if not quick and not has_reduced_motion_rule():
         problem("", "everyone",  # the build panel shows an empty page as "Website"

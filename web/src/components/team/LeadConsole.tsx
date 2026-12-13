@@ -45,7 +45,7 @@ import {
   type ProjectDetail,
   type PullRequestView,
 } from "@/lib/api";
-import { useT, useTText } from "@/lib/i18n";
+import { translate, translateText, useT, useTText } from "@/lib/i18n";
 import { composerMax } from "@/lib/utils";
 import { AGENTS, type AgentView, joinNames, localNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
@@ -100,7 +100,7 @@ interface Item {
   text: string;
   tone?: "error";
   /** The lead's lines: a handoff to a bot, or a question for the owner. */
-  kind?: "to_bot" | "from_bot" | "ask" | "approve" | "permit" | "done";
+  kind?: "to_bot" | "from_bot" | "ask" | "approve" | "permit" | "done" | "offer";
   bot?: AgentView;
   /** The bot's name when it isn't on the canvas any more. */
   botName?: string;
@@ -465,7 +465,7 @@ export function LeadChat({
       else {
         // A plan shown as its card: the words keep only the lead's note before the numbered list.
         const text = cards?.some((c) => c.type === "plan") ? m.content.split(/\n*Here's the plan, \d+ tasks?:/)[0].trim() : m.content;
-        list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" || kind === "done" ? kind : undefined, bot, botName, text, options, cards });
+        list.push({ id: `l${m.id}`, at, who: "lead", kind: kind === "ask" || kind === "approve" || kind === "permit" || kind === "done" || kind === "offer" ? kind : undefined, bot, botName, text, options, cards });
       }
     }
     for (const agent of agents) {
@@ -592,7 +592,7 @@ export function LeadChat({
     const settle = (i: Item): Item =>
       i.who === "lead" && (i.kind === "ask" || i.kind === "permit") && i.at < lastOwner
         ? { ...i, kind: undefined, options: undefined, cards: i.cards?.filter((c) => !(c.type === "connect" && c.what === "repo")) }
-        : i.who === "lead" && i.kind === "done" && i.at < lastOwner
+        : i.who === "lead" && (i.kind === "done" || i.kind === "offer") && i.at < lastOwner
           ? { ...i, options: undefined } // the owner wrote since: its next steps are settled
           : i;
     return items.filter((i) => {
@@ -717,10 +717,17 @@ export function LeadChat({
               (i.bot?.stage.key ?? null) === (lead.state.bot ?? null),
           )?.id
       : undefined;
-  // The lead's final answer to the owner's request, while it's the newest word: its next steps are buttons.
+  // The lead's final answer to the owner's request, or its answer that offers more work, while it's the
+  // newest word: its next steps are buttons.
   const doneId = (() => {
-    const newest = [...items].reverse().find((i) => i.who === "you" || i.kind === "done");
-    return newest?.kind === "done" && !lead?.busy ? newest.id : undefined;
+    const newest = [...items].reverse().find((i) => i.who === "you" || i.kind === "done" || i.kind === "offer");
+    return (newest?.kind === "done" || newest?.kind === "offer") && !lead?.busy ? newest.id : undefined;
+  })();
+  // The language the owner writes in here: the lead's fixed lines follow it (as the AI's own words do),
+  // so a Korean chat isn't half English when the app's switch is on English, and the other way round.
+  const talk = (() => {
+    const mine = [...items].reverse().find((i) => i.who === "you");
+    return mine ? (/[가-힣]/.test(mine.text) ? "ko" : "en") : undefined;
   })();
   // The lead's open questions to the owner about the bot it waits on: the lead can answer them itself.
   const decideItem =
@@ -945,6 +952,7 @@ export function LeadChat({
               />
             ) : (
             <FeedItem
+              talk={talk}
               first={first}
               last={last}
               item={item}
@@ -2415,6 +2423,8 @@ function matches(people: AgentView[], query: string): AgentView[] {
 function Mention({ name, color, onClick }: { name: string; color: string; onClick?: () => void }) {
   const t = useT();
   const style = { color, background: `color-mix(in srgb, ${color} 11%, transparent)` };
+  // The owner's tag ("@Human" in the team's own words) reads as "@You" to them.
+  const shown = name === "Human" ? t("You") : t(name);
   // A bot's tag opens its chat: what it's doing with the task right now.
   if (onClick)
     return (
@@ -2425,12 +2435,12 @@ function Mention({ name, color, onClick }: { name: string; color: string; onClic
         className="mention mr-0.5 inline-flex cursor-pointer items-center rounded px-1 font-medium transition hover:brightness-90 hover:underline hover:underline-offset-2"
         style={style}
       >
-        @{t(name)}
+        @{shown}
       </button>
     );
   return (
     <span className="mention mr-0.5 inline-flex items-center rounded px-1 font-medium" style={style}>
-      @{t(name)}
+      @{shown}
     </span>
   );
 }
@@ -2677,6 +2687,7 @@ function sender(i: Item, work?: WorkContext): string {
 }
 
 function FeedItem({
+  talk,
   first = true,
   last = true,
   item,
@@ -2695,6 +2706,8 @@ function FeedItem({
 }: {
   /** Just came in: its words show first, then its cards, the work and the buttons, a beat apart. */
   fresh?: boolean;
+  /** The language the owner writes in here, when they've written: the lead's fixed lines follow it. */
+  talk?: "en" | "ko";
   /** The first of its sender's messages in a row (its name shows) and the last (its avatar shows). */
   first?: boolean;
   last?: boolean;
@@ -2719,9 +2732,12 @@ function FeedItem({
   /** For the lead's open request for your OK, or its question with quick replies: sends the reply. */
   onAnswer?: (text: string) => void;
 }) {
-  const t = useT();
-  const tText = useTText();
-  // The lead's fixed lines (lead.py) and the bots' names in them, in the owner's language.
+  const tApp = useT();
+  const tTextApp = useTText();
+  // The lead's fixed lines (lead.py) and the bots' names in them, in the language the owner writes in
+  // here (the app's switch when they haven't written yet).
+  const t = talk ? (text: string, vars?: Record<string, string | number>) => translate(talk, text, vars) : tApp;
+  const tText = talk ? (text: string) => translateText(talk, text) : tTextApp;
   const local = (words: string) => localNames(tText(words), t);
   const { who } = item;
   // Something shown with the message (the plan in brief) goes between the lead's note and its questions.
@@ -2847,21 +2863,25 @@ function FeedItem({
           )}
           {item.refs && item.refs.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1.5" style={beat(1)}>
-              {item.refs.map((r) => (
+              {item.refs.map((r) => {
+                // Who made it, by the bot's name (older messages kept a bot's internal key, "agent-...").
+                const from = people.find((p) => p.stage.key === r.from || p.stage.key === r.stage)?.look.name ?? r.from ?? "";
+                return (
                 <button
                   key={r.file}
                   type="button"
                   onClick={() => r.stage && onReview(r.stage)}
-                  title={t("{name}, from {from} ({file})", { name: r.name, from: t(r.from ?? ""), file: r.file })}
+                  title={t("{name}, from {from} ({file})", { name: r.name, from: t(from), file: r.file })}
                   className="inline-flex max-w-[260px] items-center gap-2 rounded-[14px] border bg-card px-2.5 py-1.5 text-left text-xs shadow-xs transition hover:bg-accent"
                 >
                   <FileText size={15} className="shrink-0 text-muted-foreground" />
                   <span className="min-w-0">
                     <span className="block truncate font-medium text-foreground">{r.name}</span>
-                    <span className="block truncate text-[10px] text-muted-foreground">{t("Reference · from {from}", { from: t(r.from ?? "") })}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">{t("Reference · from {from}", { from: t(from) })}</span>
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </div>
           )}
           {!split && extra && <div className="mt-1.5" style={beat(item.cards ? 2 : 1)}>{extra}</div>}
@@ -2912,7 +2932,7 @@ function FeedItem({
             </div>
           )}
           {/* The final answer's next steps: tap one to send it, or write your own below. */}
-          {onAnswer && done && item.options && (
+          {onAnswer && (done || item.kind === "offer") && item.options && (
             <div className="anim-in mt-1.5 flex flex-wrap gap-2" style={beat(3)}>
               {item.options.map((o) => (
                 <button

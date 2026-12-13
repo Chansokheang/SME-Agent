@@ -37,6 +37,8 @@ export const ko: Record<string, string> = {
   "a bot": "봇",
   "A bot": "봇",
   "Lead: {text}": "리드: {text}",
+  "Lead to {name}: {text}": "리드 → {name}: {text}",
+  "Needs you: {text}": "확인 필요: {text}",
   "Needs you": "확인 필요",
   Working: "작업 중",
   "Yesterday {time}": "어제 {time}",

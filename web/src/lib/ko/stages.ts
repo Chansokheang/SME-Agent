@@ -335,6 +335,8 @@ export const ko: Record<string, string> = {
   // Approval requirements (backend main.py scope_artifact), shown through tText
   "at least one page": "페이지 1개 이상",
   "at least one feature": "기능 1개 이상",
+  "your answer: should it keep information (a database)?": "직접 답해 주세요: 정보를 저장할까요 (데이터베이스)?",
+  "your answer: should other programs reach it (an API)?": "직접 답해 주세요: 다른 프로그램이 접근해야 하나요 (API)?",
 
   // ScopeStage.tsx
   "Couldn't open {url}: {error}": "{url}을(를) 열지 못했어요: {error}",
@@ -726,8 +728,8 @@ export const ko: Record<string, string> = {
   "Open the branch": "브랜치 열기",
 
   // Run errors and refusals (backend main.py, build_team.py), shown in the chat through tText
-  "Stackee restarted before it could answer your last message, so nothing was changed. Please send it again.":
-    "Stackee가 마지막 메시지에 답하기 전에 다시 시작돼서 아무것도 바뀌지 않았어요. 다시 보내 주세요.",
+  "Stackee restarted before this could finish. Anything already changed is kept. Send your message again to carry on.":
+    "작업이 끝나기 전에 Stackee가 다시 시작됐어요. 이미 바뀐 내용은 남아 있어요. 이어서 하려면 메시지를 다시 보내 주세요.",
   "Stopped. Send a message when you want Stackee to carry on.": "멈췄어요. Stackee가 이어서 하길 원하면 메시지를 보내 주세요.",
   "Stopped. Press Resume to carry on with the task it was on.": "멈췄어요. 하던 작업을 이어 가려면 '재개'를 누르세요.",
   'Stackee paused after a long round of work. Say "Keep building" to continue where it stopped.':

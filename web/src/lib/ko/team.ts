@@ -559,6 +559,8 @@ export const ko: Record<string, string> = {
   "Its account reached its limit": "계정 사용 한도에 도달했어요",
   "Needs your answer": "답변이 필요해요",
   "Paused: tell the lead to carry on": "일시 중지됨: 리드에게 계속하라고 말해 주세요",
+  "Paused: Stackee restarted. Tell the lead to carry on": "일시 중지됨: Stackee가 다시 시작됐어요. 리드에게 계속하라고 말해 주세요",
+  "Carry on": "계속하기",
   "Taken off the team": "팀에서 빠졌어요",
   "Start it now": "지금 시작하기",
   "Turn on web search": "웹 검색 켜기",
@@ -606,6 +608,10 @@ export const patterns: [RegExp, string][] = [
   [/작업을 해요, and its open questions go along with it\./, "작업을 해요. 남은 질문도 함께 넘어가요."],
   [/ Shall it start now\?$/, " 지금 시작할까요?"],
   [
+    /^Stackee restarted, so this stopped part-way: ([\s\S]+?)\. What was already made is kept\. Tap Carry on to start it again\.$/,
+    "Stackee가 다시 시작돼서 이 작업이 중간에 멈췄어요: $1. 이미 만든 건 남아 있어요. 다시 시작하려면 계속하기를 눌러 주세요.",
+  ],
+  [
     /^(.+?) needs the web for this, so I turned its web search on\. You can switch it off in its settings\.$/,
     "$1에서 이 작업에 웹이 필요해서 웹 검색을 켰어요. 설정에서 다시 끌 수 있어요.",
   ],
@@ -632,6 +638,12 @@ export const patterns: [RegExp, string][] = [
   // Headings inside the lead's questions (one line each, anywhere in the message)
   [/^I decided these for you \(tell me if you'd rather differently\):$/m, "제가 대신 정했어요(다르게 원하시면 말해 주세요):"],
   [/^Only you can answer these:$/m, "사장님만 답할 수 있는 질문이에요:"],
+  [
+    /Which style do you want: (.+?)\? These are style samples, the look of the parts \(buttons, forms, cards\), not your finished pages: the pages are designed in the style you pick\. You can also ask for a change, like the colours of another\./,
+    "어떤 스타일로 할까요: $1? 스타일 샘플은 부품(버튼, 양식, 카드)의 모습이고, 완성된 페이지가 아니에요. 페이지는 고르신 스타일로 디자인돼요. 다른 스타일의 색처럼 바꾸고 싶은 점을 말씀하셔도 돼요.",
+  ],
+  [/(Style \d+ “[^”]+”), (Style \d+ “[^”]+”) or (Style \d+ “[^”]+”)/, "$1, $2, $3 중 하나"],
+  [/(Style \d+ “[^”]+”) or (Style \d+ “[^”]+”)/, "$1, $2 중 하나"],
   [/^I've settled the rest myself \(tell me if you'd rather differently\):$/m, "나머지는 제가 정했어요(다르게 원하시면 말해 주세요):"],
   [/^Answer here and I'll pass it on to (.+)\.$/m, "여기에 답해 주시면 $1에게 전달할게요."],
   [/^I decided for you, and (.+?) is carrying on \(tell me if you'd rather differently\):$/m, "제가 대신 정했고, $1의 작업이 이어져요(다르게 원하시면 말해 주세요):"],

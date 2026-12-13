@@ -66,6 +66,17 @@ def read_setup(project_id: str) -> dict:
         return {}
 
 
+DESIGN_TOKENS = "docs/03-design/tokens.json"  # UI Design's colours and fonts: written once a design is chosen
+
+
+def is_quick(project_id: str) -> bool:
+    """A quick build (docs/plans/fast-path.md): a website built straight from the plan, with no UI Design
+    before it (a team of Plan, Build team and Ship Bot). A landing page designs itself its own way."""
+    if read_setup(project_id).get("setup") == "landing":
+        return False
+    return not (workspace.workspace_path(project_id) / DESIGN_TOKENS).exists()
+
+
 def ensure_site(project_id: str) -> None:
     """Copies the starter template into site/ on the first build, and keeps a local .env.
     With "UI + dedicated API", also the API service's starter into service/."""
@@ -470,6 +481,33 @@ def read_check(project_id: str) -> dict | None:
         return json.loads(raw) if raw else None
     except json.JSONDecodeError:
         return None
+
+
+FEATURES_JSON = "docs/04-features.json"
+
+
+def read_features(project_id: str) -> dict | None:
+    """The feature tests' last results (the self-test's final run, or `site:features`), each with the plan's
+    name for its feature: {passed, failed, skipped, missing, partial, checked_at, results}. None before any."""
+    try:
+        report = json.loads(workspace.read_text(project_id, FEATURES_JSON) or "null")
+        plan = json.loads(workspace.read_text(project_id, "docs/01-scope.json") or "{}")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(report, dict):
+        return None
+    names = {f.get("id"): f.get("name") for f in plan.get("features") or [] if isinstance(f, dict)}
+    results = [{"feature": r.get("feature") or "", "name": names.get(r.get("feature")) or r.get("file") or "",
+                "status": r.get("status"), "problem": str(r.get("problem") or "")[:600],
+                "proves": [str(x) for x in r.get("proves") or []][:6]}
+               for r in report.get("results") or [] if isinstance(r, dict)]
+    return {"checked_at": report.get("checked_at"), "partial": bool(report.get("partial")),
+            "passed": sum(r["status"] == "passed" for r in results),
+            "failed": sum(r["status"] == "failed" for r in results),
+            "skipped": sum(r["status"] == "skipped" for r in results),
+            "missing": [{"feature": m.get("feature"), "name": m.get("name")} for m in report.get("missing") or []
+                        if isinstance(m, dict)],
+            "results": results}
 
 
 def run_check(project_id: str, timeout: int = 900) -> dict | None:

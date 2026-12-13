@@ -162,8 +162,6 @@ const onResize = (changed: () => void) => {
 const PANEL =
   "my-2 mr-2 flex w-[clamp(420px,32vw,560px)] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:m-0 max-xl:w-[440px] max-xl:rounded-none max-xl:border-y-0 max-xl:border-r-0 max-xl:shadow-[0_24px_60px_-20px_rgba(15,23,42,0.45)] max-xl:[animation:sheet-in_220ms_ease-out] max-md:w-full max-md:border-l-0";
 
-/** Whether this page has shown its first screen yet (a phone opens the app on the Chief's chat). */
-let openedOnce = false;
 
 export default function ProjectV2(props: V2Props) {
   const { projectId, name, agents, lead, approvable, solo } = props;
@@ -171,12 +169,10 @@ export default function ProjectV2(props: V2Props) {
   // A bot run on its own opens on its chat; a project on its team chat.
   const [pane, setPane] = useState<Pane>(solo ? { kind: "bot", key: agents[0]?.stage.key ?? "agent-solo" } : { kind: "team" });
   // The start page (localhost:3000/, signing in lands there) and "?chief" in the address open the Chief first.
-  // So does opening the app on a phone, wherever the address points: the Chief's chat is its first screen.
-  // Only the page's first screen: a team picked from the list afterwards opens that team.
+  // A team's own address opens that team, on a phone too: a reload or a shared link lands where it points
+  // (the Chief being open is in the address itself, "?chief", so a reload keeps it).
   useEffect(() => {
-    const phone = !openedOnce && window.matchMedia("(max-width: 767px)").matches;
-    openedOnce = true;
-    if (!solo && (phone || window.location.pathname === "/" || new URLSearchParams(window.location.search).has("chief"))) setPane({ kind: "chief" });
+    if (!solo && (window.location.pathname === "/" || new URLSearchParams(window.location.search).has("chief"))) setPane({ kind: "chief" });
   }, [solo]);
   const [side, setSide] = useState<Side>("details");
   // Shown or hidden, the right panel stays that way: across bots, the team chat, other projects and visits.
@@ -292,6 +288,11 @@ export default function ProjectV2(props: V2Props) {
   // A bot opens in the middle, where there's room: its chat, or its work (Work). The right panel
   // keeps the project's details, or the bot's settings.
   const [botView, setBotView] = useState<"chat" | "work">("chat");
+  // The open bot's views loaded so far (its chat, its work): kept on the page while that bot stays open.
+  const [keptViews, setKeptViews] = useState<{ bot: string | null; views: ("chat" | "work")[] }>({ bot: null, views: [] });
+  const openKey = pane.kind === "bot" ? pane.key : null;
+  if (keptViews.bot !== openKey || (openKey && !keptViews.views.includes(botView)))
+    setKeptViews((was) => (was.bot === openKey ? { bot: openKey, views: [...was.views, botView] } : { bot: openKey, views: openKey ? [botView] : [] }));
   // The bot whose settings are open over the team map (its Settings button on the map).
   const [mapBot, setMapBot] = useState<string | null>(null);
   const openBot = (key: string, tab?: "chat" | "settings" | "work") => {
@@ -871,13 +872,19 @@ export default function ProjectV2(props: V2Props) {
                 {t("Finish setting up {name} in Settings on the right. Its chat and work open here once it's on the team.", { name: bot.look.name })}
               </p>
             ) : (
-              <iframe
-                key={`${bot.stage.key}-${botView}`}
-                src={`/projects/${projectId}/${bot.stage.key}?embed=1&view=${botView === "work" ? "output" : "chat"}&box=pill`}
-                title={botView === "work" ? t("{name}'s work", { name: bot.look.name }) : t("{name}'s chat", { name: bot.look.name })}
-                className={`min-h-0 w-full flex-1 border-0 ${botView === "work" ? "bg-surface" : "bg-canvas"}`}
-                style={botView === "chat" ? { zoom: CHAT_ZOOM } : undefined}
-              />
+              // Chat and Work each load once and then stay: switching between them is instant, not a
+              // fresh page each time (the other one is only hidden).
+              (["chat", "work"] as const)
+                .filter((view) => view === botView || (keptViews.bot === bot.stage.key && keptViews.views.includes(view)))
+                .map((view) => (
+                  <iframe
+                    key={`${bot.stage.key}-${view}`}
+                    src={`/projects/${projectId}/${bot.stage.key}?embed=1&view=${view === "work" ? "output" : "chat"}&box=pill`}
+                    title={view === "work" ? t("{name}'s work", { name: bot.look.name }) : t("{name}'s chat", { name: bot.look.name })}
+                    className={`min-h-0 w-full flex-1 border-0 ${view === "work" ? "bg-surface" : "bg-canvas"} ${view === botView ? "" : "hidden"}`}
+                    style={view === "chat" ? { zoom: CHAT_ZOOM } : undefined}
+                  />
+                ))
             ))}
           {pane.kind === "bot" && !bot && (
             solo ? (

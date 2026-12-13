@@ -10,6 +10,7 @@
     "site:lint": "node .claude/hooks/site.cjs lint",
     "site:build": "node .claude/hooks/site.cjs build",
     "site:check": "node .claude/hooks/site.cjs check",
+    "site:features": "node .claude/hooks/site.cjs features",
     "site:motion": "node .claude/hooks/site.cjs motion",
     "design-images": "node .claude/hooks/images.cjs",
     "design-shot": "node .claude/hooks/design_shot.cjs",

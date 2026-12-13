@@ -557,6 +557,9 @@ export const ko: Record<string, string> = {
   "Its team stays as it was saved.": "팀 구성은 저장된 그대로 유지돼요.",
   // built-in templates (server data, through tText)
   "Website builder": "웹사이트 빌더",
+  "Quick build": "빠른 제작",
+  "For a small website or app: three bots agree the plan with you, build it in one go and put it online. Much faster and cheaper than the full team; add UI Design later for a standout look.":
+    "작은 웹사이트나 앱에 맞아요: 봇 셋이 사장님과 계획을 정하고, 한 번에 만들어 공개해요. 전체 팀보다 훨씬 빠르고 저렴해요. 더 돋보이는 디자인이 필요하면 나중에 UI 디자인을 추가하세요.",
   "Five bots build your website step by step: plan, database, design, build and put it online. Each step waits for your OK.": "봇 다섯이 웹사이트를 단계별로 만들어요: 기획, 데이터베이스, 디자인, 제작, 공개. 단계마다 사장님의 승인을 기다려요.",
   "GitHub code review": "GitHub 코드 리뷰",
   "Connect a GitHub repository: the GitHub bot copies it in, and the Code reviewer writes a feature analysis and a bug report, with a task board you can download.": "GitHub 저장소를 연결하세요. GitHub 봇이 저장소를 가져오고, 코드 리뷰어가 기능 분석과 버그 보고서를 내려받을 수 있는 작업 보드와 함께 써 줘요.",

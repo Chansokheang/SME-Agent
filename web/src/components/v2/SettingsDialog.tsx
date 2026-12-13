@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import AutomationsPanel from "@/components/automations/AutomationsPanel";
 import ConnectorsPanel from "@/components/connectors/ConnectorsPanel";
 import KeysPage from "@/components/dashboard/KeysPage";
+import OwnerRulesPanel from "@/components/settings/OwnerRulesPanel";
 import SettingsPage from "@/components/settings/SettingsPage";
 import { SETTINGS_SECTIONS } from "@/components/settings/SettingsShell";
 import SkillLibraryPage from "@/components/skills/SkillLibraryPage";
@@ -24,6 +25,7 @@ const PANELS: Record<string, () => React.ReactNode> = {
   "/settings/skills": () => <SkillLibraryPage />,
   "/settings/automations": () => <AutomationsPanel />,
   "/settings/keys": () => <KeysPage />,
+  "/settings/rules": () => <OwnerRulesPanel />,
 };
 
 /** At the foot of the section list: ends this browser's session and opens the sign-in page. */

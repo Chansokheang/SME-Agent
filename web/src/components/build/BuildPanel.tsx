@@ -7,6 +7,8 @@ import {
   CheckCircle,
   CircleNotch,
   Desktop,
+  MinusCircle,
+  XCircle,
   DeviceMobile,
   DeviceTablet,
   DownloadSimple,
@@ -25,7 +27,7 @@ import ApprovalBar from "@/components/stage/ApprovalBar";
 import EmptyCard from "@/components/stage/EmptyCard";
 import { useT } from "@/lib/i18n";
 import { usePreviewAccess } from "@/lib/usePreviewAccess";
-import { api, type BuildArtifact, type BuildCheck, type BuildPage, type GitHubInfo, type PreviewInfo, apiAddress, apiLabel, previewAddress } from "@/lib/api";
+import { api, type BuildArtifact, type BuildCheck, type BuildPage, type FeatureTests, type GitHubInfo, type PreviewInfo, apiAddress, apiLabel, previewAddress } from "@/lib/api";
 
 type Tab = "preview" | "pages" | "summary" | "github";
 
@@ -205,7 +207,7 @@ export default function BuildPanel({
             onStop={stopPreview}
           />
         ) : tab === "pages" ? (
-          <PagesView projectId={projectId} pages={pages} check={artifact.check} running={running} onOpen={open} />
+          <PagesView projectId={projectId} pages={pages} check={artifact.check} features={artifact.features} running={running} onOpen={open} />
         ) : tab === "summary" ? (
           <SummaryView artifact={artifact} />
         ) : (
@@ -479,12 +481,14 @@ function PagesView({
   projectId,
   pages,
   check,
+  features,
   running,
   onOpen,
 }: {
   projectId: string;
   pages: BuildPage[];
   check: BuildCheck | null;
+  features?: FeatureTests | null;
   running: boolean;
   onOpen: (page: BuildPage) => void;
 }) {
@@ -502,6 +506,7 @@ function PagesView({
   return (
     <div className="space-y-4 pt-1">
       {check && <CheckSummary check={check} running={running} />}
+      {features && features.results.length + features.missing.length > 0 && <FeatureSummary features={features} />}
       <ul className="grid gap-3 @xl:grid-cols-2">
         {pages.map((page) => (
           <li key={page.path} className="overflow-hidden rounded-2xl border border-line bg-surface">
@@ -588,6 +593,62 @@ function CheckSummary({ check, running }: { check: BuildCheck; running: boolean 
         ))}
         {check.problems.length > shown.length && <li>{t("and {n} more", { n: check.problems.length - shown.length })}</li>}
       </ul>
+    </div>
+  );
+}
+
+/** Each feature of the plan and whether its test proved it works (passed), showed it doesn't (failed), or
+ *  couldn't be tried here (a real email, the owner's own AI key). */
+function FeatureSummary({ features }: { features: FeatureTests }) {
+  const t = useT();
+  const [open, setOpen] = useState(features.failed > 0 || features.missing.length > 0);
+  const total = features.results.length + features.missing.length;
+  const good = features.failed === 0 && features.missing.length === 0;
+  const icon = {
+    passed: <CheckCircle size={14} weight="fill" className="mt-px shrink-0 text-emerald-600" />,
+    failed: <XCircle size={14} weight="fill" className="mt-px shrink-0 text-danger" />,
+    skipped: <MinusCircle size={14} weight="fill" className="mt-px shrink-0 text-faint" />,
+  };
+  return (
+    <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-start gap-2 text-left font-semibold text-ink">
+        {good ? <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-emerald-600" />
+          : <Warning size={16} weight="fill" className="mt-0.5 shrink-0 text-amber-600" />}
+        <span className="min-w-0 flex-1">
+          {good
+            ? t("Feature tests: {n} of {total} features proven to work", { n: features.passed, total })
+            : t("Feature tests: {n} of {total} features not working yet", { n: features.failed + features.missing.length, total })}
+          {features.skipped > 0 && (
+            <span className="font-normal text-muted-foreground"> · {t("{n} can't be tried here", { n: features.skipped })}</span>
+          )}
+        </span>
+        <span className="shrink-0 text-[11.5px] font-medium text-muted-foreground">{open ? t("Hide") : t("Show")}</span>
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-1.5 pl-6 text-[12px]">
+          {features.results.map((r, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              {icon[r.status]}
+              <span className="min-w-0">
+                <span className="font-medium text-ink">{r.name || r.feature}</span>
+                {r.status === "passed" && r.proves[0] && <span className="text-muted-foreground">: {r.proves.join("; ")}</span>}
+                {r.status !== "passed" && r.problem && (
+                  <span className={r.status === "failed" ? "text-danger" : "text-muted-foreground"}>: {r.problem.split("\n")[0]}</span>
+                )}
+              </span>
+            </li>
+          ))}
+          {features.missing.map((m) => (
+            <li key={m.feature} className="flex items-start gap-1.5">
+              {icon.failed}
+              <span className="min-w-0">
+                <span className="font-medium text-ink">{m.name || m.feature}</span>
+                <span className="text-danger">: {t("no test yet")}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
