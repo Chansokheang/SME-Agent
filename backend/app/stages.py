@@ -100,7 +100,8 @@ STAGES: list[Stage] = [
         # The design rules (shared with UI Design) plus the small-business overrides, so the built
         # pages keep the approved design's quality instead of drifting to generic defaults.
         prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md",
-                      "../03-design/skills/accessible-ui.md", "../03-design/skills/enterprise-product-ui.md", "../03-design/skills/human-craft.md", "skills/secure-by-default.md"],
+                      "../03-design/skills/accessible-ui.md", "../03-design/skills/enterprise-product-ui.md", "../03-design/skills/human-craft.md", "skills/secure-by-default.md",
+                      "skills/fix-reported-bugs.md"],
     ),
     Stage(
         key="05-deploy",
@@ -173,6 +174,7 @@ BUILD_ROLES: dict[str, Stage] = {
         disallowed_tools=["PowerShell", "WebFetch", "WebSearch", "Task"],
         prompt_files=["system.md", "../03-design/design-rules.md", "../03-design/gpt-taste.md", "../03-design/scale.md", "taste.md", "gpt-taste-build.md", "apple-design.md",
                       "../03-design/skills/accessible-ui.md", "../03-design/skills/enterprise-product-ui.md", "../03-design/skills/human-craft.md", "skills/secure-by-default.md",
+                      "skills/fix-reported-bugs.md",
                       "roles/dev.md"],
     ),
     # "UI + dedicated API": a second developer builds the service/ lane while the Developer

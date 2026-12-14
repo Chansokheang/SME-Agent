@@ -23,7 +23,7 @@ from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
 from . import pull_requests  # noqa: E402
-from . import dreaming, gateway, owner_inbox, owner_rules  # noqa: E402
+from . import checkin, dreaming, gateway, google_app, owner_inbox, owner_rules, server_bot  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
@@ -104,6 +104,8 @@ async def lifespan(_: FastAPI):
     lead.resume_planned()
     # The owner's message to the Chief that a restart cut off before it answered: it answers now.
     chief.resume()
+    # The owner's messages that waited for a bot when the restart came: they go to it now.
+    asyncio.create_task(resume_queued())
     # APIs on owners' servers: follow their tunnel's address when it changes (server restarts).
     api_server.watch_tunnels()
     # Bots' browsers ("Use a browser") left idle: closed after a while.
@@ -114,17 +116,24 @@ async def lifespan(_: FastAPI):
     scheduler = asyncio.create_task(automations.watch_forever())
     # What reaches the owner: the urgent at once in the Chief's chat, the rest in a daily brief.
     inbox = asyncio.create_task(owner_inbox.watch_forever())
+    # The Chief's check-in: now and then, in the owner's hours, what went wrong quietly (checkin.py).
+    heartbeat = asyncio.create_task(checkin.watch_forever())
     # Once a day after 03:00: the memories tidied from what the owner said (dreaming.py).
     dreamer = asyncio.create_task(dreaming.watch_forever())
     # Messages from the owner's phone (Telegram) into the Chief's inbox; answers and alerts back out.
     phone = asyncio.create_task(gateway.watch_forever())
+    # The Server bot's commands: asks to the phone, and asks no bot waits for any more closed.
+    server_bot.after_restart()
+    servers = asyncio.create_task(server_bot.watch_forever())
     # Stopping (Ctrl-C reaches the bots' own processes too): a run cut off by it isn't the bot's failure.
     lead.watch_shutdown()
     yield
     lead.STOPPING = True
     inbox.cancel()
+    heartbeat.cancel()
     dreamer.cancel()
     phone.cancel()
+    servers.cancel()
     reaper.cancel()
     watcher.cancel()
     scheduler.cancel()
@@ -139,9 +148,12 @@ app.include_router(skill_library.router)
 app.include_router(connectors.router)
 app.include_router(connector_tools.router)  # a connector's tools, listed on the Connectors page
 app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
+app.include_router(google_app.router)  # the owner's Google app, for Google's own services
 app.include_router(automations.router)  # bots on a schedule
 app.include_router(owner_inbox.router)  # the daily brief and what can't wait
+app.include_router(checkin.router)  # the Chief's check-in now and then
 app.include_router(owner_rules.router)
+app.include_router(server_bot.router)  # the owner's servers and the Server bot's commands
 app.include_router(gateway.router)  # the owner's phone: pairing Telegram, what reaches it  # what bots do alone, ask first, never do
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
 app.include_router(pull_requests.router)  # pull requests the owner merges from the team chat
@@ -496,6 +508,10 @@ def build_artifact(project_id: str) -> dict:
         "status": status,
         "pages": pages,
         "test_accounts": (build or {}).get("test_accounts", []),
+        # The build split into small pieces, each checked before it passes (04-build "Build in small pieces").
+        "pieces": [{"id": str(p.get("id", "")), "feature": str(p.get("feature") or ""), "title": str(p.get("title") or ""),
+                    "passes": p.get("passes") is True}
+                   for p in (build or {}).get("pieces") or [] if isinstance(p, dict) and p.get("id")],
         "open_questions": (build or {}).get("open_questions", []),
         "markdown": workspace.read_text(project_id, site_runner.BUILD_MD),
         "site_exists": (site_runner.site_path(project_id) / "package.json").exists(),
@@ -2790,6 +2806,110 @@ class SendMessage(BaseModel):
     # A new piece of work (the lead's new task): a fresh Claude conversation with a short recap of this
     # bot's recent one, instead of resuming its whole history (re-read on every turn: the main cost).
     fresh: bool = False
+    # The owner's chat: a message sent while the bot is still working waits (role "queued") and goes to
+    # it when it finishes, instead of being refused. The lead and the Chief wait for the bot themselves.
+    queue: bool = False
+
+
+# Sent while the bot works: what the owner reads when it can't take more.
+BOT_BUSY = "This bot is still working on your last message"
+# Messages that can wait for one bot at once.
+MAX_QUEUED = 8
+
+
+def _queue_message(session: Session, project_id: str, stage_key: str, body: SendMessage) -> dict:
+    """The owner's message to a bot that is still working: kept, and sent when it finishes (send_queued)."""
+    attached = chat_files.describe(project_id, body.attachments)
+    if len(attached) != len(body.attachments[:chat_files.MAX_PER_MESSAGE]):
+        raise HTTPException(400, "An attached file is missing. Attach it again.")
+    content = body.content.strip()
+    if not content and not attached:
+        raise HTTPException(400, "Message is empty")
+    waiting = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == stage_key,
+                                                 Message.role == "queued")).all()
+    if len(waiting) >= MAX_QUEUED:
+        raise HTTPException(409, f"{MAX_QUEUED} messages are already waiting for this bot. Send more when it finishes.")
+    if not content:
+        content = "Please look at the attached " + ("file." if len(attached) == 1 else "files.")
+    row = Message(project_id=project_id, stage_key=stage_key, role="queued", content=content,
+                  attachments=chat_files.dumps(attached))
+    session.add(row)
+    session.commit()
+    return {"run_id": None, "queued": True, "message_id": row.id}
+
+
+def _together(texts: list[str]) -> str:
+    if len(texts) == 1:
+        return texts[0]
+    return ("You got these messages from the owner while you were working. Take them together:\n\n"
+            + "\n\n".join(f"{i}. {text}" for i, text in enumerate(texts, 1)))
+
+
+async def send_queued(project_id: str, stage_key: str) -> str | None:
+    """The owner's messages that waited for this bot: sent together now that it's free. Returns the new
+    run's id. Each keeps its own bubble in the chat (the run's user message is them, not the combined text)."""
+    with Session(engine) as session:
+        if active_run(session, project_id, stage_key):
+            return None
+        rows = list(session.exec(select(Message).where(Message.project_id == project_id,
+                                                       Message.stage_key == stage_key, Message.role == "queued")
+                                 .order_by(Message.id)).all())
+        if not rows:
+            return None
+        files: list[str] = []
+        for m in rows:
+            for f in json.loads(m.attachments or "[]") or []:
+                if isinstance(f, dict) and f.get("file") and f["file"] not in files:
+                    files.append(f["file"])
+        kept = [(m.content, m.attachments) for m in rows]
+        for m in rows:  # taken now: a second call finds nothing to send
+            session.delete(m)
+        session.commit()
+        try:
+            result = await send_message(project_id, stage_key,
+                                        SendMessage(content=_together([c for c, _ in kept]),
+                                                    attachments=files[:chat_files.MAX_PER_MESSAGE]), session)
+        except HTTPException as exc:
+            # Still the owner's words: shown as sent, with why the bot couldn't take them.
+            for content, attachments in kept:
+                session.add(Message(project_id=project_id, stage_key=stage_key, role="user", content=content,
+                                    attachments=attachments))
+            session.add(Message(project_id=project_id, stage_key=stage_key, role="error",
+                                content=f"Your waiting message couldn't be sent: {exc.detail}"))
+            session.commit()
+            return None
+        run_id = result.get("run_id")
+        if not run_id:
+            return None
+        for m in session.exec(select(Message).where(Message.run_id == run_id, Message.role == "user")).all():
+            session.delete(m)
+        for content, attachments in kept:
+            session.add(Message(project_id=project_id, stage_key=stage_key, role="user", content=content,
+                                attachments=attachments, run_id=run_id))
+        session.commit()
+        return run_id
+
+
+async def resume_queued() -> None:
+    """After a restart: messages that waited for a bot whose run the restart cut off go to it now."""
+    with Session(engine) as session:
+        pairs = {(m.project_id, m.stage_key) for m in session.exec(select(Message).where(Message.role == "queued"))}
+    for project_id, stage_key in sorted(pairs):
+        try:
+            await send_queued(project_id, stage_key)
+        except Exception:
+            errors.log.exception("Sending the waiting messages to %s in %s failed", stage_key, project_id)
+
+
+@app.delete("/api/projects/{project_id}/stages/{stage_key}/messages/{message_id}")
+def unqueue_message(project_id: str, stage_key: str, message_id: int, session: Session = Depends(get_session)):
+    """Take back a message still waiting for the bot."""
+    row = session.get(Message, message_id)
+    if not row or row.project_id != project_id or row.stage_key != stage_key or row.role != "queued":
+        raise HTTPException(404, "That message was already sent")
+    session.delete(row)
+    session.commit()
+    return {"ok": True}
 
 
 # A fresh conversation's recap of the bot's recent one (characters): enough to know where things stand.
@@ -2848,7 +2968,9 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     # During a team build a message is queued for the Advisor even while an agent is mid-task;
     # anything else waits for the run in progress.
     if active_run(session, project_id, stage_key) and not (team_build and build_team.is_running(project_id)):
-        raise HTTPException(409, "This bot is still working on your last message")
+        if body.queue:
+            return _queue_message(session, project_id, stage_key, body)
+        raise HTTPException(409, BOT_BUSY)
     require_not_deploying(session, project_id)  # the code mustn't change while it's being uploaded
     extra_env: dict[str, str] = {}
     if stage_key == DESIGN_STAGE and design_kit.load(project_id).design_engine == "stitch":
@@ -3026,6 +3148,17 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         return "\n\n".join(reversed(lines))
 
     async def on_finish(handle: RunHandle, result: RunResult) -> None:
+        await saved(handle, result)
+        # Messages the owner sent while it worked go to it now; the chat follows the new run.
+        try:
+            nxt = await send_queued(project_id, stage_key)
+        except Exception:
+            errors.log.exception("Sending the waiting messages to %s in %s failed", stage_key, project_id)
+            nxt = None
+        if nxt:
+            handle.publish({"type": "next", "run_id": nxt})
+
+    async def saved(handle: RunHandle, result: RunResult) -> None:
         with Session(engine) as s:
             finished = s.get(Run, run_id)
             finished.status = "failed" if result.is_error else "succeeded"

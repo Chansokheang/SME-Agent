@@ -290,6 +290,9 @@ class Scope(BaseModel):
     pages: list[Page] = []
     features: list[Feature] = []
     business_rules: list[str] = []
+    # What this version deliberately does NOT do, in plain sentences ("Customers pay at the shop: no online
+    # payment"). Not the owner's later phases (those are should/could features): the things someone could assume.
+    not_doing: list[str] = []
     permissions: list[Permission] = []
     flows: list[Flow] = []
     lifecycles: list[Lifecycle] = []

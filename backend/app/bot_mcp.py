@@ -65,7 +65,8 @@ def servers(project: Project | None, key: str) -> list[dict]:
 
 
 # Services Stackee runs itself: the command the owner sees, and the script it stands for.
-BUILT_IN = {"stackee-telegram": Path(__file__).with_name("telegram_mcp.py")}
+BUILT_IN = {"stackee-telegram": Path(__file__).with_name("telegram_mcp.py"),
+            "stackee-email": Path(__file__).with_name("email_mcp.py")}
 
 
 def _split(command: str) -> list[str]:

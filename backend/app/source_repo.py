@@ -12,6 +12,7 @@ saves a website it built.
 import asyncio
 import json
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import Session, select
 
-from . import github, pull_requests, secrets_store, workspace
+from . import errors, github, pull_requests, secrets_store, workspace
 from .db import Project, Run, SourceRepo, engine, get_session, utcnow
 
 router = APIRouter()
@@ -29,7 +30,78 @@ REPO_JSON = "docs/github/repo.json"  # which repository and where the copy is (n
 
 
 def copy_path(project_id: str) -> Path:
+    """The shared copy: the base every bot's own copy is made from. Bots don't change it."""
     return workspace.workspace_path(project_id) / REPO_DIR
+
+
+# Each bot with the GitHub switch works in its own copy, a git worktree of repo/ at repo-work/<bot>/: bots
+# on the same team can change the code at the same time, and approving one saves only that bot's changes.
+WORK_DIR = "repo-work"
+_making: dict[str, threading.Lock] = {}
+
+
+def work_rel(key: str) -> str:
+    return f"{WORK_DIR}/{key}"
+
+
+def work_path(project_id: str, key: str) -> Path:
+    return workspace.workspace_path(project_id) / WORK_DIR / key
+
+
+def _old_owner(project_id: str) -> str | None:
+    """Changes left in repo/ from before each bot had its own copy: the bot they belong to (the newest
+    GitHub bot task still open)."""
+    from . import custom_bots
+    from .db import LeadTask
+
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        if not project:
+            return None
+        tasks = session.exec(select(LeadTask).where(LeadTask.project_id == project_id,
+                                                    LeadTask.status.in_(("waiting", "doing")))
+                             .order_by(LeadTask.id.desc())).all()
+    return next((t.bot for t in tasks if custom_bots.tools(project, t.bot).get("github")), None)
+
+
+def work_copy(project_id: str, key: str, make: bool = False) -> Path:
+    """The bot's own copy. Made from repo/ when `make` (before its run), or when repo/ holds changes from
+    before copies were per bot and they're this bot's (moved into its copy, so approving still saves them).
+    Otherwise it may not exist yet: no copy, no changes."""
+    work = work_path(project_id, key)
+    main = copy_path(project_id)
+    if github.is_copy(work) or not (main / ".git").is_dir():
+        return work
+    with _making.setdefault(project_id, threading.Lock()):
+        if github.is_copy(work):
+            return work
+        adopt = bool(github.changes(main)) and _old_owner(project_id) == key
+        if make or adopt:
+            try:
+                github.add_worktree(main, work)
+                if adopt:
+                    github.move_changes(main, work)
+            except github.GitHubError:
+                if make:
+                    raise  # before a run: the bot's note says why
+                errors.log.exception("Making %s's own copy of the repository failed", key)
+    return work
+
+
+def _copies(project_id: str) -> list[Path]:
+    """The shared copy and every bot's own."""
+    work = workspace.workspace_path(project_id) / WORK_DIR
+    return [copy_path(project_id), *(sorted(p for p in work.iterdir() if github.is_copy(p)) if work.is_dir() else [])]
+
+
+def waiting_anywhere(project_id: str) -> bool:
+    """Changes not saved to GitHub in any copy (the shared one, or a bot's)."""
+    return any(github.changes(p) for p in _copies(project_id))
+
+
+def _drop_work(project_id: str) -> None:
+    """The bots' own copies go with the shared copy they were made from (it's being replaced)."""
+    github.remove_tree(workspace.workspace_path(project_id) / WORK_DIR)
 
 
 # How approved changes go back to GitHub.
@@ -71,11 +143,12 @@ def _write_state(project_id: str, row: SourceRepo | None) -> None:
     }, indent=2), encoding="utf-8")
 
 
-def info(project_id: str) -> dict:
-    """The connection and the copy, as the bot's Work tab shows it (never the token)."""
+def info(project_id: str, key: str | None = None) -> dict:
+    """The connection and the copy (the bot's own, given its key), as the bot's Work tab shows it (never
+    the token)."""
     row = row_for(project_id)
-    copy = copy_path(project_id)
-    cloned = (copy / ".git").is_dir()
+    cloned = (copy_path(project_id) / ".git").is_dir()
+    copy = work_copy(project_id, key) if key and cloned else copy_path(project_id)
     changed = github.changes(copy) if cloned else []
     return {
         "connected": bool(row), "repo": row.repo if row else None, "url": row.url if row else None,
@@ -91,11 +164,13 @@ MAX_COMMITS = 40
 
 
 def _repo_path(value) -> str | None:
-    """A path the bot gave, as a repository path; None when it isn't one inside `repo/`."""
+    """A path the bot gave, as a repository path; None when it isn't one inside its copy."""
     text = str(value or "").strip().replace("\\", "/")
     while text.startswith("./"):
         text = text[2:]
-    if text.startswith(f"{REPO_DIR}/"):
+    if text.startswith(f"{WORK_DIR}/") and text.count("/") >= 2:
+        text = text.split("/", 2)[2]  # repo-work/<bot>/src/app.py
+    elif text.startswith(f"{REPO_DIR}/"):
         text = text[len(REPO_DIR) + 1:]
     parts = text.split("/")
     if not text or text.startswith("/") or ":" in parts[0] or any(part in ("", ".", "..") for part in parts):
@@ -121,7 +196,7 @@ def push_request(project_id: str, key: str) -> dict | None:
         return None
     if not isinstance(asked, dict):
         return None
-    changed = github.changed_paths(copy_path(project_id))
+    changed = github.changed_paths(work_copy(project_id, key))
     if not changed:
         return None
     summary = str(asked.get("summary") or "").strip()[:3000]
@@ -152,7 +227,7 @@ def push_request(project_id: str, key: str) -> dict | None:
         for item in files[:200]:
             path = _repo_path(item)
             if path is None:
-                problems.append(f"push.json: commit {n}: {str(item)[:120]!r} isn't a file path inside repo/.")
+                problems.append(f"push.json: commit {n}: {str(item)[:120]!r} isn't a file path inside your copy.")
             elif path in owner:
                 problems.append(f"push.json: {path} is in commit {owner[path]} and commit {n}; a file goes in one commit.")
             elif path not in changed:
@@ -185,7 +260,7 @@ def _implied_request(project_id: str, key: str) -> dict | None:
 
         task = session.exec(select(LeadTask).where(LeadTask.project_id == project_id, LeadTask.bot == key)
                             .order_by(LeadTask.id.desc())).first()
-    changed = github.changed_paths(copy_path(project_id))
+    changed = github.changed_paths(work_copy(project_id, key))
     if not changed:
         return None
     name = (custom_bots.look(project, key) or {}).get("name") or key
@@ -213,7 +288,7 @@ def save_changes(project_id: str, key: str) -> None:
             raise HTTPException(409, "This token can only read the repository. Connect it again with a token "
                                      "that can save to it (Contents: Read and write).")
         token = secrets_store.decrypt(row.encrypted_token)
-        copy = copy_path(project_id)
+        copy = work_copy(project_id, key)  # only this bot's changes
         mode = save_mode(row)
         title = asked.get("message") or (asked["commits"][0]["message"] if asked.get("commits") else "Changes from Stackee")
         # The owner asked for changes on an open pull request: the fix goes to that pull request's branch.
@@ -283,7 +358,8 @@ async def prepare(project_id: str, key: str) -> str:
         return ("\n\n[No GitHub repository is connected yet, so `repo/` is empty. The owner connects one in your "
                 "settings, under GitHub repository (the repository and a token). If your task needs the code, say "
                 "so plainly and stop there.]")
-    copy = copy_path(project_id)
+    main = copy_path(project_id)
+    copy = work_path(project_id, key)
     notes = []
     token = secrets_store.decrypt(row.encrypted_token)
     fixing = pull_requests.fixing_for(project_id)
@@ -292,9 +368,11 @@ async def prepare(project_id: str, key: str) -> str:
     reviewing = reviewing if reviewing and reviewing.source == "repo" else None
     try:
         commit = row.last_commit
-        if not (copy / ".git").is_dir():
-            commit = await asyncio.to_thread(github.clone, copy, row.repo, row.branch, token)
+        if not (main / ".git").is_dir():
+            _drop_work(project_id)
+            commit = await asyncio.to_thread(github.clone, main, row.repo, row.branch, token)
             notes.append(f"Stackee copied it in (commit {commit}).")
+        copy = await asyncio.to_thread(work_copy, project_id, key, True)
         if fixing and not github.changes(copy):
             commit = await asyncio.to_thread(github.checkout_branch, copy, fixing.head, token)
             # The bot has no token: fetch the base for it, so it can bring newer changes in locally.
@@ -309,9 +387,9 @@ async def prepare(project_id: str, key: str) -> str:
             await asyncio.to_thread(github._git, copy, "fetch", "origin", row.branch, token=token)
             notes.append(f"For your review, the copy is on pull request #{reviewing.number}'s branch "
                          f"{reviewing.head} (commit {commit}); origin/{row.branch} is fetched to compare with.")
-        elif not fixing and (copy / ".git").is_dir() and not github.changes(copy):
-            commit = await asyncio.to_thread(github.pull, copy, row.branch, token)
-            notes.append(f"Stackee brought the copy up to date with GitHub (commit {commit}).")
+        elif not fixing and not github.changes(copy):
+            commit = await asyncio.to_thread(github.back_to, copy, row.branch, token)
+            notes.append(f"Stackee brought your copy up to date with GitHub (commit {commit}).")
         with Session(engine) as session:
             saved = session.get(SourceRepo, project_id)
             saved.pulled_at, saved.last_commit, saved.last_error = utcnow(), commit, None
@@ -325,7 +403,7 @@ async def prepare(project_id: str, key: str) -> str:
     if changed:
         listed = "\n".join(changed[:60]) + (f"\n... and {len(changed) - 60} more" if len(changed) > 60 else "")
         notes.append(f"The copy has {len(changed)} change(s) not saved to GitHub yet (git status):\n{listed}")
-    elif (copy / ".git").is_dir():
+    elif github.is_copy(copy):
         notes.append("The copy matches GitHub: no changes waiting.")
     mode = save_mode(row)
     access = (" The token can only read it: changes can't be saved back to GitHub." if not row.can_push
@@ -334,8 +412,11 @@ async def prepare(project_id: str, key: str) -> str:
               else (" Approved saves go to GitHub as a pull request from a new branch. Stackee reviews it and the "
                     "owner merges it from the team chat.") if mode == "pr"
               else f" Approved saves are pushed straight to {row.branch}.")
-    return (f"\n\n[GitHub repository: {row.repo}, branch {row.branch}, copied in `{REPO_DIR}/`.{access} "
-            + " ".join(notes) + "]")
+    here = work_rel(key)
+    return (f"\n\n[GitHub repository: {row.repo}, branch {row.branch}. Your own copy of it is `{here}/` (a git "
+            f"worktree: other bots have their own, so you never change the same files at once). Wherever your "
+            f"instructions say `{REPO_DIR}/`, use `{here}/`; never change `{REPO_DIR}/` itself, the shared base the "
+            f"copies are made from.{access} " + " ".join(notes) + "]")
 
 
 # ---------- connecting the repository ----------
@@ -375,10 +456,11 @@ def create_for_owner(project_id: str, name: str) -> dict:
     if not token:
         raise github.GitHubError("no GitHub account is connected yet. Connect it once with the card below.")
     copy = copy_path(project_id)
-    if github.changes(copy):
+    if waiting_anywhere(project_id):
         raise github.GitHubError("the current copy has changes not saved to GitHub yet. Approve or drop them "
                                  "first, or they'd be lost.")
     found = github.create_source(name, token)
+    _drop_work(project_id)
     commit = github.clone(copy, found["repo"], found["branch"], token)
     with Session(engine) as session:
         row = session.get(SourceRepo, project_id) or SourceRepo(project_id=project_id, repo=found["repo"],
@@ -394,14 +476,57 @@ def create_for_owner(project_id: str, name: str) -> dict:
     return found
 
 
+# A GitHub repository named in the owner's words: github.com/owner/name (with or without .git).
+REPO_LINK = re.compile(r"github\.com[/:]([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]+?)(?:\.git)?(?=$|[/\s)\]>,;'\"`]|\.(?:\s|$))")
+
+
+def named_repo(text: str) -> str | None:
+    """The first GitHub repository the text links to, as "owner/name"."""
+    found = REPO_LINK.search(text or "")
+    return f"{found.group(1)}/{found.group(2)}" if found else None
+
+
+def connect_named(project_id: str, repo: str) -> dict | None:
+    """The owner named this repository for the team's GitHub bot and their GitHub account is already
+    connected (the GitHub connector in Settings, or another project): check it and copy it in, as the
+    repository card does, without asking for the token again. None when there's no token to use or a bot
+    is working on the copy; raises github.GitHubError with a plain reason."""
+    from .main import account_token  # main imports this module, so only here
+
+    with Session(engine) as session:
+        if session.get(SourceRepo, project_id) or _busy(session, project_id):
+            return None
+        token = account_token(session)[0]
+    if not token:
+        return None
+    found = github.check_source(repo, token)
+    copy = copy_path(project_id)
+    if waiting_anywhere(project_id):
+        raise github.GitHubError("the team's copy has changes that aren't on GitHub, so it wasn't replaced.")
+    _drop_work(project_id)
+    commit = github.clone(copy, found["repo"], found["branch"], token)
+    with Session(engine) as session:
+        row = SourceRepo(project_id=project_id, repo=found["repo"], url=found["url"], branch=found["branch"],
+                         encrypted_token=secrets_store.encrypt(token), can_push=found["can_push"],
+                         pulled_at=utcnow(), last_commit=commit)
+        session.add(row)
+        session.commit()
+        session.refresh(row)
+        _write_state(project_id, row)
+    return found
+
+
 @router.get("/api/projects/{project_id}/repo/changes")
-def repo_changes(project_id: str, session: Session = Depends(get_session)):
-    """The copy's changes not saved to GitHub yet, file by file with their lines (the owner's preview of a
-    bot's work before approving it)."""
+def repo_changes(project_id: str, bot: str | None = None, session: Session = Depends(get_session)):
+    """The changes not saved to GitHub yet, file by file with their lines (the owner's preview of a bot's
+    work before approving it): that bot's own copy, given its key."""
     _project(session, project_id)
     row = session.get(SourceRepo, project_id)
+    if bot is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", bot):
+        raise HTTPException(400, "Unknown bot")
+    copy = work_copy(project_id, bot) if bot else copy_path(project_id)
     return {"repo": row.repo if row else None, "branch": row.branch if row else None,
-            "files": github.local_changes(copy_path(project_id)) if row else []}
+            "files": github.local_changes(copy) if row else []}
 
 
 @router.get("/api/projects/{project_id}/repo")
@@ -434,9 +559,11 @@ async def connect_repo(project_id: str, body: ConnectRepo, session: Session = De
     branch = branch or found["branch"]
     copy = copy_path(project_id)
     same = bool(old) and (old.repo, old.branch) == (found["repo"], branch) and (copy / ".git").is_dir()
-    if not same and github.changes(copy):
+    if not same and waiting_anywhere(project_id):
         raise HTTPException(409, "The copy has changes not saved to GitHub. Save them first (approve the work "
                                  "of the bot that made them), or they'd be lost.")
+    if not same:
+        _drop_work(project_id)
     try:
         commit = (old.last_commit or "") if same else await asyncio.to_thread(github.clone, copy, found["repo"], branch, token)
     except github.GitHubError as exc:
@@ -506,12 +633,13 @@ def disconnect_repo(project_id: str, session: Session = Depends(get_session)):
     if _busy(session, project_id):
         raise HTTPException(409, "Wait for the bots to finish first.")
     copy = copy_path(project_id)
-    if github.changes(copy):
+    if waiting_anywhere(project_id):
         raise HTTPException(409, "The copy has changes not saved to GitHub yet. Save them first, or they'd be lost.")
     row = session.get(SourceRepo, project_id)
     if row:
         session.delete(row)
         session.commit()
+    _drop_work(project_id)
     github.remove_tree(copy)
     _write_state(project_id, None)
     return info(project_id)

@@ -215,7 +215,8 @@ export interface BotArtifact {
 
 export interface Message {
   id: number;
-  role: "user" | "assistant" | "error";
+  /** "queued": the owner's message waiting for the bot to finish (sent to it then). */
+  role: "user" | "assistant" | "error" | "queued";
   content: string;
   created_at: string;
   /** Files the owner attached: a JSON list of ChatFile (null when none). */
@@ -319,6 +320,8 @@ export interface Scope {
   // The business side (project brief). Optional: plans written before it existed have none.
   brief?: ScopeBrief;
   business_rules?: string[];
+  /** What this version deliberately won't do, so nobody assumes it. */
+  not_doing?: string[];
   content_checklist?: ContentItem[];
   compliance?: { item: string; why: string }[];
   /** The real details that go on the website, collected in the chat. */
@@ -590,6 +593,7 @@ export function normalizeScope(raw: Partial<Scope>): Scope {
       },
     },
     business_rules: list(raw.business_rules),
+    not_doing: list<unknown>(raw.not_doing).map(text).filter(Boolean),
     content_checklist: list<Partial<ContentItem>>(raw.content_checklist).map(
       (c) => {
         const name = `${text(c.item)} ${text(c.detail)}`;
@@ -966,7 +970,9 @@ export type RunEvent =
       num_turns: number;
     }
   | { type: "artifact"; ready: boolean; errors: string[] }
-  | { type: "done"; status: "succeeded" | "failed" };
+  | { type: "done"; status: "succeeded" | "failed" }
+  /** The owner's messages that waited went to the bot as this new run, right after this one. */
+  | { type: "next"; run_id: string };
 
 /**
  * What a bot is looking at in one step, for the live view of its work. Files that may hold keys come
@@ -1159,6 +1165,14 @@ export interface Connector {
   /** Turns callers away and has no sign-in Stackee can use (GitHub): it takes a pasted token. */
   token_only?: boolean;
   updated_at: string;
+}
+
+/** The owner's own Google app, which Google's services sign in with. Its secret never comes back. */
+export interface GoogleApp {
+  set: boolean;
+  client_id: string;
+  /** The address to add under "Authorized redirect URIs" in Google Cloud. */
+  redirect: string;
 }
 
 export interface ConnectorDetails {
@@ -1359,6 +1373,10 @@ export interface LeadWork {
   finished: boolean;
   /** The lead or a bot waits on the owner. */
   waiting: boolean;
+  /** Bots' finished work waiting for the owner's review in this team: approved right from the card. */
+  reviews?: { bot: string; bot_name: string; title: string }[];
+  /** Bots' questions only the owner can answer, with answers to tap: answered from the card. */
+  questions?: { bot: string; bot_name: string; text: string; options: string[] }[];
   tasks: { id: number; title: string; bot: string; bot_name: string; status: "todo" | "doing" | "waiting" | "done" | "failed" }[];
   /** The Chief's request first, then the lead's notes, its tasks to bots, their reports and its answer. */
   lines: {
@@ -1403,7 +1421,7 @@ export interface TeamUpdateCard {
  *  (done, live) or broken (failed), in one project. */
 export interface BriefItem {
   id: string;
-  kind: "question" | "review" | "lead" | "browser" | "done" | "live" | "failed";
+  kind: "question" | "review" | "lead" | "browser" | "server" | "done" | "live" | "failed" | "stalled" | "slow" | "down";
   project: string;
   project_name: string;
   bot?: string | null;
@@ -1418,15 +1436,26 @@ export interface BriefItem {
   note?: string;
   /** What a browser waits for: take_over or approve. */
   ask?: string;
+  /** How long, in words (a check-in's stalled, slow and reminded items; the phone's text). */
+  since?: string;
+  /** The same, in minutes, for the app to word in the owner's language. */
+  minutes?: number | null;
+  /** The work was paused by a restart and waits for "carry on" (stalled). */
+  paused?: boolean;
 }
 
-/** What reached the owner without them asking: "now" (can't wait) or the "daily" brief. */
+/** What reached the owner without them asking: "now" (can't wait), the "daily" brief, or a "checkin"
+ *  (backend checkin.py: what went wrong quietly, and the Chief's words on the owner's checklist). */
 export interface BriefCard {
   type: "brief";
-  mode: "now" | "daily";
+  mode: "now" | "daily" | "checkin";
   items: BriefItem[];
   /** Items left out of the card. */
   more?: number;
+  /** The Chief's own words (a check-in with the owner's checklist). */
+  text?: string;
+  /** A check-in the owner asked for that found nothing. */
+  quiet?: boolean;
 }
 
 /** One rule about what bots may do. "code": Stackee itself enforces it; "instructions": the bots are told
@@ -1444,6 +1473,42 @@ export interface OwnerRules {
 }
 
 /** The owner's phone (backend gateway.py): their Telegram chat, paired once, and what reaches it. */
+/** One of the owner's servers, for their Server bot (backend server_bot.py). */
+export interface OwnerServer {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  /** Stackee's own key for it: the owner adds it to the account's ~/.ssh/authorized_keys. */
+  public_key: string;
+  /** Stackee has signed in to it at least once. */
+  connected: boolean;
+  /** A starting sudo list (/etc/sudoers.d) for the owner to edit and install themselves. */
+  sudoers: string;
+  created_at: string;
+}
+
+/** A command a bot asked to run on one of the owner's servers. Nothing runs until the owner allows it. */
+export interface ServerCommand {
+  id: number;
+  server_id: string;
+  server: string;
+  project_id: string;
+  bot: string;
+  command: string;
+  why: string;
+  /** read: only looks; change: changes something; sudo: sudo or Docker (full control). */
+  risk: "read" | "change" | "sudo";
+  status: "asking" | "running" | "done" | "failed" | "denied" | "expired" | "refused" | "stopped";
+  exit_code: number | null;
+  output: string;
+  answered_via: string;
+  asked_at: string;
+  answered_at: string | null;
+  finished_at: string | null;
+}
+
 export interface PhoneSettings {
   /** The Telegram connector has a bot token. */
   connected: boolean;
@@ -1468,6 +1533,19 @@ export interface PhoneSettings {
 }
 
 /** When the Chief tells the owner things: the daily brief (on, at HH:MM in tz) and what can't wait (now). */
+/** The Chief's check-in now and then (backend checkin.py). */
+export interface CheckinSettings {
+  on: boolean;
+  /** Minutes between check-ins: 30, 60, 120 or 240. */
+  every: number;
+  /** The owner's hours, HH:MM in the brief's time zone. */
+  start: string;
+  end: string;
+  /** The owner's own checklist: when set, each check-in also asks the AI about it. */
+  notes: string;
+  last_at: string;
+}
+
 export interface BriefSettings {
   on: boolean;
   now: boolean;
@@ -1594,6 +1672,8 @@ export interface ChiefChat {
   asking?: boolean;
   /** The name the owner gave it ("Chief" by default). */
   name?: string;
+  /** The owner's messages waiting for the answer in progress to finish: answered together right after. */
+  queued?: number[];
 }
 
 /** The Chief's own settings: its name, the owner's instructions for it, and its skills. */
@@ -1817,6 +1897,14 @@ export interface PreviewInfo {
   /** Whether the project has a separate API service (it starts and stops with the website). */
   has_api?: boolean;
   log: string[];
+}
+
+export interface BuildPiece {
+  id: string;
+  /** The plan's feature id it belongs to, or "" for setup and shared work. */
+  feature: string;
+  title: string;
+  passes: boolean;
 }
 
 export interface BuildPage {
@@ -2049,6 +2137,8 @@ export interface BuildArtifact {
   status: "building" | "ready" | null;
   pages: BuildPage[];
   test_accounts: { role: string; email: string; password: string }[];
+  /** The build split into small pieces, each checked before it passes. Empty for a landing page and old builds. */
+  pieces?: BuildPiece[];
   open_questions: string[];
   markdown: string | null;
   site_exists: boolean;
@@ -2338,13 +2428,17 @@ export const api = {
     content: string,
     attachments: string[] = [],
   ) =>
-    request<{ run_id: string | null; queued?: boolean }>(
+    // queue: sent while the bot works, it waits and goes to the bot when it finishes.
+    request<{ run_id: string | null; queued?: boolean; message_id?: number }>(
       `/api/projects/${id}/stages/${stage}/messages`,
       {
         method: "POST",
-        body: JSON.stringify({ content, attachments }),
+        body: JSON.stringify({ content, attachments, queue: true }),
       },
     ),
+  /** Take back a message still waiting for the bot. */
+  unqueueMessage: (id: string, stage: string, messageId: number) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/stages/${stage}/messages/${messageId}`, { method: "DELETE" }),
   uploadChatFile: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file, file.name || "screenshot.png");
@@ -2905,8 +2999,10 @@ export const api = {
   pullRequestFiles: (id: string, pr: number) =>
     request<{ files: DiffFile[] }>(`/api/projects/${id}/pull-requests/${pr}/files`).then((r) => r.files),
   /** The repository copy's changes not saved to GitHub yet (a bot's work before it's approved). */
-  repoChanges: (id: string) =>
-    request<{ repo: string | null; branch: string | null; files: DiffFile[] }>(`/api/projects/${id}/repo/changes`),
+  repoChanges: (id: string, bot?: string) =>
+    request<{ repo: string | null; branch: string | null; files: DiffFile[] }>(
+      `/api/projects/${id}/repo/changes${bot ? `?bot=${encodeURIComponent(bot)}` : ""}`,
+    ),
   mergePullRequest: (id: string, pr: number) =>
     request<PullRequestView>(`/api/projects/${id}/pull-requests/${pr}/merge`, { method: "POST" }),
   closePullRequest: (id: string, pr: number) =>
@@ -2978,6 +3074,10 @@ export const api = {
   /** The service's own sign-in page, to open in a small window (service_signin.py). */
   signInService: (id: string) => request<{ url: string }>(`/api/services/${id}/signin`, { method: "POST" }),
   signOutService: (id: string) => request<{ ok: boolean }>(`/api/services/${id}/signin`, { method: "DELETE" }),
+  getGoogleApp: () => request<GoogleApp>(`/api/google-app`),
+  setGoogleApp: (client_id: string, client_secret: string) =>
+    request<GoogleApp>(`/api/google-app`, { method: "PUT", body: JSON.stringify({ client_id, client_secret }) }),
+  removeGoogleApp: () => request<GoogleApp>(`/api/google-app`, { method: "DELETE" }),
   /** Connect to a connector's service and list its tools (the last 10 minutes' answer unless fresh). */
   serviceTools: (id: string, fresh = false) => request<ConnectorCheck>(`/api/services/${id}/tools${fresh ? "?fresh=true" : ""}`),
   getAutomations: (projectId?: string) =>
@@ -3083,8 +3183,26 @@ export const api = {
   setBrief: (body: Partial<BriefSettings>) =>
     request<BriefSettings>(`/api/brief`, { method: "PUT", body: JSON.stringify(body) }),
   briefNow: () => request<{ sent: boolean }>(`/api/brief/now`, { method: "POST" }),
+  getCheckin: () => request<CheckinSettings>(`/api/checkin`),
+  setCheckin: (body: Partial<Omit<CheckinSettings, "last_at">>) =>
+    request<CheckinSettings>(`/api/checkin`, { method: "PUT", body: JSON.stringify(body) }),
+  checkinNow: () => request<{ sent: boolean; found: number }>(`/api/checkin/now`, { method: "POST" }),
   /** Whether the Chief's chat changed since `stamp` was read (cheap; polled by the open chat). */
   chiefStamp: () => request<{ stamp: string; busy: boolean }>(`/api/chief/stamp`),
+  listServers: () => request<OwnerServer[]>(`/api/servers`),
+  addServer: (body: { name: string; host: string; port: number; user: string }) =>
+    request<OwnerServer>(`/api/servers`, { method: "POST", body: JSON.stringify(body) }),
+  changeServer: (id: string, body: { name: string; host: string; port: number; user: string }) =>
+    request<OwnerServer>(`/api/servers/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  removeServer: (id: string) => request<{ ok: boolean }>(`/api/servers/${id}`, { method: "DELETE" }),
+  testServer: (id: string) =>
+    request<{ ok: boolean; who?: string; sudo?: string[]; sudo_problem?: string; problem?: string }>(`/api/servers/${id}/test`, { method: "POST" }),
+  serverCommands: (q: { status?: string; project_id?: string; bot?: string; limit?: number } = {}) =>
+    request<ServerCommand[]>(
+      `/api/server-commands?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]))}`,
+    ),
+  answerServerCommand: (id: number, allow: boolean) =>
+    request<ServerCommand>(`/api/server-commands/${id}/answer`, { method: "POST", body: JSON.stringify({ allow }) }),
   getPhone: () => request<PhoneSettings>(`/api/phone`),
   setPhone: (body: Partial<PhoneSettings>) =>
     request<PhoneSettings>(`/api/phone`, { method: "PUT", body: JSON.stringify(body) }),

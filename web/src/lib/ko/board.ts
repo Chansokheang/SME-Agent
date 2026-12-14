@@ -121,6 +121,8 @@ export const ko: Record<string, string> = {
     "먼저 잘 만든 실제 사이트를 살펴본 뒤, AI가 만든 티가 나는 패턴 없이 기억에 남는 하나의 아이디어로, 방문자를 먼저 생각해 디자인해요.",
   "The server checks who may do what, validates every input, and keeps secrets out of the page.":
     "서버가 누가 무엇을 할 수 있는지 확인하고, 모든 입력을 검증하고, 비밀 정보를 페이지에 드러내지 않아요.",
+  "For a reported bug: makes it happen first, finds the cause, fixes it small, then shows it's gone.":
+    "신고된 버그는 먼저 직접 재현하고, 원인을 찾아 작게 고친 뒤, 사라졌음을 보여 줘요.",
   "Before going online: no sample text, real details, working forms, titles and a 404 page.":
     "공개 전 점검: 샘플 문구 없음, 실제 정보, 작동하는 양식, 제목과 404 페이지.",
   "Fixes a failed launch one cause at a time, and never risks the live data.":

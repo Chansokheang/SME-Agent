@@ -24,6 +24,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         SQLModel.metadata.create_all(self.engine)
+        chief._answered_upto = 0  # each test has a fresh database
         self.sent = []
         self.params = []
         self.patches = [mock.patch.object(m, "engine", self.engine) for m in (chief, gateway, owner_inbox)]
@@ -201,6 +202,28 @@ class Outbound(Base):
         self.assertIn("Barber: Build team stopped", self.sent[0][1])
         self.assertEqual(gateway.state()["held"], [])
 
+    def test_writing_from_the_phone_at_night_lets_alerts_through(self):
+        self.pair()
+        with Session(self.engine) as s:
+            s.add(InboxEvent(source="telegram", sender="111", sender_name="Sam", text="done yet?",
+                             created_at=NIGHT - timedelta(minutes=5)))
+            s.commit()
+        gateway.alert("Needs you now:\n- Docs team: Rewrite the README clearly", NIGHT)
+        self.assertEqual(len(self.sent), 1)
+        gateway.alert("Barber: Build team stopped", NIGHT + timedelta(minutes=40))  # gone quiet again
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_held_need_that_no_longer_waits_is_dropped(self):
+        self.pair()
+        gateway.change(lambda d: d.update(held=["Needs you now:\n- Docs team: Please link your repository",
+                                               "Needs you now:\n- Docs team: Rewrite the README clearly"]))
+        still = {"kind": "review", "project_name": "Docs team", "text": "Rewrite the README clearly"}
+        with mock.patch.object(owner_inbox, "waiting", lambda session: [still]):
+            gateway.flush(DAY)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("Rewrite the README clearly", self.sent[0][1])
+        self.assertNotIn("link your repository", self.sent[0][1])
+
     def test_the_limit_an_hour_holds_the_rest(self):
         self.pair()
         gateway.change(lambda d: d.update(per_hour=2))
@@ -230,3 +253,238 @@ class Outbound(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhoneCards(Base):
+    """Approve and Not now under the Chief's cards on the phone."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        real = self.fake_call
+
+        def call(method, params=None, wait=0):
+            self.calls.append((method, params or {}))
+            return real(method, params, wait)
+
+        self.more = mock.patch.object(gateway, "call", call)
+        self.more.start()
+
+    def tearDown(self):
+        self.more.stop()
+        super().tearDown()
+
+    def card(self, **card):
+        return chief.say("Here it is.", [{"status": "waiting", "label": "Rename Cafe to Cafe Two", **card}])
+
+    def tap(self, data, chat=111):
+        query = {"id": "q1", "data": data, "from": {"id": chat, "first_name": "Sam"},
+                 "message": {"message_id": 9, "chat": {"id": chat}, "text": "Waiting for your OK: Rename"}}
+        asyncio.run(gateway.card_tap(query))
+        return next(p["text"] for m, p in reversed(self.calls) if m == "answerCallbackQuery")
+
+    def done(self, message_id, index, go, choice=None, project=None):
+        with Session(self.engine) as s:
+            row = s.get(ChiefMessage, message_id)
+            cards = json.loads(row.cards)
+            cards[index].update(status="done" if go else "dismissed", result="Renamed.")
+            row.cards = json.dumps(cards)
+            s.add(row)
+            s.commit()
+
+    def test_a_waiting_card_comes_with_approve_and_not_now(self):
+        self.pair()
+        row = self.card(type="rename_project")
+        gateway.answer_back(row.id - 1)
+        buttons = json.loads(self.params[-1]["reply_markup"])["inline_keyboard"][0]
+        self.assertEqual([b["text"] for b in buttons], ["Approve", "Not now"])
+        self.assertEqual(buttons[0]["callback_data"], f"card:{row.id}:0:y")
+        self.assertNotIn("in Stackee", self.sent[-2][1])
+
+    def test_approve_on_the_paired_phone_presses_the_card(self):
+        self.pair()
+        row = self.card(type="rename_project")
+        act = mock.AsyncMock(side_effect=self.done)
+        with mock.patch.object(chief, "act", act):
+            said = self.tap(f"card:{row.id}:0:y")
+        act.assert_awaited_once_with(row.id, 0, True, choice=None)
+        self.assertEqual(said, "Approved. Renamed.")
+        with mock.patch.object(chief, "act", act):
+            self.assertEqual(self.tap(f"card:{row.id}:0:y"), "Already handled in Stackee.")
+
+    def test_a_stranger_or_a_team_removal_cannot_be_approved_from_the_phone(self):
+        self.pair()
+        row = self.card(type="rename_project")
+        gone = self.card(type="remove_project", label="Remove Old Cafe")
+        act = mock.AsyncMock(side_effect=self.done)
+        with mock.patch.object(chief, "act", act):
+            self.assertEqual(self.tap(f"card:{row.id}:0:y", chat=999), "")
+            self.assertEqual(self.tap(f"card:{gone.id}:0:y"), "This one can only be done in Stackee.")
+        act.assert_not_awaited()
+        self.assertFalse(gateway.phone_ok({"type": "handover", "status": "waiting", "choice": "designed"}))
+        self.assertTrue(gateway.phone_ok({"type": "handover", "status": "waiting", "team": "pull-requests"}))
+
+    def test_once_one_copy_is_done_the_others_are_set_aside(self):
+        first = self.card(type="handover", label="Hand README over")
+        second = self.card(type="handover", label="Hand README over")
+        with Session(self.engine) as s:
+            chief._set_aside_copies(s, second.id, {"type": "handover", "label": "Hand README over", "status": "done"})
+            s.commit()
+            self.assertEqual(json.loads(s.get(ChiefMessage, first.id).cards)[0]["status"], "dismissed")
+
+    def test_a_typed_ok_approves_the_one_card_waiting(self):
+        self.pair()
+        self.assertTrue(gateway.is_yes("OK!") and gateway.is_yes("네") and gateway.is_yes("go ahead"))
+        self.assertFalse(gateway.is_yes("ok but change the name first"))
+        first = self.card(type="handover", label="Hand README over", team="pull-requests", team_name="Pull requests")
+        again = self.card(type="handover", label="Hand README over", team="pull-requests", team_name="Pull requests")
+        with Session(self.engine) as s:
+            event = InboxEvent(source="telegram", sender="111", sender_name="Sam", text="ok")
+            s.add(event)
+            s.commit()
+            s.refresh(event)
+        act = mock.AsyncMock(side_effect=self.done)
+        with mock.patch.object(chief, "act", act):
+            self.assertTrue(asyncio.run(gateway.yes_to_card(event)))
+        act.assert_awaited_once_with(again.id, 0, True, choice="ready")  # the latest copy
+        self.assertIn("Approved. Renamed. (Hand README over (the Pull requests team))", self.sent[-1][1])
+
+    def test_a_typed_ok_goes_to_the_chief_when_two_different_cards_wait(self):
+        self.pair()
+        self.card(type="rename_project")
+        self.card(type="tell_lead", label="Tell the Barber lead")
+        with Session(self.engine) as s:
+            event = InboxEvent(source="telegram", sender="111", sender_name="Sam", text="ok")
+            s.add(event)
+            s.commit()
+            s.refresh(event)
+        act = mock.AsyncMock()
+        with mock.patch.object(chief, "act", act):
+            self.assertFalse(asyncio.run(gateway.yes_to_card(event)))
+        act.assert_not_awaited()
+
+
+class ReviewsOnThePhone(Base):
+    """A bot's finished work, approved with a button on the phone; hand-offs that stay quiet."""
+
+    def setUp(self):
+        super().setUp()
+        from app.db import LeadTask, Message, Project
+
+        self.calls = []
+        real = self.fake_call
+
+        def call(method, params=None, wait=0):
+            self.calls.append((method, params or {}))
+            return real(method, params, wait)
+
+        self.more = [mock.patch.object(gateway, "call", call)]
+        for m in self.more:
+            m.start()
+        with Session(self.engine) as s:
+            s.add(Project(id="docs", name="Docs team"))
+            s.add(LeadTask(id=7, project_id="docs", request="r", title="Rewrite the README", detail="",
+                           bot="agent-fixer", status="waiting", note="Ready for your review"))
+            s.add(Message(project_id="docs", stage_key="agent-fixer", role="assistant",
+                          content="I rewrote the README. Tests, lint and build pass."))
+            s.commit()
+        self.item = {"id": "task:7:review", "kind": "review", "project": "docs", "project_name": "Docs team",
+                     "bot": "agent-fixer", "bot_name": "Bug fixer", "text": "Rewrite the README"}
+
+    def tearDown(self):
+        for m in self.more:
+            m.stop()
+        super().tearDown()
+
+    def told(self):
+        return mock.patch.object(owner_inbox, "_load", lambda row: {"pinged": ["task:7:review"]})
+
+    def test_a_review_the_owner_was_told_about_comes_once_with_approve(self):
+        self.pair()
+        with self.told(), mock.patch.object(owner_inbox, "waiting", lambda session: [self.item]):
+            gateway.review_buttons(DAY)
+            gateway.review_buttons(DAY)
+        sent = [p for m, p in self.calls if m == "sendMessage"]
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Bug fixer is done", sent[0]["text"])
+        self.assertIn("Tests, lint and build pass.", sent[0]["text"])
+        buttons = json.loads(sent[0]["reply_markup"])["inline_keyboard"][0]
+        self.assertEqual(buttons[0]["callback_data"], "rev:docs:7:y")
+
+    def test_approve_on_the_phone_approves_the_bots_work(self):
+        self.pair()
+        from app import lead, main
+
+        query = {"id": "q", "data": "rev:docs:7:y", "from": {"id": 111}, "message": {"message_id": 3, "chat": {"id": 111}, "text": "x"}}
+        with mock.patch.object(main, "approve_stage", mock.Mock(return_value={"ok": True})) as approve, \
+                mock.patch.object(lead, "after_owner_approved") as after:
+            gateway.review_tap(query)
+            gateway.review_tap({**query, "from": {"id": 999}, "message": {**query["message"], "chat": {"id": 999}}})
+        self.assertEqual(approve.call_count, 1)
+        self.assertEqual(approve.call_args[0][:2], ("docs", "agent-fixer"))
+        after.assert_called_once_with("docs", "agent-fixer")
+        said = [p["text"] for m, p in self.calls if m == "answerCallbackQuery"]
+        self.assertEqual(said[0], "Approved. The team goes on.")
+
+    def test_a_plain_hand_off_stays_off_the_phone(self):
+        passed = chief.say("Passing this to the Docs lead.", [{"type": "tell_lead", "status": "done", "auto": True}])
+        asks = chief.say("Passing it on. Should it also update the docs folder?",
+                         [{"type": "tell_lead", "status": "done", "auto": True}])
+        waits = chief.say("Here it is.", [{"type": "tell_lead", "status": "waiting", "label": "Tell the lead"}])
+        self.assertTrue(gateway.handoff_only(passed))
+        self.assertFalse(gateway.handoff_only(asks))
+        self.assertFalse(gateway.handoff_only(waits))
+
+
+class Queue(Base):
+    """Several messages while the Chief is answering: queued, then answered together, none skipped."""
+
+    def test_messages_written_while_busy_are_all_answered(self):
+        asked = []
+
+        def answer(text, *_):
+            asked.append(text)
+            if len(asked) == 1:  # the owner writes twice more while the first answer is being written
+                chief.say("Also rename the Barber link", role="user")
+                chief.say("And check the cafe menu", role="user")
+            chief.say(f"Answer {len(asked)}")
+            return None, None
+
+        async def run():
+            chief.start("How is the LaTeX team?")
+            await chief._task
+
+        with mock.patch.object(chief, "_answer", answer), mock.patch.object(chief, "_start_auto", mock.AsyncMock()):
+            asyncio.run(run())
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(asked[0], "How is the LaTeX team?")
+        self.assertIn("(1) Also rename the Barber link", asked[1])
+        self.assertIn("(2) And check the cafe menu", asked[1])
+        self.assertEqual(chief.unanswered(), [])
+
+
+class QueuedShows(Base):
+    """The chat shows which of the owner's messages wait for the Chief's current answer to finish."""
+
+    def test_messages_sent_while_answering_are_marked_queued(self):
+        seen = {}
+
+        def answer(text, *_):
+            if not seen:
+                chief.say("Second question", role="user")
+                seen["during"] = chief.chat()["queued"]
+                seen["stamp"] = chief.stamp()["stamp"]
+            chief.say("Done")
+            return None, None
+
+        async def run():
+            chief.start("First question")
+            await chief._task
+
+        with mock.patch.object(chief, "_answer", answer), mock.patch.object(chief, "_start_auto", mock.AsyncMock()):
+            asyncio.run(run())
+        with Session(self.engine) as s:
+            second = s.exec(select(ChiefMessage).where(ChiefMessage.content == "Second question")).one()
+        self.assertEqual(seen["during"], [second.id])
+        self.assertTrue(seen["stamp"].endswith(":1"))
+        self.assertEqual(chief.chat()["queued"], [])

@@ -27,7 +27,7 @@ import ApprovalBar from "@/components/stage/ApprovalBar";
 import EmptyCard from "@/components/stage/EmptyCard";
 import { useT } from "@/lib/i18n";
 import { usePreviewAccess } from "@/lib/usePreviewAccess";
-import { api, type BuildArtifact, type BuildCheck, type BuildPage, type FeatureTests, type GitHubInfo, type PreviewInfo, apiAddress, apiLabel, previewAddress } from "@/lib/api";
+import { api, type BuildArtifact, type BuildCheck, type BuildPage, type BuildPiece, type FeatureTests, type GitHubInfo, type PreviewInfo, apiAddress, apiLabel, previewAddress } from "@/lib/api";
 
 type Tab = "preview" | "pages" | "summary" | "github";
 
@@ -207,7 +207,7 @@ export default function BuildPanel({
             onStop={stopPreview}
           />
         ) : tab === "pages" ? (
-          <PagesView projectId={projectId} pages={pages} check={artifact.check} features={artifact.features} running={running} onOpen={open} />
+          <PagesView projectId={projectId} pages={pages} check={artifact.check} features={artifact.features} pieces={artifact.pieces} running={running} onOpen={open} />
         ) : tab === "summary" ? (
           <SummaryView artifact={artifact} />
         ) : (
@@ -482,6 +482,7 @@ function PagesView({
   pages,
   check,
   features,
+  pieces,
   running,
   onOpen,
 }: {
@@ -489,6 +490,7 @@ function PagesView({
   pages: BuildPage[];
   check: BuildCheck | null;
   features?: FeatureTests | null;
+  pieces?: BuildPiece[];
   running: boolean;
   onOpen: (page: BuildPage) => void;
 }) {
@@ -507,6 +509,7 @@ function PagesView({
     <div className="space-y-4 pt-1">
       {check && <CheckSummary check={check} running={running} />}
       {features && features.results.length + features.missing.length > 0 && <FeatureSummary features={features} />}
+      {pieces && pieces.length > 0 && <PiecesSummary pieces={pieces} running={running} />}
       <ul className="grid gap-3 @xl:grid-cols-2">
         {pages.map((page) => (
           <li key={page.path} className="overflow-hidden rounded-2xl border border-line bg-surface">
@@ -599,6 +602,43 @@ function CheckSummary({ check, running }: { check: BuildCheck; running: boolean 
 
 /** Each feature of the plan and whether its test proved it works (passed), showed it doesn't (failed), or
  *  couldn't be tried here (a real email, the owner's own AI key). */
+/** The build's small pieces, in build order: each one passes only after its own checks ran. */
+function PiecesSummary({ pieces, running }: { pieces: BuildPiece[]; running: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const passed = pieces.filter((p) => p.passes).length;
+  const next = pieces.find((p) => !p.passes);
+  const all = passed === pieces.length;
+  return (
+    <div className="rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-start gap-2 text-left font-semibold text-ink">
+        {all ? <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-emerald-600" />
+          : <Hammer size={16} className="mt-0.5 shrink-0 text-muted-foreground" />}
+        <span className="min-w-0 flex-1">
+          {t("Build steps: {n} of {total} done and checked", { n: passed, total: pieces.length })}
+          {next && (
+            <span className="font-normal text-muted-foreground">
+              {" "}· {running ? t("now: {title}", { title: next.title }) : t("next: {title}", { title: next.title })}
+            </span>
+          )}
+        </span>
+        <span className="shrink-0 text-[11.5px] font-medium text-muted-foreground">{open ? t("Hide") : t("Show")}</span>
+      </button>
+      {open && (
+        <ol className="mt-2 space-y-1.5 pl-6 text-[12px]">
+          {pieces.map((p) => (
+            <li key={p.id} className="flex items-start gap-1.5">
+              {p.passes ? <CheckCircle size={14} weight="fill" className="mt-px shrink-0 text-emerald-600" />
+                : <span className="mt-[3px] size-[10px] shrink-0 rounded-full border border-line-strong" />}
+              <span className={p.passes ? "min-w-0 text-ink" : "min-w-0 text-muted-foreground"}>{p.title}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function FeatureSummary({ features }: { features: FeatureTests }) {
   const t = useT();
   const [open, setOpen] = useState(features.failed > 0 || features.missing.length > 0);

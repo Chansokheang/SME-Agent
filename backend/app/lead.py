@@ -902,6 +902,8 @@ def _team(project_id: str, project: Project) -> list[dict]:
 
 # _run_bot's last words when the owner pressed Stop in the bot's chat: not a problem, their choice.
 STOPPED = "\0stopped"
+# How long (seconds) a task waits for a bot busy with the owner's own message before giving up.
+BUSY_WAIT = 3600
 
 
 async def _run_bot(project_id: str, bot: dict, text: str, files: list[str] | None = None,
@@ -917,13 +919,21 @@ async def _run_bot(project_id: str, bot: dict, text: str, files: list[str] | Non
     notes = (bot.get("notes") or "").strip()
     if notes and not _told_notes(project_id, bot["key"]):
         text += f"\n\n<owner-instructions-for-you>\n{notes}\n</owner-instructions-for-you>"
-    with Session(engine) as session:
-        try:
-            result = await main.send_message(project_id, bot["key"],
-                                             main.SendMessage(content=text, attachments=files or [],
-                                                              references=refs or [], fresh=fresh), session)
-        except HTTPException as exc:
-            return str(exc.detail), True, str(exc.detail)
+    waited = 0
+    while True:
+        with Session(engine) as session:
+            try:
+                result = await main.send_message(project_id, bot["key"],
+                                                 main.SendMessage(content=text, attachments=files or [],
+                                                                  references=refs or [], fresh=fresh), session)
+                break
+            except HTTPException as exc:
+                # The owner's own message (one that waited for the bot) got there first: wait for that turn.
+                if exc.detail == main.BOT_BUSY and waited < BUSY_WAIT and not STOPPING:
+                    await asyncio.sleep(5)
+                    waited += 5
+                    continue
+                return str(exc.detail), True, str(exc.detail)
     if result.get("queued"):  # the build team takes it in its own loop
         while build_team.is_running(project_id):
             await asyncio.sleep(5)
@@ -1283,7 +1293,7 @@ def _links_text(project: Project | None, project_id: str, key: str, session: Ses
         row = session.get(SourceRepo, project_id)
         parts.append(f"GitHub repository {row.repo} ({row.branch}) connected"
                      + ("" if row.can_push else ", read-only token: it can't save changes back")
-                     if row else "its GitHub repository is NOT connected yet (the owner connects it in its settings)")
+                     if row else _repo_missing(session))
     servers = bot_mcp.servers(project, key)
     if servers:
         saved = project_keys.saved_values(project_id)
@@ -1747,6 +1757,13 @@ Rules:
   error handling (every failure caught and shown plainly) and security (permissions checked on the
   server, inputs validated, no secrets in the browser). What it finds goes back to the builder as a
   fix task. Stackee's website builder runs its own QA, so it needs no extra check task.
+- A bug report (something breaks, shakes, jumps, shows an error, looks wrong or does nothing): it's
+  reproduced before anyone changes code. When the team has a bot whose job is reproducing bugs (a Bug
+  reproducer), its task comes first and the fix goes "after" it, to the bot that fixes code. Without
+  one, the fixing bot's brief says, in this order: make the bug happen first with exact steps (the page,
+  the screen size, what to do) and measure it, find the cause, make the smallest fix there, then repeat
+  the same steps to show it's gone. Stackee's Build team does this with its fix-reported-bugs skill:
+  name the skill in its brief. A bug and a change in one message are two tasks: the bug first.
 - Never refuse or shrink a request because it's big. A large project becomes more tasks (1 to {max_tasks}),
   in phases: the first working version now; say in "note" what the next phase holds, to plan once this
   one is done. Each task has one clear result. Split a request that touches several bots; don't chop
@@ -2403,9 +2420,19 @@ def work_since(project_id: str, message_id: int) -> dict:
     waiting = now["status"] == "waiting_owner" or bool(asking and asking["kind"] in ("ask", "permit", "approve"))
     if not finished and board and not open_tasks and now["status"] == "idle":
         finished = True  # every task settled and the lead is idle: done, even without a closing note
+    # Bots' work waiting for the owner's review in this team (from any request): approved from the card.
+    waiting_on = asks(project_id)
+    reviews = [{"bot": a["bot"], "bot_name": names.get(a["bot"], a["bot"]), "title": a["title"]}
+               for a in waiting_on if a["review"]]
+    # Bots' questions only the owner can answer, with their answers to tap: answered from the card too.
+    questions = [{"bot": a["bot"], "bot_name": names.get(a["bot"], a["bot"]), "text": q["text"],
+                  "options": q["options"][:4]}
+                 for a in waiting_on if not a["review"] for q in a["questions"][:3]]
     return {
         "project": project_id, "project_name": project.name, "status": now["status"],
-        "finished": finished and not open_tasks, "waiting": waiting and not finished,
+        "finished": finished and not open_tasks,
+        "waiting": (waiting or bool(reviews) or bool(questions)) and not finished,
+        "reviews": reviews, "questions": questions,
         "tasks": [{"id": t.id, "title": t.title, "bot": t.bot, "bot_name": names.get(t.bot, t.bot),
                    "status": t.status} for t in board],
         "lines": lines[:1] + lines[1:][-WORK_MOST:],
@@ -3124,12 +3151,64 @@ async def decide_for_owner(project_id: str) -> None:
     _run(project_id)
 
 
+_repo_tried: set[tuple[str, str]] = set()  # (project, repository) connected or tried since the backend started
+
+
+def _connect_named_repo(project_id: str, project: Project, team: list[dict]) -> None:
+    """A bot here works on the owner's GitHub repository, none is connected yet, and the owner linked one
+    in this chat: connect it with the GitHub account they already connected (the GitHub connector), so the
+    lead doesn't ask for a token they gave. Once per repository; a failure is said plainly, once."""
+    from . import custom_bots, source_repo
+    from .db import SourceRepo
+
+    if not any(custom_bots.tools(project, b["key"]).get("github") for b in team):
+        return
+    with Session(engine) as session:
+        if session.get(SourceRepo, project_id):
+            return
+        said = session.exec(select(Message.content).where(Message.project_id == project_id, Message.role == "user",
+                                                          Message.stage_key == LEAD)
+                            .order_by(Message.id.desc()).limit(12)).all()
+    repo = next((r for r in map(source_repo.named_repo, said) if r), None)
+    if not repo or (project_id, repo.lower()) in _repo_tried:
+        return
+    try:
+        found = source_repo.connect_named(project_id, repo)
+    except github.GitHubError as exc:
+        _repo_tried.add((project_id, repo.lower()))
+        say(project_id, f"I tried to connect {repo} with your GitHub connector's token, but it didn't work: {exc}",
+            kind="note")
+        return
+    except Exception:
+        _repo_tried.add((project_id, repo.lower()))
+        errors.log.exception("Connecting %s for %s failed", repo, project_id)
+        return
+    if not found:
+        return  # no token to use yet, or a bot is working: the card asks as before
+    _repo_tried.add((project_id, repo.lower()))
+    read_only = "" if found["can_push"] else (" Your token can only read it, so changes can't go back to GitHub "
+                                              "until it can write (Contents: Read and write).")
+    say(project_id, f"Connected [{found['repo']}]({found['url']}) ({found['branch']}) with the token in your GitHub "
+                    f"connector, and copied it in.{read_only}", kind="note")
+
+
+def _repo_missing(session: Session) -> str:
+    from .main import account_token  # main imports this module, so only here
+
+    if account_token(session)[0]:
+        return ("its GitHub repository is NOT connected yet, but the owner's GitHub account is (their GitHub "
+                "connector): never ask for a token. Ask only for the repository's link; Stackee connects it "
+                "itself as soon as the link is in this chat")
+    return "its GitHub repository is NOT connected yet (the owner connects it in its settings)"
+
+
 async def _decide(project_id: str, project: Project, team: list[dict], event: str, quiet: bool = False):
     """Ask the lead's brain what to do; act on everything but a handoff, which is returned as (bot, text).
     quiet: an empty tell_owner says nothing (the chat already shows it)."""
     allowed = [b["key"] for b in team]
     if state(project)["status"] != "waiting_owner":
         save_state(project_id, status="thinking", detail=None)
+    await asyncio.to_thread(_connect_named_repo, project_id, project, team)
     action = await asyncio.to_thread(_think, project_id, project, team, allowed, event)
     kind, message = action["action"], str(action.get("message") or "").strip()
     bot = next((b for b in team if b["key"] == action.get("bot")), None)

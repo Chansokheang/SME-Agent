@@ -241,7 +241,10 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       ];
       const lists = await Promise.all(
         open.map((key) =>
-          api.getMessages(projectId, key).catch(() => [] as Message[]),
+          api
+            .getMessages(projectId, key)
+            .then((list) => list.filter((m) => m.role !== "queued"))
+            .catch(() => [] as Message[]),
         ),
       );
       // Each bot's list kept as it was when nothing in it changed: the chats it feeds don't redraw.

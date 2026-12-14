@@ -65,7 +65,13 @@ export default function ChatColumn({
   projectId,
   liveGroups,
   tasks,
+  queued,
+  onUnqueue,
 }: {
+  /** The owner's messages waiting for the bot to finish. Given: the owner can write while it works. */
+  queued?: Message[];
+  /** Takes back a waiting message. */
+  onUnqueue?: (id: number) => void;
   /** Team builds: the task board, so each task's replies gather in one card. */
   tasks?: TeamTask[];
   title: string;
@@ -101,9 +107,12 @@ export default function ChatColumn({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const running = live !== null;
+  // While the bot works, a message waits for it (shown under its reply in progress) instead of being refused.
+  const canQueue = queued !== undefined;
   const canAttach = !!projectId && !approved;
   const uploading = pending.some((p) => p.state === "uploading");
   const ready = pending.filter((p) => p.state === "ready" && p.file).map((p) => p.file!);
+  const hasText = !!input.trim() || ready.length > 0;
   // The /v2 screen's message box (box=pill): one rounded line that grows as you write. `tallAt` is
   // the length the text outgrew one line at, so it doesn't flip back while the wider box fits it.
   const pill = useSearchParams().get("box") === "pill";
@@ -211,7 +220,7 @@ export default function ChatColumn({
 
   async function submit() {
     const text = input;
-    if ((!text.trim() && !ready.length) || running || uploading) return;
+    if ((!text.trim() && !ready.length) || (running && !canQueue) || uploading) return;
     const sent = pending;
     setInput("");
     setPending([]);
@@ -297,6 +306,9 @@ export default function ChatColumn({
             </>
           )}
           {typing && !running && <TypingBubble avatar={<Avatar />} label={t("Typing")} />}
+          {queued?.map((m) => (
+            <QueuedMessage key={m.id} message={m} projectId={projectId} onRemove={onUnqueue} />
+          ))}
           <div ref={bottomRef} />
         </div>
       </div>
@@ -478,7 +490,7 @@ export default function ChatColumn({
                     <Microphone size={19} weight={dictation.listening ? "fill" : "regular"} className="relative" />
                   </button>
                 )}
-                {running && onStop ? (
+                {running && onStop && !(canQueue && hasText) ? (
                   <button
                     type="button"
                     onClick={onStop}
@@ -495,8 +507,9 @@ export default function ChatColumn({
                   </button>
                 ) : (
                   <button
-                    disabled={running || approved || uploading || (!input.trim() && !ready.length)}
-                    aria-label={t("Send message")}
+                    disabled={(running && !canQueue) || approved || uploading || !hasText}
+                    aria-label={running ? t("Send when it finishes") : t("Send message")}
+                    title={running ? t("It waits, and goes to the bot when it finishes") : undefined}
                     className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-faint"
                   >
                     <ArrowUp size={17} weight="bold" />
@@ -534,7 +547,7 @@ export default function ChatColumn({
                 {composerAccessory}
                 <span className="hidden truncate text-xs text-faint sm:inline">{t("Enter to send, Shift + Enter for a new line")}</span>
               </div>
-              {running && onStop ? (
+              {running && onStop && !(canQueue && hasText) ? (
                 <button
                   type="button"
                   onClick={onStop}
@@ -552,8 +565,9 @@ export default function ChatColumn({
                 </button>
               ) : (
                 <button
-                  disabled={running || approved || uploading || (!input.trim() && !ready.length)}
-                  aria-label={t("Send message")}
+                  disabled={(running && !canQueue) || approved || uploading || !hasText}
+                  aria-label={running ? t("Send when it finishes") : t("Send message")}
+                  title={running ? t("It waits, and goes to the bot when it finishes") : undefined}
                   className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-white transition hover:bg-primary/90 active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong"
                 >
                   <ArrowUp size={16} weight="bold" />
@@ -566,6 +580,43 @@ export default function ChatColumn({
         </div>
       </div>
     </section>
+  );
+}
+
+/** The owner's message waiting for the bot to finish: faded, on the right, and can be taken back. */
+function QueuedMessage({
+  message,
+  projectId,
+  onRemove,
+}: {
+  message: Message;
+  projectId?: string;
+  onRemove?: (id: number) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="flex flex-col items-end gap-1.5 [animation:rise-in_160ms_ease-out]">
+      <div className="flex flex-col items-end gap-1.5 opacity-60">
+        <MessageFiles files={messageFiles(message)} projectId={projectId} />
+        {message.content.trim() && (
+          <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md border border-dashed border-line-strong px-4 py-2.5 text-sm leading-relaxed text-ink">
+            {message.content}
+          </div>
+        )}
+      </div>
+      <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
+        <span>{t("Queued: sent when it finishes")}</span>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={() => onRemove(message.id)}
+            className="font-medium text-muted-foreground underline-offset-2 transition hover:text-danger hover:underline"
+          >
+            {t("Remove")}
+          </button>
+        )}
+      </p>
+    </div>
   );
 }
 

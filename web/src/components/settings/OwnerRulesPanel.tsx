@@ -1,9 +1,9 @@
 "use client";
 
-import { CheckCircle, CircleNotch, DeviceMobile, HandPalm, Prohibit, ShieldCheck, Sun } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, DeviceMobile, HandPalm, Heartbeat, Prohibit, ShieldCheck, Sun } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type BriefSettings, type OwnerRule, type OwnerRules, type PhoneSettings } from "@/lib/api";
+import { api, type BriefSettings, type CheckinSettings, type OwnerRule, type OwnerRules, type PhoneSettings } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
 
 /**
@@ -26,6 +26,7 @@ export default function OwnerRulesPanel() {
         </p>
       </header>
       <BriefSection />
+      <CheckinSection />
       <PhoneSection />
       {problem && <p className="text-[12.5px] text-danger">{t(problem)}</p>}
       {!rules && !problem && <CircleNotch size={18} className="animate-spin text-faint" />}
@@ -141,6 +142,136 @@ function BriefSection() {
           className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-[12px] font-medium text-ink transition hover:bg-surface-2"
         >
           {sent ? t("Sent to the Chief's chat") : t("Send me the brief now")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const EVERY = [30, 60, 120, 240];
+
+/** The Chief's check-in now and then: on, how often, the owner's hours, and their own checklist. */
+function CheckinSection() {
+  const t = useT();
+  const [checkin, setCheckin] = useState<CheckinSettings | null>(null);
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [asked, setAsked] = useState<"" | "asking" | "sent">("");
+  useEffect(() => {
+    api
+      .getCheckin()
+      .then((c) => {
+        setCheckin(c);
+        setNotes(c.notes);
+      })
+      .catch(() => setCheckin(null));
+  }, []);
+  const change = async (body: Partial<Omit<CheckinSettings, "last_at">>) => {
+    setSaving(true);
+    try {
+      const saved = await api.setCheckin(body);
+      setCheckin(saved);
+      if (body.notes !== undefined) setNotes(saved.notes);
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (!checkin) return null;
+  const every = (m: number) => (m < 60 ? t("Every {n} minutes", { n: m }) : m === 60 ? t("Every hour") : t("Every {n} hours", { n: m / 60 }));
+  const field = "h-8 rounded-md border border-line bg-surface px-2 text-[12.5px] text-ink";
+  return (
+    <section className="rounded-xl border border-line bg-surface px-4 py-3.5">
+      <h2 className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+        <Heartbeat size={18} weight="fill" className="text-[#2a7ab8]" />
+        {t("The Chief's check-in")}
+      </h2>
+      <div className="mt-3 space-y-3">
+        <Switch
+          on={checkin.on}
+          disabled={saving}
+          onChange={(on) => change({ on })}
+          label={t("Check in on my projects")}
+          note={t("A team that stopped moving, a bot running for over 90 minutes, a website that stopped answering, and a question you haven't answered for a day. Nothing wrong, no message.")}
+        />
+        {checkin.on && (
+          <div className="flex flex-wrap items-center gap-2 pl-12 text-[12.5px] text-muted-foreground">
+            <select
+              value={checkin.every}
+              disabled={saving}
+              onChange={(e) => change({ every: Number(e.target.value) })}
+              className={field}
+              aria-label={t("How often")}
+            >
+              {EVERY.map((m) => (
+                <option key={m} value={m}>
+                  {every(m)}
+                </option>
+              ))}
+            </select>
+            <input
+              type="time"
+              value={checkin.start}
+              disabled={saving}
+              onChange={(e) => e.target.value && change({ start: e.target.value })}
+              className={field}
+              aria-label={t("Check-ins start at")}
+            />
+            <span aria-hidden>–</span>
+            <input
+              type="time"
+              value={checkin.end}
+              disabled={saving}
+              onChange={(e) => e.target.value && change({ end: e.target.value })}
+              className={field}
+              aria-label={t("Check-ins end at")}
+            />
+          </div>
+        )}
+        {checkin.on && (
+          <div className="pl-12">
+            <label htmlFor="checkin-notes" className="text-[13px] font-medium text-ink">
+              {t("Also check (optional)")}
+            </label>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
+              {t("Your own list, one thing a line. The Chief reads it on each check-in and tells you only when something on it needs you. This uses your Claude account once per check-in; leave it empty and check-ins cost nothing.")}
+            </p>
+            <textarea
+              id="checkin-notes"
+              value={notes}
+              maxLength={1500}
+              rows={3}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={t("Tell me if no one worked on the cafe website for a whole day")}
+              className="mt-2 w-full resize-y rounded-lg border border-line bg-surface px-3 py-2 text-[12.5px] leading-relaxed text-ink outline-none focus:border-ink"
+            />
+            {notes.trim() !== checkin.notes && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => change({ notes })}
+                className="mt-1.5 inline-flex h-8 items-center rounded-lg bg-ink px-3 text-[12px] font-medium text-white transition hover:opacity-90 disabled:opacity-60"
+              >
+                {t("Save the list")}
+              </button>
+            )}
+          </div>
+        )}
+        <button
+          type="button"
+          disabled={asked === "asking"}
+          onClick={async () => {
+            setAsked("asking");
+            try {
+              await api.checkinNow();
+              setAsked("sent");
+            } catch {
+              setAsked("");
+            }
+          }}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
+        >
+          {asked === "asking" && <CircleNotch size={13} className="animate-spin" />}
+          {asked === "sent" ? t("Sent to the Chief's chat") : t("Check in now")}
         </button>
       </div>
     </section>

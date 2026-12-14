@@ -141,7 +141,7 @@ def mcp_options(mcp_config: str) -> list[str]:
 
 
 # Stackee's own MCP servers whose calls are slow: seconds Codex waits for one (image_tool.SERVER).
-SLOW_SERVERS = {"gagesite-images": 600, "browser": 17 * 60, "sandbox": 16 * 60}  # sandbox: a command up to 15 min  # browser: hand_to_owner waits up to 15 minutes
+SLOW_SERVERS = {"gagesite-images": 600, "browser": 17 * 60, "sandbox": 16 * 60, "server": 32 * 60}  # sandbox: a command up to 15 min  # browser: hand_to_owner waits up to 15 minutes
 
 _windows_mode: str | None = None
 

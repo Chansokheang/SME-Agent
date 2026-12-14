@@ -33,6 +33,134 @@ function gist(text: string, limit = 220): string {
   return end > 60 ? cut.slice(0, end + 1) : `${cut.replace(/\s+\S*$/, "")}…`;
 }
 
+/** A bot's finished work waiting for the owner, approved right here (the same as approving it in the team
+ *  chat, where the changes show). */
+function ReviewRow({
+  project,
+  review,
+  onDone,
+}: {
+  project: string;
+  review: { bot: string; bot_name: string; title: string };
+  onDone: () => void;
+}) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const approve = async () => {
+    setBusy(true);
+    setProblem("");
+    try {
+      await api.approve(project, review.bot);
+      onDone();
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : t("Couldn't approve it. Try again in the team chat."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#fff7ed] px-3 py-2">
+      <p className="min-w-0 flex-1 text-[12.5px] text-ink">
+        {t("{bot} is done and waits for your review:", { bot: review.bot_name })}{" "}
+        <span className="font-semibold">{review.title}</span>
+      </p>
+      <button
+        type="button"
+        onClick={approve}
+        disabled={busy}
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12px] font-semibold text-white transition hover:bg-ink/85 disabled:opacity-60"
+      >
+        {busy ? <CircleNotch size={13} className="animate-spin" /> : <CheckCircle size={13} weight="fill" />}
+        {t("Approve")}
+      </button>
+      {problem && <p className="w-full text-[11.5px] text-[#b42318]">{problem}</p>}
+    </div>
+  );
+}
+
+/** A bot's question only the owner can answer: its answers to tap, or the owner's own words. Sent to the
+ *  team's lead, the same as answering in the team chat. */
+function QuestionRow({
+  project,
+  question,
+  onDone,
+}: {
+  project: string;
+  question: { bot: string; bot_name: string; text: string; options: string[] };
+  onDone: () => void;
+}) {
+  const t = useT();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [own, setOwn] = useState("");
+  const [problem, setProblem] = useState("");
+  const send = async (text: string) => {
+    if (!text.trim()) return;
+    setBusy(text.trim());
+    setProblem("");
+    try {
+      await api.tellLead(project, text.trim());
+      setOwn("");
+      onDone();
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : t("Couldn't send it. Try again in the team chat."));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-lg bg-[#fff7ed] px-3 py-2.5">
+      <p className="text-[12.5px] text-ink">
+        <span className="font-semibold">{t("{bot} asks:", { bot: question.bot_name })}</span> {question.text}
+      </p>
+      {question.options.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {question.options.map((o, n) => (
+            <button
+              key={o}
+              type="button"
+              onClick={() => send(o)}
+              disabled={busy !== null}
+              className={
+                n === 0
+                  ? "inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12px] font-semibold text-white transition hover:bg-ink/85 disabled:opacity-60"
+                  : "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-[12px] font-medium text-ink transition hover:bg-[#f4f4f4] disabled:opacity-60"
+              }
+            >
+              {busy === o && <CircleNotch size={12} className="animate-spin" />}
+              {o}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="flex items-center gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(own);
+        }}
+      >
+        <input
+          value={own}
+          onChange={(e) => setOwn(e.target.value)}
+          placeholder={t("Or write your answer")}
+          disabled={busy !== null}
+          className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-white px-2.5 text-[12.5px] text-ink outline-none placeholder:text-faint focus:border-ink/40"
+        />
+        <button
+          type="submit"
+          disabled={busy !== null || !own.trim()}
+          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border bg-white px-2.5 text-[12px] font-medium text-ink transition hover:bg-[#f4f4f4] disabled:opacity-50"
+        >
+          {busy !== null && busy === own.trim() ? <CircleNotch size={12} className="animate-spin" /> : <ArrowRight size={12} />}
+          {t("Send")}
+        </button>
+      </form>
+      {problem && <p className="text-[11.5px] text-[#b42318]">{problem}</p>}
+    </div>
+  );
+}
+
 /**
  * A request the Chief passed to a team's lead, followed in the Chief's chat: the Chief's message, the lead's
  * plan, its tasks to the bots and their reports, its answer, and each task's progress. The owner mostly stays
@@ -61,6 +189,14 @@ export default function LeadWorkCard({
   const color = leadColor(project);
   const [work, setWork] = useState<LeadWork | null>(null);
   const [open, setOpen] = useState<boolean | null>(null);
+  const reload = async () => {
+    try {
+      const got = await api.chiefLeadWork(messageId, index);
+      if ("project" in got) setWork(got as LeadWork);
+    } catch {
+      // the next beat of the poll picks it up
+    }
+  };
 
   const finished = work?.finished ?? false;
   useEffect(() => {
@@ -256,13 +392,35 @@ export default function LeadWorkCard({
                 </div>
               )}
             </div>
+            {state === "waiting" && (work?.questions?.length ?? 0) > 0 && (
+              <div className="mt-2 flex flex-col gap-1.5">
+                {work!.questions!.map((q, n) => (
+                  <QuestionRow key={`${q.bot}-${n}`} project={project} question={q} onDone={reload} />
+                ))}
+              </div>
+            )}
+            {state === "waiting" && (work?.reviews?.length ?? 0) > 0 && (
+              <div className="mt-2 flex flex-col gap-1.5">
+                {work!.reviews!.map((r) => (
+                  <ReviewRow key={r.bot} project={project} review={r} onDone={reload} />
+                ))}
+              </div>
+            )}
             {state === "waiting" && (
               <Link
                 href={`/${project}`}
-                className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12px] font-semibold text-white transition hover:bg-ink/85"
+                className={
+                  (work?.reviews?.length || work?.questions?.length
+                    ? "mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-[12px] font-medium text-ink transition hover:bg-[#f4f4f4]"
+                    : "mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12px] font-semibold text-white transition hover:bg-ink/85")
+                }
               >
-                <HandPointing size={13} weight="fill" />
-                {t("Answer in the team chat")}
+                <HandPointing size={13} weight={work?.reviews?.length || work?.questions?.length ? "regular" : "fill"} />
+                {work?.reviews?.length
+                  ? t("See the changes in the team chat")
+                  : work?.questions?.length
+                    ? t("Open the team chat")
+                    : t("Answer in the team chat")}
               </Link>
             )}
             {state === "done" && open && (

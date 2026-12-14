@@ -127,9 +127,17 @@ def _names(project: Project) -> dict[str, str]:
 
 
 def _owner_here(session: Session, project_id: str, now: datetime) -> bool:
+    """The owner wrote in this team's chats lately, so they see what it needs there. Not when they've been
+    on their phone since: what reached the team then was the Chief passing their words on."""
+    from .db import InboxEvent
+
     last = session.exec(select(Message.created_at).where(Message.project_id == project_id, Message.role == "user")
                         .order_by(Message.id.desc())).first()
-    return bool(last) and now - _aware(last) < ACTIVE
+    if not last or now - _aware(last) >= ACTIVE:
+        return False
+    phone = session.exec(select(InboxEvent.created_at).where(InboxEvent.status == "routed")
+                         .order_by(InboxEvent.id.desc())).first()
+    return not (phone and _aware(phone) >= _aware(last) - timedelta(minutes=1))
 
 
 def _browser_asks(projects: dict[str, Project]) -> list[dict]:
@@ -189,7 +197,23 @@ def waiting(session: Session) -> list[dict]:
                 items.append({"id": f"lead:{project.id}:{q[:60]}", "kind": "lead", "project": project.id,
                               "project_name": project.name, "bot": None, "bot_name": "", "text": text[:300]})
     items += _browser_asks({k: v for k, v in projects.items() if not v.solo_bot})
+    items += _server_asks(projects)
     return items
+
+
+def _server_asks(projects: dict[str, Project]) -> list[dict]:
+    """Commands a Server bot waits to run on the owner's server (server_bot.py)."""
+    from . import server_bot
+
+    out = []
+    for ask in server_bot.asking():
+        project = projects.get(ask["project_id"])
+        name = (_names(project).get(ask["bot"]) if project else "") or (project.name if project else "Server bot")
+        out.append({"id": f"server:{ask['id']}", "kind": "server", "project": ask["project_id"],
+                    "project_name": project.name if project else "", "bot": ask["bot"], "bot_name": name,
+                    "text": ask["command"][:300], "why": ask["why"], "risk": ask["risk"], "command_id": ask["id"],
+                    "server": ask["server"], "since": _iso(ask["asked_at"])})
+    return out
 
 
 def finished(session: Session, since: datetime) -> list[dict]:
@@ -420,6 +444,8 @@ def tick(now: datetime | None = None) -> None:
                 if i["id"] in data["pinged"]:
                     continue
                 age = now - (_parse(data["seen"][i["id"]]) or now)
+                if i["kind"] == "server":
+                    continue  # the phone got it with Allow and Deny buttons, and the bot's chat shows it
                 if i["kind"] == "browser":
                     if age >= BROWSER_AFTER:
                         due.append(i)

@@ -313,6 +313,8 @@ export default function ScopeStage({
           subtitle={t("Tell Stackee about your business. It writes the plan as you talk.")}
           messages={run.messages}
           live={run.live}
+          queued={run.queued}
+          onUnqueue={run.unqueue}
           error={run.error}
           approved={approved}
           placeholder={t("Describe your business, answer Stackee's questions, or paste a link to a website...")}

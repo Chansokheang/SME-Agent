@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChatFile, type Message, type ReplyStep, type RunEvent } from "@/lib/api";
 
 export interface LiveTurn {
@@ -35,7 +35,10 @@ export function useStageRun({
   onArtifactChange: () => void;
   onDone: () => void;
 }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [all, setMessages] = useState<Message[]>([]);
+  // The owner's messages waiting for the bot to finish: drawn under its reply in progress.
+  const messages = useMemo(() => all.filter((m) => m.role !== "queued"), [all]);
+  const queued = useMemo(() => all.filter((m) => m.role === "queued"), [all]);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sourceRef = useRef<EventSource | null>(null);
@@ -55,6 +58,8 @@ export function useStageRun({
       setLive({ text: "", tools: [], steps: [], status: "Getting started..." });
       const source = new EventSource(api.eventsUrl(runId));
       sourceRef.current = source;
+      // The run the waiting messages went out as, right after this one ("next"): followed on "done".
+      let next: string | null = null;
       const finish = () => {
         source.close();
         runIdRef.current = null;
@@ -109,8 +114,17 @@ export function useStageRun({
                 },
             );
             break;
+          case "next":
+            next = event.run_id;
+            break;
           case "done":
-            finish();
+            if (next) {
+              // Straight on to the owner's waiting messages: the chat keeps showing the bot at work.
+              source.close();
+              onArtifactChange();
+              loadMessages();
+              follow(next);
+            } else finish();
             onDone();
             break;
         }
@@ -143,8 +157,19 @@ export function useStageRun({
   const send = useCallback(
     async (text: string, files: ChatFile[] = []) => {
       const content = text.trim();
-      if ((!content && !files.length) || live) return false;
+      if (!content && !files.length) return false;
       setError(null);
+      if (live) {
+        // The bot is still working: the message waits, and goes to it when it finishes.
+        try {
+          await api.sendMessage(projectId, stageKey, content, files.map((f) => f.file));
+          await loadMessages();
+          return true;
+        } catch (e) {
+          setError((e as Error).message);
+          return false;
+        }
+      }
       setMessages((m) => [
         ...m,
         {
@@ -184,8 +209,23 @@ export function useStageRun({
     }
   }, []);
 
+  /** Take back a message still waiting for the bot. */
+  const unqueue = useCallback(
+    async (id: number) => {
+      try {
+        await api.unqueueMessage(projectId, stageKey, id);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      loadMessages();
+    },
+    [loadMessages, projectId, stageKey],
+  );
+
   return {
     messages,
+    queued,
+    unqueue,
     live,
     running: live !== null,
     stopping,

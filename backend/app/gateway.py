@@ -246,6 +246,25 @@ def take(update: dict) -> tuple[str, InboxEvent | None]:
         return "chief", _record(session, chat, name, text, "new")
 
 
+def tapped(query: dict) -> None:
+    """A button under one of Stackee's messages (Allow / Deny on a Server bot's command). Only the paired chat's
+    taps count; anyone else's get nothing but the end of the spinner."""
+    from . import server_bot
+
+    chat = str(((query.get("message") or {}).get("chat") or {}).get("id") or "")
+    paired = state().get("chat")
+    said = ""
+    if paired and chat == paired and str((query.get("from") or {}).get("id") or "") == paired:
+        said = server_bot.tap(str(query.get("data") or ""), chat)
+    with Session(engine) as session:
+        _record(session, chat, _name(query), "(button) " + str(query.get("data") or "")[:40],
+                "routed" if said else "ignored")
+    try:
+        call("answerCallbackQuery", {"callback_query_id": str(query.get("id") or ""), "text": said[:190]})
+    except Trouble:
+        pass
+
+
 def _pass_on(event: InboxEvent) -> None:
     """The owner's message from the phone, to the Chief (like one typed in its chat)."""
     from . import chief, project_keys
@@ -271,17 +290,29 @@ async def poll_once() -> None:
     if not data.get("on") or not token():
         await asyncio.sleep(IDLE)
         return
-    params = {"timeout": WAIT, "allowed_updates": json.dumps(["message", "edited_message"])}
+    params = {"timeout": WAIT, "allowed_updates": json.dumps(["message", "edited_message", "callback_query"])}
     if data.get("offset"):
         params["offset"] = data["offset"]
     updates = await asyncio.to_thread(call, "getUpdates", params, WAIT)
     for update in updates if isinstance(updates, list) else []:
         # Saved first: an update is taken once, even if what follows fails.
         change(lambda d, n=update.get("update_id", 0): d.update(offset=n + 1))
+        if isinstance(update.get("callback_query"), dict):
+            try:
+                if str(update["callback_query"].get("data") or "").startswith("card:"):
+                    await card_tap(update["callback_query"])
+                elif str(update["callback_query"].get("data") or "").startswith("rev:"):
+                    await asyncio.to_thread(review_tap, update["callback_query"])
+                else:
+                    await asyncio.to_thread(tapped, update["callback_query"])
+            except Exception:
+                errors.log.exception("Gateway: a button tap couldn't be handled")
+            continue
         try:
             what, event = await asyncio.to_thread(take, update)
             if what == "chief" and event:
-                _pass_on(event)
+                if not await yes_to_card(event):
+                    _pass_on(event)
             elif what == "paired":
                 await asyncio.to_thread(send, "Paired. Messages you write here go to your Stackee Chief, and "
                                               "its answers come back here.")
@@ -290,6 +321,10 @@ async def poll_once() -> None:
         except Exception:
             errors.log.exception("Gateway: a Telegram message couldn't be handled")
     await asyncio.to_thread(flush)
+    try:
+        await asyncio.to_thread(review_buttons)
+    except Trouble:
+        errors.log.warning("Gateway: a review couldn't be sent to Telegram")
 
 
 async def watch_forever() -> None:
@@ -313,9 +348,10 @@ async def watch_forever() -> None:
 def _card_lines(card: dict) -> list[str]:
     kind = card.get("type")
     if kind == "brief":
-        title = {"now": "Needs you now", "daily": "Daily brief"}.get(card.get("mode"), "Update")
-        lines = [title + ":"] + [f"- {i.get('project_name') or ''}: {i.get('text') or i.get('title') or ''}".rstrip(": ")
-                                 for i in card.get("items") or []]
+        title = {"now": "Needs you now", "daily": "Daily brief", "checkin": "Check-in"}.get(card.get("mode"), "Update")
+        lines = [title + ":"] + ([str(card["text"])] if card.get("text") else [])
+        lines += [f"- {i.get('project_name') or ''}: {_checkin_words(i) or i.get('text') or i.get('title') or ''}".rstrip(": ")
+                  for i in card.get("items") or []]
         if card.get("more"):
             lines.append(f"- and {card['more']} more in Stackee")
         return lines
@@ -325,8 +361,116 @@ def _card_lines(card: dict) -> list[str]:
         return [f"(Passed to the {card.get('project_name')} lead.)"] if card.get("status") == "done" else []
     label = card.get("label") or card.get("title") or ""
     if card.get("status") == "waiting" and not card.get("auto") and label:
-        return [f"Waiting for your OK in Stackee: {label}"]
+        if phone_ok(card):
+            return []  # its own message follows, with Approve and Not now buttons (answer_back)
+        return [f"Waiting for your OK in Stackee: {label} (this one can only be done there)"]
     return [label] if label else []
+
+
+# Cards the owner may approve from the phone. Never: removing a team (it deletes its chats and files), and
+# the ones the project's screen finishes (adding bots to a team, wiring a team the Chief designed).
+PHONE_KINDS = ("create_project", "rename_project", "tell_lead", "ask_bot", "switch_account", "handover")
+
+
+def phone_ok(card: dict) -> bool:
+    if card.get("type") not in PHONE_KINDS or card.get("status") != "waiting" or card.get("auto"):
+        return False
+    if card.get("type") == "handover":
+        return bool(card.get("team"))  # a ready-made team: the backend sets it up without the screen
+    if card.get("type") == "ask_bot":
+        return bool(card.get("project"))  # the bot already has its workspace
+    return True
+
+
+def _ok_label(card: dict) -> str:
+    label = card.get("label") or card.get("title") or "this"
+    if card.get("type") == "handover" and card.get("team_name"):
+        label += f' (the {card["team_name"]} team)'
+    return label
+
+
+def send_ok_buttons(message_id: int, index: int, card: dict) -> None:
+    """One waiting card as its own message, with Approve and Not now under it (tapped by card_tap)."""
+    target = state().get("chat")
+    if not target:
+        return
+    data = f"card:{message_id}:{index}"
+    call("sendMessage", {"chat_id": target, "parse_mode": "HTML",
+                         "text": "Waiting for your OK: <b>" + to_html(_ok_label(card)) + "</b>",
+                         "reply_markup": json.dumps({"inline_keyboard": [[
+                             {"text": "Approve", "callback_data": data + ":y"},
+                             {"text": "Not now", "callback_data": data + ":n"}]]})})
+
+
+async def card_tap(query: dict) -> None:
+    """Approve or Not now under a Chief card on the phone: the same as pressing the card's button in
+    Stackee. Only the paired chat's taps count."""
+    from . import chief
+
+    chat = str(((query.get("message") or {}).get("chat") or {}).get("id") or "")
+    paired = state().get("chat")
+    data = str(query.get("data") or "")
+    said = ""
+    if paired and chat == paired and str((query.get("from") or {}).get("id") or "") == paired:
+        said = await _act_on(data)
+    with Session(engine) as session:
+        _record(session, chat, _name(query), "(button) " + data[:40], "routed" if said else "ignored")
+    try:
+        call("answerCallbackQuery", {"callback_query_id": str(query.get("id") or ""), "text": said[:190]})
+        if said:
+            words = (query.get("message") or {}).get("text") or ""
+            call("editMessageText", {"chat_id": chat, "message_id": (query.get("message") or {}).get("message_id"),
+                                     "text": plain(words + "\n\n" + said)})
+    except Trouble:
+        pass
+
+
+async def _act_on(data: str) -> str:
+    from fastapi import HTTPException
+
+    from . import chief
+
+    try:
+        _, message_id, index, answer = data.split(":")
+        message_id, index = int(message_id), int(index)
+    except ValueError:
+        return ""
+    with Session(engine) as session:
+        row = session.get(ChiefMessage, message_id)
+        cards = chief._cards_of(row) if row else []
+    card = cards[index] if 0 <= index < len(cards) else None
+    if not card:
+        return "That card is gone."
+    if card.get("status") != "waiting":
+        return "Already handled in Stackee."
+    if answer == "y" and not phone_ok(card):
+        return "This one can only be done in Stackee."
+    try:
+        await chief.act(message_id, index, answer == "y", choice="ready" if card.get("type") == "handover" else None)
+    except HTTPException as exc:
+        return f"Couldn't do it: {exc.detail}"
+    with Session(engine) as session:
+        card = chief._cards_of(session.get(ChiefMessage, message_id))[index]
+    if card.get("status") == "dismissed":
+        return "Set aside."
+    if card.get("status") == "failed":
+        return "Couldn't do it: " + str(card.get("result") or "")
+    return "Approved. " + str(card.get("result") or "")
+
+
+def _checkin_words(item: dict) -> str:
+    """A check-in's own kinds in words (the others show their text)."""
+    kind, since = item.get("kind"), item.get("since") or ""
+    if kind == "stalled":
+        return f"work paused, waiting for you to say carry on: {item.get('text') or ''}" if item.get("paused") \
+            else f"nothing has moved for {since}: {item.get('text') or ''}"
+    if kind == "slow":
+        return f"{item.get('bot_name') or 'A bot'} has been working for {since}"
+    if kind == "down":
+        return f"the website doesn't answer: {item.get('text') or ''}"
+    if str(item.get("id") or "").startswith("remind:"):
+        return f"still waiting on you after {since}: {item.get('text') or ''}"
+    return ""
 
 
 def _item_line(item: dict) -> str:
@@ -351,17 +495,206 @@ def render(message: ChiefMessage) -> tuple[str, list[str]]:
     return "\n".join(lines).strip(), options
 
 
+PASSES_ON = ("tell_lead", "ask_lead", "ask_bot")  # cards where the Chief only hands work on
+
+
+def handoff_only(message: ChiefMessage) -> bool:
+    """The Chief's answer only says it passed the work to a team or a bot: not worth a buzz on the phone.
+    Its result, a question or something to approve comes on its own. Anything else (a question in the
+    answer, replies to tap, a card that waits or failed) still goes."""
+    from . import chief
+
+    cards = chief._cards_of(message)
+    if not cards or any(c.get("type") not in PASSES_ON for c in cards):
+        return False
+    if any(c.get("status") == "failed" or (c.get("status") == "waiting" and not c.get("auto")) for c in cards):
+        return False
+    return "?" not in (message.content or "")
+
+
 def answer_back(after_id: int) -> None:
     """The Chief answered a message that came from the phone: its words (and cards, as lines) back there."""
     with Session(engine) as session:
         rows = session.exec(select(ChiefMessage).where(ChiefMessage.id > after_id, ChiefMessage.role == "chief")
                             .order_by(ChiefMessage.id)).all()
     for row in rows:
+        if handoff_only(row):
+            continue  # the owner hears when there's a result, a question or something to approve
         try:
             text, options = render(row)
             send(text, options=options)
         except Trouble:
             errors.log.warning("Gateway: the Chief's answer couldn't be sent back to Telegram")
+    try:
+        _waiting_with_buttons()
+    except Trouble:
+        errors.log.warning("Gateway: a card's buttons couldn't be sent to Telegram")
+
+
+# A whole message that only says yes: it approves the one card waiting, like tapping Approve.
+YES = {"ok", "okay", "ok go", "yes", "y", "yep", "yeah", "sure", "go", "go ahead", "do it", "approve", "approved",
+       "start", "yes please", "please do", "네", "예", "응", "좋아요", "좋아", "네 좋아요", "진행", "진행해",
+       "진행해 주세요", "진행해주세요", "시작", "승인"}
+
+
+def is_yes(text: str) -> bool:
+    return re.sub(r"[^\w\s가-힣]", "", (text or "").lower()).strip() in YES
+
+
+def waiting_cards() -> list[tuple[int, int, dict]]:
+    """The cards still waiting that the phone can approve, newest first, one per card (copies made again
+    count once)."""
+    from . import chief
+
+    with Session(engine) as session:
+        rows = session.exec(select(ChiefMessage).where(ChiefMessage.role == "chief")
+                            .order_by(ChiefMessage.id.desc()).limit(30)).all()
+    seen, out = set(), []
+    for row in rows:
+        for index, card in enumerate(chief._cards_of(row)):
+            same = (card.get("type"), card.get("label"))
+            if phone_ok(card) and same not in seen:
+                seen.add(same)
+                out.append((row.id, index, card))
+    return out
+
+
+async def yes_to_card(event: InboxEvent) -> bool:
+    """The owner typed "ok" (or "yes", "네"...) with exactly one card waiting: approve it, as the Approve
+    button would, and say so in both chats. False when it isn't that (the Chief reads the message)."""
+    from . import chief
+
+    waiting = waiting_cards()
+    if not is_yes(event.text) or len(waiting) != 1:
+        return False
+    message_id, index, card = waiting[0]
+    chief.say(event.text, role="user", via=SOURCE)
+    said = await _act_on(f"card:{message_id}:{index}:y")
+    chief.say(f"{said} ({_ok_label(card)})")
+    send(f"{said} ({_ok_label(card)})")
+    with Session(engine) as session:
+        row = session.get(InboxEvent, event.id)
+        if row:
+            row.status = "routed"
+            session.add(row)
+            session.commit()
+    return True
+
+
+# ---------- work to review, approved from the phone ----------
+
+def review_buttons(now: datetime | None = None) -> None:
+    """A bot's work waiting for the owner's review, once the owner was told it's needed (owner_inbox's "Needs
+    you now": it waited a few minutes with the owner elsewhere): to the phone with the bot's summary and
+    Approve / Not now, once each. Held while the owner sleeps."""
+    from . import owner_inbox
+
+    now = now or utcnow()
+    data = state()
+    if not data.get("on") or not data.get("chat") or not data.get("urgent", True) or _sleeping(data, now):
+        return
+    with Session(engine) as session:
+        told = set(owner_inbox._load(owner_inbox._row(session)).get("pinged") or [])
+        items = [i for i in owner_inbox.waiting(session) if i.get("kind") == "review" and i["id"] in told]
+    shown = set(data.get("reviews") or [])
+    new = [i for i in items if i["id"] not in shown]
+    for item in new:
+        task = int(item["id"].split(":")[1])
+        call("sendMessage", {"chat_id": data["chat"], "parse_mode": "HTML", "disable_web_page_preview": "true",
+                             "text": to_html(_review_text(item, task)),
+                             "reply_markup": json.dumps({"inline_keyboard": [[
+                                 {"text": "Approve", "callback_data": f"rev:{item['project']}:{task}:y"},
+                                 {"text": "Not now", "callback_data": f"rev:{item['project']}:{task}:n"}]]})})
+        shown.add(item["id"])
+    if new:
+        change(lambda d: d.update(reviews=sorted(shown)[-100:]))
+
+
+def _review_text(item: dict, task_id: int) -> str:
+    """What the owner reads before approving: who, what, the bot's own summary, and what approving does."""
+    from .db import LeadTask, Message
+
+    with Session(engine) as session:
+        task = session.get(LeadTask, task_id)
+        said = session.exec(select(Message.content).where(Message.project_id == item["project"],
+                                                          Message.stage_key == item["bot"],
+                                                          Message.role == "assistant")
+                            .order_by(Message.id.desc())).first() or ""
+    summary = plain(said).strip()
+    summary = summary if len(summary) <= 900 else summary[:900].rsplit(" ", 1)[0] + " ..."
+    saves = bool(task and task.note in ("Ready to save to GitHub", "Couldn't save to GitHub"))
+    lines = [f"**{item['project_name']}: {item['bot_name']} is done** and waits for your review: {item['text']}"]
+    if summary:
+        lines += ["", summary]
+    lines += ["", "Approving saves it to GitHub." if saves else "Approving accepts it, and the team goes on.",
+              "To ask for changes, reply here with what to change."]
+    return "\n".join(lines)
+
+
+def review_tap(query: dict) -> None:
+    """Approve or Not now under a review on the phone: Approve is the same as approving the bot's work in the
+    team chat. Only the paired chat's taps count."""
+    chat = str(((query.get("message") or {}).get("chat") or {}).get("id") or "")
+    paired = state().get("chat")
+    data = str(query.get("data") or "")
+    said = ""
+    if paired and chat == paired and str((query.get("from") or {}).get("id") or "") == paired:
+        said = _approve_review(data)
+    with Session(engine) as session:
+        _record(session, chat, _name(query), "(button) " + data[:40], "routed" if said else "ignored")
+    try:
+        call("answerCallbackQuery", {"callback_query_id": str(query.get("id") or ""), "text": said[:190]})
+        if said:
+            words = (query.get("message") or {}).get("text") or ""
+            call("editMessageText", {"chat_id": chat, "message_id": (query.get("message") or {}).get("message_id"),
+                                     "text": plain(words + "\n\n" + said)[:LIMIT]})
+    except Trouble:
+        pass
+
+
+def _approve_review(data: str) -> str:
+    from fastapi import HTTPException
+
+    from . import lead, main
+    from .db import LeadTask
+
+    try:
+        _, project_id, task_id, answer = data.split(":")
+        task_id = int(task_id)
+    except ValueError:
+        return ""
+    with Session(engine) as session:
+        task = session.get(LeadTask, task_id)
+    if not task or task.project_id != project_id:
+        return "That work is gone."
+    if task.status != "waiting":
+        return "Already handled in Stackee."
+    if answer != "y":
+        return "Left waiting. Reply here with what to change, or approve it later."
+    try:
+        with Session(engine) as session:
+            result = main.approve_stage(project_id, task.bot, session)
+    except HTTPException as exc:
+        return f"Couldn't approve it: {exc.detail}"
+    except Exception:
+        errors.log.exception("Approving %s's work from the phone failed", task.bot)
+        return "Couldn't approve it: something went wrong on Stackee's side. Approve it in Stackee."
+    if not result.get("already"):
+        lead.after_owner_approved(project_id, task.bot)
+    return "Approved. The team goes on."
+
+
+def _waiting_with_buttons() -> None:
+    """Every card still waiting that the phone can approve and hasn't had its buttons yet (the ones in this
+    answer, and older ones sent before), once each, the latest of any copies."""
+    shown = set(state().get("buttons") or [])
+    new = [w for w in waiting_cards() if f"{w[0]}:{w[1]}" not in shown]
+    for message_id, index, card in reversed(new):
+        send_ok_buttons(message_id, index, card)
+        shown.add(f"{message_id}:{index}")
+    if new:
+        keep = sorted(shown, key=lambda k: int(k.split(":")[0]))[-100:]
+        change(lambda d: d.update(buttons=keep))
 
 
 def _clock(text: str) -> time:
@@ -392,13 +725,45 @@ def _room(data: dict, now: datetime) -> bool:
     return len(recent) < int(data.get("per_hour") or DEFAULTS["per_hour"])
 
 
+AWAKE = timedelta(minutes=30)  # the owner wrote from the phone this recently: quiet hours don't hold alerts
+
+
+def _sleeping(data: dict, now: datetime) -> bool:
+    """Quiet hours, unless the owner is plainly up: they wrote from the paired phone in the last AWAKE."""
+    if not quiet(data, now):
+        return False
+    with Session(engine) as session:
+        last = session.exec(select(InboxEvent.created_at).where(InboxEvent.sender == str(data.get("chat") or ""))
+                            .order_by(InboxEvent.id.desc())).first()
+    if last is None:
+        return True
+    last = last if last.tzinfo else last.replace(tzinfo=timezone.utc)
+    now = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    return now - last >= AWAKE
+
+
+def _still_true(text: str) -> str:
+    """A held alert, without the "Needs you now" lines that no longer wait on the owner (answered, or done
+    in Stackee meanwhile). Other alerts stay as they were."""
+    from . import owner_inbox
+
+    if not text.startswith("Needs you now:"):
+        return text
+    with Session(engine) as session:
+        current = {line for i in owner_inbox.waiting(session)
+                   for line in _card_lines({"type": "brief", "mode": "now", "items": [i]})[1:]}
+    lines = text.splitlines()
+    keep = [l for l in lines[1:] if not l.startswith("- ") or l in current]
+    return "\n".join([lines[0]] + keep) if any(l.startswith("- ") for l in keep) else ""
+
+
 def alert(text: str, now: datetime | None = None) -> None:
     """An alert for the phone: sent now, or held for quiet hours and the limit an hour."""
     now = now or utcnow()
     data = state()
     if not data.get("on") or not data.get("chat") or not text.strip():
         return
-    if quiet(data, now) or not _room(dict(data), now):
+    if _sleeping(data, now) or not _room(dict(data), now):
         change(lambda d: d["held"].append(text.strip()[:1500]))
         return
     try:
@@ -414,9 +779,12 @@ def flush(now: datetime | None = None) -> None:
     """Held alerts, together in one message, once quiet hours are over and there's room."""
     now = now or utcnow()
     data = state()
-    if not data["held"] or not data.get("chat") or quiet(data, now) or not _room(dict(data), now):
+    if not data["held"] or not data.get("chat") or _sleeping(data, now) or not _room(dict(data), now):
         return
-    held = data["held"]
+    held = [h for h in (_still_true(h) for h in data["held"]) if h]
+    if not held:
+        change(lambda d: d.update(held=[]))
+        return
     text = "While you were away:\n\n" + "\n\n".join(held[-12:])
     if len(held) > 12:
         text += f"\n\n...and {len(held) - 12} more in Stackee."
@@ -439,8 +807,16 @@ def card_alert(card: dict) -> None:
 def _card_alert(card: dict) -> None:
     data = state()
     kind = card.get("type")
-    if kind == "brief" and not data.get("urgent" if card.get("mode") == "now" else "daily"):
-        return
+    if kind == "brief" and not data.get("daily" if card.get("mode") == "daily" else "urgent"):
+        return  # "now" and the check-in go with what can't wait
+    if kind == "brief" and card.get("quiet"):
+        return  # "All quiet" (the owner pressed Check in now in Stackee): not worth a buzz
+    if kind == "brief" and card.get("mode") == "now":
+        # Work to review comes as its own message with Approve under it (review_buttons).
+        items = [i for i in card.get("items") or [] if i.get("kind") != "review"]
+        if not items:
+            return
+        card = {**card, "items": items}
     if kind == "team_update":
         wanted = {"answer", "live", "failed"} | ({"done"} if data.get("every_task") else set())
         items = [i for i in card.get("items") or [] if i.get("kind") in wanted]

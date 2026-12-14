@@ -34,6 +34,13 @@ def set_(lang: str) -> str:
 _HANGUL = re.compile("[가-힣]")
 
 
+def korean(text: str) -> bool:
+    """The text is written in Korean: more Hangul letters than Latin ones (an English message that names
+    a Korean shop is still English)."""
+    hangul = len(_HANGUL.findall(text or ""))
+    return hangul > 0 and hangul >= len(re.findall("[A-Za-z]", text or "")) / 3
+
+
 def talk(project_id: str) -> str | None:
     """The language the owner last wrote in for this project (in any of its chats): "ko" or "en", or
     None when they haven't written. A bot or a call that doesn't see the owner's message itself (a

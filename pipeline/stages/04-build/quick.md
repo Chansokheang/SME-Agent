@@ -54,7 +54,7 @@ Pick one calm, modern product look that suits this business, and apply it everyw
   worded for the messaging app the plan names (KakaoTalk in Korea).
 
 ## Finish
-Work through the pages in the order of `docs/04-build.json`, writing each must feature's test in
+Work through the pieces in the order of `docs/04-build.json` (see "Build in small pieces"), writing each must feature's test in
 `tests/features/` as soon as its pages are done (see "Feature tests"; they matter even more here,
 with no separate tester). Then run `site:build` and the full `site:check` and fix what they find. In `docs/04-build.md`, end with a section `## Not done yet`:
 one line per thing the owner still has to do or decide (a key to add, an account to create, a feature

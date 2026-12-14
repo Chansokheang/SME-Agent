@@ -12,6 +12,7 @@ import {
   Check,
   CheckCircle,
   CircleNotch,
+  Clock,
   Eye,
   FileText,
   Microphone,
@@ -119,6 +120,8 @@ interface Item {
   options?: string[];
   /** What the lead put under its words to act on right here: a plan, a form to connect, the website... */
   cards?: ChatCard[];
+  /** Your message waits for the lead to finish what it's doing: it reads it next. */
+  queued?: boolean;
 }
 
 const time =(iso: string) =>
@@ -410,8 +413,10 @@ export function LeadChat({
       let brief: string | null = null;
       let options: string[] | undefined;
       let cards: ChatCard[] | undefined;
+      let queued = false;
       try {
         const step = JSON.parse(m.steps ?? "[]")[0] ?? {};
+        queued = step.queued === true;
         kind = step.kind ?? "note";
         botKey = step.bot ?? null;
         brief = step.brief ?? null;
@@ -423,7 +428,7 @@ export function LeadChat({
       const bot = botKey ? byKey[botKey] : undefined;
       const botName = botKey ? (bot?.look.name ?? AGENTS[botKey]?.name ?? "a bot") : undefined;
       const at = time(m.created_at);
-      if (m.role === "user") list.push({ id: `l${m.id}`, at, who: "you", text: m.content });
+      if (m.role === "user") list.push({ id: `l${m.id}`, at, who: "you", text: m.content, queued: queued && !!lead?.busy });
       else if (kind === "to_bot" || kind === "from_bot") {
         // The whole task or report went through; the chat shows it in brief, the rest on request.
         // An older task, stored without its brief: its title line, without the "from the lead" preamble.
@@ -526,8 +531,13 @@ export function LeadChat({
         text: n.text,
         tone: n.tone,
       });
-    return list.sort((a, b) => a.at - b.at);
+    list.sort((a, b) => a.at - b.at);
+    // The lead reading your oldest waiting message right now: that one isn't waiting any more.
+    const reading = lead?.busy && lead.state.detail === "Planning the tasks" ? list.find((i) => i.queued) : undefined;
+    if (reading) reading.queued = false;
+    return list;
   }, [agents, messages, notes, detail, byKey, lead, t]);
+  const queuedCount = items.filter((i) => i.queued).length;
 
   // Pull requests opened from a bot's approved work: they show in that work's card, in place.
   const [prs, setPrs] = useState<PullRequestView[]>([]);
@@ -1025,6 +1035,7 @@ export function LeadChat({
                       ? t("The lead is reviewing {name}'s work", { name: t(lead.state.detail.slice(10, -7)) })
                       : t(`The lead is ${lead.state.detail.charAt(0).toLowerCase()}${lead.state.detail.slice(1)}`)
                     : t("The lead is deciding what to do next")}
+                {queuedCount > 0 && <span className="text-faint">· {t("{n} more queued", { n: queuedCount })}</span>}
               </p>
             </div>
           )}
@@ -1962,7 +1973,7 @@ function WorkUnit({
     if (pr || !waiting) return;
     let live = true;
     api
-      .repoChanges(cardCtx.projectId)
+      .repoChanges(cardCtx.projectId, key)
       .then((r) => live && setChanges(r.files))
       .catch(() => live && setChanges([]));
     api
@@ -2794,15 +2805,21 @@ function FeedItem({
   }
   if (who === "you") {
     return (
-      <div className={`flex justify-end ${pop}`}>
+      <div className={`flex flex-col items-end gap-1 ${pop}`}>
         {/* On the dark bubble, @mentions are light chips. */}
         <p
           title={stamp(item.at)}
-          className={`${MINE} ${first ? "" : "rounded-tr-[6px]"} [&_.mention]:!bg-white/15 [&_.mention]:!text-white`}
+          className={`${MINE} ${first ? "" : "rounded-tr-[6px]"} ${item.queued ? "opacity-60" : ""} [&_.mention]:!bg-white/15 [&_.mention]:!text-white`}
         >
           {item.to && <Mention name={item.to.look.name} color={item.to.look.color} />}
           <WithMentions text={item.text} people={people} />
         </p>
+        {item.queued && (
+          <span className="inline-flex items-center gap-1 text-[10.5px] text-faint">
+            <Clock size={11} />
+            {t("Queued: the lead reads it next")}
+          </span>
+        )}
       </div>
     );
   }

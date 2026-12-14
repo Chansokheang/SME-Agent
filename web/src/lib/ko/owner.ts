@@ -57,6 +57,36 @@ export const ko: Record<string, string> = {
   "Full answer": "답변 전체",
   "Sent to the Chief's chat": "치프 채팅으로 보냈어요",
 
+  // The Chief's check-in (BriefCard's check-in card, the settings section; backend checkin.py)
+  "Check-in": "체크인",
+  "1 thing to look at": "살펴볼 것 1개",
+  "{n} things to look at": "살펴볼 것 {n}개",
+  "All quiet: no team is stuck, no bot is running long, and every website answers.":
+    "모두 순조로워요. 멈춘 팀도, 오래 걸리는 봇도 없고, 모든 웹사이트가 응답해요.",
+  "still waits on you, after {since}": "{since}째 답을 기다리고 있어요",
+  "paused its work: tell the lead to carry on": "작업이 멈춰 있어요. 리드에게 계속하라고 말해 주세요",
+  "hasn't moved for {since}": "{since}째 진행이 없어요",
+  "has been working for {since}": "{since}째 작업 중이에요",
+  "website stopped answering": "웹사이트가 응답하지 않아요",
+  "{n} min": "{n}분",
+  "{n} h": "{n}시간",
+  "{n} days": "{n}일",
+  "The Chief's check-in": "치프의 체크인",
+  "Check in on my projects": "프로젝트를 주기적으로 살펴보기",
+  "A team that stopped moving, a bot running for over 90 minutes, a website that stopped answering, and a question you haven't answered for a day. Nothing wrong, no message.":
+    "진행이 멈춘 팀, 90분 넘게 작업 중인 봇, 응답하지 않는 웹사이트, 하루 넘게 답하지 않은 질문을 알려 드려요. 문제가 없으면 메시지도 없어요.",
+  "Every {n} minutes": "{n}분마다",
+  "Every hour": "1시간마다",
+  "Every {n} hours": "{n}시간마다",
+  "Check-ins start at": "체크인 시작 시각",
+  "Check-ins end at": "체크인 끝 시각",
+  "Also check (optional)": "함께 확인할 것 (선택)",
+  "Your own list, one thing a line. The Chief reads it on each check-in and tells you only when something on it needs you. This uses your Claude account once per check-in; leave it empty and check-ins cost nothing.":
+    "한 줄에 하나씩 적어 주세요. 치프가 체크인할 때마다 읽고, 확인이 필요할 때만 알려 드려요. 체크인마다 Claude 계정을 한 번 사용해요. 비워 두면 체크인은 비용이 들지 않아요.",
+  "Tell me if no one worked on the cafe website for a whole day": "카페 웹사이트 작업이 하루 종일 없으면 알려 줘",
+  "Save the list": "목록 저장",
+  "Check in now": "지금 체크인",
+
   // The rules (backend owner_rules.py)
   "Plan your request and hand each part to the right bot": "요청을 계획하고 각 부분을 알맞은 봇에게 맡겨요",
   "The lead splits what you ask into tasks, runs them in order or side by side, and answers you when they're done.":

@@ -301,6 +301,8 @@ export default function DatabaseStage({
             subtitle={t("Decide what information your website keeps and how it connects.")}
             messages={run.messages}
             live={run.live}
+            queued={run.queued}
+            onUnqueue={run.unqueue}
             error={run.error}
             approved={approved}
             placeholder={t("Ask for changes, e.g. 'Customers should be able to book for several people'...")}

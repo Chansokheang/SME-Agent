@@ -1,8 +1,8 @@
 import type { Brand } from "@/components/ui/brands";
 import type { Connector, ConnectorDetails } from "@/lib/api";
 
-export type Category = "Developer" | "Data" | "Work" | "Payments" | "Design";
-export const CATEGORIES: Category[] = ["Developer", "Data", "Work", "Payments", "Design"];
+export type Category = "Google" | "Work" | "Developer" | "Data" | "Payments" | "Design";
+export const CATEGORIES: Category[] = ["Google", "Work", "Developer", "Data", "Payments", "Design"];
 
 /** A well-known service, to connect in one click. Any other MCP server works the same way. */
 export interface CatalogItem {
@@ -19,16 +19,45 @@ export interface CatalogItem {
   signin?: boolean;
   /** A folder on this computer the command works in (added to its end), and what to call it. Asked for when connecting. */
   folder?: string;
+  /** One of Google's own servers: signs in with the owner's Google app, whose Cloud project needs these services switched on. */
+  google?: { services: string[] };
+  /** How to ask for each key when it isn't a token (a label, an example, and whether to hide what's typed). */
+  fields?: Record<string, { label: string; placeholder: string; hidden?: boolean }>;
+  /** A line on where its keys come from. */
+  help?: string;
 }
 
 /** The command a folder-taking service runs, with the folder picked (quoted, so spaces are fine). */
 export const withFolder = (command: string, folder: string) => `${command} "${folder.trim().replace(/"/g, "")}"`;
 
+/** Google's own MCP server for a product (developers.google.com/workspace/guides/configure-mcp-servers). */
+const google = (brand: Brand, name: string, does: string, host: string, api?: string): CatalogItem => ({
+  brand,
+  name,
+  does,
+  category: "Google",
+  transport: "http",
+  url: `https://${host}.googleapis.com/mcp/v1`,
+  signin: true,
+  google: { services: [...(api ? [`${api}.googleapis.com`] : []), `${host}.googleapis.com`] },
+});
+
 export const CATALOG: CatalogItem[] = [
+  google("gmail", "Gmail", "Read, search, draft and send your mail", "gmailmcp", "gmail"),
+  google("googledrive", "Google Drive", "Find, read and upload files", "drivemcp", "drive"),
+  google("googlecalendar", "Google Calendar", "Events, free times and invitations", "calendarmcp", "calendar-json"),
+  google("googledocs", "Google Docs", "Read and write documents", "docsmcp", "docs"),
+  google("googlesheets", "Google Sheets", "Read and fill in spreadsheets", "sheetsmcp", "sheets"),
+  google("googleslides", "Google Slides", "Read and edit presentations", "slidesmcp", "slides"),
+  google("googletasks", "Google Tasks", "Your to-do lists", "tasksmcp"),
   { brand: "github", name: "GitHub", does: "Issues, pull requests and code", category: "Developer", transport: "http", url: "https://api.githubcopilot.com/mcp/", keys: ["GITHUB_TOKEN"] },
   { brand: "vercel", name: "Vercel", does: "Projects, deployments and logs", category: "Developer", transport: "http", url: "https://mcp.vercel.com", signin: true },
   { brand: "sentry", name: "Sentry", does: "Errors and slow pages", category: "Developer", transport: "http", url: "https://mcp.sentry.dev/mcp", signin: true },
   { brand: "playwright", name: "Playwright", does: "A browser it drives on this computer", category: "Developer", transport: "stdio", command: "npx @playwright/mcp@latest --headless --isolated" },
+  { brand: "gitlab", name: "GitLab", does: "Issues, merge requests and pipelines", category: "Developer", transport: "http", url: "https://gitlab.com/api/v4/mcp", signin: true },
+  { brand: "cloudflare", name: "Cloudflare", does: "Workers, DNS and your Cloudflare account", category: "Developer", transport: "http", url: "https://mcp.cloudflare.com/mcp", signin: true },
+  { brand: "context7", name: "Context7", does: "Up-to-date docs for code libraries", category: "Developer", transport: "http", url: "https://mcp.context7.com/mcp" },
+  { brand: "huggingface", name: "Hugging Face", does: "Models, datasets and Spaces", category: "Developer", transport: "http", url: "https://huggingface.co/mcp" },
   { brand: "supabase", name: "Supabase", does: "Tables, queries and projects", category: "Data", transport: "http", url: "https://mcp.supabase.com/mcp", keys: ["SUPABASE_ACCESS_TOKEN"] },
   { brand: "neon", name: "Neon", does: "Postgres databases and branches", category: "Data", transport: "http", url: "https://mcp.neon.tech/mcp", keys: ["NEON_API_KEY"] },
   { brand: "notion", name: "Notion", does: "Pages, docs and databases", category: "Work", transport: "http", url: "https://mcp.notion.com/mcp", signin: true },
@@ -36,6 +65,23 @@ export const CATALOG: CatalogItem[] = [
   // Stackee's own small server for the Bot API (backend/app/telegram_mcp.py): nothing to download.
   { brand: "telegram", name: "Telegram", does: "Messages from your own Telegram bot", category: "Work", transport: "stdio", command: "stackee-telegram", keys: ["TELEGRAM_BOT_TOKEN"] },
   { brand: "kakao", name: "Kakao (PlayMCP)", does: "KakaoTalk messages to yourself, and Kakao's other tools", category: "Work", transport: "http", url: "https://playmcp.kakao.com/mcp", signin: true },
+  // Stackee's own small mail server (backend/app/email_mcp.py), any mailbox over IMAP and SMTP: nothing to download.
+  {
+    brand: "email",
+    name: "Email",
+    does: "Any mailbox: read, search, draft and send mail",
+    category: "Work",
+    transport: "stdio",
+    command: "stackee-email",
+    keys: ["EMAIL_ADDRESS", "EMAIL_PASSWORD"],
+    fields: {
+      EMAIL_ADDRESS: { label: "Email address", placeholder: "you@naver.com" },
+      EMAIL_PASSWORD: { label: "App password", placeholder: "The app password your mail service made", hidden: true },
+    },
+    help: "Works with Gmail, Naver, Daum, Kakao, Yahoo, iCloud and most company mail. Use an app password made for Stackee (in your mail service's security settings), not your usual password, and switch IMAP on there.",
+  },
+  { brand: "atlassian", name: "Atlassian", does: "Jira issues and Confluence pages", category: "Work", transport: "http", url: "https://mcp.atlassian.com/v1/mcp", signin: true },
+  { brand: "intercom", name: "Intercom", does: "Customer conversations and contacts", category: "Work", transport: "http", url: "https://mcp.intercom.com/mcp", signin: true },
   { brand: "resend", name: "Resend", does: "Send emails, and manage contacts and domains", category: "Work", transport: "http", url: "https://mcp.resend.com/mcp", signin: true },
   // No official Obsidian server: MCPVault (MIT) reads and writes the vault's files; Obsidian needn't be open.
   { brand: "obsidian", name: "Obsidian", does: "Notes in your Obsidian vault", category: "Work", transport: "stdio", command: "npx -y @bitbonsai/mcpvault@latest", folder: "Your Obsidian vault" },

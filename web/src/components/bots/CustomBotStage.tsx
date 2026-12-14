@@ -29,6 +29,7 @@ import { api, type BotArtifact, type BotImage, type BotItem, type StageInfo } fr
 import { useStageRun } from "@/lib/useStageRun";
 import { useT, useTText } from "@/lib/i18n";
 import LiveBrowser, { useBotBrowser } from "./LiveBrowser";
+import ServerAsks from "@/components/server/ServerAsks";
 import RepoConnect from "./RepoConnect";
 
 // "Open{status}" (filled with nothing) shows as "Open": its own key, apart from the verb "Open" elsewhere.
@@ -116,12 +117,21 @@ export default function CustomBotStage({
           subtitle={me?.does ? t("Your bot: {does}", { does: me.does }) : t("A bot you made. The lead hands it work; you can talk to it here too.")}
           messages={run.messages}
           live={run.live}
+          queued={run.queued}
+          onUnqueue={run.unqueue}
           error={run.error}
           approved={approved}
           placeholder={t("Tell {name} what to do, or answer its questions...", { name })}
           onSend={(text, files) => run.send(text, files)}
           onStop={run.stop}
           stopping={run.stopping}
+          notice={
+            artifact?.tools.server ? (
+              <div className="mb-2">
+                <ServerAsks project_id={projectId} bot={key} />
+              </div>
+            ) : undefined
+          }
           emptyState={
             <ChatGreeting title={t("{name} is ready", { name })}>
               {key === "agent-solo"
@@ -325,6 +335,12 @@ function WorkPanel({
               {tText(artifact.browser_problem)}
             </p>
           </div>
+        )}
+
+        {artifact.tools.server && (
+          <section className="mt-5">
+            <ServerAsks project_id={projectId} bot={botKey} history />
+          </section>
         )}
 
         {artifact.tools.github && (

@@ -84,7 +84,7 @@ def scope_shape_problems(scope: dict) -> list[str]:
     not_needed = (scope.get("details") or {}).get("not_needed") if isinstance(scope.get("details"), dict) else None
     if not_needed is not None and (not isinstance(not_needed, list) or set(not_needed) - skippable):
         problems.append("details.not_needed may only list: " + ", ".join(sorted(skippable)))
-    for key in ("business_rules",):
+    for key in ("business_rules", "not_doing"):
         value = scope.get(key)
         if value is not None and (not isinstance(value, list) or any(not isinstance(i, str) for i in value)):
             problems.append(f"{key} must be a list of plain sentences")
@@ -135,7 +135,7 @@ def check_scope() -> None:
     # The app and later stages read these exact keys; anything else is invisible to them.
     known = {
         "version", "status", "business", "details", "brief", "site_type", "site_category", "site_categories", "roles", "pages", "features",
-        "business_rules", "permissions", "flows", "lifecycles", "notifications", "data_storage",
+        "business_rules", "not_doing", "permissions", "flows", "lifecycles", "notifications", "data_storage",
         "program_access", "existing_site", "entities", "integrations", "keys", "branding", "content_checklist",
         "compliance", "assumptions", "open_questions", "gpu_work",
     }
@@ -183,6 +183,9 @@ def check_scope() -> None:
             problems.append("brief.launch.timeline is empty (steps from approval to launch)")
         if not scope.get("permissions"):
             problems.append("permissions is empty (who may do what)")
+        if not any(str(i).strip() for i in scope.get("not_doing") or []):
+            problems.append("not_doing is empty (what this version won't do, so nobody assumes it: propose 3 to 6 "
+                            "items and check them with the owner)")
         access = scope.get("program_access") or {}
         if access.get("needed") not in (True, False):
             problems.append("program_access.needed must be true or false (do other programs need to fetch the data?)")
@@ -552,9 +555,74 @@ def check_service() -> None:
     check_security(site=False, service=True)
 
 
+PIECE_ID = re.compile(r"^P\d{1,3}$")
+PIECE_EXAMPLE = ('[{ "id": "P1", "feature": "F2", "title": "Booking table and seed rows", "pages": [], '
+                 '"checks": ["site:typecheck passes"], "passes": false }]')
+
+
+def piece_problems(build: dict, pages: list, scope: dict) -> list[str]:
+    """The build split into small pieces (see "Build in small pieces"): every must feature has one, each has real
+    checks, and a piece only passes once its pages are done. Empty when all is well."""
+    pieces = build.get("pieces")
+    if not isinstance(pieces, list) or not pieces:
+        return ['docs/04-build.json needs a "pieces" list: split every must feature of the plan into small pieces, '
+                "data first, then server logic, then pages (see \"Build in small pieces\"). It must look like "
+                + PIECE_EXAMPLE]
+    features = {str(f.get("id")): f for f in scope.get("features", []) or [] if isinstance(f, dict) and f.get("id")}
+    status = {p["path"]: p.get("status") for p in pages}
+    problems: list[str] = []
+    seen: set[str] = set()
+    for piece in pieces:
+        pid = str(piece.get("id", "")) if isinstance(piece, dict) else ""
+        if not PIECE_ID.match(pid):
+            problems.append(f"each piece needs an id like P1 and must look like {PIECE_EXAMPLE} (found {pid or 'none'})")
+            continue
+        if pid in seen:
+            problems.append(f"{pid} is used twice")
+        seen.add(pid)
+        if not str(piece.get("title", "")).strip():
+            problems.append(f"{pid} has no title")
+        feature = str(piece.get("feature") or "")
+        if feature and feature not in features:
+            problems.append(f"{pid} names feature {feature}, which the plan doesn't have")
+        own = piece.get("pages", [])
+        if not isinstance(own, list) or any(not isinstance(p, str) for p in own):
+            problems.append(f"{pid}: pages must be a list of page paths")
+            own = []
+        unknown = [p for p in own if p not in status]
+        if unknown:
+            problems.append(f"{pid} names pages that docs/04-build.json does not list: " + ", ".join(unknown))
+        checks = piece.get("checks")
+        if not isinstance(checks, list) or not (1 <= len(checks) <= 6) or any(not str(c).strip() for c in checks):
+            problems.append(f"{pid}: give 1 to 6 concrete checks")
+            checks = []
+        text = " ".join(str(c) for c in checks).lower()
+        if checks and "typecheck" not in text:
+            problems.append(f'{pid}: its checks must include "site:typecheck passes"')
+        if checks and own and "site:check" not in text:
+            problems.append(f'{pid} changes pages, so its checks must include "site:check passes for {", ".join(own)}"')
+        if not isinstance(piece.get("passes"), bool):
+            problems.append(f"{pid}: passes must be true or false")
+        elif piece["passes"]:
+            unbuilt = [p for p in own if status.get(p) != "done"]
+            if unbuilt:
+                problems.append(f"{pid} is marked passed but its pages aren't done: {', '.join(unbuilt)} (set passes "
+                                "back to false until they are, then run its checks)")
+    covered = {str(p.get("feature")) for p in pieces if isinstance(p, dict)}
+    uncovered = [f"{fid} ({f.get('name') or fid})" for fid, f in features.items()
+                 if f.get("priority") == "must" and fid not in covered]
+    if uncovered:
+        problems.append("these must-have features have no piece: " + ", ".join(uncovered))
+    return problems
+
+
 def check_build() -> None:
     build, pages, api, scope = build_file()
     status = build.get("status")
+    if build_setup() != "landing":
+        problems = piece_problems(build, pages, scope)
+        if problems:
+            block("The build's pieces need fixing (docs/04-build.json):\n- " + "\n- ".join(problems[:10]))
     routes = site_routes()
     final_passed = False
     done = [p for p in pages if p.get("status") == "done"]
@@ -595,6 +663,9 @@ def check_build() -> None:
     if status == "ready":
         not_done = [p["path"] for p in pages if p.get("status") != "done"]
         not_done += [f"API {e.get('method', 'GET')} {e['path']}" for e in api if e.get("status") != "done"]
+        if build_setup() != "landing":
+            not_done += [f"piece {p.get('id')} ({p.get('title')})" for p in build.get("pieces") or []
+                         if isinstance(p, dict) and p.get("passes") is not True]
         if not_done:
             block("Status is 'ready' but these are not done: " + ", ".join(not_done))
         if not (ROOT / "docs" / "04-build.md").exists():
@@ -1609,9 +1680,10 @@ CORS_CREDENTIALS = re.compile(r"credentials\s*:\s*true|allow_credentials\s*=\s*T
 
 
 def _changed_code(start: float) -> list[Path]:
-    """Code files under repo/, site/ and service/ changed since `start` (at most 400)."""
+    """Code files under repo/, the bots' own copies (repo-work/), site/ and service/ changed since `start`
+    (at most 400)."""
     found: list[Path] = []
-    for top in ("repo", "site", "service"):
+    for top in ("repo", "repo-work", "site", "service"):
         base = ROOT / top
         if not base.is_dir():
             continue

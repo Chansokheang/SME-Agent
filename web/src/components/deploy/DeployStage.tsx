@@ -99,6 +99,8 @@ export default function DeployStage({
           subtitle={t("Your website goes online in your own accounts.")}
           messages={run.messages}
           live={run.live}
+          queued={run.queued}
+          onUnqueue={run.unqueue}
           error={run.error}
           approved={approved}
           placeholder={t("Ask about going online, e.g. 'Can I use my own address?'")}

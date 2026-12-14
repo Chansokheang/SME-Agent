@@ -9,7 +9,7 @@ import paramiko
 from sqlmodel import Session
 
 from . import secrets_store
-from .db import ApiServer, engine
+from .db import ApiServer, OwnerServer, engine
 
 
 class SshError(Exception):
@@ -37,6 +37,23 @@ class Server:
         self.known = row.ssh_host_key
         self._key = paramiko.Ed25519Key.from_private_key(io.StringIO(secrets_store.decrypt(row.encrypted_ssh_key)))
         self.client: paramiko.SSHClient | None = None
+        self._table = ApiServer
+
+    @classmethod
+    def owner(cls, server_id: str) -> "Server":
+        """One of the owner's own servers (Settings, Your servers), for their Server bot."""
+        with Session(engine) as session:
+            row = session.get(OwnerServer, server_id)
+        if not row or not (row.host and row.user and row.encrypted_key):
+            raise SshError("That server isn't set up in Stackee yet.")
+        self = cls.__new__(cls)
+        self.project_id = server_id
+        self.host, self.port, self.user = row.host, row.port or 22, row.user
+        self.known = row.host_key
+        self._key = paramiko.Ed25519Key.from_private_key(io.StringIO(secrets_store.decrypt(row.encrypted_key)))
+        self.client = None
+        self._table = OwnerServer
+        return self
 
     def __enter__(self) -> "Server":
         client = paramiko.SSHClient()
@@ -66,8 +83,8 @@ class Server:
                            "SSH is open.") from None
         if policy.seen and not self.known:
             with Session(engine) as session:
-                row = session.get(ApiServer, self.project_id)
-                row.ssh_host_key = policy.seen
+                row = session.get(self._table, self.project_id)
+                setattr(row, "host_key" if self._table is OwnerServer else "ssh_host_key", policy.seen)
                 session.add(row)
                 session.commit()
         self.client = client

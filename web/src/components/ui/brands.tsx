@@ -1,3 +1,4 @@
+import { Envelope, PresentationChart } from "@phosphor-icons/react";
 import { MARKS } from "./brand-marks";
 
 /* The services people connect, each by its own official logo on its own colours, so each is
@@ -115,7 +116,22 @@ export type Brand =
   | "kakao"
   | "resend"
   | "obsidian"
-  | "telegram";
+  | "telegram"
+  | "email"
+  | "gmail"
+  | "googledrive"
+  | "googlecalendar"
+  | "googledocs"
+  | "googlesheets"
+  | "googleslides"
+  | "googletasks"
+  | "atlassian"
+  | "asana"
+  | "intercom"
+  | "gitlab"
+  | "context7"
+  | "cloudflare"
+  | "huggingface";
 
 /** A service's official logo on its own colour, as a square tile. */
 export function BrandTile({ brand, size = 40 }: { brand: Brand; size?: number }) {
@@ -137,6 +153,31 @@ export function BrandTile({ brand, size = 40 }: { brand: Brand; size?: number })
     resend: { bg: "#000", mark: <Mark brand="resend" size={Math.round(icon * 0.85)} color="#fff" /> },
     obsidian: { bg: "#1e1e1e", mark: <Mark brand="obsidian" size={icon} /> },
     telegram: { bg: "#e9f6fd", mark: <Mark brand="telegram" size={icon} /> },
+    // Any mailbox, not one company's: a plain envelope.
+    email: { bg: "#eef2f7", mark: <Envelope size={icon} weight="duotone" color="#3b5b8c" /> },
+    gmail: { bg: "#fff", border: true, mark: <Mark brand="gmail" size={icon} /> },
+    googledrive: { bg: "#fff", border: true, mark: <Mark brand="googledrive" size={icon} /> },
+    googlecalendar: { bg: "#fff", border: true, mark: <Mark brand="googlecalendar" size={icon} /> },
+    googledocs: { bg: "#fff", border: true, mark: <Mark brand="googledocs" size={icon} /> },
+    googlesheets: { bg: "#fff", border: true, mark: <Mark brand="googlesheets" size={icon} /> },
+    // No one-colour Slides mark to hand: a slide in Slides' yellow.
+    googleslides: { bg: "#fff", border: true, mark: <PresentationChart size={icon} weight="fill" color="#F4B400" /> },
+    googletasks: { bg: "#fff", border: true, mark: <Mark brand="googletasks" size={icon} /> },
+    atlassian: { bg: "#0052CC", mark: <Mark brand="atlassian" size={icon} color="#fff" /> },
+    asana: { bg: "#fff", border: true, mark: <Mark brand="asana" size={icon} /> },
+    intercom: { bg: "#1F8DED", mark: <Mark brand="intercom" size={icon} color="#fff" /> },
+    gitlab: { bg: "#fff", border: true, mark: <Mark brand="gitlab" size={icon} /> },
+    // No public mark: its name, set small.
+    context7: {
+      bg: "#0f172a",
+      mark: (
+        <span className="font-bold leading-none text-[#34d399]" style={{ fontSize: Math.round(size * 0.32) }}>
+          C7
+        </span>
+      ),
+    },
+    cloudflare: { bg: "#fff", border: true, mark: <Mark brand="cloudflare" size={icon} /> },
+    huggingface: { bg: "#fff", border: true, mark: <Mark brand="huggingface" size={icon} /> },
   };
   const t = tiles[brand];
   return (

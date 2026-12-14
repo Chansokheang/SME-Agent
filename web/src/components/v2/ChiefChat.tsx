@@ -7,6 +7,7 @@ import {
   CaretRight,
   CheckCircle,
   CircleNotch,
+  Clock,
   Crown,
   FileText,
   HandPointing,
@@ -46,6 +47,7 @@ import { useDictation } from "@/components/team/useDictation";
 import { CallBar, useCall } from "@/components/chat/call";
 import { loadLibrary } from "@/components/team/library";
 import { openSolo } from "@/components/v2/bots";
+import ServerAsks from "@/components/server/ServerAsks";
 import MenuButton from "@/components/v2/MenuButton";
 import { useT, useTText } from "@/lib/i18n";
 import { composerMax } from "@/lib/utils";
@@ -386,10 +388,16 @@ export default function ChiefChat({
                 {!(m.files?.length && m.content === FILES_ONLY) && (
                   <p
                     title={time}
-                    className={`${MINE} ${first ? "" : "rounded-tr-[6px]"}`}
+                    className={`${MINE} ${first ? "" : "rounded-tr-[6px]"} ${chat.queued?.includes(m.id) ? "opacity-60" : ""}`}
                   >
                     {tText(m.content)}
                   </p>
+                )}
+                {chat.queued?.includes(m.id) && (
+                  <span className="inline-flex items-center gap-1 text-[10.5px] text-faint">
+                    <Clock size={11} />
+                    {t("Queued: answered after the current reply")}
+                  </span>
                 )}
                 {m.via === "telegram" && <span className="text-[10.5px] text-faint">{t("From Telegram")}</span>}
               </div>
@@ -471,7 +479,13 @@ export default function ChiefChat({
           {chat && (chat.busy || typing) && (
             <div className="pt-3">
               {/* Typing, as in a messaging app: while it thinks, and before each reply still in line. */}
-              <TypingBubble avatar={<ChiefAvatar size={28} busy />} label={chat.busy ? t("The Chief is thinking") : t("The Chief is typing")} />
+              <TypingBubble avatar={<ChiefAvatar size={28} busy />} label={
+                  chat.busy
+                    ? chat.queued?.length
+                      ? t("The Chief is thinking · {n} more queued", { n: chat.queued.length })
+                      : t("The Chief is thinking")
+                    : t("The Chief is typing")
+                } />
               {/* Its own browser, live, while it uses it (shows only once it's open). */}
               {chat.busy && (
                 <div className="max-w-[560px] pl-9">
@@ -489,6 +503,10 @@ export default function ChiefChat({
         <div className="mx-auto max-w-[820px]">
           {error && <p className="mb-1.5 px-4 text-[12px] text-danger">{tText(error)}</p>}
           <CallBar call={call} who="The Chief" />
+          {/* A Server bot waiting to run a command on the owner's server: answered right here. */}
+          <div className="mb-2 empty:hidden">
+            <ServerAsks />
+          </div>
           <form
             onSubmit={(e) => {
               e.preventDefault();

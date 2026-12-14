@@ -731,6 +731,12 @@ function buildDocument(scope: Scope, t: T, editing?: DetailsEditing): Sec[] {
           ),
         ),
         sub(
+          "features-not-doing",
+          t("Not in this version"),
+          scope.not_doing?.length,
+          () => <Bullets items={scope.not_doing!} />,
+        ),
+        sub(
           "features-legal",
           t("Legal and trust"),
           scope.compliance?.length,

@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
-from . import errors, secrets_store
+from . import errors, google_app, secrets_store
 from .db import Connector, engine, utcnow
 
 router = APIRouter()
@@ -161,6 +161,14 @@ ASK_FOR = 6 * 3600  # seconds an answer is kept
 ASK_AGAIN = 300  # seconds before a server that didn't answer is asked again
 
 
+def _google(c: Connector) -> list[str] | None:
+    """The access a Google service asks for, when the connector is one of Google's own MCP servers.
+    They sign in with the owner's Google app (google_app.py), not one Stackee registers itself."""
+    if c.transport not in ("http", "sse") or json.loads(c.keys or "[]"):
+        return None
+    return google_app.scopes_for(urllib.parse.urlsplit(c.url).hostname or "")
+
+
 def _remote_keyless(c: Connector) -> bool:
     host = (urllib.parse.urlsplit(c.url).hostname or "").lower()
     return c.transport in ("http", "sse") and not json.loads(c.keys or "[]") and host not in ("127.0.0.1", "localhost")
@@ -192,7 +200,7 @@ def _probe(url: str) -> None:
 def check(connectors: list[Connector]) -> None:
     """Asks the servers not checked lately, all at once (a few seconds at most)."""
     now = time.time()
-    due = {c.url for c in connectors if _remote_keyless(c) and now - _asks.get(c.url, ("open", 0.0))[1] > ASK_FOR}
+    due = {c.url for c in connectors if _remote_keyless(c) and not _google(c) and now - _asks.get(c.url, ("open", 0.0))[1] > ASK_FOR}
     if not due:
         return
     threads = [threading.Thread(target=_probe, args=(u,), daemon=True) for u in due]
@@ -207,7 +215,7 @@ def can_sign_in(c: Connector) -> bool:
     servers that need neither, and Figma's desktop app on this computer, don't."""
     if not _remote_keyless(c):
         return False
-    if status(c)["signed_in"]:
+    if _google(c) or status(c)["signed_in"]:
         return True
     check([c])
     return _asks.get(c.url, ("open", 0.0))[0] == "signin"
@@ -216,7 +224,7 @@ def can_sign_in(c: Connector) -> bool:
 def needs_token(c: Connector) -> bool:
     """A remote service with no token set up that turns callers away, and whose sign-in other apps
     can't register for (GitHub's, for one): it takes a token instead, pasted on its connector."""
-    if not _remote_keyless(c) or status(c)["signed_in"]:
+    if not _remote_keyless(c) or _google(c) or status(c)["signed_in"]:
         return False
     check([c])
     return _asks.get(c.url, ("open", 0.0))[0] == "token"
@@ -235,6 +243,8 @@ def start(c: Connector, request: Request) -> str:
     """The service's sign-in page for this connector, ready to open in a small window."""
     if not can_sign_in(c):
         raise SignInError("This service doesn't use a sign-in.")
+    if _google(c):
+        return _start_google(c, request)
     found = discover(c.url)
     redirect = _base(request) + CALLBACK
     data = _saved(c)
@@ -268,6 +278,34 @@ def start(c: Connector, request: Request) -> str:
     return found["authorization_endpoint"] + joiner + urllib.parse.urlencode(query)
 
 
+def _start_google(c: Connector, request: Request) -> str:
+    """Google's sign-in page for one of its services, with the owner's own Google app."""
+    app = google_app.get()
+    if not app:
+        raise SignInError("Add your Google app first: Google only lets in apps "
+                          "registered with it, so Stackee signs in to Google with yours.")
+    redirect = _base(request) + CALLBACK
+    data = _saved(c)
+    client = {"id": app["id"], "secret": app["secret"], "redirect": redirect, "token_endpoint": google_app.TOKEN}
+    if data.get("client") != client:
+        _save(c.id, {**data, "client": client})
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = secrets.token_urlsafe(32)
+    scopes = _google(c) or []
+    with _lock:
+        now = time.time()
+        for old in [s for s, p in _pending.items() if now - p["at"] > PENDING_FOR]:
+            _pending.pop(old, None)
+        _pending[state] = {"connector": c.id, "verifier": verifier, "redirect": redirect, "at": now,
+                           "resource": "", "scopes": scopes}
+    # offline + consent: Google gives a renewal token, so the owner signs in once, not every hour.
+    query = {"response_type": "code", "client_id": app["id"], "redirect_uri": redirect, "state": state,
+             "code_challenge": challenge, "code_challenge_method": "S256", "scope": " ".join(scopes),
+             "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"}
+    return google_app.AUTHORIZE + "?" + urllib.parse.urlencode(query)
+
+
 def _tokens(answer: dict, before: dict) -> dict:
     expires = answer.get("expires_in")
     return {**before, "access_token": answer["access_token"],
@@ -288,7 +326,9 @@ def finish(state: str, code: str) -> str:
         name, data = c.name, _saved(c)
     client = data.get("client") or {}
     form = {"grant_type": "authorization_code", "code": code, "redirect_uri": pending["redirect"],
-            "client_id": client.get("id", ""), "code_verifier": pending["verifier"], "resource": pending["resource"]}
+            "client_id": client.get("id", ""), "code_verifier": pending["verifier"]}
+    if pending["resource"]:
+        form["resource"] = pending["resource"]
     if client.get("secret"):
         form["client_secret"] = client["secret"]
     status_code, _, answer = _call(client.get("token_endpoint", ""), form, form=True)

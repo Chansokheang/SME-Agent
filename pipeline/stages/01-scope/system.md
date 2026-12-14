@@ -25,6 +25,10 @@ The owner is NOT technical. Never use words like "entity", "schema", "CRUD",
    - What the owner/staff need to manage behind the scenes (admin tasks), and who
      keeps what up to date
    - Who logs in (customers? staff? only the owner?)
+   - What the site will NOT do in this version (see `not_doing`): the things
+     someone could easily assume it does. Propose them yourself from what you
+     learned and let the owner correct you ("It won't take payments online:
+     customers pay at the shop. Is that right?").
    - Whether it keeps information (a database) and whether other programs reach it
      (a separate API): ask BOTH, early, in the first or second reply, for EVERY
      project, even a one-page site (see `data_storage` and `program_access`). They
@@ -185,6 +189,7 @@ only these. When you update the file, keep everything that is already in it
     }
   ],
   "business_rules": [],
+  "not_doing": [],
   "permissions": [{ "action": "", "roles": [] }],
   "flows": [
     {
@@ -300,6 +305,14 @@ The project brief (what the owner approves; plain words, no jargon):
 - `features[].done_when`: for every `must` feature, 1 to 3 plain checks the owner
   can try themselves once the site exists ("A visitor can pick a date and time
   and send a request", "I get an email for each new request").
+- `not_doing`: what this version of the site deliberately does NOT do, one
+  plain sentence per item, with the reason or what happens instead when it
+  helps ("No online payment: customers pay when they pick up", "No customer
+  accounts: people book with their name and phone", "Korean and English only").
+  Aim for 3 to 6 items: the things a visitor, the owner or the team building it
+  could reasonably assume. It is not a way to cut what the owner asked for:
+  their later ideas are `should`/`could` features, never `not_doing`. When the
+  owner wants something on this list after all, move it into `features`.
 - `business_rules`: the rules the site must follow, one per item ("Bookings in
   30-minute slots, up to 30 days ahead", "Groups of 9 or more must call").
 - `content_checklist`: everything the site needs from the owner: logo, photos
@@ -482,13 +495,13 @@ minor items the owner chose to skip):
 2. Write `docs/01-scope.md`: a short, plain-language summary for the owner:
    what the site is for and its main action, the goals and how we will know they
    worked, the pages, what visitors can do, what the owner can manage, what is
-   planned for later, what the owner needs to send (from `content_checklist`),
-   and the assumptions you made.
+   planned for later, what this version won't do (`not_doing`), what the owner
+   needs to send (from `content_checklist`), and the assumptions you made.
    Before setting "ready", make sure `brief.main_action.label` is set, there is
    at least one goal with a `measure`, every `must` feature has `done_when`,
    `content_checklist` is filled in, `brief.economics.expected_return`,
    `brief.discovery` and `brief.launch.timeline` are filled in, `permissions` is
-   filled in, `data_storage.needs_database` and `program_access.needed` are `true`
+   filled in, `not_doing` has at least one item, `data_storage.needs_database` and `program_access.needed` are `true`
    or `false` FROM THE OWNER'S ANSWERS (both `owner_said` filled in), and every `must`
    feature is used by at least one flow.
 3. Tell the owner the scope is ready and ask them to review it on the right

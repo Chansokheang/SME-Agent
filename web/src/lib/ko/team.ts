@@ -94,6 +94,8 @@ export const ko: Record<string, string> = {
   "Taking pictures of your website after the change": "바꾼 뒤 웹사이트 모습을 찍고 있어요",
   "The lead is reviewing {name}'s work": "리드가 {name}의 작업을 검토하고 있어요",
   "The lead is deciding what to do next": "리드가 다음에 할 일을 정하고 있어요",
+  "{n} more queued": "대기 중인 메시지 {n}개",
+  "Queued: the lead reads it next": "대기 중: 리드가 다음에 읽어요",
   "Open {name}'s chat": "{name} 채팅 열기",
   "Hide the conversation": "대화 접기",
   "Show the conversation": "대화 펼치기",

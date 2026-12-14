@@ -228,9 +228,49 @@ def clone(dest: Path, repo: str, branch: str, token: str) -> str:
     return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
 
 
+def is_copy(dest: Path) -> bool:
+    """A copy of a repository: a clone (.git folder) or a worktree of one (.git file)."""
+    return (dest / ".git").exists()
+
+
+def is_worktree(dest: Path) -> bool:
+    return (dest / ".git").is_file()
+
+
+def add_worktree(main: Path, dest: Path) -> str:
+    """A worktree of the clone `main` at `dest`, on main's current commit (detached: a branch can only be
+    checked out in one worktree). Returns the commit."""
+    remove_tree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    _git(main, "worktree", "prune")
+    _fail(_git(main, "worktree", "add", "-q", "--detach", str(dest), "HEAD"), "make a copy for the bot")
+    return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def remove_worktree(main: Path, dest: Path) -> None:
+    if is_copy(main):
+        _git(main, "worktree", "remove", "--force", str(dest))
+        _git(main, "worktree", "prune")
+    remove_tree(dest)
+
+
+def move_changes(source: Path, dest: Path) -> None:
+    """Moves the waiting changes of one copy to another of the same repository on the same commit (the
+    stash is shared by a clone and its worktrees). If they can't be applied there, they go back."""
+    if not changes(source):
+        return
+    if _git(source, "stash", "push", "--include-untracked", "-m", "stackee: moving to the bot's copy").returncode != 0:
+        raise GitHubError("The waiting changes couldn't be set aside to move them.")
+    if _git(dest, "stash", "pop").returncode != 0:
+        _git(dest, "reset", "--hard", "-q")
+        _git(dest, "clean", "-fdq")
+        _git(source, "stash", "pop")
+        raise GitHubError("The waiting changes couldn't be moved to the bot's own copy.")
+
+
 def changes(dest: Path) -> list[str]:
     """The copy's changes not saved to GitHub yet ("M path", "?? path"...)."""
-    if not (dest / ".git").is_dir():
+    if not is_copy(dest):
         return []
     result = _git(dest, "status", "--porcelain", "--untracked-files=all")
     return [line.rstrip() for line in result.stdout.splitlines() if line.strip()]
@@ -242,7 +282,7 @@ DIFF_CHARS = 300_000  # of the waiting changes shown to the owner (the rest is l
 def local_changes(dest: Path) -> list[dict]:
     """The copy's waiting changes as GitHub shows a pull request's files: name, status (added, modified,
     removed, renamed), additions, deletions and the patch (its hunks), new files included."""
-    if not (dest / ".git").is_dir():
+    if not is_copy(dest):
         return []
     files = diff_files(_git(dest, "diff", "HEAD", "-M", "--no-color", "--no-ext-diff").stdout)
     for name in _git(dest, "ls-files", "--others", "--exclude-standard").stdout.splitlines():
@@ -286,7 +326,7 @@ def trim_patches(files: list[dict]) -> list[dict]:
 
 def changed_paths(dest: Path) -> set[str]:
     """Every file the copy's waiting changes touch, as repository paths (a rename gives both names)."""
-    if not (dest / ".git").is_dir():
+    if not is_copy(dest):
         return set()
     parts = _git(dest, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout.split("\0")
     paths, i = set(), 0
@@ -356,11 +396,21 @@ def open_pull_request(repo: str, base: str, head: str, title: str, body: str, to
     return made.get("html_url")
 
 
+def _on(dest: Path, branch: str) -> None:
+    """Puts the copy on what was just fetched: the clone on the branch itself; a bot's worktree on its commit
+    (detached, since the clone or another bot's worktree may have the branch checked out). Saving pushes
+    HEAD to the branch either way."""
+    if is_worktree(dest):
+        _git(dest, "checkout", "-q", "-f", "--detach", "FETCH_HEAD")
+    else:
+        _git(dest, "checkout", "-q", "-f", "-B", branch, "FETCH_HEAD")
+
+
 def back_to(dest: Path, branch: str, token: str) -> str:
     """Puts the copy back on GitHub's `branch` exactly (after its changes went to a pull request branch).
     Returns the commit."""
     _fail(_git(dest, "fetch", "origin", branch, token=token), "bring in the latest changes")
-    _git(dest, "checkout", "-q", "-f", "-B", branch, "FETCH_HEAD")  # on the branch again (after a pull request's)
+    _on(dest, branch)  # on the branch again (after a pull request's)
     _git(dest, "clean", "-fdq")
     return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
 
@@ -368,7 +418,7 @@ def back_to(dest: Path, branch: str, token: str) -> str:
 def checkout_branch(dest: Path, branch: str, token: str) -> str:
     """Puts the copy on GitHub's `branch` (an open pull request's, to change it). Returns the commit."""
     _fail(_git(dest, "fetch", "origin", branch, token=token), "bring in the pull request's branch")
-    _git(dest, "checkout", "-q", "-f", "-B", branch, "FETCH_HEAD")
+    _on(dest, branch)
     _git(dest, "clean", "-fdq")
     return _git(dest, "rev-parse", "--short", "HEAD").stdout.strip()
 

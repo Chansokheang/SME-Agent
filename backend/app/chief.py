@@ -354,7 +354,8 @@ def _history(session: Session, limit: int = 16) -> str:
     rows = session.exec(select(ChiefMessage).where(ChiefMessage.id > upto)
                         .order_by(ChiefMessage.id.desc()).limit(limit)).all()
     lines = []
-    for m in reversed(rows[1:] if rows and rows[0].role == "user" else rows):  # the newest is the message itself
+    # The owner's words being answered now are in the prompt itself, not in the history.
+    for m in reversed([r for r in rows if not (r.role == "user" and r.id in _batch)]):
         if m.role == "bot":  # a bot the owner asked through you, answering
             name = next((c.get("bot_name") for c in _cards_of(m) if c.get("type") == "bot_reply"), None) or "A bot"
             lines.append(f"{name} (the owner's bot, answering what you passed it): {_short(m.content, 900)}")
@@ -678,9 +679,17 @@ def stamp() -> dict:
     """What changed in the Chief's chat, cheaply: the open chat polls it and reloads only when it differs
     (a message from the owner's phone, an update card growing, the Chief starting or finishing)."""
     with Session(engine) as session:
-        last = session.exec(select(ChiefMessage).order_by(ChiefMessage.id.desc())).first()
-    mark = f"{last.id}:{len(last.content or '')}:{len(last.cards or '')}" if last else "0"
-    return {"stamp": f"{mark}:{int(_busy)}", "busy": _busy}
+        recent = session.exec(select(ChiefMessage).order_by(ChiefMessage.id.desc()).limit(12)).all()
+    last = recent[0] if recent else None
+    # Cards of the last few messages too: one approved from the phone changes an older message.
+    cards = sum(len(m.cards or "") for m in recent)
+    mark = f"{last.id}:{len(last.content or '')}:{cards}" if last else "0"
+    return {"stamp": f"{mark}:{int(_busy)}:{len(queued())}", "busy": _busy}
+
+
+def queued() -> list[int]:
+    """The owner's messages waiting while the Chief answers earlier ones: answered together right after."""
+    return [m.id for m in unanswered() if m.id not in _batch] if _busy else []
 
 
 def chat() -> dict:
@@ -697,7 +706,8 @@ def chat() -> dict:
                 else say(WELCOME, [{"type": "options", "items": WELCOME_OPTIONS}])]
     with Session(engine) as session:
         name = _settings_row(session).name
-    return {"messages": [out(m) for m in rows[-80:]], "busy": _busy, "asking": asking, "name": name}
+    return {"messages": [out(m) for m in rows[-80:]], "busy": _busy, "asking": asking, "name": name,
+            "queued": queued()}
 
 
 RESUME_WITHIN = 24 * 3600  # seconds: an unanswered message older than this isn't answered out of the blue
@@ -735,15 +745,22 @@ async def _answer_soon() -> None:
     global _busy
     from . import gateway
 
+    global _batch
     from_phone = 0  # the owner's message came from their phone (gateway): the answer goes back there
     try:
         while True:
-            with Session(engine) as session:
-                last = session.exec(select(ChiefMessage).where(ChiefMessage.role != UPDATE).order_by(ChiefMessage.id.desc())).first()
-            if not last or last.role != "user":
+            waiting = await asyncio.to_thread(unanswered)
+            if not waiting:
                 return
-            from_phone = last.id if last.via else 0
-            follow, target = await asyncio.to_thread(_answer, last.content, None, _files_of(last))
+            last = waiting[-1]
+            from_phone = last.id if any(m.via for m in waiting) else 0
+            _mark_answered(last.id)
+            _batch = {m.id for m in waiting}
+            files = [f for m in waiting for f in _files_of(m)]
+            try:
+                follow, target = await asyncio.to_thread(_answer, _together(waiting), None, files)
+            finally:
+                _batch = set()
             if follow and target:
                 await _continue(*target, follow)
             await _start_auto()
@@ -763,6 +780,42 @@ async def _answer_soon() -> None:
             await asyncio.to_thread(gateway.answer_back, from_phone)
     finally:
         _busy = False
+
+
+_answered_upto = 0  # the newest owner message the Chief has answered (or is answering) since the start
+_batch: set[int] = set()  # the owner's messages in the answer being written now
+MAX_QUEUED = 8  # owner messages answered in one go; older ones in a longer burst stay in the history
+
+
+def unanswered() -> list[ChiefMessage]:
+    """The owner's messages the Chief hasn't answered yet, oldest first: several when they wrote again while
+    it was answering. They queue and are answered together, so none is skipped."""
+    global _answered_upto
+    with Session(engine) as session:
+        if not _answered_upto:
+            # After a start: what came after the Chief's last word (its answer, or a bot's it passed on).
+            last = session.exec(select(ChiefMessage.id).where(ChiefMessage.role.in_(("chief", "bot")))
+                                .order_by(ChiefMessage.id.desc())).first() or 0
+            _answered_upto = session.exec(select(ChiefMessage.id).where(ChiefMessage.role == "user",
+                                                                        ChiefMessage.id < last)
+                                          .order_by(ChiefMessage.id.desc())).first() or 0
+        rows = session.exec(select(ChiefMessage).where(ChiefMessage.role == "user", ChiefMessage.id > _answered_upto)
+                            .order_by(ChiefMessage.id)).all()
+    return list(rows)[-MAX_QUEUED:]
+
+
+def _mark_answered(message_id: int) -> None:
+    global _answered_upto
+    _answered_upto = max(_answered_upto, message_id)
+
+
+def _together(waiting: list[ChiefMessage]) -> str:
+    """One message, or several written in a row (numbered, so the Chief answers each)."""
+    if len(waiting) == 1:
+        return waiting[0].content
+    parts = [f"({n}) {m.content.strip()}" for n, m in enumerate(waiting, 1)]
+    return ("The owner wrote these one after another while you were busy. Answer every one, in order, in one "
+            "reply (cards for each that needs one):\n\n" + "\n\n".join(parts))
 
 
 def _attached(files: list[dict]) -> str:
@@ -840,6 +893,7 @@ def _answer(message: str, bot: dict | None = None, files: list[dict] | None = No
                                open=OPEN_TALK.format(bot=open_card[2]["bot_name"]) if open_card else "",
                                name=me.name, instructions=_instructions_part(me),
                                skills=_skills_part(me), tools=_tools_part(on, services), summary=_summary_part(me))
+    prompt += "\n\n" + _reply_language(message if not bot else "") + _phone_part()
     begun = time.time()
     found = _json(_brain(prompt, on))
     follow = str(found.get("to_bot") or "").strip()[:6000]
@@ -1170,7 +1224,19 @@ def _ask_card(session: Session, action: dict) -> dict | None:
             "label": f'Ask {bot["name"]}'}
     if action.get("only_asking") is True:
         card["auto"] = True  # a question only: it goes at once (_start_auto), no button
+    elif bot["project"] and _asks_per_command(session, bot["project"]):
+        # A bot on the owner's server asks for each command itself (server_bot.py), so the job can start at
+        # once, from the owner's phone too: what it does there still waits for the owner, step by step.
+        card["auto"] = True
     return card
+
+
+def _asks_per_command(session: Session, project_id: str) -> bool:
+    """The bot's "Use my server" switch is on: every command it runs waits for the owner's OK."""
+    from . import custom_bots, main
+
+    project = session.get(Project, project_id)
+    return bool(project and custom_bots.tools(project, main.SOLO_KEY).get("server"))
 
 
 def _ask_lead_card(session: Session, action: dict) -> dict | None:
@@ -1300,6 +1366,58 @@ def _next_answered() -> dict | None:
         return {"message": row.id, "index": index, "card": cards[index]}
 
 
+def _reply_language(message: str) -> str:
+    """The last word on language, read from the owner's own words in code: their message, or (passing on a
+    bot's answer) their latest message in this chat. A long prompt full of other projects' text can pull
+    the reply into another language; this line names the one to use."""
+    from . import owner_lang
+
+    text = message.strip()
+    if not text:
+        with Session(engine) as session:
+            text = session.exec(select(ChiefMessage.content).where(ChiefMessage.role == "user")
+                                .order_by(ChiefMessage.id.desc())).first() or ""
+    lang = ("ko" if owner_lang.korean(text) else "en") if text.strip() else owner_lang.get()
+    return ("Reply in Korean (natural, polite 해요체): the owner wrote in Korean." if lang == "ko" else
+            "Reply in English: the owner wrote in English. Everything the owner reads (your reply, card "
+            "labels, options) is in English, even when other text above is in Korean.")
+
+
+PHONE_PART = """
+
+The owner is writing from their phone (Telegram). A card that waits for their OK reaches the phone as its
+own message with Approve and Not now buttons. Three kinds can only be finished in Stackee: removing a team,
+adding bots to a team, and handing work to a team you designed (one with a ready-made team can be approved
+on the phone). A plain "ok" or "yes" from the phone approves the card by itself when only one is waiting;
+you see such a message only when several are waiting or none can be approved there. Then don't make the
+same card again: ask which one they mean (each has its own Approve button), or, for the three kinds, tell
+them to finish it in Stackee.
+When you only pass work on (tell_lead, ask_lead, ask_bot), your words aren't sent to the phone: the owner
+hears from the team when there's a result, a question or something to approve. Keep such a reply to one
+short line, and put anything the owner must decide in a question (that one is sent)."""
+
+
+def _phone_part() -> str:
+    """When the owner's latest message came from their phone: how cards work there."""
+    with Session(engine) as session:
+        last = session.exec(select(ChiefMessage).where(ChiefMessage.role == "user")
+                            .order_by(ChiefMessage.id.desc())).first()
+    return PHONE_PART if last and last.via else ""
+
+
+def _last_id() -> int:
+    with Session(engine) as session:
+        return session.exec(select(ChiefMessage.id).order_by(ChiefMessage.id.desc())).first() or 0
+
+
+def _asked_from_phone(message_id: int) -> bool:
+    """The owner's message that the bot's card answered came from their phone: the bot's answer goes there too."""
+    with Session(engine) as session:
+        asked = session.exec(select(ChiefMessage).where(ChiefMessage.id < message_id, ChiefMessage.role == "user")
+                             .order_by(ChiefMessage.id.desc())).first()
+    return bool(asked and asked.via)
+
+
 async def _watch_bots() -> None:
     """While a bot the owner asked works: wait for its answer, then the Chief tells the owner (after any answer
     it's giving the owner now)."""
@@ -1312,6 +1430,7 @@ async def _watch_bots() -> None:
                 if not answered:
                     break
                 _busy = True
+                before = await asyncio.to_thread(_last_id)
                 try:
                     follow, target = await asyncio.to_thread(_answer, "", answered)
                     if follow and target:
@@ -1323,6 +1442,10 @@ async def _watch_bots() -> None:
                     say(f'{answered["card"]["bot_name"]} answered: open the card above to read it.')
                 finally:
                     _busy = False
+                if await asyncio.to_thread(_asked_from_phone, answered["message"]):
+                    from . import gateway
+
+                    await asyncio.to_thread(gateway.answer_back, before)
                 await _answer_soon_if_owner_wrote()
             if not working and not _pending_answers() and not _any_working():
                 return
@@ -1390,9 +1513,7 @@ def _pending_answers() -> bool:
 async def _answer_soon_if_owner_wrote() -> None:
     """The owner wrote while the Chief was passing on a bot's answer: answer them now."""
     global _busy
-    with Session(engine) as session:
-        last = session.exec(select(ChiefMessage).where(ChiefMessage.role != UPDATE).order_by(ChiefMessage.id.desc())).first()
-    if last and last.role == "user" and not _busy:
+    if not _busy and await asyncio.to_thread(unanswered):
         _busy = True
         await _answer_soon()
 
@@ -1536,9 +1657,30 @@ async def act(message_id: int, index: int, go: bool, choice: str | None = None, 
         row = session.get(ChiefMessage, message_id)
         row.cards = json.dumps(cards)
         session.add(row)
+        if card.get("status") == "done":
+            _set_aside_copies(session, message_id, card)
         session.commit()
         session.refresh(row)
         return out(row)
+
+
+def _set_aside_copies(session: Session, message_id: int, card: dict) -> None:
+    """The same card made again in later or earlier answers (the owner said "ok" twice, say): once one is
+    done, the copies still waiting are set aside, so nothing runs twice."""
+    for other in session.exec(select(ChiefMessage).where(ChiefMessage.role == "chief")
+                              .order_by(ChiefMessage.id.desc()).limit(30)).all():
+        if other.id == message_id:
+            continue
+        cards = _cards_of(other)
+        changed = False
+        for c in cards:
+            if (c.get("status") == "waiting" and c.get("type") == card.get("type")
+                    and c.get("label") and c.get("label") == card.get("label")):
+                c.update(status="dismissed", result="Done in another card.")
+                changed = True
+        if changed:
+            other.cards = json.dumps(cards)
+            session.add(other)
 
 
 def handed(message_id: int, index: int, ok: bool, problem: str = "") -> dict:

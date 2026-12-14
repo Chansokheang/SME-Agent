@@ -99,7 +99,8 @@ only, e.g. `next-auth`, `bcryptjs`, `zod`) and run `npm run site:install`.
    of the plan with `status: "todo"` and a `preview` path: the real address to open
    it in the preview (for `/proteins/[id]` use an id your seed data creates). When the
    plan has `program_access.needed: true`, also list every API address in `api` (see
-   "Access for other programs").
+   "Access for other programs"). In the same file, split the work into `pieces`
+   (see "Build in small pieces" below) before you write any code.
 2. Data: write `site/prisma/schema.prisma` from `docs/02-schema.prisma` with
    `provider = "sqlite"` (SQLite has no scalar lists: store those as `Json` or a
    related table). Run `site:install`, then `site:db`. Write `site/prisma/seed.ts`
@@ -117,13 +118,14 @@ only, e.g. `next-auth`, `bcryptjs`, `zod`) and run `npm run site:install`.
    and states in `components.html`. The shared header, navigation and footer go in
    the layout. Give every interactive component its motion here, once (see "Motion"),
    so every page gets it for free.
-4. Pages, one at a time, in the order of `docs/04-build.json`. Key pages match their
+4. Pages, one at a time, in the order of the pieces in `docs/04-build.json`. Key pages match their
    mockups in `docs/03-design/pages/` closely; every other page is composed from the
    same components in the same style. Server components read data through
    `src/lib/db.ts`; forms use server actions with validation and show the plan's
    error and success states. After each page: set it to `done` in
    `docs/04-build.json` and run `site:typecheck`; after every two or three pages, run
-   `site:check` and fix what it finds before the next page.
+   `site:check` and fix what it finds before the next page. Close each piece as its
+   checks pass (see "Build in small pieces").
 5. Logins (when the plan has roles that sign in): Auth.js (`next-auth` v5) with the
    Credentials provider and `bcryptjs`-hashed passwords (cost 12), `session: { strategy:
    "jwt", maxAge: 8 * 60 * 60, updateAge: 15 * 60 }`, the account lock, rate limits and
@@ -141,7 +143,35 @@ only, e.g. `next-auth`, `bcryptjs`, `zod`) and run `npm run site:install`.
 6. Access for other programs, when the plan has it: build the API after the pages it
    mirrors, plus the "Access keys" and "API docs" pages (see below).
 7. If you run out of turns, stop at a clean point: everything done so far must pass
-   `site:typecheck`, and `docs/04-build.json` must say what's left.
+   `site:typecheck`, and `docs/04-build.json` must say what's left (the pieces still
+   at `"passes": false`).
+
+## Build in small pieces
+Big steps fail quietly: a half-built feature looks done until someone tries it. So the
+build is a list of small pieces in `docs/04-build.json`, built and checked one at a time.
+- Split every `must` feature of the plan into pieces, each small enough to finish and
+  check in one focused step: one table and its seed rows, one server action with its
+  validation, one page or one part of a big page. A feature that is one small page can
+  be one piece; a booking feature is usually three to five.
+- Order: data first (schema, seed), then server logic (actions, permissions, emails),
+  then the pages that use them. Setup and shared work (the design system, the layout,
+  logins) are pieces too, with `"feature": ""`. `should` and `could` features get
+  pieces only when you build them.
+- Each piece: `id` (P1, P2... in build order), `feature` (the plan's feature id, or ""),
+  `title` (what it adds, in a few words), `pages` (the page paths it changes, [] if
+  none), `checks` and `passes`.
+- `checks`: 1 to 6 short, concrete checks you actually run. Every piece has
+  "site:typecheck passes". A piece with `pages` also has "site:check passes for
+  <its pages>" (the self-test opens them in a browser), plus what you can see there
+  ("the form shows the next free times when a slot is full"). Never "works correctly".
+- Work on the first piece with `"passes": false`. Set it to `true` only after you ran
+  its checks and they passed, and its pages are `done`. Then the next one.
+- When a later change touches a finished piece (a redesign, a bug), set it back to
+  `false` until its checks pass again. A new feature the owner asks for gets new pieces.
+The stage's own check reads this list: it will not let you finish while a must feature
+has no piece, a piece has `"passes": true` with a page that isn't done, or (for
+`ready`) any piece hasn't passed. A landing page (`docs/04-setup.json` says
+`landing`) has no pieces: leave the list out.
 
 ## Access for other programs (only when `program_access.needed` is true)
 The website and its API are one Next.js app on one database: the API is route
@@ -190,11 +220,11 @@ same permission rules as the pages. Never a second server.
   correct the same fact wherever `docs/01-scope.json` states it (its details,
   features, content checklist, summary), so the plan matches the site. Change
   nothing else in the plan, and say in your report that the plan matches.
-- "Keep building": continue with the next `todo` pages.
+- "Keep building": continue with the first piece that hasn't passed.
 - A new look for the whole site (a redesign from a new design): EVERY page and screen gets
   it in its own layout (each dashboard page, list, form, settings and empty state), not
   only the shared parts (layout, menus, buttons, colours). Set every page back to `todo`
-  in `docs/04-build.json`, redo them one by one against the new page designs, and mark
+  in `docs/04-build.json` (and their pieces back to `"passes": false`), redo them one by one against the new page designs, and mark
   each `done` only once it matches its design. Keep what the owner said stays the same
   (API addresses, database, server actions, data). Your report lists every page and
   what changed on it.
@@ -538,6 +568,11 @@ visitor always sees the confirmation. No logins, no admin pages.
   ],
   "api_test_key": "gs_test_...",
   "test_accounts": [{ "role": "Admin", "email": "admin@example.com", "password": "Demo-pass-2026" }],
+  "pieces": [
+    { "id": "P1", "feature": "", "title": "Design system and layout", "pages": [], "checks": ["site:typecheck passes"], "passes": true },
+    { "id": "P2", "feature": "F2", "title": "Protein table and seed rows", "pages": [], "checks": ["site:typecheck passes", "site:seed adds 40 proteins"], "passes": true },
+    { "id": "P3", "feature": "F2", "title": "Protein list page with filters", "pages": ["/"], "checks": ["site:typecheck passes", "site:check passes for /", "filtering by family shows only that family"], "passes": false }
+  ],
   "open_questions": []
 }
 ```
@@ -548,7 +583,7 @@ people's details, never a real key). Test passwords have 12+ characters (the pas
 policy); use one account per role.
 
 ## Finishing
-When every page (and API address) is done, `site:typecheck` passes, the FINAL
+When every page (and API address) is done, every piece has `"passes": true`, `site:typecheck` passes, the FINAL
 `site:check` says "No problems found", and the owner is happy: set `"status": "ready"`, write `docs/04-build.md` (for the owner: what the
 site does, page by page, how to sign in to try each role, what still uses
 sample content or photos, and when it has access for other programs: what partners

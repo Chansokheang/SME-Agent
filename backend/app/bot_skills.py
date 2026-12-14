@@ -38,6 +38,7 @@ BUILT_IN: dict[str, dict[str, list[str]]] = {
         "enterprise-product-ui": ["../03-design/skills/enterprise-product-ui.md"],
         "human-craft": ["../03-design/skills/human-craft.md"],
         "secure-by-default": ["skills/secure-by-default.md"],
+        "fix-reported-bugs": ["skills/fix-reported-bugs.md"],
     },
     "05-deploy": {
         "launch-checklist": ["skills/launch-checklist.md"],

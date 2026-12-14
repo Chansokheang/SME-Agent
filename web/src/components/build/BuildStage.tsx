@@ -322,6 +322,8 @@ export default function BuildStage({
             subtitle={t("Stackee builds your real website. Try it on the right while it works.")}
             messages={run.messages}
             live={run.live}
+            queued={run.queued}
+            onUnqueue={run.unqueue}
             liveGroups={liveGroups}
             tasks={team?.tasks}
             error={run.error}

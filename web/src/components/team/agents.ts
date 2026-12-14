@@ -30,6 +30,7 @@ import {
   Table,
   Terminal,
   TestTube,
+  HardDrives,
   Translate,
   TreeStructure,
   type Icon,
@@ -123,6 +124,8 @@ export const CUSTOM_TOOLS: Tool[] = [
   { id: "browser", name: "Use a browser", does: "open sites, click and fill in forms while you watch", icon: Browser, on: true },
   // Off by default, but on for a bot that changes code unless you set it (backend custom_bots.tools).
   { id: "checks", name: "Use a computer", does: "run commands, installs, builds and tests on its own Linux computer", icon: TestTube, on: false },
+  // Each command waits for the owner's OK (backend server_bot.py); the servers are in Settings, Your servers.
+  { id: "server", name: "Use my server", does: "run commands on your own server, each one only after your OK", icon: HardDrives, on: false },
 ];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
@@ -217,6 +220,7 @@ export const AGENT_ICONS: Record<string, Icon> = {
   wrench: Wrench,
   verified: SealCheck,
   package: Package,
+  server: HardDrives,
 };
 
 export const AGENT_COLORS = ["#7c5cf0", "#e0a21b", "#0c8a8a", "#e2533c", "#5b6cff", "#c2410c", "#0f766e", "#9333ea"];
@@ -384,6 +388,12 @@ export const BUILT_IN_SKILLS: Record<string, BuiltInSkill[]> = {
       id: "secure-by-default",
       name: "secure-by-default",
       description: "The server checks who may do what, validates every input, and keeps secrets out of the page.",
+      source: "Stackee",
+    },
+    {
+      id: "fix-reported-bugs",
+      name: "fix-reported-bugs",
+      description: "For a reported bug: makes it happen first, finds the cause, fixes it small, then shows it's gone.",
       source: "Stackee",
     },
   ],

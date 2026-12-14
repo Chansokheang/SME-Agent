@@ -101,6 +101,8 @@ export default function DesignStage({
           subtitle={t("Pick one of three looks, then agree its building blocks and your key pages.")}
           messages={run.messages}
           live={run.live}
+          queued={run.queued}
+          onUnqueue={run.unqueue}
           error={run.error}
           approved={approved}
           placeholder={t("Ask for changes, e.g. 'Make the photos on the home page bigger'...")}

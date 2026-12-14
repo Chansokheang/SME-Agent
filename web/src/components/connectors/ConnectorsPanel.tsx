@@ -10,6 +10,7 @@ import { api, type Connector, type ConnectorDetails } from "@/lib/api";
 import { tr, useT } from "@/lib/i18n";
 import { CONNECTORS_CHANGED } from "./AttachConnectors";
 import ConnectorTools from "./ConnectorTools";
+import GoogleAppSetup, { useGoogleApp } from "./GoogleApp";
 import TokenSetup, { GitHubAccounts } from "./TokenSetup";
 import { CATALOG, CATEGORIES, type CatalogItem, type Category, catalogFor, keyList, looksLikeSecret, parseMcpConfig, TRANSPORT, withFolder } from "./catalog";
 import { needsSignIn, openSignInWindow, signInToService } from "./signin";
@@ -323,6 +324,8 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
   const [error, setError] = useState<string | null>(null);
   const [folder, setFolder] = useState("");
   const [picking, setPicking] = useState(false);
+  const google = useGoogleApp();
+  const needsApp = Boolean(item.google && !google.app?.set);
   const command = item.command && item.folder && folder.trim() ? withFolder(item.command, folder) : item.command;
   const pickFolder = async () => {
     setPicking(true);
@@ -382,6 +385,14 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
       <p className="mt-4 truncate rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground" title={item.url ?? command}>
         {item.url ?? command}
       </p>
+      {item.google &&
+        (google.app ? (
+          <GoogleAppSetup app={google.app} onChange={google.setApp} services={item.google.services} />
+        ) : google.error ? (
+          <p className="mt-3 text-xs text-danger">{google.error}</p>
+        ) : (
+          <div className="mt-4 h-10 animate-pulse rounded-lg bg-surface-2" aria-hidden />
+        ))}
       {item.folder && (
         <div className="mt-4">
           <span className="mb-1 block text-[11.5px] font-medium">{t(item.folder)}</span>
@@ -415,20 +426,24 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
       )}
       {keys.length > 0 ? (
         <div className="mt-4 space-y-2.5">
-          {keys.map((k) => (
-            <label key={k} className="block">
-              <span className="mb-1 block font-mono text-[10.5px] font-medium">{k}</span>
-              <input
-                type="password"
-                value={values[k] ?? ""}
-                onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
-                placeholder={t("Paste your {name} token", { name: item.name })}
-                autoComplete="off"
-                spellCheck={false}
-                className={`${input} font-mono`}
-              />
-            </label>
-          ))}
+          {keys.map((k) => {
+            const field = item.fields?.[k];
+            return (
+              <label key={k} className="block">
+                <span className={`mb-1 block text-[10.5px] font-medium ${field ? "" : "font-mono"}`}>{field ? t(field.label) : k}</span>
+                <input
+                  type={!field || field.hidden ? "password" : "text"}
+                  value={values[k] ?? ""}
+                  onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
+                  placeholder={field ? t(field.placeholder) : t("Paste your {name} token", { name: item.name })}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={`${input} ${field ? "" : "font-mono"}`}
+                />
+              </label>
+            );
+          })}
+          {item.help && <p className="text-[10.5px] leading-relaxed text-muted-foreground">{t(item.help)}</p>}
           <p className="text-[10px] leading-relaxed text-faint">{t("Kept encrypted on this computer. A bot gets it only while it runs, never in its instructions. You can add it later too.")}</p>
         </div>
       ) : item.signin ? (
@@ -440,7 +455,7 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
       )}
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
-        <button type="button" onClick={connect} disabled={busy} className={btn.primary}>
+        <button type="button" onClick={connect} disabled={busy || needsApp} title={needsApp ? t("Save your Google app first") : undefined} className={btn.primary}>
           {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? t("Waiting for the sign-in") : t("Connect and sign in")) : t("Connect")}
         </button>
       </div>
@@ -588,6 +603,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const brand = c.brand ?? catalogFor(c)?.brand;
+  const googleServices = catalogFor(c)?.google?.services;
 
   const run = async (work: () => Promise<{ connectors: Connector[] }>, after?: (list: Connector[]) => void) => {
     setBusy(true);
@@ -615,6 +631,8 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
           </DialogDescription>
         </div>
       </div>
+
+      {googleServices && !c.signed_in && <ManageGoogleApp services={googleServices} />}
 
       {c.signin && (
         <section className="mt-5">
@@ -753,6 +771,13 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
       </div>
     </div>
   );
+}
+
+/** A Google service not signed in yet: its sign-in needs the owner's Google app first. */
+function ManageGoogleApp({ services }: { services: string[] }) {
+  const google = useGoogleApp();
+  if (!google.app) return google.error ? <p className="mt-3 text-xs text-danger">{google.error}</p> : null;
+  return <GoogleAppSetup app={google.app} onChange={google.setApp} services={services} />;
 }
 
 export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; set: boolean; busy: boolean; onSave: (value: string) => Promise<boolean>; onClear: () => void }) {

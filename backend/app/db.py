@@ -480,6 +480,44 @@ class InboxEvent(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class OwnerServer(SQLModel, table=True):
+    """A server of the owner's that their Server bot works on (server_bot.py). Stackee signs in with its
+    own key (never a password): the owner adds `public_key` to the account's ~/.ssh/authorized_keys once.
+    The private key is Fernet-encrypted and never shown."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    name: str
+    host: str
+    port: int = 22
+    user: str
+    public_key: str = ""
+    encrypted_key: str = ""
+    host_key: str | None = None  # the server's own key, remembered on the first connection
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ServerCommand(SQLModel, table=True):
+    """One command a bot asked to run on the owner's server (server_bot.py). Nothing runs until the owner
+    allows it; Stackee itself runs it then, so a bot can't run anything on its own."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    server_id: str = Field(index=True)
+    project_id: str = ""  # the bot's project ("" for the Chief)
+    bot: str = ""
+    command: str
+    why: str = ""
+    risk: str = "read"  # read | change | sudo (sudo and docker: full control of the server)
+    timeout: int = 120  # seconds it may run once allowed
+    # asking | running | done | failed | denied | expired (no answer) | refused (never allowed) | stopped
+    status: str = Field(default="asking", index=True)
+    exit_code: int | None = None
+    output: str = ""  # the end of its output, secrets removed
+    answered_via: str = ""  # stackee | telegram
+    asked_at: datetime = Field(default_factory=utcnow)
+    answered_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class ChiefSettings(SQLModel, table=True):
     """The Chief's own settings (one row): its name, the owner's instructions for it, its skills, and the
     summary that a compact leaves of its older conversation."""
@@ -502,6 +540,8 @@ class ChiefSettings(SQLModel, table=True):
     dreamt: str = "{}"
     # The owner's phone (gateway.py), JSON: the paired Telegram chat, what reaches it, quiet hours, held alerts.
     phone: str = "{}"
+    # The Chief's check-in now and then (checkin.py), JSON: on, how often, the owner's hours, their checklist.
+    checkin: str = "{}"
     updated_at: datetime = Field(default_factory=utcnow)
 
 
