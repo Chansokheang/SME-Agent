@@ -4,6 +4,8 @@ import RepoConnect from "@/components/bots/RepoConnect";
 import { ArrowCounterClockwise, BookmarkSimple, CaretDown, Check, CircleNotch, Lock, MagicWand, Plus, SealCheck, Lightning, X, LinkBreak, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Logo } from "@/components/ui/brands";
+import type { LogoBrand } from "@/components/ui/brand-logos";
 import { Toggle } from "@/components/ui/motion";
 import { RowMenu } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
@@ -273,7 +275,7 @@ export default function BotSettings({
             const on = tool.required ? true : (toolPrefs[tool.id] ?? fallback);
             return (
               <li key={tool.id} className="row-hover flex flex-wrap items-center gap-3 px-3 py-2.5">
-                <Tile icon={tool.icon} on={on} color={look.color} soft={look.soft} />
+                <Tile icon={tool.icon} brand={TOOL_BRANDS[tool.id]} on={on} color={look.color} soft={look.soft} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{t(tool.name)}</span>
                   <span className="block text-xs text-muted-foreground">{t(tool.does)}</span>
@@ -857,8 +859,21 @@ function Switch({ on, color, label, onClick, disabled = false }: { on: boolean; 
   return <Toggle on={on} color={color} label={label} onClick={onClick} disabled={disabled} />;
 }
 
-/** A row's icon: tinted in the bot's colour when on, quiet when off. Every list here uses it. */
-function Tile({ icon: Mark, on, color, soft }: { icon: Icon; on: boolean; color: string; soft: string }) {
+/** Tools that are one company's service show that service's official icon. */
+const TOOL_BRANDS: Record<string, LogoBrand | undefined> = { github: "github", images: "openai" };
+
+/** A row's icon: tinted in the bot's colour when on, quiet when off. Every list here uses it. A service's
+ *  own icon stays in its colours, faded while the tool is off. */
+function Tile({ icon: Mark, brand, on, color, soft }: { icon: Icon; brand?: LogoBrand; on: boolean; color: string; soft: string }) {
+  if (brand)
+    return (
+      <span
+        className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface outline outline-1 -outline-offset-1 outline-line transition-opacity duration-200"
+        style={{ opacity: on ? 1 : 0.55 }}
+      >
+        <Logo brand={brand} size={18} />
+      </span>
+    );
   return (
     <span
       className="grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-200"

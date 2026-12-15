@@ -636,8 +636,16 @@ export const ko: Record<string, string> = {
   "You can use it": "사용할 수 있어요",
   "{name} asks before it goes on": "{name}이(가) 계속하기 전에 확인을 요청해요",
   "{name} handed you the browser": "{name}이(가) 브라우저를 넘겨줬어요",
-  "A note for the bot (optional)": "봇에게 남길 메모 (선택)",
+  "A note for the bot (optional). It reads this: no passwords": "봇에게 남길 메모 (선택). 봇이 읽으니 비밀번호는 쓰지 마세요",
+  "That looks like a password or a code. The bot reads notes, so type it in the page below instead.":
+    "비밀번호나 인증 코드처럼 보여요. 봇이 메모를 읽으니 아래 페이지에 직접 입력하세요.",
   "Done, hand it back": "완료, 돌려주기",
+  "Sign in in a normal window": "일반 창에서 로그인",
+  "Opens {name}'s own browser as a normal window on your screen, so the sign-in stays with {name}.":
+    "{name}의 브라우저를 내 화면에 일반 창으로 열어요. 그래서 로그인이 {name}에게 남아요.",
+  "{name}'s browser is open as a window on your screen. Sign in there as usual, then press Done here or just close that window: {name} carries on, signed in.":
+    "{name}의 브라우저가 내 화면에 창으로 열렸어요. 평소처럼 거기서 로그인한 뒤, 여기서 완료를 누르거나 그 창을 닫으세요. {name}이(가) 로그인된 채로 이어서 해요.",
+  "The window didn't open. Use the page below instead.": "창이 열리지 않았어요. 대신 아래 페이지를 쓰세요.",
   "Don't do it": "하지 않기",
   "I can't do this": "제가 할 수 없어요",
   "Click and type in the page below. {name} doesn't see what you type, and waits up to 15 minutes.":
@@ -658,7 +666,6 @@ export const ko: Record<string, string> = {
   Tab: "Tab",
   Delete: "Delete",
   Esc: "Esc",
-  "Recent steps": "최근 단계",
   "Only these sites: {sites}": "이 사이트만: {sites}",
   // The bot's browser steps (backend bot_browser.py step_text), shown through tText
   "Went back": "뒤로 갔어요",

@@ -298,7 +298,7 @@ export function ChiefPanel({ close }: { close: React.ReactNode }) {
     <>
       <PanelCard
         color="#ff6a3d"
-        face={<ChiefAvatar size={74} busy={chat?.busy} />}
+        face={<ChiefAvatar size={74} busy={chat?.busy} doing={chat?.doing} />}
         name={tText(chat?.name || "Chief")}
         does={t("Looks after all your teams, and starts new ones for you.")}
         close={close}

@@ -116,7 +116,7 @@ export function preview(chat: LeadChatSummary): string {
 }
 
 /** The spectrum the ring turns through while a project's lead or bots are working. */
-const WORKING_RING =
+export const WORKING_RING =
   "conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #2266d4, #7c5cf0, #ec4899, #ef4444)";
 
 /**

@@ -170,9 +170,11 @@ BROWSER_USES = {
 }
 
 BROWSER_RULES = """- Open only what your task needs, and keep it short.
-- Sign-ins, passwords, CAPTCHAs, codes sent to a phone or email, and payment details are the owner's: hand
-  the browser over with `hand_to_owner` (kind `take_over`) and say exactly what they need to do. Never type
-  or guess a password yourself, and never ask for one in chat.
+- Sign-ins, passwords, CAPTCHAs, codes sent to a phone or email, and payment details are the owner's. When
+  the owner saved a sign-in for the site, `browser_fill_saved_login` lists it: use that on the sign-in page
+  (the owner approves, and it types the values without you seeing them). Otherwise hand the browser over with
+  `hand_to_owner` (kind `take_over`) and say exactly what they need to do. Never type or guess a password
+  yourself, and never ask for one in chat.
 - Ask first with `hand_to_owner` (kind `approve`) before anything on a real site that can't be undone:
   sending a form, posting, buying or paying, deleting, accepting terms, changing an account. Reading,
   opening pages and trying the owner's own preview need no approval.
@@ -1508,6 +1510,10 @@ CARDS_RULES = """Cards (under your words in the chat, so the owner acts right th
 - Pull requests: Stackee posts each pull request's card in the chat itself, with its changes, the PR
   reviewer's verdict and GitHub's checks; the owner merges, asks for changes or closes it right there. Don't
   repeat what the card shows, and never send them to GitHub to merge.
+- Saving to GitHub: approved work always goes back as a pull request from a new branch, never pushed
+  straight to the repository's branch (main or any other): Stackee can't do that. If the owner asks for a
+  direct push, don't agree or promise it: say it goes as a pull request they merge right here in one tap,
+  which puts it on the branch the same way.
 - A card's form or button does the job itself: don't also offer "options" that do the same.
 No card when your words already say all they need, and never the same card twice in a row."""
 
@@ -1751,12 +1757,12 @@ Rules:
   ids of the earlier tasks it truly needs (their files, their decisions). Tasks with nothing in common
   get "after": [] and run at the same time, on different bots (research and image making while the
   database is designed, two separate pages). When in doubt whether one needs the other, it does.
-- Quality is part of the work, not extra. When the plan changes code and the team has a bot that
-  reviews or tests (a QA, a reviewer, a bug hunter), end the code tasks with a check task for it
-  ("after" them): lint and type errors, logic with real inputs (empty, wrong, twice, no permission),
-  error handling (every failure caught and shown plainly) and security (permissions checked on the
-  server, inputs validated, no secrets in the browser). What it finds goes back to the builder as a
-  fix task. Stackee's website builder runs its own QA, so it needs no extra check task.
+- Do what the owner asked, nothing more. A review, a test run or a check task (for a QA, a reviewer, a
+  bug hunter) only when the owner asks for one ("review it", "test everything", "check the security").
+  A bug fix or a change gets no extra check task: the bot that makes it proves it with the test for that
+  bug or change. When the owner does ask for a review, it covers lint and type errors, logic with real
+  inputs (empty, wrong, twice, no permission), error handling and security (permissions checked on the
+  server, inputs validated, no secrets in the browser).
 - A bug report (something breaks, shakes, jumps, shows an error, looks wrong or does nothing): it's
   reproduced before anyone changes code. When the team has a bot whose job is reproducing bugs (a Bug
   reproducer), its task comes first and the fix goes "after" it, to the bot that fixes code. Without
@@ -3350,7 +3356,9 @@ async def _what_next(project_id: str, key: str) -> None:
              f"Decide what happens next. The other bots: {others}. If the report clearly calls for work one of "
              "them does (findings, failed checks or open items for a bot that fixes code, say), and what the owner "
              "asked for covers it, send_to_bot that bot with a complete brief: exactly what to do, with the files "
-             "and findings from the report. Pick the most important items, at most a handful. Send nothing to "
+             "and findings from the report. Pick the most important items, at most a handful. Only what the "
+             "owner asked for: a review they asked for ends with its report (they read it and say what to fix), "
+             "and never start a review, a check or a test run they didn't ask for. Send nothing to "
              f"{name} for this task. If only the owner can decide something the report leaves open, ask_owner. "
              "If the report needs no more work: tell_owner with an empty message. The owner already read the "
              "report and its cards (a pull request's card shows its review), so don't sum it up again. After a "

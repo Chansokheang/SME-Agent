@@ -133,7 +133,7 @@ class Protocol(unittest.TestCase):
     def test_tools(self):
         reply = email_mcp._answer({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         names = [t["name"] for t in reply["result"]["tools"]]
-        self.assertEqual(names, ["search_mail", "read_mail", "send_mail", "draft_mail", "list_folders"])
+        self.assertEqual(names, ["search_mail", "read_mail", "send_mail", "draft_mail", "save_attachments", "list_folders"])
 
     def test_missing_settings_is_a_tool_error(self):
         with mock.patch.dict(os.environ, {"EMAIL_ADDRESS": "", "EMAIL_PASSWORD": ""}):

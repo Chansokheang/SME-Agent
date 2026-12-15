@@ -67,11 +67,34 @@ def servers(project: Project | None, key: str) -> list[dict]:
 # Services Stackee runs itself: the command the owner sees, and the script it stands for.
 BUILT_IN = {"stackee-telegram": Path(__file__).with_name("telegram_mcp.py"),
             "stackee-email": Path(__file__).with_name("email_mcp.py")}
+# Built-in services that save or upload files: each gets its own setting names (two mailboxes on one bot
+# don't overwrite each other) and the bot's own folder for files.
+WITH_FILES = ("stackee-email",)
+# Google's Drive service can't take a file from this computer: a bot with it signed in also gets this
+# bridge, which uploads files from the bot's own folder with the same sign-in.
+DRIVE_HOST = "drivemcp.googleapis.com"
+DRIVE_BRIDGE = Path(__file__).with_name("drive_files_mcp.py")
+# Nor can Google's Gmail service hand over an attachment: each signed-in Gmail also gets this bridge,
+# which saves a message's attachments into the bot's own folder with the same sign-in.
+GMAIL_HOST = "gmailmcp.googleapis.com"
+GMAIL_BRIDGE = Path(__file__).with_name("gmail_files_mcp.py")
+
+
+def files_folder(project_id: str, key: str) -> tuple[str, str]:
+    """(the bot's folder for saved files, absolute; the same as the bot sees it, from its workspace)."""
+    from . import workspace
+
+    shown = f"docs/bots/{key}/files"
+    return str(workspace.workspace_path(project_id) / shown), shown
+
+
+def _split_words(command: str) -> list[str]:
+    parts = re.findall(r'"[^"]*"|\S+', command)
+    return [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in parts]
 
 
 def _split(command: str) -> list[str]:
-    parts = re.findall(r'"[^"]*"|\S+', command)
-    parts = [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in parts]
+    parts = _split_words(command)
     if parts and parts[0] in BUILT_IN:  # this Python, so it runs wherever Stackee does
         parts = [sys.executable, str(BUILT_IN[parts[0]]), *parts[1:]]
     return parts
@@ -114,9 +137,19 @@ def apply(stage, project: Project | None, project_id: str, key: str):
             name += "-2"
         used.add(name)
         if server["transport"] == "stdio":
+            first = (_split_words(server["command"]) or [""])[0]
             parts = _split(server["command"])
             entry = {"command": parts[0], "args": parts[1:], "env": {k: "${" + k + "}" for k in names}}
-            if parts[0] == "stackee-telegram" and not values.get("TELEGRAM_CHAT_ID"):
+            if first in WITH_FILES and project is not None:
+                prefix = f"STACKEE_{len(used)}_"
+                absolute, shown = files_folder(project_id, key)
+                entry["args"] += ["--env-prefix", prefix, "--files", absolute, "--shown", shown]
+                entry["env"] = {prefix + k: "${" + prefix + k + "}" for k in names}
+                env.update({prefix + k: values[k] for k in names})
+                config["mcpServers"][name] = entry
+                tools.append(f"mcp__{name}")
+                continue
+            if first == "stackee-telegram" and not values.get("TELEGRAM_CHAT_ID"):
                 # Stackee's gateway reads the bot's messages, so "the chat that last wrote" isn't there to
                 # find: the owner's paired chat is where a message without a chat goes.
                 from . import gateway
@@ -137,6 +170,31 @@ def apply(stage, project: Project | None, project_id: str, key: str):
         config["mcpServers"][name] = entry
         tools.append(f"mcp__{name}")
         env.update({k: values[k] for k in names})
+        if signed and project is not None and GMAIL_HOST in server["url"]:
+            # One per mailbox, each with its own token (two Gmail accounts on one bot don't clash).
+            bridge = f"{name}-files"[:48]
+            while bridge in used:
+                bridge += "-2"
+            used.add(bridge)
+            absolute, shown = files_folder(project_id, key)
+            prefix = f"STACKEE_GMAIL_{len(used)}_"
+            var = prefix + "GOOGLE_GMAIL_TOKEN"
+            config["mcpServers"][bridge] = {
+                "command": sys.executable, "args": [str(GMAIL_BRIDGE), "--env-prefix", prefix, "--files", absolute,
+                                                    "--shown", shown, "--account", server["name"]],
+                "env": {var: "${" + var + "}"}}
+            env[var] = signed
+            tools.append(f"mcp__{bridge}")
+        if signed and project is not None and DRIVE_HOST in server["url"] and "drive-files" not in used:
+            used.add("drive-files")
+            absolute, shown = files_folder(project_id, key)
+            var = "STACKEE_DRIVE_GOOGLE_DRIVE_TOKEN"
+            config["mcpServers"]["drive-files"] = {
+                "command": sys.executable, "args": [str(DRIVE_BRIDGE), "--env-prefix", "STACKEE_DRIVE_",
+                                                    "--files", absolute, "--shown", shown],
+                "env": {var: "${" + var + "}"}}
+            env[var] = signed
+            tools.append("mcp__drive-files")
     note = ""
     if missing:
         note = ("\n\n[Some of your MCP servers aren't connected yet: the owner hasn't set their keys or signed in "

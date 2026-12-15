@@ -31,6 +31,9 @@ def main() -> int:
             return 0
         if code == 0:
             return 0
+        if code == 75:  # app/single.py: another backend already runs on this data folder
+            print("Another Stackee backend is already running. Not starting a second one.", file=sys.stderr, flush=True)
+            return 0
         now = time.monotonic()
         stops = [t for t in stops if now - t < 60] + [now]
         if len(stops) >= GIVE_UP_AFTER:

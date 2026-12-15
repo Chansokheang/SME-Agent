@@ -521,6 +521,8 @@ def browser_status(project_id: str, key: str, session: Session = Depends(get_ses
         "ask": waiting,
         # The owner acts in it when the bot handed it over or isn't running, never alongside the bot.
         "can_control": opened and (waiting is not None or not running),
+        # Signing in in a normal window on the owner's screen (during a hand-over): only with a screen here.
+        "can_window": opened and bot_browser.window_problem() is None,
         "steps": bot_browser.steps(project_id, key)[-12:],
         "problem": browser_problem(project, key),
         "sites": browser_sites(project, key),
@@ -662,8 +664,29 @@ def browser_answer(project_id: str, key: str, body: BrowserAnswer, session: Sess
     _bot_or_404(session, project_id, key)
     if body.answer not in ("done", "approved", "declined"):
         raise HTTPException(400, "Unknown answer")
+    if bot_browser.SECRET.search(body.note):
+        raise HTTPException(400, bot_browser.SECRET_NOTE)
     if not bot_browser.answer(project_id, key, body.id, body.answer, body.note.strip()):
         raise HTTPException(409, "The bot isn't waiting for that any more.")
+    return {"ok": True}
+
+
+class BrowserWindow(BaseModel):
+    id: str
+
+
+@router.post("/api/projects/{project_id}/bots/{key}/browser/window")
+def browser_window(project_id: str, key: str, body: BrowserWindow, session: Session = Depends(get_session)):
+    """During a hand-over: open the bot's own browser as a normal window on the owner's screen, at the same
+    page, to sign in there (real typing, codes and pop-ups). Done here, or closing the window, hands it back."""
+    _bot_or_404(session, project_id, key)
+    issue = bot_browser.window_problem()
+    if issue:
+        raise HTTPException(409, issue)
+    if not _running(project_id, key) or not bot_browser.state(project_id, key):
+        raise HTTPException(409, "The bot isn't using its browser now.")
+    if not bot_browser.want_window(project_id, key, body.id):
+        raise HTTPException(409, "The bot isn't waiting for you to sign in any more.")
     return {"ok": True}
 
 

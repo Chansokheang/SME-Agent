@@ -10,18 +10,12 @@ import { type AgentState, STATE_LABEL } from "./agents";
 export const CHARACTERS = [
   { id: "fuzz", name: "Fuzz" },
   { id: "pebble", name: "Pebble" },
+  { id: "pearl", name: "Pearl" },
   { id: "bolt", name: "Bolt" },
   { id: "wisp", name: "Wisp" },
   { id: "mochi", name: "Mochi" },
   { id: "sprout", name: "Sprout" },
-  { id: "fox", name: "Fox" },
-  { id: "panda", name: "Panda" },
-  { id: "owl", name: "Owl" },
-  { id: "cat", name: "Cat" },
 ] as const;
-
-/** The light fur of the animals' muzzles, bellies and the panda's face. */
-const CREAM = "#fbf3e8";
 
 const at = (n: number) => Math.round(n * 100) / 100;
 
@@ -30,6 +24,8 @@ function Body({ character, small = false }: { character?: string; small?: boolea
   switch (character) {
     case "pebble":
       return <circle cx="32" cy="33" r="26" />;
+    case "pearl":
+      return <circle cx="32" cy="33" r="25" />;
     case "bolt":
       return (
         <>
@@ -59,33 +55,6 @@ function Body({ character, small = false }: { character?: string; small?: boolea
           <circle cx="32" cy="35" r="24" />
         </>
       );
-    case "fox":
-      return (
-        <>
-          {/* tall ears and a wide face with pointed cheek fur: not the cat's round head */}
-          <path d="M9 30 Q6 9 12 2 Q22 6 29 14 Z" />
-          <path d="M55 30 Q58 9 52 2 Q42 6 35 14 Z" />
-          <path d="M32 12 C44 12 54 20 56 31 L62 43 L52 45 C47 54 40 57 32 57 C24 57 17 54 12 45 L2 43 L8 31 C10 20 20 12 32 12 Z" />
-        </>
-      );
-    case "panda":
-      return <circle cx="32" cy="35" r="24" />;
-    case "owl":
-      return (
-        <>
-          <path d="M12 22 Q9 10 11 4 Q19 8 25 13 Z" />
-          <path d="M52 22 Q55 10 53 4 Q45 8 39 13 Z" />
-          <circle cx="32" cy="35" r="24" />
-        </>
-      );
-    case "cat":
-      return (
-        <>
-          <path d="M11 27 Q9 12 13 5 Q21 9 28 14 Z" />
-          <path d="M53 27 Q55 12 51 5 Q43 9 36 14 Z" />
-          <circle cx="32" cy="35" r="23" />
-        </>
-      );
     default: {
       // Fuzz: a round body ringed with soft bumps. Small, fewer and bigger ones: 18 tiny bumps
       // a pixel or two wide blur into a fuzzy edge.
@@ -106,74 +75,169 @@ function Body({ character, small = false }: { character?: string; small?: boolea
   }
 }
 
-/** What sits behind an animal's body: the panda's ears, in the bot's colour. */
-function Behind({ character, color }: { character?: string; color: string }) {
-  if (character !== "panda") return null;
+/**
+ * Every character in one glossy white style, the Pearl's: lit from the top left, a shine, a shadow on
+ * the ground, a faint glow of the bot's colour and two pill eyes in that colour. Only the shape differs.
+ * The eyes tell the state.
+ */
+function GlossArt({ id, color, character, state, mood, sleepy, dozing, small }: {
+  id: string; color: string; character?: string; state: AgentState; mood?: Mood; sleepy: boolean; dozing: boolean; small: boolean;
+}) {
+  const eye = color;
+  const wide = state === "your_turn";
+  const w = small ? 8 : wide ? 7 : 6.2;
+  const h = small ? 13 : wide ? 13 : 11;
+  const line = small ? 3.6 : 2.8;
+  const clip = `url(#shape-${id})`;
+  // Where the eyes go, as translations over a loop (keyTimes say when each position is reached).
+  const look: { values: string; keyTimes: string; dur: string } | null =
+    mood === "searching"
+      ? { values: "-3 -1; 3 -1; -3 1; 3 1; -3 -1", keyTimes: "0; 0.3; 0.45; 0.85; 1", dur: "2.4s" }
+      : mood === "thinking"
+        ? { values: "0 0; 2.5 -2.5; 2.5 -2.5; -1.5 -2; 0 0", keyTimes: "0; 0.2; 0.55; 0.8; 1", dur: "4s" }
+        : state === "working"
+          ? { values: "-2 0; 2 0; 2 0; -2 0; -2 0", keyTimes: "0; 0.35; 0.5; 0.85; 1", dur: "3s" }
+          : state === "idle"
+            ? { values: "0 0; 0 0; -2.5 0; -2.5 0; 0 0; 0 0; 2.5 0.5; 2.5 0.5; 0 0", keyTimes: "0; 0.3; 0.36; 0.5; 0.56; 0.72; 0.78; 0.92; 1", dur: "9s" }
+            : null;
   return (
-    <g fill={color}>
-      <circle cx="13" cy="14" r="8" />
-      <circle cx="51" cy="14" r="8" />
-    </g>
+    <>
+      <defs>
+        <clipPath id={`shape-${id}`}>
+          <Body character={character} small={small} />
+        </clipPath>
+        <radialGradient id={`pearl-${id}`} cx="38%" cy="30%" r="72%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="50%" stopColor="#f5f7fa" />
+          <stop offset="82%" stopColor="#e4e8ef" />
+          <stop offset="100%" stopColor="#d3d9e3" />
+        </radialGradient>
+        <radialGradient id={`glow-${id}`} cx="66%" cy="88%" r="78%">
+          <stop offset="0%" stopColor={color} stopOpacity="0.62" />
+          <stop offset="55%" stopColor={color} stopOpacity="0.24" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </radialGradient>
+        {/* the far side in shade, so it reads as round */}
+        <radialGradient id={`shade-${id}`} cx="40%" cy="34%" r="66%">
+          <stop offset="70%" stopColor={color} stopOpacity="0" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.32" />
+        </radialGradient>
+        <linearGradient id={`eye-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fff" stopOpacity="0.38" />
+          <stop offset="45%" stopColor="#fff" stopOpacity="0" />
+          <stop offset="100%" stopColor="#0e1b2c" stopOpacity="0.32" />
+        </linearGradient>
+        <filter id={`blur-${id}`} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="2" />
+        </filter>
+        <filter id={`soft-${id}`} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="1.1" />
+        </filter>
+      </defs>
+      {/* the shadow on the ground */}
+      <ellipse cx="32" cy="59.4" rx="14" ry="2.4" fill="#0e1b2c" opacity="0.16" filter={small ? undefined : `url(#blur-${id})`} />
+      <g opacity={sleepy ? 0.6 : 1}>
+        {/* the body: pearl white with a glow of the bot's colour low right */}
+        <g fill={`url(#pearl-${id})`}>
+          <Body character={character} small={small} />
+        </g>
+        <rect width="64" height="64" fill={`url(#glow-${id})`} clipPath={clip} />
+        <rect width="64" height="64" fill={`url(#shade-${id})`} clipPath={clip} />
+        <g fill="none" stroke="#0e1b2c" strokeOpacity="0.08" strokeWidth="0.8">
+          <Body character={character} small={small} />
+        </g>
+        {/* the shine, top left */}
+        <ellipse cx="23.5" cy="19" rx={small ? 6 : 8.5} ry={small ? 3.5 : 5} fill="#fff" opacity="0.95"
+          transform="rotate(-32 23.5 19)" clipPath={clip} filter={small ? undefined : `url(#soft-${id})`} />
+      </g>
+      {/* eyes: two pills; arches when done, lines when waiting or not wired in, closed while resting */}
+      {dozing ? (
+        <g fill="none" stroke={eye} strokeWidth={line} strokeLinecap="round">
+          <path d="M21 33 q4 4 8 0" />
+          <path d="M35 33 q4 4 8 0" />
+        </g>
+      ) : state === "done" ? (
+        <g fill="none" stroke={eye} strokeWidth={line} strokeLinecap="round">
+          <path d="M21 34 q4 -6 8 0" />
+          <path d="M35 34 q4 -6 8 0" />
+        </g>
+      ) : sleepy || state === "waiting" ? (
+        <g fill="none" stroke={eye} strokeWidth={line} strokeLinecap="round">
+          <path d={sleepy ? "M21 33 h8" : "M21 32 q4 3.5 8 0"} />
+          <path d={sleepy ? "M35 33 h8" : "M35 32 q4 3.5 8 0"} />
+        </g>
+      ) : (
+        <g style={{ animation: "bot-blink 4.2s ease-in-out infinite", transformBox: "fill-box", transformOrigin: "center" }}>
+          <g>
+            {[25, 39].map((x) => (
+              <g key={x}>
+                <rect x={x - w / 2} y={32 - h / 2} width={w} height={h} rx={w / 2} fill={eye} />
+                {!small && <rect x={x - w / 2} y={32 - h / 2} width={w} height={h} rx={w / 2} fill={`url(#eye-${id})`} />}
+                {!small && <ellipse cx={x - w * 0.12} cy={32 - h * 0.24} rx={w * 0.2} ry={h * 0.13} fill="#fff" opacity="0.85" />}
+              </g>
+            ))}
+            {/* where it looks: reading a page line by line, up and aside while it thinks, side to side
+                while it works, at you when it needs you, and now and then a glance around at rest */}
+            {look && <animateTransform attributeName="transform" type="translate" values={look.values} keyTimes={look.keyTimes} dur={look.dur} repeatCount="indefinite" />}
+          </g>
+        </g>
+      )}
+      {/* only when it needs you: a small open mouth */}
+      {wide && !dozing && <ellipse cx="32" cy="44.5" rx="2" ry="2.4" fill="#0e1b2c" opacity="0.7" />}
+      {!small && !dozing && mood === "thinking" && (
+        // three dots rising one after another, top right
+        <g fill={color}>
+          {[0, 1, 2].map((i) => (
+            <circle key={i} cx={47 + i * 5.5} cy={9 - i * 2} r={1.9 + i * 0.3} opacity="0.2">
+              <animate attributeName="opacity" values="0.2;1;0.2" dur="1.2s" begin={`${i * 0.2}s`} repeatCount="indefinite" />
+            </circle>
+          ))}
+        </g>
+      )}
+      {!small && !dozing && mood === "searching" && (
+        // a magnifying glass sweeping in front of it
+        <g>
+          <circle cx="47" cy="45" r="6" fill="#fff" fillOpacity="0.55" stroke="#0e1b2c" strokeOpacity="0.75" strokeWidth="2.2" />
+          <path d="M51.3 49.3 l5 5" stroke="#0e1b2c" strokeOpacity="0.75" strokeWidth="3" strokeLinecap="round" />
+          <animateTransform attributeName="transform" type="translate" values="-6 0; 2 -3; 4 1; -2 2; -6 0" dur="2.6s" repeatCount="indefinite" />
+        </g>
+      )}
+      {!small && !dozing && state === "your_turn" && (
+        // a small "!" bubble, top right, pulsing
+        <g>
+          <circle cx="53" cy="9" r="6.5" fill="#f59e0b" />
+          <path d="M53 5.6 v4.2" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="53" cy="12.6" r="1.25" fill="#fff" />
+          <animateTransform attributeName="transform" type="scale" additive="sum" values="1;1.08;1" dur="1.4s" repeatCount="indefinite" />
+        </g>
+      )}
+      {!small && state === "done" && (
+        // a twinkle beside it
+        <path d="M54 8 l1.4 3.6 3.6 1.4 -3.6 1.4 -1.4 3.6 -1.4 -3.6 -3.6 -1.4 3.6 -1.4 z" fill="#f5b81b">
+          <animate attributeName="opacity" values="0;1;0" dur="2s" repeatCount="indefinite" />
+        </path>
+      )}
+    </>
   );
 }
 
-/** An animal's markings, over its body and under the face: muzzles, inner ears, eye patches, whiskers. */
-function Markings({ character, color, small = false }: { character?: string; color: string; small?: boolean }) {
-  switch (character) {
-    case "fox":
-      return (
-        <>
-          {/* dark ear tips */}
-          <path d="M12 2 Q9 7 9.4 13 L20 5.4 Q16 3 12 2 Z" fill="#0e1b2c" opacity="0.75" />
-          <path d="M52 2 Q55 7 54.6 13 L44 5.4 Q48 3 52 2 Z" fill="#0e1b2c" opacity="0.75" />
-          {/* the white lower face, from cheek tip to cheek tip, rising to a point at the nose */}
-          <path
-            d="M2 43 L12 38 Q22 35 27 39.5 Q30 42 32 42 Q34 42 37 39.5 Q42 35 52 38 L62 43 L52 45 C47 54 40 57 32 57 C24 57 17 54 12 45 Z"
-            fill={CREAM}
-          />
-          <ellipse cx="32" cy="41.4" rx="2.6" ry="1.8" fill="#0e1b2c" />
-        </>
-      );
-    case "panda":
-      return (
-        <>
-          <ellipse cx="24" cy="31" rx="7.5" ry="9" fill={color} transform="rotate(-18 24 31)" />
-          <ellipse cx="40" cy="31" rx="7.5" ry="9" fill={color} transform="rotate(18 40 31)" />
-          <ellipse cx="32" cy="40.6" rx="2.4" ry="1.7" fill="#0e1b2c" />
-        </>
-      );
-    case "owl":
-      return (
-        <>
-          <ellipse cx="32" cy="48" rx="13" ry="8.5" fill={CREAM} opacity="0.9" />
-          <circle cx="25" cy="31" r="9" fill={CREAM} />
-          <circle cx="39" cy="31" r="9" fill={CREAM} />
-          <path d="M29.5 38 L34.5 38 L32 42.5 Z" fill="#f2a93b" />
-        </>
-      );
-    case "cat":
-      return (
-        <>
-          <path d="M14 12 L15 22 L22 16 Z" fill="#f6b3c4" />
-          <path d="M50 12 L49 22 L42 16 Z" fill="#f6b3c4" />
-          <path d="M30.4 40 h3.2 l-1.6 2 z" fill="#f08aa6" />
-          {!small && (
-          <g stroke="#0e1b2c" strokeWidth="1.2" strokeLinecap="round" opacity="0.35">
-            <path d="M5 40 l10 1.5" />
-            <path d="M5 45 l10 -1" />
-            <path d="M59 40 l-10 1.5" />
-            <path d="M59 45 l-10 -1" />
-          </g>
-          )}
-        </>
-      );
-    default:
-      return null;
-  }
+/** What a working face is busy with, when its owner knows: on a web page, or thinking it over. */
+export type Mood = "searching" | "thinking";
+
+/** How the whole body moves for each state (keyframes in globals.css). */
+function bodyMotion(state: AgentState, mood: Mood | undefined, dozing: boolean): string | undefined {
+  if (dozing) return "bot-breathe 4s ease-in-out infinite";
+  if (state === "your_turn") return "bot-hop 1.8s ease-in-out infinite";
+  if (mood === "searching") return "bot-bob 1.1s ease-in-out infinite";
+  if (mood === "thinking") return "bot-tilt 3.2s ease-in-out infinite";
+  if (state === "working") return "bot-bob 1.6s ease-in-out infinite";
+  if (state === "done") return "bot-hop 2.6s ease-in-out 2";
+  if (state === "waiting") return "bot-tilt 5s ease-in-out infinite";
+  return undefined;
 }
 
 /**
- * A bot's face: a soft character (Fuzz unless the owner picked another) in the bot's colour.
+ * A bot's face: a glossy character (Fuzz unless the owner picked another) in the bot's colour.
  * Its eyes tell the state: looking around while it works, wide when it needs you, smiling when
  * it's done, sleepy when it isn't wired in or waits for its turn.
  */
@@ -185,6 +249,7 @@ export function OrbFace({
   size = 96,
   selected = false,
   asleep = false,
+  mood,
 }: {
   color: string;
   /** One of CHARACTERS (Fuzz when unset). */
@@ -198,6 +263,8 @@ export function OrbFace({
   selected?: boolean;
   /** Resting (a project with nothing running): eyes closed, slow breaths and a drifting "z". */
   asleep?: boolean;
+  /** While working: searching the web (eyes read a page, a magnifying glass) or thinking (eyes up, dots). */
+  mood?: Mood;
 }) {
   const id = useId().replace(/:/g, "");
   const sleepy = state === "new" || state === "skipped";
@@ -205,7 +272,6 @@ export function OrbFace({
   // Drawn small (a card's or a list's faces), the face is simpler and bolder: details a pixel
   // wide (bumps, cheeks, the soft light, the eyes' shine, whiskers) only blur at that size.
   const small = size < 32;
-  const line = small ? 3.6 : 2.6;
   return (
     <span className="relative inline-grid shrink-0 place-items-center" style={{ width: size, height: size }}>
       {selected && (
@@ -217,81 +283,12 @@ export function OrbFace({
         height={size}
         className="relative overflow-visible"
         style={{
-          animation:
-            state === "working" ? "bot-bob 1.6s ease-in-out infinite" : dozing ? "bot-breathe 4s ease-in-out infinite" : undefined,
+          animation: bodyMotion(state, mood, dozing),
           transformOrigin: "center bottom",
         }}
         aria-hidden
       >
-        <defs>
-          <radialGradient id={`body-${id}`} cx="36%" cy="30%" r="75%">
-            <stop offset="0%" stopColor="#fff" stopOpacity="0.38" />
-            <stop offset="55%" stopColor="#fff" stopOpacity="0" />
-          </radialGradient>
-          <clipPath id={`shape-${id}`}>
-            <Body character={character} small={small} />
-          </clipPath>
-        </defs>
-        {/* the body, with a soft light from the top left; a panda's face is cream, its ears and patches the colour */}
-        <g opacity={sleepy ? 0.55 : 1}>
-          <Behind character={character} color={color} />
-          <g fill={character === "panda" ? CREAM : color}>
-            <Body character={character} small={small} />
-          </g>
-          {!small && <rect width="64" height="64" fill={`url(#body-${id})`} clipPath={`url(#shape-${id})`} />}
-          <Markings character={character} color={color} small={small} />
-        </g>
-        {/* cheeks */}
-        {!small && (
-          <>
-            <circle cx="19" cy="41" r="3.4" fill="#fff" opacity="0.22" />
-            <circle cx="45" cy="41" r="3.4" fill="#fff" opacity="0.22" />
-          </>
-        )}
-        {/* eyes */}
-        {dozing ? (
-          // closed, resting lids
-          <g fill="none" stroke="#0e1b2c" strokeWidth={line} strokeLinecap="round">
-            <path d="M20 32 q5 4.5 10 0" />
-            <path d="M34 32 q5 4.5 10 0" />
-          </g>
-        ) : state === "done" ? (
-          <g fill="none" stroke="#0e1b2c" strokeWidth={line} strokeLinecap="round">
-            <path d="M20 33 q5 -6 10 0" />
-            <path d="M34 33 q5 -6 10 0" />
-          </g>
-        ) : sleepy || state === "waiting" ? (
-          <g fill="none" stroke="#0e1b2c" strokeWidth={line} strokeLinecap="round">
-            <path d={sleepy ? "M20 33 h9" : "M20 32 q5 4 10 0"} />
-            <path d={sleepy ? "M35 33 h9" : "M34 32 q5 4 10 0"} />
-          </g>
-        ) : (
-          <g style={{ animation: "bot-blink 4.2s ease-in-out infinite", transformBox: "fill-box", transformOrigin: "center" }}>
-            <ellipse cx="25" cy="31" rx={(state === "your_turn" ? 6.4 : 5.6) + (small ? 1 : 0)} ry={(state === "your_turn" ? 7.4 : 6.6) + (small ? 1 : 0)} fill="#fff" />
-            <ellipse cx="39" cy="31" rx={(state === "your_turn" ? 6.4 : 5.6) + (small ? 1 : 0)} ry={(state === "your_turn" ? 7.4 : 6.6) + (small ? 1 : 0)} fill="#fff" />
-            <g fill="#0e1b2c">
-              <circle cx="26" cy="32.5" r={small ? 3.8 : 2.9} />
-              <circle cx="40" cy="32.5" r={small ? 3.8 : 2.9} />
-              {state === "working" && (
-                <animateTransform attributeName="transform" type="translate" values="-2 0; 2 0; 2 0; -2 0; -2 0" dur="3s" repeatCount="indefinite" />
-              )}
-            </g>
-            {!small && (
-              <>
-                <circle cx="27.4" cy="30.6" r="1" fill="#fff" />
-                <circle cx="41.4" cy="30.6" r="1" fill="#fff" />
-              </>
-            )}
-          </g>
-        )}
-        {/* mouth (an owl has its beak instead) */}
-        {character === "owl" ? null : dozing ? (
-          <ellipse cx="32" cy="44.5" rx="1.8" ry="1.5" fill="#0e1b2c" />
-        ) : state === "your_turn" ? (
-          <ellipse cx="32" cy="45" rx="2.6" ry="3" fill="#0e1b2c" />
-        ) : !sleepy ? (
-          <path d={small ? "M27.5 43.5 q4.5 4 9 0" : "M28.5 44 q3.5 3 7 0"} fill="none" stroke="#0e1b2c" strokeWidth={small ? 3.2 : 2.2} strokeLinecap="round" />
-        ) : null}
+        <GlossArt id={id} color={color} character={character} state={state} mood={state === "working" ? mood : undefined} sleepy={sleepy} dozing={dozing} small={small} />
         {dozing && (
           // a small "z" drifting up from the top right
           <path

@@ -23,7 +23,7 @@ from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
 from . import pull_requests  # noqa: E402
-from . import checkin, dreaming, gateway, google_app, owner_inbox, owner_rules, server_bot  # noqa: E402
+from . import checkin, dreaming, gateway, google_app, owner_chrome, owner_inbox, owner_rules, repo_branches, server_bot, vault  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
@@ -59,6 +59,9 @@ mimetypes.add_type("model/gltf-binary", ".glb")  # the owner's 3D model, loaded 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # One backend per data folder: a second copy would answer the Chief twice and cut off running work.
+    from . import single
+    single.take_or_exit(settings.data_dir)
     errors.setup_logging()
     errors.catch_background_errors(asyncio.get_running_loop())
     lead.LOOP = asyncio.get_running_loop()  # work Stackee hands to bots from other threads
@@ -150,12 +153,17 @@ app.include_router(connector_tools.router)  # a connector's tools, listed on the
 app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
 app.include_router(google_app.router)  # the owner's Google app, for Google's own services
 app.include_router(automations.router)  # bots on a schedule
+from . import hub  # noqa: E402
+app.include_router(hub.router)  # the sidebar's Activity and Files
 app.include_router(owner_inbox.router)  # the daily brief and what can't wait
 app.include_router(checkin.router)  # the Chief's check-in now and then
 app.include_router(owner_rules.router)
 app.include_router(server_bot.router)  # the owner's servers and the Server bot's commands
 app.include_router(gateway.router)  # the owner's phone: pairing Telegram, what reaches it  # what bots do alone, ask first, never do
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
+app.include_router(repo_branches.router)  # its branches and recent saves, for the branch chip
+app.include_router(vault.router)  # the owner's saved sign-ins, which bots use without seeing
+app.include_router(owner_chrome.router)  # the owner's own Chrome, through the Stackee Chief extension
 app.include_router(pull_requests.router)  # pull requests the owner merges from the team chat
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
 app.add_middleware(errors.CatchAll)
@@ -756,6 +764,27 @@ def put_language(body: LanguageBody):
 def ping():
     """Whether the server answers at all (the app's reconnecting notice checks this every few seconds)."""
     return {"ok": True}
+
+
+@app.get("/api/busy")
+def busy_now():
+    """What would be cut off by restarting the server now: bots mid-task, a lead deciding, the Chief
+    answering, a command on the owner's server. scripts/restart-backend.ps1 waits until it's empty."""
+    from .db import ServerCommand
+
+    busy: list[str] = []
+    with Session(engine) as s:
+        names = {p.id: p.name for p in s.exec(select(Project)).all()}
+        for run in s.exec(select(Run).where(Run.status == "running")).all():
+            busy.append(f"{names.get(run.project_id, run.project_id)}: {run.stage_key} is working")
+        for project_id in names:
+            if lead.busy(project_id):
+                busy.append(f"{names[project_id]}: the lead is deciding")
+        if s.exec(select(ServerCommand).where(ServerCommand.status == "running")).first():
+            busy.append("A command is running on your server")
+    if chief.busy():
+        busy.append("The Chief is answering")
+    return {"idle": not busy, "busy": busy}
 
 
 @app.get("/api/health")
@@ -1766,7 +1795,7 @@ class ChiefSay(BaseModel):
 class ChiefCard(BaseModel):
     go: bool = True
     # A handover card: which team takes the project, the one the Chief designed or the ready-made one.
-    choice: Literal["designed", "ready"] | None = None
+    choice: Literal["designed", "ready", "now"] | None = None
     # An ask_bot card for a saved bot that hadn't run yet: the workspace the page just opened for it.
     project: str | None = PydanticField(default=None, max_length=64)
 
@@ -1856,6 +1885,8 @@ class ChiefSettingsBody(BaseModel):
     skills: list[ChiefSkill] | None = None
     library_off: list[str] | None = None
     tools: dict | None = None  # {"web": bool, "browser": bool, "connectors": [ids]}
+    model: str | None = PydanticField(default=None, max_length=80)
+    effort: str | None = PydanticField(default=None, max_length=20)
 
 
 class SetupBody(BaseModel):
@@ -1893,9 +1924,15 @@ def save_chief_settings(body: ChiefSettingsBody):
         return chief.save_settings(
             name=body.name, instructions=body.instructions,
             skills=[s.model_dump() for s in body.skills] if body.skills is not None else None,
-            library_off=body.library_off, tools=body.tools)
+            library_off=body.library_off, tools=body.tools, model=body.model, effort=body.effort)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+@app.post("/api/chief/stop")
+def stop_chief():
+    """The Stop button while the Chief answers: ends that answer and its tools."""
+    return {"stopped": chief.stop()}
 
 
 @app.post("/api/chief/compact")
@@ -3014,6 +3051,9 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
     # The MCP servers the owner connected to this bot in its settings (tokens travel in the environment).
     stage, mcp_env, mcp_note = bot_mcp.apply(stage, session.get(Project, project_id), project_id, stage_key)
     extra_env.update(mcp_env)
+    if lead.TASK_OPENING.match(body.content or "") or (body.content or "").startswith("The owner wrote to you directly"):
+        # One task from the lead (a fix, a change): proven by its own test, not the whole site's every turn.
+        extra_env["GAGESITE_LEAD_TASK"] = "1"
     if not content:
         content = "Please look at the attached " + ("file." if len(attached) == 1 else "files.")
     refs = references.describe(project_id, body.references,

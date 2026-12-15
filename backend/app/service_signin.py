@@ -148,10 +148,31 @@ def _save(connector_id: str, data: dict) -> None:
 
 
 def status(c: Connector) -> dict:
-    """What the Services screens show: signed in or not (never the token)."""
+    """What the Services screens show: signed in or not, and which account (never the token)."""
     data = _saved(c)
     return {"signed_in": bool(data.get("access_token") or data.get("refresh_token")),
-            "since": data.get("signed_in_at")}
+            "since": data.get("signed_in_at"), "account": data.get("account") or ""}
+
+
+def account_of(answer: dict) -> str:
+    """The Google address a sign-in was for, from the id token Google's token answer carries (asked for
+    with the "email" scope). It came straight from Google over TLS, so its payload is read as is."""
+    found = answer.get("id_token")
+    if not isinstance(found, str) or found.count(".") != 2:
+        return ""
+    try:
+        part = found.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    except (ValueError, TypeError):
+        return ""
+    email = claims.get("email") if isinstance(claims, dict) else None
+    return email.strip()[:120] if isinstance(email, str) and "@" in email else ""
+
+
+def named_for(name: str, account: str) -> str:
+    """A Google connector's name with its account, so two mailboxes read apart: "Gmail (you@gmail.com)"."""
+    base = name.split(" (")[0].strip() or name
+    return f"{base} ({account})"[:60] if account else name
 
 
 # url -> (what it asks of a caller, checked at): "open" (nothing), "signin" (a sign-in Stackee can
@@ -292,7 +313,8 @@ def _start_google(c: Connector, request: Request) -> str:
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     state = secrets.token_urlsafe(32)
-    scopes = _google(c) or []
+    # openid + email: which Google account this is, so several mailboxes are told apart.
+    scopes = [*(_google(c) or []), "openid", "email"]
     with _lock:
         now = time.time()
         for old in [s for s, p in _pending.items() if now - p["at"] > PENDING_FOR]:
@@ -334,8 +356,17 @@ def finish(state: str, code: str) -> str:
     status_code, _, answer = _call(client.get("token_endpoint", ""), form, form=True)
     if status_code != 200 or not answer.get("access_token"):
         raise SignInError(f"The service didn't finish the sign-in ({answer.get('error_description') or answer.get('error') or status_code}).")
+    account = account_of(answer) or data.get("account") or ""
     _save(pending["connector"], {**_tokens(answer, data), "resource": pending["resource"],
-                                 "signed_in_at": utcnow().isoformat()})
+                                 "signed_in_at": utcnow().isoformat(), **({"account": account} if account else {})})
+    if account:
+        with Session(engine) as session:
+            c = session.get(Connector, pending["connector"])
+            if c and c.name != named_for(c.name, account):
+                c.name = named_for(c.name, account)
+                session.add(c)
+                session.commit()
+                name = c.name
     return name
 
 
@@ -362,7 +393,7 @@ def token(c: Connector) -> str | None:
         return data["access_token"] if expires > time.time() else None
     if code != 200 or not answer.get("access_token"):
         errors.log.warning("Renewing the sign-in to %s failed (%s)", c.name, answer.get("error") or code)
-        _save(c.id, {k: v for k, v in data.items() if k == "client"})  # signed out: the owner signs in again
+        _save(c.id, {k: v for k, v in data.items() if k in ("client", "account")})  # signed out: sign in again
         return None
     data = _tokens(answer, data)
     _save(c.id, data)

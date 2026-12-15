@@ -119,7 +119,7 @@ export default function ConnectorsPanel() {
 
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
-  const connectedFor = (item: CatalogItem) => list?.find((c) => catalogFor(c) === item);
+  const connectedFor = (item: CatalogItem) => list?.filter((c) => catalogFor(c) === item) ?? [];
   const groups = useMemo(
     () =>
       CATEGORIES.filter((cat) => category === "All" || category === cat)
@@ -209,7 +209,8 @@ export default function ConnectorsPanel() {
           {groups.map((g) => (
             <Group key={g.cat} title={t(g.cat)}>
               {g.items.map((item) => {
-                const have = connectedFor(item);
+                const all = connectedFor(item);
+                const have = all[0];
                 return (
                   <Row
                     key={item.name}
@@ -217,7 +218,17 @@ export default function ConnectorsPanel() {
                     name={item.name}
                     line={t(item.does)}
                     action={
-                      have ? (
+                      have && item.google ? (
+                        // Google services take several accounts (each mailbox its own connector).
+                        <span className="flex shrink-0 items-center gap-1">
+                          <span className="inline-flex h-8 items-center gap-1 px-1.5 text-[11.5px] font-medium text-[#16714a]">
+                            <Check size={13} weight="bold" /> {all.length > 1 ? t("{n} accounts", { n: all.length }) : t("Connected")}
+                          </span>
+                          <button type="button" onClick={() => setOpen({ kind: "catalog", item })} className={pill}>
+                            <Plus size={11} weight="bold" /> {t("Add account")}
+                          </button>
+                        </span>
+                      ) : have ? (
                         <button type="button" onClick={() => setOpen({ kind: "manage", id: have.id })} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11.5px] font-medium text-[#16714a] hover:bg-surface-2">
                           <Check size={13} weight="bold" /> {t("Connected")}
                         </button>
@@ -382,12 +393,14 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
           <DialogDescription className="mt-0.5 text-[11.5px]">{t(item.does)}</DialogDescription>
         </div>
       </div>
-      <p className="mt-4 truncate rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground" title={item.url ?? command}>
-        {item.url ?? command}
-      </p>
+      {!item.google && (
+        <p className="mt-4 truncate rounded-md bg-surface-2 px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground" title={item.url ?? command}>
+          {item.url ?? command}
+        </p>
+      )}
       {item.google &&
         (google.app ? (
-          <GoogleAppSetup app={google.app} onChange={google.setApp} services={item.google.services} />
+          <GoogleAppSetup app={google.app} onChange={google.setApp} />
         ) : google.error ? (
           <p className="mt-3 text-xs text-danger">{google.error}</p>
         ) : (
@@ -446,6 +459,10 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
           {item.help && <p className="text-[10.5px] leading-relaxed text-muted-foreground">{t(item.help)}</p>}
           <p className="text-[10px] leading-relaxed text-faint">{t("Kept encrypted on this computer. A bot gets it only while it runs, never in its instructions. You can add it later too.")}</p>
         </div>
+      ) : item.google ? (
+        <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
+          {t("Google's sign-in opens in a small window: pick the account to use and allow access. Stackee never sees your password. For another account, press Add account later.")}
+        </p>
       ) : item.signin ? (
         <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
           {t("You sign in on {name}'s own page, in a small window, and choose what to allow. Stackee never sees your password: it keeps only the access {name} gives it, encrypted on this computer.", { name: item.name })}
@@ -456,7 +473,7 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
         <button type="button" onClick={connect} disabled={busy || needsApp} title={needsApp ? t("Save your Google app first") : undefined} className={btn.primary}>
-          {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? t("Waiting for the sign-in") : t("Connect and sign in")) : t("Connect")}
+          {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? t("Waiting for the sign-in") : item.google ? t("Sign in with Google") : t("Connect and sign in")) : t("Connect")}
         </button>
       </div>
     </div>
@@ -632,7 +649,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
         </div>
       </div>
 
-      {googleServices && !c.signed_in && <ManageGoogleApp services={googleServices} />}
+      {googleServices && !c.signed_in && <ManageGoogleApp />}
 
       {c.signin && (
         <section className="mt-5">
@@ -774,10 +791,10 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
 }
 
 /** A Google service not signed in yet: its sign-in needs the owner's Google app first. */
-function ManageGoogleApp({ services }: { services: string[] }) {
+function ManageGoogleApp() {
   const google = useGoogleApp();
   if (!google.app) return google.error ? <p className="mt-3 text-xs text-danger">{google.error}</p> : null;
-  return <GoogleAppSetup app={google.app} onChange={google.setApp} services={services} />;
+  return <GoogleAppSetup app={google.app} onChange={google.setApp} />;
 }
 
 export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; set: boolean; busy: boolean; onSave: (value: string) => Promise<boolean>; onClear: () => void }) {

@@ -48,6 +48,11 @@ IDLE = 10 * 60  # seconds a browser stays open with no run and nobody watching
 WIDTH, HEIGHT = 1280, 800
 KEY = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 HOST = re.compile(r"^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$")
+# A note to the bot that looks like a sign-in detail: the bot reads notes word for word, so passwords and
+# codes go in the page itself, never in a note.
+SECRET = re.compile(r"pass ?word|passwd|passcode|\bpwd?\b|\botp\b|비밀 ?번호|비번|암호|인증 ?번호", re.I)
+SECRET_NOTE = ("That note looks like a password or a code. The bot reads notes, so type sign-in details "
+               "in the page below instead, and send the note without them.")
 
 
 def _now() -> str:
@@ -77,7 +82,15 @@ def _write(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(f".{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(json.dumps(data), encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(20):  # Windows: the file can't be replaced while another process reads it
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
 
 
 # ---------- what it needs on this computer ----------
@@ -189,11 +202,15 @@ def touch(project_id: str, key: str) -> None:
     data = _read(path)
     if data:
         data["used_at"] = time.time()
-        _write(path, data)
+        try:
+            _write(path, data)
+        except OSError:
+            pass
 
 
-def ensure(project_id: str, key: str) -> int:
-    """The DevTools port of the bot's browser, starting it if it isn't open."""
+def ensure(project_id: str, key: str, *, port: int = 0, visible: str = "") -> int:
+    """The DevTools port of the bot's browser, starting it if it isn't open. `visible`: a page to open in a
+    normal window on the owner's own screen instead (for them to sign in; see want_window)."""
     here = home(project_id, key)
     found = state(project_id, key)
     if found:
@@ -206,22 +223,28 @@ def ensure(project_id: str, key: str) -> int:
     profile.mkdir(parents=True, exist_ok=True)
     port_file = profile / "DevToolsActivePort"
     port_file.unlink(missing_ok=True)
-    args = [exe, "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+    args = [exe, f"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1",
             f"--user-data-dir={profile}", f"--window-size={WIDTH},{HEIGHT}", "--no-first-run",
             "--no-default-browser-check", "--disable-features=Translate", "--hide-scrollbars", "about:blank"]
+    if visible:  # the owner's own screen: a plain window at the page, nothing hidden
+        args = [a for a in args if a not in ("--hide-scrollbars", "about:blank")] + ["--new-window", visible]
+    else:
+        args.insert(1, "--headless=new")
     if sys.platform.startswith("linux"):
         args.insert(1, "--no-sandbox")  # the container has no user namespaces for Chrome's sandbox
     # Its own process group, without the run's pipes: it outlives the run, and the run isn't held open.
     flags = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" \
         else {"start_new_session": True}
-    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            close_fds=True, **flags)
+    proc = subprocess.Popen(
+        args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        close_fds=True, **flags)
     for _ in range(150):
         try:
-            text = port_file.read_text(encoding="utf-8").split()
+            text = [str(port)] if port else port_file.read_text(encoding="utf-8").split()
             if text and _port_alive(int(text[0])):
                 port = int(text[0])
-                _write(here / "state.json", {"pid": proc.pid, "port": port, "started_at": time.time(), "used_at": time.time()})
+                _write(here / "state.json", {"pid": proc.pid, "port": port, "visible": bool(visible),
+                                             "started_at": time.time(), "used_at": time.time()})
                 return port
         except (OSError, ValueError):
             pass
@@ -294,6 +317,24 @@ def answer(project_id: str, key: str, ask_id: str, reply: str, note: str = "") -
 
 def clear_ask(project_id: str, key: str) -> None:
     (home(project_id, key) / "ask.json").unlink(missing_ok=True)
+    (home(project_id, key) / "window.json").unlink(missing_ok=True)
+
+
+def window_problem() -> str | None:
+    """Why the bot's browser can't open as a window on the owner's screen here (None: it can)."""
+    if os.name == "nt" or sys.platform == "darwin" or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return None if chrome_path() else (problem() or "No browser")
+    return "Stackee runs without a screen here (a server or container), so it can't open a window for you."
+
+
+def want_window(project_id: str, key: str, ask_id: str) -> bool:
+    """The owner asks to sign in in a normal window during the bot's hand-over: the bot's own browser (its
+    profile, so the sign-in stays with it) reopens on their screen at the same page. False: no such hand-over."""
+    waiting = ask(project_id, key)
+    if not waiting or waiting.get("id") != ask_id or waiting.get("kind") != "take_over":
+        return False
+    _write(home(project_id, key) / "window.json", {"id": ask_id, "at": _now()})
+    return True
 
 
 # ---------- DevTools: looking and acting, for the live view ----------
@@ -528,6 +569,167 @@ async def act(project_id: str, key: str, kind: str, x: float = 0, y: float = 0, 
 
 # ---------- the bot's MCP server (runs in browser_mcp.py, started by the bot's run) ----------
 
+READ_TOOL = "browser_read_whole_page"
+READ_PART = 15000  # characters of a page's text in one answer
+READ_ROUNDS = 5  # rounds of scrolling (8 screens each): enough for long lists, and an endless feed still ends
+
+READ_SPEC = {
+    "name": READ_TOOL,
+    "description": (
+        "Read all the text of the current page: scrolls it from top to bottom first, so lists that load as you go "
+        "down (search results, prices, products, posts) are filled in, then returns the words on it. Use it for any "
+        "list or long page; browser_snapshot and a full-page screenshot miss what hasn't loaded yet. A long text "
+        "comes in parts: ask for part 2, 3... to get the rest."),
+    "inputSchema": {"type": "object", "properties": {
+        "part": {"type": "integer", "description": "Which part of the text, from 1. Default 1 (scrolls the page first)."}},
+        "additionalProperties": False},
+}
+
+# Scrolls up to 8 screens, waiting for each to load; true at the bottom. The page itself, or (when the page
+# doesn't scroll) its largest scrolling box.
+SCROLL_ON = r"""(async top => {
+  let box = document.scrollingElement || document.documentElement;
+  if (box.scrollHeight <= innerHeight + 5) {
+    const inner = [...document.querySelectorAll('*')].filter(el => el.scrollHeight > el.clientHeight + 5 &&
+      el.clientHeight > innerHeight / 3 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+      .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+    if (inner) box = inner;
+  }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  if (top) { box.scrollTop = 0; await wait(200); }
+  for (let i = 0; i < 8; i++) {
+    const was = box.scrollTop, tall = box.scrollHeight;
+    box.scrollTop = was + (box === document.scrollingElement ? innerHeight : box.clientHeight) * 0.85;
+    await wait(700);
+    if (box.scrollTop <= was + 1 && box.scrollHeight <= tall) return true;
+  }
+  return false;
+})"""
+
+
+def read_page(port: int, part: int = 1) -> str:
+    """The current page's text (scrolled to its end first, for part 1), with its address and title."""
+    import asyncio
+
+    def run(script: str):
+        got = asyncio.run(_cdp(port, [("Runtime.evaluate", {
+            "expression": script, "returnByValue": True, "awaitPromise": True})]))
+        return ((got or [{}])[0].get("result") or {}).get("value")
+
+    ended = True
+    if part <= 1:
+        for n in range(READ_ROUNDS):
+            ended = bool(run(f"{SCROLL_ON}({'true' if n == 0 else 'false'})"))
+            if ended:
+                break
+    page = run("({url: location.href, title: document.title, text: document.body ? document.body.innerText : ''})")
+    if not isinstance(page, dict):
+        raise ValueError("The page couldn't be read. Try browser_snapshot.")
+    text = re.sub(r"\s*\n\s*", "\n", str(page.get("text") or "")).strip()
+    parts = max(1, -(-len(text) // READ_PART))
+    part = min(max(part, 1), parts)
+    out = f"Address: {str(page.get('url') or '')[:300]}\nTitle: {page.get('title')}\n\n" \
+        + (text[(part - 1) * READ_PART:part * READ_PART] or "(no text on this page)")
+    if part < parts:
+        out += f"\n\n(Part {part} of {parts}: call this again with part {part + 1} for the rest.)"
+    if not ended:
+        out += "\n\n(The page goes on below this: it keeps loading more.)"
+    return out
+
+
+FILL_TOOL = "browser_fill_saved_login"
+FILL_OK_FOR = 600  # the owner's OK for one saved sign-in on one site lasts 10 minutes (two-page sign-ins)
+
+
+def fill_spec() -> dict | None:
+    """The tool that signs in with one of the owner's saved sign-ins (app/vault.py), or None if there are none."""
+    from . import vault
+
+    if vault.problem():
+        return None
+    saved = vault.logins()
+    if not saved:
+        return None
+    names = "; ".join(f"\"{e['name']}\" for {e['site']}" for e in saved)
+    return {
+        "name": FILL_TOOL,
+        "description": (
+            "Sign in with one of the owner's saved sign-ins. Open the site's sign-in page first. Stackee asks "
+            "the owner to approve, then types the saved username and password into the page's sign-in boxes "
+            "itself: you never see them, so never ask for them or type them. Then press the page's sign-in "
+            "button. If the site shows the username and password on separate pages, call this again on the "
+            "second page. For a code sent to a phone or an app, use hand_to_owner. Saved sign-ins: " + names + "."),
+        "inputSchema": {"type": "object", "properties": {
+            "login": {"type": "string", "description": "The saved sign-in's name, exactly as listed."},
+            "reason": {"type": "string", "description": "One sentence for the owner: why you need to sign in."}},
+            "required": ["login", "reason"], "additionalProperties": False},
+    }
+
+
+# Finds the sign-in boxes like a password manager does: the visible password box, and the text or email
+# box just before it (in its form). Only the page itself and frames from the same site, never other sites'
+# frames. Marks them; the values are typed afterwards as keystrokes.
+FIND_BOXES = r"""(() => {
+  const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
+  const docs = [document];
+  for (const f of document.querySelectorAll('iframe')) {
+    try { if (f.contentWindow.location.origin === location.origin && f.contentDocument) docs.push(f.contentDocument); } catch (e) {}
+  }
+  docs.forEach(d => d.querySelectorAll('[data-stackee-fill]').forEach(e => e.removeAttribute('data-stackee-fill')));
+  const textish = el => ['text', 'email', 'tel', ''].includes((el.getAttribute('type') || '').toLowerCase()) && shown(el);
+  let pw = null, user = null;
+  for (const d of docs) { pw = [...d.querySelectorAll('input[type=password]')].find(shown) || null; if (pw) break; }
+  if (pw) {
+    const scope = pw.form || pw.ownerDocument;
+    const before = [...scope.querySelectorAll('input')].filter(el => textish(el) && (el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING));
+    user = before[before.length - 1] || null;
+  } else {
+    const named = el => /user|login|e-?mail|account|\bid\b|username|아이디|학번/i.test(
+      [el.name, el.id, el.autocomplete, el.placeholder, el.getAttribute('aria-label')].join(' '));
+    for (const d of docs) { user = [...d.querySelectorAll('input')].find(el => textish(el) && named(el)) || null; if (user) break; }
+  }
+  if (user) user.setAttribute('data-stackee-fill', 'u');
+  if (pw) pw.setAttribute('data-stackee-fill', 'p');
+  return {user: !!user, password: !!pw};
+})()"""
+
+
+def _box(which: str, then: str) -> str:
+    """Script: find the marked box ("u" or "p") and focus it with its text selected, or report its length."""
+    return ("(() => { const docs = [document]; for (const f of document.querySelectorAll('iframe')) { try { "
+            "if (f.contentWindow.location.origin === location.origin && f.contentDocument) docs.push(f.contentDocument); "
+            "} catch (e) {} } for (const d of docs) { const el = d.querySelector('[data-stackee-fill=\"" + which + "\"]'); "
+            "if (el) { " + then + " } } return -1; })()")
+
+
+def fill_login(port: int, site: str, username: str, password: str) -> dict:
+    """Types a saved sign-in into the bot's current page: {user, password} = which boxes got filled.
+    Checks the page is on the saved site first. Nothing here is logged or returned to the bot."""
+    import asyncio
+
+    from . import vault
+
+    pages = _targets(port)
+    if not pages or not vault.site_matches(site, pages[0].get("url", "")):
+        raise ValueError(f"This sign-in is only for {site}, and the page isn't on it. Open {site}'s sign-in page first.")
+    found = asyncio.run(_cdp(port, [("Runtime.evaluate", {"expression": FIND_BOXES, "returnByValue": True})]))
+    boxes = ((found or [{}])[0].get("result") or {}).get("value") or {}
+    if not boxes.get("user") and not boxes.get("password"):
+        raise ValueError("There's no sign-in box on this page. Open the sign-in page (or its form) first.")
+    done = {"user": False, "password": False}
+    for which, value, field in (("u", username, "user"), ("p", password, "password")):
+        if not boxes.get(field):
+            continue
+        focus = _box(which, "el.focus(); if (el.select) el.select(); return 1;")
+        check = _box(which, "const v = el.value.length; el.removeAttribute('data-stackee-fill'); return v;")
+        got = asyncio.run(_cdp(port, [("Runtime.evaluate", {"expression": focus, "returnByValue": True}),
+                                      ("Input.insertText", {"text": value}),
+                                      ("Runtime.evaluate", {"expression": check, "returnByValue": True})]))
+        done[field] = len(got) == 3 and (got[2].get("result") or {}).get("value") == len(value)
+    return done
+
+
 ASK_SPEC = {
     "name": ASK_TOOL,
     "description": (
@@ -573,6 +775,8 @@ def step_text(name: str, args: dict) -> str:
         return "Read the page"
     if name == "browser_tabs":
         return "Switched tabs"
+    if name == READ_TOOL:
+        return "Read the whole page"
     return name.removeprefix("browser_").replace("_", " ").capitalize()
 
 
@@ -597,9 +801,14 @@ def serve(argv: list[str]) -> None:
     out_lock = threading.Lock()
     stdout = sys.stdout.buffer
 
+    hidden: list[str] = []  # saved sign-in values typed in this run: never shown to the bot
+
     def send(msg: dict) -> None:
+        text = json.dumps(msg)
+        for value in hidden:
+            text = text.replace(json.dumps(value)[1:-1], "(saved sign-in)")
         with out_lock:
-            stdout.write(json.dumps(msg).encode("utf-8") + b"\n")
+            stdout.write(text.encode("utf-8") + b"\n")
             stdout.flush()
 
     def reply_text(msg_id, text: str, error: bool = False) -> None:
@@ -626,6 +835,26 @@ def serve(argv: list[str]) -> None:
     lists: set = set()  # ids of the bot's tools/list requests, whose answers get filtered
     calls: set = set()  # ids of its browser steps: a picture of the page follows each (the last one wins)
     later: list = [None]
+    internal: dict = {}
+    input_lock = threading.Lock()
+
+    def child_call(name: str, arguments: dict) -> dict:
+        request_id = "stackee-" + uuid.uuid4().hex
+        event, result = threading.Event(), {}
+        internal[request_id] = (event, result)
+        try:
+            assert child and child.stdin
+            with input_lock:
+                child.stdin.write((json.dumps({"jsonrpc": "2.0", "id": request_id, "method": "tools/call",
+                                              "params": {"name": name, "arguments": arguments}}) + "\n").encode())
+                child.stdin.flush()
+            if not event.wait(30):
+                raise RuntimeError("The browser did not respond while switching windows.")
+            if result.get("error") or result.get("result", {}).get("isError"):
+                raise RuntimeError("The browser could not switch windows. Try web search for the URL.")
+            return result.get("result", {})
+        finally:
+            internal.pop(request_id, None)
 
     def snap_soon() -> None:
         if later[0]:
@@ -641,33 +870,132 @@ def serve(argv: list[str]) -> None:
                 msg = json.loads(line)
             except ValueError:
                 continue
+            if str(msg.get("id", "")).startswith("stackee-"):
+                waiting = internal.get(msg.get("id"))
+                if waiting:
+                    waiting[1].update(msg)
+                    waiting[0].set()
+                continue
             if msg.get("id") in calls:
                 calls.discard(msg["id"])
                 snap_soon()
             if msg.get("id") in lists and isinstance(msg.get("result"), dict):
                 lists.discard(msg["id"])
                 tools = [t for t in msg["result"].get("tools", []) if t.get("name") not in BLOCKED]
-                msg["result"]["tools"] = [*tools, ASK_SPEC]
+                filler = fill_spec()
+                msg["result"]["tools"] = [*tools, READ_SPEC, ASK_SPEC, *([filler] if filler else [])]
             send(msg)
 
-    def wait_for_owner(msg_id, args: dict) -> None:
-        kind = args.get("kind") if args.get("kind") in ("take_over", "approve") else "take_over"
-        message = re.sub(r"\s+", " ", str(args.get("message") or "")).strip()[:600] or "The bot needs you in the browser."
+    def ask_owner(kind: str, message: str) -> dict | None:
+        """Waits (up to ASK_WAIT) for the owner's answer: {answer, note}, or None."""
         asked = {"id": uuid.uuid4().hex[:12], "kind": kind, "message": message, "asked_at": _now()}
         (here / "answer.json").unlink(missing_ok=True)
         _write(here / "ask.json", asked)
         _log_step(project_id, key, ("Asked you to approve: " if kind == "approve" else "Handed you the browser: ") + message)
         got = None
+        windowed = False
+        last_url = [""]  # the window's page, kept as it goes: closing the window takes it with it
         deadline = time.time() + ASK_WAIT
         while time.time() < deadline:
             found = _read(here / "answer.json")
             if found and found.get("id") == asked["id"]:
                 got = found
                 break
+            wanted = _read(here / "window.json")
+            if not windowed and wanted and wanted.get("id") == asked["id"]:
+                windowed = to_window(asked)
+                deadline = max(deadline, time.time() + ASK_WAIT)  # a fresh 15 minutes to sign in there
+            elif windowed and not _port_alive(port):
+                got = {"answer": "done", "note": ""}  # the owner closed the window: their way of saying done
+                break
+            elif windowed:
+                try:
+                    pages = [t for t in _targets(port) if str(t.get("url", "")).startswith(("http://", "https://"))]
+                    if pages:
+                        last_url[0] = pages[0]["url"]
+                except OSError:
+                    pass
             touch(project_id, key)
             time.sleep(1)
+        if windowed:
+            from_window(last_url[0])
         clear_ask(project_id, key)
         (here / "answer.json").unlink(missing_ok=True)
+        _log_step(project_id, key, "You answered: " + ("no answer" if not got else str(got.get("answer"))))
+        return got
+
+    unanswered = []  # a hand-over in this run that the owner didn't answer: they're away, so no second wait
+
+    def to_window(asked: dict) -> bool:
+        """The bot's browser, from hidden to a normal window on the owner's screen, at the same page."""
+        switching.set()
+        try:
+            pages = _targets(port) if _port_alive(port) else []
+            url = pages[0].get("url", "") if pages else ""
+            if not url.startswith(("http://", "https://")):
+                url = "about:blank"
+            child_call("browser_close", {})  # Playwright lets go of this browser first
+            close(project_id, key)
+            for _ in range(50):
+                if not _port_alive(port):
+                    break
+                time.sleep(0.1)
+            _write(here / "ask.json", {**asked, "window": "open"})
+            ensure(project_id, key, port=port, visible=url)
+            _log_step(project_id, key, "Opened in a window on your screen, for you to sign in: " + url)
+            return True
+        except Exception as exc:  # noqa: BLE001 - the owner can still use the picture view
+            _write(here / "ask.json", {**asked, "window": "failed"})
+            _log_step(project_id, key, "Couldn't open a window on your screen: " + str(exc)[:120])
+            if not _port_alive(port):
+                try:
+                    ensure(project_id, key, port=port)
+                except Exception:  # noqa: BLE001
+                    pass
+            return False
+        finally:
+            (here / "window.json").unlink(missing_ok=True)
+            switching.clear()
+
+    def from_window(seen: str = "") -> None:
+        """Back to the hidden browser, on the page the owner ended on (signed in: same profile)."""
+        switching.set()
+        try:
+            pages = [t for t in (_targets(port) if _port_alive(port) else [])
+                     if str(t.get("url", "")).startswith(("http://", "https://"))]
+            url = pages[0]["url"] if pages else seen
+            close(project_id, key)
+            for _ in range(50):
+                if not _port_alive(port):
+                    break
+                time.sleep(0.1)
+            ensure(project_id, key, port=port)
+            if url.startswith(("http://", "https://")):
+                child_call("browser_navigate", {"url": url})
+            _log_step(project_id, key, "Back in its own browser" + (": " + url if url else ""))
+            snap_soon()
+        except Exception as exc:  # noqa: BLE001 - the bot hears the browser is gone on its next step
+            _log_step(project_id, key, "Couldn't reopen its own browser: " + str(exc)[:120])
+        finally:
+            switching.clear()
+
+    def wait_for_owner(msg_id, args: dict) -> None:
+        kind = args.get("kind") if args.get("kind") in ("take_over", "approve") else "take_over"
+        message = re.sub(r"\s+", " ", str(args.get("message") or "")).strip()[:600] or "The bot needs you in the browser."
+        if unanswered:
+            reply_text(msg_id, "The owner didn't answer your last hand-over, so they're away: don't wait for them again. "
+                               "Finish what you can without this step, and say in your reply what is waiting for them.")
+            return
+        try:
+            got = ask_owner(kind, message)
+        except Exception as exc:  # noqa: BLE001 - the bot hears it instead of waiting for a reply that never comes
+            clear_ask(project_id, key)
+            _log_step(project_id, key, "The hand-over stopped: " + str(exc)[:120])
+            reply_text(msg_id, "The hand-over to the owner stopped because of a problem in Stackee. Don't do this step: "
+                               "finish what you can, and say in your reply what is waiting for them.", error=True)
+            return
+        if not got:
+            unanswered.append(message)
         note = str((got or {}).get("note") or "").strip()
         said = f' They added: "{note}"' if note else ""
         if not got:
@@ -679,8 +1007,69 @@ def serve(argv: list[str]) -> None:
             text = "The owner says they're done and handed the browser back. Look at the page again before you go on." + said
         else:
             text = "The owner declined. Don't do it; say so in your report." + said
-        _log_step(project_id, key, "You answered: " + ("no answer" if not got else str(got.get("answer"))))
         reply_text(msg_id, text)
+
+    def read_whole(msg_id, args: dict) -> None:
+        try:
+            part = int(args.get("part") or 1)
+        except (TypeError, ValueError):
+            part = 1
+        try:
+            _log_step(project_id, key, step_text(READ_TOOL, args))
+            touch(project_id, key)
+            reply_text(msg_id, read_page(port, part))
+            snap_soon()
+        except Exception as exc:  # noqa: BLE001 - the bot hears it and can use browser_snapshot
+            reply_text(msg_id, "Couldn't read the page: " + (str(exc)[:200] or "it didn't answer") + ". Try browser_snapshot.",
+                       error=True)
+
+    approved_at: dict = {}  # (sign-in id, host) -> when the owner said yes
+
+    def use_saved_login(msg_id, args: dict) -> None:
+        from . import vault
+
+        try:
+            login = vault.find(str(args.get("login") or ""))
+            if not login:
+                spec = fill_spec()
+                raise ValueError("No saved sign-in has that name. " + (spec["description"].rsplit("Saved sign-ins: ", 1)[-1]
+                                                                      if spec else "The owner has none."))
+            pages = _targets(port)
+            url = pages[0].get("url", "") if pages else ""
+            if not vault.site_matches(login["site"], url):
+                here_host = (urlparse(url).hostname or "this page").lower()
+                raise ValueError(f"\"{login['name']}\" is saved for {login['site']}, and this page is on {here_host}. "
+                                 "If this is its sign-in page (some sites sign in on another address), don't sign in: "
+                                 f"tell the owner the sign-in page is on {here_host}, so they can save it for that site.")
+            if not allowed(url, sites):
+                raise ValueError("That site isn't on the owner's list of sites for you.")
+            host = (urlparse(url).hostname or "").lower()
+            if time.time() - approved_at.get((login["id"], host), 0) > FILL_OK_FOR:
+                reason = re.sub(r"\s+", " ", str(args.get("reason") or "")).strip()[:300]
+                got = ask_owner("approve", f"Sign in on {host} with your saved sign-in \"{login['name']}\"? "
+                                           f"The bot never sees it. Why: {reason or 'not given'}")
+                if not got or got.get("answer") != "approved":
+                    reply_text(msg_id, "The owner didn't approve using that saved sign-in. Don't sign in; say so in "
+                                       "your report.", error=True)
+                    return
+                approved_at[(login["id"], host)] = time.time()
+            username, password = vault.open_login(login["id"])
+            hidden.extend(v for v in (username, password) if len(v) >= 3 and v not in hidden)
+            done = fill_login(port, login["site"], username, password)
+            del username, password
+            filled = " and ".join(w for w, ok in (("the username", done["user"]), ("the password", done["password"])) if ok)
+            if not filled:
+                raise ValueError("Couldn't type into the sign-in boxes. Use hand_to_owner so the owner signs in.")
+            _log_step(project_id, key, f"Filled your saved sign-in \"{login['name']}\"")
+            snap_soon()
+            more = "" if done["password"] else (" This page had no password box: go on (for example Next), then call "
+                                                 "this tool again on the next page; the owner's OK still holds.")
+            reply_text(msg_id, f"Typed {filled} of \"{login['name']}\" into the page; they're hidden from you. Look "
+                               "at the page, then press its sign-in button." + more)
+        except Exception as exc:  # noqa: BLE001 - the bot hears what went wrong, never a value
+            reply_text(msg_id, str(exc) or "Couldn't use the saved sign-in.", error=True)
+
+    switching = threading.Event()
 
     if child:
         threading.Thread(target=from_child, daemon=True).start()
@@ -708,6 +1097,16 @@ def serve(argv: list[str]) -> None:
         elif method == "tools/call":
             params = msg.get("params") or {}
             name, args = str(params.get("name") or ""), params.get("arguments") or {}
+            if switching.is_set():
+                reply_text(msg_id, "The browser is switching windows; wait for that tool to finish.", error=True)
+                continue
+            if name == FILL_TOOL:
+                threading.Thread(target=use_saved_login, args=(msg_id, args if isinstance(args, dict) else {}),
+                                 daemon=True).start()
+                continue
+            if name == READ_TOOL:
+                threading.Thread(target=read_whole, args=(msg_id, args if isinstance(args, dict) else {}), daemon=True).start()
+                continue
             if name == ASK_TOOL:
                 threading.Thread(target=wait_for_owner, args=(msg_id, args if isinstance(args, dict) else {}), daemon=True).start()
                 continue
@@ -726,8 +1125,9 @@ def serve(argv: list[str]) -> None:
                 pass
         assert child and child.stdin
         try:
-            child.stdin.write(line if line.endswith(b"\n") else line + b"\n")
-            child.stdin.flush()
+            with input_lock:
+                child.stdin.write(line if line.endswith(b"\n") else line + b"\n")
+                child.stdin.flush()
         except OSError:
             break
     if child:

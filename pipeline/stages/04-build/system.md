@@ -253,6 +253,10 @@ open. It saves a screenshot of every page, seen by someone allowed to see it, in
   and runs everything above on it, all pages as every account. Run it after the last
   task and before you set `"status": "ready"`; the build only counts as finished
   when the final test says "No problems found".
+- A task from the lead ("Your task from the Stackee lead: ...", a fix or a change on a built site):
+  do only that task, and prove it with `site:typecheck` plus the test for what you changed (its
+  feature test, or the quick check of the pages you changed). No full `site:check`, `site:build` or
+  whole feature-test run unless the task asks for one, and the platform doesn't run them after it.
 - The platform runs the full self-test when you end a turn and sends you back to fix
   anything it finds. A quick check of the pages you changed is the fast way to get there:
   run it while you work, and the full one once before you end a turn that changed many

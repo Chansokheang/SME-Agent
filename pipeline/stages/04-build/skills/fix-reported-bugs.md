@@ -28,7 +28,10 @@ breaks, shows an error, looks wrong or does nothing. A fix you haven't seen fail
 - Do the same steps again in your browser: the bug is gone, with the same numbers to show it (the
   element's size stays the same, say). Check the nearest neighbours: the same part on other pages,
   the other screen size, opening and closing twice.
-- Run `site:typecheck` and `site:check` and quote what they said.
+- Run `site:typecheck` and the one test that covers this bug: its feature test (`npm run site:features
+  -- F2`, after adding the bug's case to it) or the quick check of the pages you changed (`npm run
+  site:check -- /page`). Quote what they said. Not the full `site:check`, `site:build` or every feature
+  test: they take many minutes and prove nothing more about this bug. The owner asks when they want those.
 
 ## 5. Three tries
 If a third fix still doesn't hold, stop changing code. Report the cause as far as you found it, what

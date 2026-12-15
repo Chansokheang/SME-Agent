@@ -2,7 +2,9 @@
 
 import { keep } from "@/lib/keep";
 import {
+  ArrowSquareOut,
   ArrowUp,
+  ArrowsLeftRight,
   CaretDown,
   CaretRight,
   CheckCircle,
@@ -10,12 +12,17 @@ import {
   Clock,
   Crown,
   FileText,
+  FolderPlus,
   HandPointing,
   Handshake,
   Microphone,
   PaperPlaneTilt,
   Paperclip,
+  PencilSimple,
   Phone,
+  Stop,
+  Trash,
+  UsersThree,
   Warning,
   WarningCircle,
   X,
@@ -24,6 +31,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   api,
   type AskBotCard as AskBot,
@@ -34,9 +42,11 @@ import {
   type HandoverCard as Handover,
 } from "@/lib/api";
 import { AGENT_COLORS } from "@/components/team/agents";
-import { CHATS_EVENT } from "@/components/shell/ChatList";
+import { CHATS_EVENT, WORKING_RING } from "@/components/shell/ChatList";
 import { MessageFiles } from "@/components/stage/ChatColumn";
+import AutomationCard from "@/components/v2/AutomationCard";
 import BriefCard from "@/components/v2/BriefCard";
+import ChiefModelPicker from "@/components/v2/ChiefModelPicker";
 import LeadWorkCard from "@/components/v2/LeadWorkCard";
 import TeamUpdateCard from "@/components/v2/TeamUpdateCard";
 import { LeadOrb, OrbFace, leadColor } from "@/components/team/Orb";
@@ -53,24 +63,59 @@ import { useT, useTText } from "@/lib/i18n";
 import { composerMax } from "@/lib/utils";
 
 const CHIEF_COLOR = "#ff6a3d";
+
+/** The Chief's words: its links (a hotel, a source) open in a new tab and look like links. */
+const CHIEF_MARKDOWN = {
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
+    <a href={href} target="_blank" rel="noreferrer" className="font-medium text-[#1d4ed8] underline decoration-[#1d4ed8]/30 underline-offset-2 hover:decoration-[#1d4ed8]">
+      {children}
+    </a>
+  ),
+};
 /** A bot's key in its own workspace (main.SOLO_KEY): its browser is keyed by it. */
 const SOLO_KEY = "agent-solo";
 
-/** The Chief's look: one face over every project, with a crown. */
-export function ChiefAvatar({ size = 40, busy = false }: { size?: number; busy?: boolean }) {
-  return (
+/** The Chief's look: a glossy pearl with orange eyes, one face over every project, with a crown. Its face
+ *  follows what it does (on a web page, thinking, waiting for you, a bot it asked at work) and, big enough,
+ *  the working ring turns around it, as around a team's lead. */
+export function ChiefAvatar({
+  size = 40,
+  busy = false,
+  doing,
+  crown = true,
+}: {
+  size?: number;
+  busy?: boolean;
+  doing?: Chat["doing"];
+  /** false: the character alone (the chat's header). */
+  crown?: boolean;
+}) {
+  const now = doing ?? (busy ? "thinking" : "");
+  const state = now === "needs_you" ? "your_turn" : now ? "working" : "idle";
+  const mood = now === "browsing" ? "searching" : now === "thinking" ? "thinking" : undefined;
+  const ring = !!now && now !== "needs_you" && size >= 30;
+  const face = (
     <OrbFace
       color={CHIEF_COLOR}
-      character="pebble"
-      state={busy ? "working" : "idle"}
-      size={size}
+      character="pearl"
+      state={state}
+      mood={mood}
+      size={ring ? Math.round(size * 0.84) : size}
       badge={
         // Too small for a crown (a card's faces): its face alone.
-        size >= 26 && <span className="grid size-[18px] place-items-center rounded-full bg-amber-400 text-white ring-2 ring-white">
+        crown && size >= 26 && <span className="grid size-[18px] place-items-center rounded-full bg-amber-400 text-white ring-2 ring-white">
           <Crown size={10} weight="fill" />
         </span>
       }
     />
+  );
+  if (!ring) return face;
+  return (
+    <span className="relative grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size }}>
+      <span className="absolute inset-0 animate-[orbit_2.4s_linear_infinite] rounded-full motion-reduce:animate-none" style={{ background: WORKING_RING }} aria-hidden />
+      <span className="absolute inset-[2px] rounded-full bg-surface" aria-hidden />
+      <span className="relative grid place-items-center">{face}</span>
+    </span>
   );
 }
 
@@ -135,10 +180,21 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 export function ChiefTile({ selected, onOpen }: { selected: boolean; onOpen: () => void }) {
   const { chat } = useChief();
+  const t = useT();
   const tText = useTText();
   const name = tText(chat?.name || "Chief");
+  const now = chat?.doing ?? (chat?.busy ? "thinking" : "");
+  // One line: what it's doing right now, else that it's the one conversation that's always there.
+  const line =
+    now === "needs_you"
+      ? t("Waiting for your OK")
+      : now === "browsing"
+        ? t("Looking it up on the web")
+        : now
+          ? t("Working on it")
+          : t("Your ongoing conversation");
   return (
-    <div className="flex shrink-0 justify-center px-3 pb-3 pt-1">
+    <div className="shrink-0 px-2 pb-2">
       <button
         type="button"
         onClick={onOpen}
@@ -146,17 +202,15 @@ export function ChiefTile({ selected, onOpen }: { selected: boolean; onOpen: () 
         // Its name and the start of its last message: a screen reader reads a line, not the whole reply.
         aria-label={`${name}: ${clip(chiefPreview(chat, tText), 90)}`}
         title={clip(chiefPreview(chat, tText), 200)}
-        className="group flex flex-col items-center gap-1.5 rounded-2xl px-3 pb-1 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-primary ${
+          selected ? "border-line bg-surface shadow-[0_1px_3px_rgba(14,27,44,0.08)]" : "border-transparent hover:border-line hover:bg-surface"
+        }`}
       >
-        {/* No box around it: open, a ring around the face says so. */}
-        <span
-          className={`relative grid size-[64px] shrink-0 place-items-center rounded-full transition ${
-            selected ? "bg-[#e9e9e9] ring-[1.5px] ring-[#cfcfcf]" : "group-hover:bg-[#efefef]"
-          }`}
-        >
-          <ChiefAvatar size={52} busy={chat?.busy} />
+        <ChiefAvatar size={38} busy={chat?.busy} doing={chat?.doing} crown={false} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-semibold text-ink">{name}</span>
+          <span className={`block truncate text-[12px] ${now === "needs_you" ? "text-amber-700" : "text-muted-foreground"}`}>{line}</span>
         </span>
-        <span className="max-w-[120px] truncate text-[13px] font-semibold text-ink">{name}</span>
       </button>
     </div>
   );
@@ -213,6 +267,7 @@ export default function ChiefChat({
   const chiefName = tText(chat?.name || "Chief");
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Files for the next message: uploaded as soon as they're picked, pasted or dropped, sent with it.
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -259,7 +314,9 @@ export default function ChiefChat({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, composerMax())}px`;
-    setTall(text.includes("\n") || el.scrollHeight > 46);
+    // Once it's tall it stays tall until the box is cleared: the buttons dropping below makes the words fit
+    // on one line again, which would flip it back (and forth), leaving the words squeezed beside the buttons.
+    setTall((was) => (was ? text.length > 0 : text.includes("\n") || el.scrollHeight > 46));
   }, [text]);
   const dictation = useDictation((spoken) => setText((t) => (t.trim() ? `${t.replace(/\s+$/, "")} ${spoken}` : spoken)));
 
@@ -310,12 +367,13 @@ export default function ChiefChat({
     }
   }, [call, visible, tText]);
 
-  const press = async (m: ChiefMessage, index: number, go: boolean, choice?: "designed" | "ready") => {
+  const press = async (m: ChiefMessage, index: number, go: boolean, choice?: "designed" | "ready" | "now") => {
     setError(null);
     try {
       // A bot that hasn't run on its own yet gets its workspace first (its settings live in this browser).
       const asked = m.cards[index];
-      const home = go && asked?.type === "ask_bot" ? (await openSolo(asked.bot, loadLibrary())).project_id : undefined;
+      const opens = go && (asked?.type === "ask_bot" || (asked?.type === "automation" && asked.bot !== "new" && !asked.project));
+      const home = opens && asked && "bot" in asked ? (await openSolo(asked.bot, loadLibrary())).project_id : undefined;
       const next = await api.chiefCard(m.id, index, go, choice, home);
       setChat((c) => (c ? { ...c, messages: c.messages.map((x) => (x.id === next.id ? next : x)) } : c));
       const card = next.cards[index];
@@ -338,29 +396,33 @@ export default function ChiefChat({
 
   const latest = chat?.messages[chat.messages.length - 1];
   return (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label={t("Chat with the Chief")}>
-      {/* On a phone: no bar, a round menu button at the left and the Chief in the middle. */}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 max-md:h-[76px] max-md:border-0 max-md:px-3">
-        {onBack && <MenuButton onClick={onBack} />}
+    <section className="relative flex min-h-0 flex-1 flex-col" aria-label={t("Chat with the Chief")}>
+      {/* No bar: the Chief alone, floating in the middle over the messages (they fade out under it). Its face
+          shows what it's doing (searching, thinking, waiting for you); a tap opens its details. */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-16 items-center justify-center px-3">
+        {onBack && (
+          <span className="pointer-events-auto absolute left-3">
+            <MenuButton onClick={onBack} />
+          </span>
+        )}
         <button
           type="button"
           onClick={onDetails}
           disabled={!onDetails}
           aria-expanded={onDetails ? detailsOpen : undefined}
-          title={onDetails ? (detailsOpen ? t("Hide details") : t("Show details")) : undefined}
-          className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 text-left transition-colors enabled:hover:bg-surface-2 max-md:mx-0 max-md:flex-col max-md:gap-0.5 max-md:py-0 max-md:text-center max-md:enabled:hover:bg-transparent"
+          aria-label={chiefName}
+          title={onDetails ? `${chiefName} · ${detailsOpen ? t("Hide details") : t("Show details")}` : chiefName}
+          className="pointer-events-auto grid size-12 place-items-center rounded-full bg-surface shadow-[0_2px_10px_rgba(14,27,44,0.10),0_0_0_1px_rgba(14,27,44,0.05)] transition enabled:hover:scale-105 enabled:active:scale-95"
         >
-          <ChiefAvatar size={34} busy={chat?.busy} />
-          <span className="min-w-0 flex-1 max-md:flex-none">
-            <span className="block truncate text-[14.5px] font-semibold text-ink max-md:text-[13px]">{chiefName}</span>
-            <span className="block truncate text-[11.5px] text-muted-foreground max-md:hidden">{t("Looks after all your teams")}</span>
-          </span>
+          <ChiefAvatar size={40} busy={chat?.busy} doing={chat?.doing} crown={false} />
         </button>
-        {/* Balances the menu button, so the Chief sits in the middle. */}
-        {onBack && <span aria-hidden className="size-10 shrink-0 md:hidden" />}
       </header>
 
-      <div ref={feed} className="min-h-0 flex-1 overflow-y-auto px-4 py-5" aria-live="polite">
+      <div
+        ref={feed}
+        className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-[72px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_28px,#000_84px)]"
+        aria-live="polite"
+      >
         <div className="mx-auto max-w-[820px] space-y-1">
           {!chat && !problem && (
             <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -408,11 +470,11 @@ export default function ChiefChat({
                   {m.content.trim() && (
                     <div
                       title={time}
-                      className={`chief-words ${THEIRS} bg-surface-2 text-ink [&_li]:my-0.5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_strong]:font-semibold [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 ${
+                      className={`chief-words ${THEIRS} bg-surface-2 text-ink [&_li]:my-0.5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_strong]:font-semibold [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_table]:my-1.5 [&_table]:block [&_table]:overflow-x-auto [&_table]:text-[12.5px] [&_td]:border-t [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-semibold ${
                         first ? "" : "rounded-tl-[6px]"
                       }`}
                     >
-                      <ReactMarkdown>{tText(m.content)}</ReactMarkdown>
+                      <ReactMarkdown remarkPlugins={[remarkGfm]} components={CHIEF_MARKDOWN}>{tText(m.content)}</ReactMarkdown>
                     </div>
                   )}
                   {m.cards.length > 0 && (
@@ -449,6 +511,8 @@ export default function ChiefChat({
                           <HandoverCard key={i} card={card} onPress={(go, choice) => press(m, i, go, choice)} />
                         ) : isTalk(card) ? (
                           <AskBotCard key={i} card={card} chiefName={chiefName} onPress={(go) => press(m, i, go)} />
+                        ) : card.type === "automation" ? (
+                          <AutomationCard key={i} card={card} onPress={(go, now) => press(m, i, go, now ? "now" : undefined)} />
                         ) : card.type === "brief" ? (
                           <BriefCard key={i} card={card} />
                         ) : card.type === "team_update" ? (
@@ -572,8 +636,8 @@ export default function ChiefChat({
             <div
               className={`grid items-end gap-x-1 ${
                 tall
-                  ? "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'text_text_text_text'_'attach_gap_mic_send']"
-                  : "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'attach_text_mic_send']"
+                  ? "grid-cols-[auto_1fr_auto_auto_auto] [grid-template-areas:'text_text_text_text_text'_'attach_gap_model_mic_send']"
+                  : "grid-cols-[auto_1fr_auto_auto_auto] [grid-template-areas:'attach_text_model_mic_send']"
               }`}
             >
               <button
@@ -621,6 +685,7 @@ export default function ChiefChat({
                   tall ? "px-2.5 pb-1" : "pl-1 pr-2"
                 }`}
               />
+              <ChiefModelPicker compact={phone} />
               {dictation.supported && (
                 <button
                   type="button"
@@ -636,7 +701,28 @@ export default function ChiefChat({
                   <Microphone size={19} weight={dictation.listening ? "fill" : "regular"} className="relative" />
                 </button>
               )}
-              {call.supported && !call.active && !text.trim() && !pending.length && !sending ? (
+              {chat?.busy && !text.trim() && !pending.length && !sending ? (
+                // While it answers: Stop ends that answer (and its browser steps). Typing turns it back to Send,
+                // for a message it answers right after.
+                <button
+                  type="button"
+                  disabled={stopping}
+                  onClick={async () => {
+                    setStopping(true);
+                    try {
+                      await api.stopChief();
+                      await reload();
+                    } finally {
+                      setStopping(false);
+                    }
+                  }}
+                  aria-label={t("Stop the Chief")}
+                  title={t("Stop this answer")}
+                  className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:opacity-60"
+                >
+                  {stopping ? <CircleNotch size={16} className="animate-spin" /> : <Stop size={15} weight="fill" />}
+                </button>
+              ) : call.supported && !call.active && !text.trim() && !pending.length && !sending ? (
                 <button
                   type="button"
                   onClick={call.start}
@@ -810,27 +896,7 @@ function HandoverCard({
                             <span className="block truncate text-[11px] text-faint">{t("After {names}", { names: b.after.join(", ") })}</span>
                           )}
                           {/* Skills it found on the web: the owner reads each before saying yes. */}
-                          {b.skills?.map((s) => (
-                            <details key={s.source} className="mt-1 rounded-lg bg-surface-2 px-2 py-1 text-[11.5px]">
-                              <summary className="cursor-pointer select-none font-medium text-ink">
-                                {t("Skill: {name}", { name: s.name })}
-                                <span className="font-normal text-muted-foreground"> · {s.description}</span>
-                              </summary>
-                              {/^https?:\/\//.test(s.source) ? (
-                                <a href={s.source} target="_blank" rel="noreferrer" className="mt-1 block truncate text-[11px] text-muted-foreground underline">
-                                  {s.source}
-                                </a>
-                              ) : (
-                                <span className="mt-1 block text-[11px] text-muted-foreground">{t("From {source}", { source: s.source })}</span>
-                              )}
-                              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans text-[11px] text-muted-foreground">{s.body}</pre>
-                            </details>
-                          ))}
-                          {b.skill_problems?.map((p) => (
-                            <span key={p} className="mt-0.5 block truncate text-[11px] text-faint" title={p}>
-                              {t("Skill not used: {why}", { why: p })}
-                            </span>
-                          ))}
+                          <FoundSkills skills={b.skills} problems={b.skill_problems} />
                         </span>
                       </li>
                     ))}
@@ -907,13 +973,49 @@ function HandoverCard({
   );
 }
 
-/** One action: what it does, and its button; afterwards, how it went. */
+type ActionKind = Exclude<ChiefCard, { type: "options" } | { type: "page" } | Handover | AskBot | { type: "automation" } | { type: "bot_reply" } | { type: "brief" } | { type: "team_update" }>;
+
+/** Each action's icon and short title, for the card's header (older cards without their facts keep the long label). */
+const ACTION_HEAD: Record<ActionKind["type"], { icon: typeof Trash; title: string }> = {
+  create_project: { icon: FolderPlus, title: "Make a team" },
+  rename_project: { icon: PencilSimple, title: "Rename a team" },
+  remove_project: { icon: Trash, title: "Remove a team" },
+  add_team: { icon: UsersThree, title: "Add a ready-made team" },
+  tell_lead: { icon: PaperPlaneTilt, title: "Send to the lead" },
+  switch_account: { icon: ArrowsLeftRight, title: "Move to another account" },
+  open_project: { icon: ArrowSquareOut, title: "Open a team" },
+};
+
+/** What the action is about, as labelled rows: the facts the owner checks before pressing. */
+function actionRows(card: ActionKind): [string, string][] {
+  const rows: [string, string | null | undefined][] = (() => {
+    switch (card.type) {
+      case "create_project":
+        return [["Name", card.name], ["Starts with", card.team_name]];
+      case "rename_project":
+        return [["Team", card.project_name], ["New name", card.name]];
+      case "remove_project":
+        return [["Team", card.project_name]];
+      case "add_team":
+        return [["Team", card.project_name], ["Adds", card.team_name]];
+      case "switch_account":
+        return [["Team", card.project === "all" ? "Every team" : card.project_name], ["Moves to", card.to_name]];
+      case "tell_lead":
+        return [["Team", card.project_name]];
+      default:
+        return [];
+    }
+  })();
+  return rows.filter((r): r is [string, string] => Boolean(r[1]));
+}
+
+/** One action: what it does and the facts behind it, with its two buttons; afterwards, how it went. */
 function ActionCard({
   card,
   passed = false,
   onPress,
 }: {
-  card: Exclude<ChiefCard, { type: "options" } | { type: "page" } | Handover | AskBot | { type: "bot_reply" } | { type: "brief" } | { type: "team_update" }>;
+  card: ActionKind;
   /** The owner wrote again after it without pressing it: it waits quietly, not as the thing to do now. */
   passed?: boolean;
   onPress: (go: boolean) => Promise<void>;
@@ -929,77 +1031,130 @@ function ActionCard({
     setBusy(null);
   };
   const danger = card.type === "remove_project";
-  const openable = card.project && card.status !== "failed" && card.type !== "remove_project";
+  const openable = card.project && card.project !== "all" && card.status !== "failed" && card.type !== "remove_project";
+  const head = ACTION_HEAD[card.type] ?? { icon: CheckCircle, title: card.label };
+  const Icon = head.icon;
+  const rows = actionRows(card);
+  const asking = card.status === "waiting" && !card.auto;
+  const status =
+    card.status === "waiting"
+      ? card.auto
+        ? { text: t("Sending to the lead"), dot: "bg-blue-500" }
+        : onHold
+          ? { text: t("On hold"), dot: "bg-line-strong" }
+          : { text: t("Waiting for your OK"), dot: "bg-amber-500" }
+      : card.status === "done"
+        ? { text: t("Done"), dot: "bg-[#16a06a]" }
+        : card.status === "failed"
+          ? { text: t("Didn't work"), dot: "bg-danger" }
+          : card.status === "dismissed"
+            ? { text: t("Set aside"), dot: "bg-line-strong" }
+            : null;
   return (
-    <div className="rounded-xl border border-line bg-surface px-3.5 py-3 shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
-      <p className="text-[12.5px] font-semibold text-ink">{tText(card.label)}</p>
-      {card.type === "tell_lead" && card.message && (
-        <p className={`mt-1 ${onHold ? "line-clamp-2" : "line-clamp-4"} whitespace-pre-wrap border-l-2 border-line pl-2.5 text-[12px] leading-relaxed text-muted-foreground`}>
-          {card.message}
-        </p>
-      )}
-      {card.note && card.status === "waiting" && !onHold && <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{tText(card.note)}</p>}
-
-      {onHold && (
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
-          <span>{t("On hold: you wrote again after this.")}</span>
-          <button type="button" onClick={() => setReopened(true)} className="font-medium text-ink underline underline-offset-2 hover:no-underline">
-            {t("Show the buttons")}
-          </button>
-        </p>
-      )}
-      {card.status === "waiting" && card.auto && (
-        <p className="mt-2 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
-          <CircleNotch size={13} className="animate-spin" /> {t("Sending to the lead")}
-        </p>
-      )}
-      {card.status === "waiting" && !onHold && !card.auto && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => press(true)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold text-white transition active:scale-[0.97] disabled:opacity-60 ${danger ? "bg-danger hover:bg-danger/85" : "bg-ink hover:bg-ink/85"}`}
-          >
-            {busy === "go" && <CircleNotch size={13} className="animate-spin" />}
-            {t(GO[card.type] ?? "Do it")}
-          </button>
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => press(false)}
-            className="inline-flex h-8 items-center rounded-lg border border-line px-3 text-[12px] font-medium text-ink transition hover:bg-surface-2 disabled:opacity-60"
-          >
-            {t("Not now")}
-          </button>
-        </div>
-      )}
-      {card.status === "done" && (
-        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink">
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle size={15} weight="fill" className="text-[#16714a]" /> {tText(card.result ?? "Done.")}
-          </span>
-          {openable && (
-            <Link href={`/${card.project}`} className="font-medium underline underline-offset-2 hover:no-underline">
-              {t("Open it")}
-            </Link>
-          )}
-        </p>
-      )}
-      {card.status === "failed" && (
-        <p className="mt-2 flex items-start gap-1.5 text-[12px] text-danger">
-          <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {tText(card.result ?? "That didn't work.")}
-        </p>
-      )}
-      {card.status === "dismissed" && <p className="mt-1.5 text-[11.5px] text-faint">{t("Set aside.")}</p>}
-      {card.status === "link" && card.project && (
-        <Link
-          href={`/${card.project}`}
-          className="mt-2.5 inline-flex h-8 items-center rounded-lg bg-ink px-3 text-[12px] font-semibold text-white transition hover:bg-ink/85"
+    <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_12px_32px_-26px_rgba(14,27,44,0.55)]">
+      {/* what it is and where it stands */}
+      <div className="flex items-center gap-3 px-3.5 pb-2.5 pt-3">
+        <span
+          className={`grid size-9 shrink-0 place-items-center rounded-xl border ${danger ? "border-danger/20 bg-danger-soft text-danger" : "border-line bg-surface-2 text-ink"}`}
         >
-          {t("Open")}
-        </Link>
+          <Icon size={18} weight="duotone" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-semibold leading-tight text-ink" title={tText(card.label)}>
+            {rows.length ? t(head.title) : tText(card.label)}
+          </p>
+          {status && (
+            <p className="mt-1 inline-flex items-center gap-1.5 text-[11.5px] leading-tight text-muted-foreground">
+              {card.status === "waiting" && card.auto ? (
+                <CircleNotch size={10} className="animate-spin" />
+              ) : (
+                <span className={`size-1.5 rounded-full ${status.dot}`} />
+              )}
+              {status.text}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* the facts, one per row */}
+      {(rows.length > 0 || (card.type === "tell_lead" && card.message)) && (
+        <dl className="mx-3.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-line py-2.5 text-[12px] leading-snug">
+          {rows.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-muted-foreground">{t(label)}</dt>
+              <dd className="min-w-0 truncate font-medium text-ink" title={tText(value)}>
+                {tText(value)}
+              </dd>
+            </div>
+          ))}
+          {card.type === "tell_lead" && card.message && (
+            <div className="contents">
+              <dt className="text-muted-foreground">{t("Message")}</dt>
+              <dd className={`min-w-0 whitespace-pre-wrap text-ink ${onHold ? "line-clamp-2" : "line-clamp-4"}`}>{card.message}</dd>
+            </div>
+          )}
+        </dl>
       )}
+      {card.note && card.status === "waiting" && !onHold && (
+        <p className="mx-3.5 mb-2.5 rounded-lg bg-surface-2 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted-foreground">{tText(card.note)}</p>
+      )}
+
+      <div className="px-3.5 pb-3 empty:hidden">
+        {onHold && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
+            <span>{t("On hold: you wrote again after this.")}</span>
+            <button type="button" onClick={() => setReopened(true)} className="font-medium text-ink underline underline-offset-2 hover:no-underline">
+              {t("Show the buttons")}
+            </button>
+          </p>
+        )}
+        {asking && !onHold && (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => press(false)}
+              className="inline-flex h-10 items-center justify-center rounded-xl bg-surface-2 text-[13px] font-semibold text-ink transition hover:bg-line active:scale-[0.98] disabled:opacity-60"
+            >
+              {busy === "no" ? <CircleNotch size={14} className="animate-spin" /> : t("Not now")}
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => press(true)}
+              className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl text-[13px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60 ${danger ? "bg-danger hover:bg-danger/85" : "bg-ink hover:bg-ink/85"}`}
+            >
+              {busy === "go" && <CircleNotch size={14} className="animate-spin" />}
+              {t(GO[card.type] ?? "Do it")}
+            </button>
+          </div>
+        )}
+        {card.status === "done" && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle size={15} weight="fill" className="text-[#16714a]" /> {tText(card.result ?? "Done.")}
+            </span>
+            {openable && (
+              <Link href={`/${card.project}`} className="font-medium underline underline-offset-2 hover:no-underline">
+                {t("Open it")}
+              </Link>
+            )}
+          </p>
+        )}
+        {card.status === "failed" && (
+          <p className="flex items-start gap-1.5 text-[12px] text-danger">
+            <WarningCircle size={15} weight="fill" className="mt-px shrink-0" /> {tText(card.result ?? "That didn't work.")}
+          </p>
+        )}
+        {card.status === "link" && card.project && (
+          <Link
+            href={`/${card.project}`}
+            className="inline-flex h-10 w-full items-center justify-center rounded-xl bg-ink text-[13px] font-semibold text-white transition hover:bg-ink/85"
+          >
+            {t("Open")}
+          </Link>
+        )}
+      </div>
     </div>
   );
 }
@@ -1045,6 +1200,36 @@ const ASK_STATUS: Record<AskState, { label: string; tone: string }> = {
  * task the Chief passes it and the bot's answer, in a card that updates in place. The chat itself is only
  * the owner and the Chief: the Chief tells the owner what the bot said, in its own words, below.
  */
+/** Skills the Chief found on GitHub, each opening to its full text, and links it couldn't use. */
+function FoundSkills({ skills, problems }: { skills?: AskBot["skills"]; problems?: string[] }) {
+  const t = useT();
+  return (
+    <>
+      {skills?.map((s) => (
+        <details key={s.source} className="mt-1 rounded-lg bg-surface-2 px-2 py-1 text-[11.5px]">
+          <summary className="cursor-pointer select-none font-medium text-ink">
+            {t("Skill: {name}", { name: s.name })}
+            <span className="font-normal text-muted-foreground"> · {s.description}</span>
+          </summary>
+          {/^https?:\/\//.test(s.source) ? (
+            <a href={s.source} target="_blank" rel="noreferrer" className="mt-1 block truncate text-[11px] text-muted-foreground underline">
+              {s.source}
+            </a>
+          ) : (
+            <span className="mt-1 block text-[11px] text-muted-foreground">{t("From {source}", { source: s.source })}</span>
+          )}
+          <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-sans text-[11px] text-muted-foreground">{s.body}</pre>
+        </details>
+      ))}
+      {problems?.map((p) => (
+        <span key={p} className="mt-0.5 block truncate text-[11px] text-faint" title={p}>
+          {t("Skill not used: {why}", { why: p })}
+        </span>
+      ))}
+    </>
+  );
+}
+
 function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: string; onPress: (go: boolean) => Promise<void> }) {
   const t = useT();
   const tText = useTText();
@@ -1202,6 +1387,18 @@ function AskBotCard({ card, chiefName, onPress }: { card: AskBot; chiefName: str
 
       {/* Its browser, live, while it works (shows once it opens one), as in a project's team chat. */}
       {working && card.project && !lead && <BrowserPeek projectId={card.project} botKey={SOLO_KEY} name={card.bot_name} fresh />}
+
+      {/* Skills the Chief found for this job: read before saying yes, the bot keeps them after. */}
+      {card.status === "waiting" && !card.auto && (card.skills?.length || card.skill_problems?.length) ? (
+        <div className="mt-2.5">
+          {card.skills?.length ? (
+            <p className="text-[11.5px] text-muted-foreground">
+              {t("{name} gets this skill for the job, and keeps it:", { name: card.bot_name })}
+            </p>
+          ) : null}
+          <FoundSkills skills={card.skills} problems={card.skill_problems} />
+        </div>
+      ) : null}
 
       {card.status === "waiting" && !card.auto && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">

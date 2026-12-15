@@ -1,12 +1,12 @@
 "use client";
 
 import { prefetchTeam } from "@/lib/teamCache";
-import { ChatCircleDots, GearSix, Graph, MagnifyingGlass, PlusCircle, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, Bell, FolderSimple, GearSix, Graph, LinkSimple, MagnifyingGlass, PlusCircle, Pulse, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { LeadOrb } from "@/components/team/Orb";
 import { useT, useTText } from "@/lib/i18n";
-import { useChief } from "./ChiefChat";
+import { ChiefAvatar, useChief } from "./ChiefChat";
+import { TeamFolder } from "./HubPages";
 import { BotFace, type Section } from "./Rail";
 
 export type MenuTeam = { id: string; name: string; waiting: boolean; busy: boolean };
@@ -115,10 +115,31 @@ export default function PhoneMenu({
               <div className="space-y-1">
                 <button type="button" onClick={onChief} className={row(chiefOn)} aria-current={chiefOn || undefined}>
                   <span className={mark}>
-                    <ChatCircleDots size={23} />
+                    <ChiefAvatar size={28} busy={chat?.busy} doing={chat?.doing} crown={false} />
                   </span>
                   {tText(chat?.name || "Chief")}
                 </button>
+                {(
+                  [
+                    ["waiting", Bell, "Waiting for you"],
+                    ["routines", ArrowsClockwise, "Routines"],
+                    ["activity", Pulse, "Activity"],
+                    ["files", FolderSimple, "Files"],
+                    ["connections", LinkSimple, "Connections"],
+                  ] as const
+                ).map(([key, Mark, label]) => (
+                  <button key={key} type="button" onClick={() => onSection(key)} className={row(false)}>
+                    <span className={mark}>
+                      <Mark size={23} />
+                    </span>
+                    <span className="flex-1">{t(label)}</span>
+                    {key === "waiting" && teams.some((c) => c.waiting) && (
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-amber-500 px-1 text-[11px] font-semibold text-white">
+                        {teams.filter((c) => c.waiting).length}
+                      </span>
+                    )}
+                  </button>
+                ))}
                 <button type="button" onClick={() => onSection("bots")} className={row(false)}>
                   <span className={mark}>
                     <BotFace size={23} />
@@ -158,7 +179,7 @@ export default function PhoneMenu({
               const body = (
                 <>
                   <span className={mark}>
-                    <LeadOrb projectId={c.id} state={c.waiting ? "your_turn" : c.busy ? "working" : "idle"} size={28} />
+                    <TeamFolder id={c.id} busy={c.busy} needsYou={c.waiting} size={22} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{c.name}</span>
                   {c.waiting && <span title={t("Waiting for you")} className="size-2 shrink-0 rounded-full bg-amber-500" />}

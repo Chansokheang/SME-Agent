@@ -531,6 +531,9 @@ class ChiefSettings(SQLModel, table=True):
     summary_upto: int = 0  # the last message id the summary covers
     # Its switches: {"web": bool, "browser": bool, "connectors": [ids of the owner's services it may use]}.
     tools: str = "{}"
+    # The model it answers with (a Claude alias: fable, opus, sonnet, haiku) and how hard it thinks.
+    model: str = "sonnet"
+    effort: str = "medium"
     # The setup page after signing in (accounts, GitHub, channels) was finished or skipped: it shows once.
     setup_done: bool = False
     # What reaches the owner and when (owner_inbox.py), JSON: {"on", "at": "HH:MM", "tz", "last_day",

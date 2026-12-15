@@ -369,7 +369,7 @@ def _card_lines(card: dict) -> list[str]:
 
 # Cards the owner may approve from the phone. Never: removing a team (it deletes its chats and files), and
 # the ones the project's screen finishes (adding bots to a team, wiring a team the Chief designed).
-PHONE_KINDS = ("create_project", "rename_project", "tell_lead", "ask_bot", "switch_account", "handover")
+PHONE_KINDS = ("create_project", "rename_project", "tell_lead", "ask_bot", "switch_account", "handover", "automation")
 
 
 def phone_ok(card: dict) -> bool:
@@ -379,6 +379,8 @@ def phone_ok(card: dict) -> bool:
         return bool(card.get("team"))  # a ready-made team: the backend sets it up without the screen
     if card.get("type") == "ask_bot":
         return bool(card.get("project"))  # the bot already has its workspace
+    if card.get("type") == "automation":
+        return card.get("bot") == "new" or bool(card.get("project"))  # made here, or it has its workspace
     return True
 
 
@@ -455,6 +457,8 @@ async def _act_on(data: str) -> str:
         return "Set aside."
     if card.get("status") == "failed":
         return "Couldn't do it: " + str(card.get("result") or "")
+    if card.get("status") == "waiting" and card.get("problem"):
+        return str(card["problem"])  # nothing was done yet: what to fix first
     return "Approved. " + str(card.get("result") or "")
 
 

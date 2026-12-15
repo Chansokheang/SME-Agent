@@ -10,6 +10,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
+import { BrandTile, Logo } from "@/components/ui/brands";
 import { btn } from "@/components/ui/kit";
 import { api, type GitHubAccount, type RepoInfo } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
@@ -103,7 +104,7 @@ export default function RepoConnect({
   if (!info.connected && statusOnly)
     return (
       <div className={`${card} flex items-center gap-3 text-[11.5px] text-muted-foreground`}>
-        <GithubLogo size={18} weight="fill" className="shrink-0 text-ink" />
+        <Logo brand="github" size={18} />
         {t("No GitHub repository connected yet. Connect one in this bot's Settings, under GitHub repository.")}
       </div>
     );
@@ -120,7 +121,7 @@ export default function RepoConnect({
         }}
       >
         <div className="flex items-center gap-2">
-          <GithubLogo size={18} weight="fill" />
+          <Logo brand="github" size={18} />
           <p className="text-sm font-semibold">{changing ? t("Change the repository") : t("Connect a GitHub repository")}</p>
         </div>
         <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
@@ -191,7 +192,7 @@ export default function RepoConnect({
         )}
         {useAccount && (
           <p className="mt-3 flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-[11.5px] text-muted-foreground">
-            <GithubLogo size={14} weight="fill" className="shrink-0 text-ink" />
+            <Logo brand="github" size={14} />
             <span className="min-w-0 flex-1">
               {t("Uses your GitHub account")} <span className="font-medium text-ink">@{account?.login}</span>
             </span>
@@ -245,9 +246,7 @@ export default function RepoConnect({
     <div className={card}>
       {/* The repository gets the full width; its actions sit in the footer, so nothing squeezes the name. */}
       <div className="flex items-center gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-ink text-white">
-          <GithubLogo size={18} weight="fill" />
-        </span>
+        <BrandTile brand="github" size={36} />
         <div className="min-w-0 flex-1">
           <a
             href={info.url ?? undefined}

@@ -72,6 +72,46 @@ def _own(bot: dict) -> list[dict]:
     return skills[:MAX_OWN]
 
 
+def names(project: Project | None, key: str) -> list[str]:
+    """The names of a bot's own skills that are on (its settings list them in the team view)."""
+    if project is None:
+        return []
+    try:
+        view = json.loads(project.team_config or "{}").get("view") or {}
+    except ValueError:
+        return []
+    listed = (view.get("skills") or {}).get(key) or []
+    return [str(s.get("name")) for s in listed
+            if isinstance(s, dict) and s.get("name") and s.get("enabled", True) is not False]
+
+
+def add_own(project: Project, key: str, skills: list[dict]) -> list[str]:
+    """Adds skills ({name, description, body, source}) to a bot's own, as its settings would: in the team
+    view's list (switched on) and in what its runs read. Skips names it already has; returns the names
+    added. The caller saves the project."""
+    import uuid
+
+    config = json.loads(project.team_config or "{}")
+    bot = next((b for b in config.get("bots") or [] if isinstance(b, dict) and b.get("key") == key), None)
+    if bot is None:
+        return []
+    listed = config.setdefault("view", {}).setdefault("skills", {}).setdefault(key, [])
+    have = {str(s.get("name")) for s in listed if isinstance(s, dict)} | {s["name"] for s in _own(bot)}
+    added = []
+    for skill in skills:
+        name, body = str(skill.get("name") or "").strip()[:64], str(skill.get("body") or "").strip()[:MAX_BODY]
+        if not name or not body or name in have or len(listed) >= MAX_OWN:
+            continue
+        have.add(name)
+        listed.append({"id": f"skill-{uuid.uuid4().hex[:8]}", "name": name,
+                       "description": str(skill.get("description") or "")[:1000], "body": body, "enabled": True})
+        bot.setdefault("skills", []).append({"name": name, "body": body})
+        added.append(name)
+    if added:
+        project.team_config = json.dumps(config)
+    return added
+
+
 # Skills for the screens of a software product (dashboards, boards, editors), only on a site that has them:
 # on a shop's, a cafe's or a studio's site their calm, compact rules would win over the look it needs.
 PRODUCT_ONLY = {"enterprise-product-ui"}

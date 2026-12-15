@@ -1070,7 +1070,13 @@ export function BrowserPeek({
         headline={headline}
         site={site}
         screen={
-          <div className="relative bg-surface-2">
+          // The picture opens the live view too (when the bot hands over, that's where the owner acts).
+          <button
+            type="button"
+            onClick={() => setFull(true)}
+            title={ask?.kind === "take_over" ? t("Take over") : t("Watch full size")}
+            className="relative block w-full cursor-pointer bg-surface-2 text-left"
+          >
             {/* eslint-disable-next-line @next/next/no-img-element -- a live picture from the backend */}
             <img
               key={poll ? `p${n}` : `s${n}`}
@@ -1087,14 +1093,16 @@ export function BrowserPeek({
               className={`block aspect-[16/10] w-full select-none object-cover object-top ${hidden ? "scale-105 blur-md" : ""}`}
             />
             {hidden && (
-              <p className="absolute inset-0 grid place-items-center bg-surface/40 px-4 text-center text-[11px] font-medium text-ink">
+              <span className="absolute inset-0 grid place-items-center bg-surface/40 px-4 text-center text-[11px] font-medium text-ink">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 shadow-xs">
                   <LockSimple size={12} weight="bold" />
-                  {ask?.kind === "take_over" ? t("{name} handed you the browser", { name: t(name) }) : t("Hidden here: a sign-in or account page")}
+                  {ask?.kind === "take_over"
+                    ? t("{name} handed you the browser. Click to take over", { name: t(name) })
+                    : t("Hidden here: a sign-in or account page")}
                 </span>
-              </p>
+              </span>
             )}
-          </div>
+          </button>
         }
       >
         <div className="px-3.5 pb-3 pt-2.5">

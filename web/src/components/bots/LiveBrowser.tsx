@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Browser, CheckCircle, CircleNotch, Eye, EyeSlash, HandPointing, PaperPlaneRight, Power, SealCheck, XCircle } from "@phosphor-icons/react";
+import { AppWindow, ArrowLeft, Browser, CheckCircle, CircleNotch, Eye, EyeSlash, HandPointing, PaperPlaneRight, Power, SealCheck, XCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { btn } from "@/components/ui/kit";
 import { api, type BotBrowser, type BrowserInput } from "@/lib/api";
@@ -38,7 +38,7 @@ const KEYS = [
 ] as const;
 
 /**
- * The live view of a bot's own browser ("Use a browser"): what it shows now, the bot's steps, and
+ * The live view of a bot's own browser ("Use a browser"): what it shows now and
  * the owner's turn: taking over (sign in, a CAPTCHA) or approving a step that can't be undone. The
  * owner clicks and types in it only while the bot has handed it over or isn't running.
  */
@@ -140,6 +140,8 @@ export default function LiveBrowser({
       </div>
     );
 
+  // Same check as the server's (bot_browser.SECRET): the bot reads notes, so no sign-in details in them.
+  const secret = /pass ?word|passwd|passcode|\bpwd?\b|\botp\b|비밀 ?번호|비번|암호|인증 ?번호/i.test(note);
   const who = ask ? t("Your turn") : status.running ? t("{name} is using it", { name }) : t("You can use it");
 
   return (
@@ -151,12 +153,26 @@ export default function LiveBrowser({
             {ask.kind === "approve" ? t("{name} asks before it goes on", { name }) : t("{name} handed you the browser", { name })}
           </p>
           <p className="mt-1 whitespace-pre-line leading-relaxed">{ask.message}</p>
+          {ask.kind === "take_over" && ask.window === "open" && (
+            <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-white px-2.5 py-2 leading-relaxed">
+              <AppWindow size={14} weight="bold" className="mt-px shrink-0" />
+              {t("{name}'s browser is open as a window on your screen. Sign in there as usual, then press Done here or just close that window: {name} carries on, signed in.", { name })}
+            </p>
+          )}
+          {ask.kind === "take_over" && ask.window === "failed" && (
+            <p className="mt-2 text-[11px] text-danger">{t("The window didn't open. Use the page below instead.")}</p>
+          )}
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={t("A note for the bot (optional)")}
-            className="mt-2 h-8 w-full rounded-lg border border-amber-200 bg-white px-2.5 text-[11.5px] outline-none focus:border-amber-400"
+            placeholder={t("A note for the bot (optional). It reads this: no passwords")}
+            className={`mt-2 h-8 w-full rounded-lg border bg-white px-2.5 text-[11.5px] outline-none ${secret ? "border-danger" : "border-amber-200 focus:border-amber-400"}`}
           />
+          {secret && (
+            <p className="mt-1 text-[11px] text-danger">
+              {t("That looks like a password or a code. The bot reads notes, so type it in the page below instead.")}
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -176,6 +192,17 @@ export default function LiveBrowser({
             >
               <XCircle size={14} /> {ask.kind === "approve" ? t("Don't do it") : t("I can't do this")}
             </button>
+            {ask.kind === "take_over" && status.can_window && ask.window !== "open" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => run(() => api.windowBotBrowser(projectId, botKey, ask.id))}
+                title={t("Opens {name}'s own browser as a normal window on your screen, so the sign-in stays with {name}.", { name })}
+                className={btn.secondary}
+              >
+                <AppWindow size={14} /> {t("Sign in in a normal window")}
+              </button>
+            )}
           </div>
           {ask.kind === "take_over" && (
             <p className="mt-2 text-xs text-amber-800">{t("Click and type in the page below. {name} doesn't see what you type, and waits up to 15 minutes.", { name })}</p>
@@ -298,21 +325,6 @@ export default function LiveBrowser({
 
       {error && <p className="text-xs text-danger">{error}</p>}
 
-      {status.steps.length > 0 && (
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">{t("Recent steps")}</p>
-          <ol className="mt-1.5 space-y-1">
-            {[...status.steps].reverse().map((s, i) => (
-              <li key={`${s.at}-${i}`} className="flex gap-2 text-[11px]">
-                <span className="w-14 shrink-0 tabular-nums text-faint">
-                  {new Date(s.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                </span>
-                <span className="min-w-0 break-words">{tText(s.text)}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
       {status.sites.length > 0 && <p className="text-xs text-faint">{t("Only these sites: {sites}", { sites: status.sites.join(", ") })}</p>}
     </div>
   );

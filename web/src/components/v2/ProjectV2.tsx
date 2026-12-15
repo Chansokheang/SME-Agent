@@ -2,17 +2,23 @@
 
 import { prefetchTeam } from "@/lib/teamCache";
 import {
+  ArrowsClockwise,
   Bell,
   CaretDown,
   CaretLeft,
   ChatCircleDots,
+  FolderSimple,
+  GearSix,
   Graph,
   Kanban,
+  LinkSimple,
   ListChecks,
   MagnifyingGlass,
   Plugs,
   Plus,
+  Pulse,
   SealCheck,
+  SidebarSimple,
   Trash,
   UsersThree,
   X,
@@ -43,7 +49,10 @@ import PhoneMenu from "./PhoneMenu";
 import { ChiefPanel } from "./ChiefDetails";
 import PanelCard from "./PanelCard";
 import ProjectMemory from "./ProjectMemory";
-import Rail, { MobileTabs, type Section } from "./Rail";
+import { BotFace, MobileTabs, type Section } from "./Rail";
+import BrandMark from "@/components/BrandMark";
+import { LanguageToggle } from "@/components/LanguageSwitch";
+import { ActivityPage, ConnectionsPage, FilesPage, RoutinesPage, TeamFolder, useActivityCount, WaitingPage } from "./HubPages";
 import WorkflowsHub from "./WorkflowsHub";
 import { ProjectHeader, ProjectHistory, ProjectMembers, type ProjectSettings } from "./ProjectPanel";
 import SettingsDialog from "./SettingsDialog";
@@ -55,7 +64,7 @@ const CHAT_ZOOM = 1.15;
 const DETAILS_KEY = "stackee.v2.details";
 
 /** Where the open section (Chat, Bots or Workflows) is kept: the address, ?view=bots. */
-const SECTIONS: Section[] = ["chat", "bots", "workflows"];
+const SECTIONS: Section[] = ["chat", "bots", "workflows", "waiting", "routines", "activity", "files", "connections"];
 
 /** What's open in the middle: the team chat, one bot's chat, the task board or the team map. */
 /** "none": no chat open (the open project clicked again), an empty page in the middle. */
@@ -253,24 +262,18 @@ export default function ProjectV2(props: V2Props) {
     setListHiddenNow(hidden);
     window.localStorage.setItem("stackee:list-hidden", hidden ? "1" : "0");
   };
-  // The project list's tab: every project, or only the ones waiting for the owner (remembered here).
-  const [listTab, setListTabNow] = useState<"all" | "waiting">(() =>
-    typeof window !== "undefined" && window.localStorage.getItem("stackee:list-tab") === "waiting" ? "waiting" : "all",
-  );
-  const setListTab = (tab: "all" | "waiting") => {
-    setListTabNow(tab);
-    window.localStorage.setItem("stackee:list-tab", tab);
-  };
-  const onRail = (s: Section) => {
-    if (s === section && s === "chat") return setListHidden(!listHidden);
-    if (s === "chat") setListHidden(false);
-    setSection(s);
-  };
+  // The Teams heading's search: a magnifier that opens a box (Ctrl+K too).
+  const [finding, setFinding] = useState(false);
   const search = useRef<HTMLInputElement>(null);
+  const activityCount = useActivityCount();
+  useEffect(() => {
+    if (finding) search.current?.focus();
+  }, [finding]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setFinding(true);
         search.current?.focus();
       }
     };
@@ -463,7 +466,6 @@ export default function ProjectV2(props: V2Props) {
       {drawer && (
         <button type="button" aria-label={t("Close the menu")} onClick={() => setDrawer(false)} className="absolute inset-0 z-[70] cursor-default md:hidden" />
       )}
-      {!solo && <Rail section={section} onSection={onRail} onSettings={() => setSettingsOpen(true)} settingsOpen={settingsOpen} />}
       {/* On a phone: the sections in a pill floating over the bottom, wherever no chat is open
           (in a chat, its menu button opens the menu instead). */}
       {!solo && (section !== "chat" || pane.kind === "none") && (
@@ -478,10 +480,260 @@ export default function ProjectV2(props: V2Props) {
           settingsOpen={settingsOpen}
         />
       )}
+      {/* The sidebar: the Chief, what runs across every team, then the teams as folders. Collapsed, a
+          narrow strip keeps the button that opens it again. On a phone it's the home screen (no chat open). */}
+      {listHidden && !solo && (
+        <div className="flex w-12 shrink-0 flex-col items-center pt-3 max-md:hidden">
+          <button
+            type="button"
+            onClick={() => setListHidden(false)}
+            aria-label={t("Show the sidebar")}
+            title={t("Show the sidebar")}
+            className="grid size-9 place-items-center rounded-lg text-muted-foreground transition hover:bg-[#ececec] hover:text-ink"
+          >
+            <SidebarSimple size={19} />
+          </button>
+        </div>
+      )}
+      <aside
+        className={`flex w-[272px] shrink-0 flex-col ${section === "chat" && pane.kind === "none" ? "max-md:w-full max-md:pb-24" : "max-md:hidden"} ${
+          listHidden && !solo ? "md:hidden" : ""
+        }`}
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between pl-4 pr-2">
+          <BrandMark />
+          {!solo && (
+            <button
+              type="button"
+              onClick={() => setListHidden(true)}
+              aria-label={t("Hide the sidebar")}
+              title={t("Hide the sidebar")}
+              className="grid size-9 place-items-center rounded-lg text-muted-foreground transition hover:bg-[#ececec] hover:text-ink max-md:hidden"
+            >
+              <SidebarSimple size={19} />
+            </button>
+          )}
+        </div>
+
+        {(() => {
+          // Every project in the list's own order (latest first); before it loads, this project alone.
+          const q = query.trim().toLowerCase();
+          const all = (solo || projects?.some((c) => c.id === projectId) ? (projects ?? []) : [{ id: projectId, name } as LeadChatSummary]).filter(
+            (c) => !q || (c.id === projectId ? name : c.name).toLowerCase().includes(q),
+          );
+          const waits = (c: LeadChatSummary) => (c.id === projectId ? needsYou : c.needs_you);
+          const waitingTeams = (projects ?? []).filter(waits).length;
+          // Bots run on their own: shown only while its own workspace is open ("Open its work" from the Chief).
+          const bots = (soloChats ?? []).filter((b) => b.bot_id === solo && (!q || b.name.toLowerCase().includes(q)));
+          const botWaits = (b: SoloChatSummary) => (b.bot_id === solo ? agents[0]?.state === "your_turn" : b.needs_you);
+          const waitingBots = (soloChats ?? []).filter(botWaits).length;
+          const navItem = (key: Section, Mark: React.ComponentType<{ size?: number; weight?: "regular" | "fill" }>, label: string, badge = 0, tone = "bg-amber-500") => {
+            const on = section === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSection(key)}
+                aria-current={on ? "page" : undefined}
+                className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition ${
+                  on ? "bg-[#e7e7e7] font-medium text-ink" : "text-[#404040] hover:bg-[#ececec] hover:text-ink"
+                }`}
+              >
+                <Mark size={18} weight={on ? "fill" : "regular"} />
+                <span className="flex-1 truncate">{t(label)}</span>
+                {badge > 0 && (
+                  <span className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums text-white ${tone}`}>
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          };
+          const botRow = (b: SoloChatSummary) => {
+            const look = customLook({ id: b.bot_id, name: b.name, does: b.does, color: b.color, icon: b.icon, character: b.character ?? undefined, after: "" });
+            const selected = solo === b.bot_id;
+            const me = selected ? agents[0] : undefined;
+            const busy = me ? me.state === "working" : b.busy && !b.needs_you;
+            const waiting = botWaits(b);
+            const line = me ? t(statusLine(me, approvable, true).text) : b.does || t("Ready to start");
+            return (
+              <Link key={b.bot_id} href={`/v2/bot/${b.bot_id}`} title={b.does || undefined} className={row(selected)} aria-current={selected || undefined}>
+                <WorkingRing busy={busy} className="size-8">
+                  <OrbFace color={look.color} character={look.character} icon={look.icon} state={waiting ? "your_turn" : busy ? "working" : "idle"} size={busy ? 26 : 32} />
+                </WorkingRing>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-medium text-ink">{b.name}</span>
+                  <span className={`block truncate text-[11.5px] ${waiting ? "text-amber-700" : "text-muted-foreground"}`}>{line}</span>
+                </span>
+              </Link>
+            );
+          };
+          // A team: a folder in its colour, its name, a dot when it works or needs you. This project's opens here.
+          const teamRow = (c: LeadChatSummary) => {
+            const here = c.id === projectId;
+            const busy = here ? busyNow : c.busy && !c.needs_you;
+            const waiting = waits(c);
+            const selected = here && section === "chat" && pane.kind !== "chief" && pane.kind !== "none";
+            const cls = `flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition ${
+              selected ? "bg-[#e7e7e7] font-medium text-ink" : "text-[#404040] hover:bg-[#ececec] hover:text-ink"
+            }`;
+            const body = (
+              <>
+                <TeamFolder id={c.id} busy={busy} needsYou={waiting} />
+                <span className="min-w-0 flex-1 truncate">{here ? name : c.name}</span>
+                {waiting && <span className="shrink-0 text-[10.5px] font-medium text-amber-700">{t("Needs you")}</span>}
+              </>
+            );
+            return here ? (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setSection("chat");
+                  openTeam();
+                }}
+                className={cls}
+                aria-current={selected || undefined}
+                title={here ? teamLine : undefined}
+              >
+                {body}
+              </button>
+            ) : (
+              <Link
+                key={c.id}
+                href={`/${c.id}`}
+                onPointerEnter={() => prefetchTeam(c.id)}
+                onPointerDown={() => prefetchTeam(c.id)}
+                onFocus={() => prefetchTeam(c.id)}
+                className={cls}
+                title={preview(c)}
+              >
+                {body}
+              </Link>
+            );
+          };
+          return (
+            <>
+              {!solo && (
+                <>
+                  <ChiefTile
+                    selected={section === "chat" && pane.kind === "chief"}
+                    onOpen={() => {
+                      setSection("chat");
+                      setPane({ kind: "chief" });
+                    }}
+                  />
+                  <nav className="shrink-0 space-y-0.5 px-2" aria-label={t("Across your teams")}>
+                    {navItem("waiting", Bell, "Waiting for you", waitingTeams + waitingBots)}
+                    {navItem("routines", ArrowsClockwise, "Routines")}
+                    {navItem("activity", Pulse, "Activity", activityCount, "bg-[#2266d4]")}
+                    {navItem("files", FolderSimple, "Files")}
+                    {navItem("connections", LinkSimple, "Connections")}
+                  </nav>
+                </>
+              )}
+
+              <div className="mt-4 flex shrink-0 items-center gap-0.5 pb-1 pl-4 pr-2">
+                <p className="flex-1 text-[11.5px] font-medium text-faint">
+                  {t("Teams")} <span className="tabular-nums">{all.length}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (finding) setQuery("");
+                    setFinding(!finding);
+                  }}
+                  aria-label={t("Search teams")}
+                  title={t("Search teams")}
+                  className={`grid size-7 place-items-center rounded-md transition hover:bg-[#ececec] hover:text-ink ${finding ? "text-ink" : "text-muted-foreground"}`}
+                >
+                  <MagnifyingGlass size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartWith(undefined);
+                    setCreating(true);
+                  }}
+                  aria-label={t("New team")}
+                  title={t("New team")}
+                  className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-[#ececec] hover:text-ink"
+                >
+                  <Plus size={15} weight="bold" />
+                </button>
+              </div>
+              {finding && (
+                <label className="mx-2 mb-1 flex h-8 shrink-0 items-center gap-2 rounded-lg bg-surface px-2.5 text-muted-foreground ring-1 ring-line focus-within:ring-line-strong">
+                  <MagnifyingGlass size={14} className="shrink-0" />
+                  <input
+                    ref={search}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setQuery("");
+                        setFinding(false);
+                      }
+                    }}
+                    placeholder={t("Search")}
+                    aria-label={t("Search teams")}
+                    className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-muted-foreground"
+                  />
+                  {query && (
+                    <button type="button" onClick={() => setQuery("")} aria-label={t("Clear search")} className="text-faint hover:text-ink">
+                      <X size={12} weight="bold" />
+                    </button>
+                  )}
+                </label>
+              )}
+
+              <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+                <div className="space-y-0.5">{all.map(teamRow)}</div>
+                {q && all.length === 0 && <p className="px-2.5 py-2 text-[12px] text-faint">{t("No teams match.")}</p>}
+                {bots.length > 0 && (
+                  <>
+                    <SectionHead title={t("Bots")} count={bots.length} hint={t("One bot, its own chat, outside any team")} />
+                    <div className="space-y-0.5">{bots.map(botRow)}</div>
+                  </>
+                )}
+              </div>
+
+              {!solo && (
+                <div className="shrink-0 space-y-0.5 border-t border-line/70 p-2 max-md:hidden">
+                  {navItem("bots", BotFace, "Bots")}
+                  {navItem("workflows", Graph, "Workflows")}
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(true)}
+                      className="flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-[#404040] transition hover:bg-[#ececec] hover:text-ink"
+                    >
+                      <GearSix size={18} />
+                      {t("Settings")}
+                    </button>
+                    <LanguageToggle />
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
+      </aside>
+
       {section !== "chat" && !solo ? (
         <main className="relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-xs max-md:m-0 max-md:rounded-none max-md:border-0 max-md:pb-24">
           {section === "bots" ? (
             <BotsHub />
+          ) : section === "waiting" ? (
+            <WaitingPage teams={projects} />
+          ) : section === "routines" ? (
+            <RoutinesPage />
+          ) : section === "activity" ? (
+            <ActivityPage />
+          ) : section === "files" ? (
+            <FilesPage />
+          ) : section === "connections" ? (
+            <ConnectionsPage />
           ) : (
             <WorkflowsHub
               onStartProject={(id) => {
@@ -493,175 +745,6 @@ export default function ProjectV2(props: V2Props) {
         </main>
       ) : (
       <>
-      {/* Left: the team chat and the bots, like a messenger's conversations. */}
-      {/* On a phone the list is its own screen: shown when no chat is open. */}
-      <aside className={`flex w-[332px] shrink-0 flex-col ${pane.kind === "none" ? "max-md:w-full max-md:pb-24" : "max-md:hidden"} ${listHidden && !solo ? "md:hidden" : ""}`}>
-        <div className="flex h-14 shrink-0 items-center px-4">
-          <h1 className="text-[17.5px] font-semibold tracking-tight text-ink">{t("Chat")}</h1>
-        </div>
-
-        {/* The Chief, the bot over every project: centred above the search. */}
-        <ChiefTile selected={pane.kind === "chief"} onOpen={() => setPane(pane.kind === "chief" ? { kind: "none" } : { kind: "chief" })} />
-
-        {/* Search and New project, as a messenger has them. */}
-        <div className="relative flex shrink-0 items-center gap-2 px-3 pb-2">
-          <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-[#ececec] px-3.5 text-muted-foreground transition focus-within:bg-surface focus-within:ring-1 focus-within:ring-line-strong">
-            <MagnifyingGlass size={17} className="shrink-0" />
-            <input
-              ref={search}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t("Search")}
-              aria-label={t("Search teams")}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-muted-foreground"
-            />
-            {query && (
-              <button type="button" onClick={() => setQuery("")} aria-label={t("Clear search")} className="text-faint hover:text-ink">
-                <X size={14} weight="bold" />
-              </button>
-            )}
-          </label>
-          <button
-            type="button"
-            onClick={() => {
-              setStartWith(undefined);
-              setCreating(true);
-            }}
-            aria-label={t("New team")}
-            title={t("New team")}
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-ink shadow-xs ring-1 ring-line transition hover:bg-[#f5f5f5]"
-          >
-            <Plus size={19} weight="bold" />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {(() => {
-            // Every project in the list's own order (latest first); before it loads, this project alone.
-            const q = query.trim().toLowerCase();
-            const all = (solo || projects?.some((c) => c.id === projectId) ? (projects ?? []) : [{ id: projectId, name } as LeadChatSummary]).filter(
-              (c) => !q || (c.id === projectId ? name : c.name).toLowerCase().includes(q),
-            );
-            const waits = (c: LeadChatSummary) => (c.id === projectId ? needsYou : c.needs_you);
-            const waitingList = all.filter(waits);
-            // Bots run on their own: one chat each, outside any project (their own section, below).
-            // The owner reaches their bots through the Chief (it asks them and shows their answers), so the
-            // list shows one only while its own workspace is open ("Open its work" from the Chief's chat).
-            const bots = (soloChats ?? []).filter((b) => b.bot_id === solo && (!q || b.name.toLowerCase().includes(q)));
-            const botWaits = (b: SoloChatSummary) => (b.bot_id === solo ? agents[0]?.state === "your_turn" : b.needs_you);
-            const waitingBots = bots.filter(botWaits);
-            const botRow = (b: SoloChatSummary) => {
-              const look = customLook({ id: b.bot_id, name: b.name, does: b.does, color: b.color, icon: b.icon, character: b.character ?? undefined, after: "" });
-              const selected = solo === b.bot_id;
-              const me = selected ? agents[0] : undefined;
-              const busy = me ? me.state === "working" : b.busy && !b.needs_you;
-              const waiting = botWaits(b);
-              const line = me
-                ? t(statusLine(me, approvable, true).text)
-                : b.last
-                  ? b.last.role === "user"
-                    ? t("You: {text}", { text: firstLine(b.last.text, 60) })
-                    : firstLine(b.last.text, 60)
-                  : b.does || t("Ready to start");
-              return (
-                <Link key={b.bot_id} href={`/v2/bot/${b.bot_id}`} title={b.does || undefined} className={row(selected)} aria-current={selected || undefined}>
-                  <WorkingRing busy={busy} className="size-10">
-                    <OrbFace color={look.color} character={look.character} icon={look.icon} state={waiting ? "your_turn" : busy ? "working" : "idle"} size={busy ? 32 : 40} />
-                  </WorkingRing>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14.5px] font-medium text-ink">{b.name}</span>
-                    <span className={`block truncate text-[12px] ${waiting ? "text-amber-700" : "text-muted-foreground"}`}>{line}</span>
-                  </span>
-                </Link>
-              );
-            };
-            const shownBots = listTab === "waiting" ? waitingBots : bots;
-            // A project's row: its lead, the team chat. This project's opens here; another opens its own screen.
-            const projectRow = (c: LeadChatSummary) =>
-              c.id === projectId ? (
-                <button
-                  key={c.id}
-                  type="button"
-                  // The open chat, clicked again, closes: an empty page in the middle.
-                  onClick={() => (pane.kind === "team" ? setPane({ kind: "none" }) : openTeam())}
-                  className={row(pane.kind === "team")}
-                  aria-current={pane.kind === "team" || undefined}
-                  title={pane.kind === "team" ? t("Close this chat") : undefined}
-                >
-                  <WorkingRing busy={busyNow} className="size-10">
-                    <LeadOrb projectId={projectId} state={needsYou ? "your_turn" : busyNow ? "working" : "idle"} size={busyNow ? 32 : 40} mark={false} asleep />
-                  </WorkingRing>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14.5px] font-semibold text-ink">{name}</span>
-                    <span className={`block truncate text-[12px] ${needsYou ? "text-amber-700" : "text-muted-foreground"}`}>{teamLine}</span>
-                  </span>
-                </button>
-              ) : (
-                <Link key={c.id} href={`/${c.id}`} onPointerEnter={() => prefetchTeam(c.id)} onPointerDown={() => prefetchTeam(c.id)} onFocus={() => prefetchTeam(c.id)} className={row(false)}>
-                  <WorkingRing busy={c.busy && !c.needs_you} className="size-10">
-                    <LeadOrb projectId={c.id} state={c.needs_you ? "your_turn" : c.busy ? "working" : "idle"} size={c.busy && !c.needs_you ? 32 : 40} mark={false} asleep />
-                  </WorkingRing>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14.5px] font-medium text-ink">{c.name}</span>
-                    <span className={`block truncate text-[12px] ${c.needs_you ? "text-amber-700" : "text-muted-foreground"}`}>{preview(c)}</span>
-                  </span>
-                </Link>
-              );
-            const shown = listTab === "waiting" ? waitingList : all;
-            return (
-              <>
-                {/* Two tabs: every project (latest first), or only those waiting on an answer or an approval. */}
-                <div role="tablist" aria-label={t("Which chats")} className="mx-1 mb-2 grid grid-cols-2 rounded-lg bg-[#ececec] p-0.5">
-                  {(
-                    [
-                      ["all", "All"],
-                      ["waiting", "Waiting for you"],
-                    ] as const
-                  ).map(([key, label]) => {
-                    const on = listTab === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        role="tab"
-                        aria-selected={on}
-                        onClick={() => setListTab(key)}
-                        className={`flex h-8 items-center justify-center gap-1.5 rounded-md text-[12px] font-medium transition ${
-                          on ? "bg-surface text-ink shadow-xs" : "text-muted-foreground hover:text-ink"
-                        }`}
-                      >
-                        {t(label)}
-                        {key === "waiting" && waitingList.length + waitingBots.length > 0 && (
-                          <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold tabular-nums text-white">
-                            {waitingList.length + waitingBots.length}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-                {/* Two sections: projects (a lead and its team) and bots on their own (one bot, one chat). */}
-                <SectionHead title={t("Teams")} count={shown.length} />
-                <div className="space-y-0.5">{shown.map(projectRow)}</div>
-                {q && shown.length === 0 && <p className="px-2.5 py-2 text-[12px] text-faint">{t("No teams match.")}</p>}
-                {shownBots.length > 0 && (
-                  <>
-                    <SectionHead title={t("Bots")} count={shownBots.length} hint={t("One bot, its own chat, outside any team")} />
-                    <div className="space-y-0.5">{shownBots.map(botRow)}</div>
-                  </>
-                )}
-                {!q && listTab === "waiting" && shown.length === 0 && shownBots.length === 0 && (
-                  <p className="flex flex-col items-center gap-1.5 px-4 py-8 text-center text-[12px] text-faint">
-                    <Bell size={20} />
-                    {t("Nothing is waiting for you.")}
-                  </p>
-                )}
-              </>
-            );
-          })()}
-
-        </div>
-      </aside>
 
       {/* Middle: the open chat. */}
       <main

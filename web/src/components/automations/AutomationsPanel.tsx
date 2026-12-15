@@ -150,7 +150,7 @@ const detailsOf = (a: Automation): AutomationDetails => ({
  * reaches the bot through its project's lead chat, so the bot works as it does for the owner, and its
  * reply is in that chat.
  */
-export default function AutomationsPanel() {
+export default function AutomationsPanel({ title = "Automations" }: { title?: string } = {}) {
   const t = useT();
   const tText = useTText();
   const { data, setData, error, setError } = useAutomations();
@@ -160,7 +160,7 @@ export default function AutomationsPanel() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("Automations")}
+        title={t(title)}
         description={t("Put bots on a schedule. At each time the bot gets its instruction in the team's chat, and its reply waits for you there.")}
         actions={
           data && targets.length > 0 ? (

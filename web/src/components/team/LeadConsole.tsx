@@ -48,6 +48,8 @@ import {
 } from "@/lib/api";
 import { translate, translateText, useT, useTText } from "@/lib/i18n";
 import { composerMax } from "@/lib/utils";
+import BranchChip from "./BranchChip";
+import RepoChip from "./RepoChip";
 import { AGENTS, type AgentView, joinNames, localNames, STATE_LABEL } from "./agents";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 import { DrawerShell } from "./StageDrawer";
@@ -1596,6 +1598,10 @@ export function LeadChat({
             )}
             </div>
           </form>
+          <div className={`flex items-center gap-0.5 empty:hidden ${pill ? "mt-1.5 px-2" : "mt-1.5"}`}>
+            <RepoChip projectId={projectId} />
+            <BranchChip projectId={projectId} nameOf={(bot) => (byKey[bot] ? t(byKey[bot].look.name) : bot)} />
+          </div>
           {pill && (lead?.busy || (lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot])) && (
             <p className="mt-1.5 truncate px-4 text-xs text-faint">
               {lead?.state.status === "waiting_owner" && lead.state.question !== "approve" && lead.state.bot && byKey[lead.state.bot]

@@ -222,6 +222,19 @@
   0%, 90%, 100% { transform: scaleY(1); }
   94% { transform: scaleY(0.12); }
 }
+/* Needing the owner (or just done): a small hop. */
+@keyframes bot-hop {
+  0%, 60%, 100% { transform: translateY(0) scale(1, 1); }
+  70% { transform: translateY(0) scale(1.05, 0.95); }
+  80% { transform: translateY(-4px) scale(0.97, 1.03); }
+  90% { transform: translateY(0) scale(1.02, 0.98); }
+}
+/* Thinking it over (or waiting): a slow tilt from side to side. */
+@keyframes bot-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-5deg); }
+  70% { transform: rotate(4deg); }
+}
 @keyframes bot-bob {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-2px); }
@@ -300,7 +313,7 @@
   to { --ring-angle: 360deg; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .team-motion, .team-motion *, [style*="bot-blink"], [style*="bot-bob"], [style*="bot-breathe"], [style*="bot-snooze"] { animation: none !important; }
+  .team-motion, .team-motion *, [style*="bot-blink"], [style*="bot-bob"], [style*="bot-breathe"], [style*="bot-snooze"], [style*="bot-hop"], [style*="bot-tilt"] { animation: none !important; }
 }
 /*
  ---break---

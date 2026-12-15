@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpenText, Clock, HandPalm, HardDrives, Key, Plugs, UserCircle, type Icon } from "@phosphor-icons/react";
+import { BookOpenText, Clock, GoogleChromeLogo, HandPalm, HardDrives, Key, LockKey, Plugs, UserCircle, type Icon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import AppShell from "@/components/shell/AppShell";
@@ -13,6 +13,8 @@ export const SETTINGS_SECTIONS: { href: string; label: string; icon: Icon }[] = 
   { href: "/settings/skills", label: "Skills", icon: BookOpenText },
   { href: "/settings/automations", label: "Automations", icon: Clock },
   { href: "/settings/keys", label: "Keys", icon: Key },
+  { href: "/settings/sign-ins", label: "Saved sign-ins", icon: LockKey },
+  { href: "/settings/chrome", label: "Your Chrome", icon: GoogleChromeLogo },
   { href: "/settings/servers", label: "Your servers", icon: HardDrives },
   { href: "/settings/rules", label: "What needs your OK", icon: HandPalm },
 ];

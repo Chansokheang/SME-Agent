@@ -5,17 +5,14 @@ import {
   ChatCircleDots,
   CornersOut,
   Database,
-  GithubLogo,
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
   GearSix,
-  OpenAiLogo,
   Plug,
   PencilSimple,
   Plus,
   Sparkle,
   TerminalWindow,
-  Triangle,
   UsersThree,
   Warning,
   X,
@@ -50,11 +47,12 @@ import { CONNECTORS_CHANGED } from "@/components/connectors/AttachConnectors";
 import { CATALOG, catalogFor } from "@/components/connectors/catalog";
 import { ConnectorTile, stillNeeds } from "@/components/connectors/ConnectorsPanel";
 import { openSignInWindow, signInToService } from "@/components/connectors/signin";
+import type { LogoBrand } from "@/components/ui/brand-logos";
+import { type Brand, BrandTile, Logo } from "@/components/ui/brands";
 import { api, type Connector } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { ACCOUNTS_CHANGED, AccountsCard, type CardContext, ServiceCard } from "./ChatCards";
 import { type AgentView, type Canvas, LEAD, type McpServer, mcpState, shortDate, type Skill, wouldLoop } from "./agents";
-import ClaudeLogo from "./ClaudeLogo";
 import { leadColor, LeadOrb, OrbFace } from "./Orb";
 
 /** What can be dropped on the canvas: a bot of this project, or a saved bot from Bots. */
@@ -74,9 +72,9 @@ const SVC_W = 196;
  * "svc:@github". Not connectors: they're connected in its panel, or right here.
  */
 const ACCOUNT = "@";
-const ACCOUNTS: Record<string, { name: string; icon: React.ReactNode; bg: string }> = {
-  github: { name: "GitHub", icon: <GithubLogo size={19} weight="fill" />, bg: "#111111" },
-  vercel: { name: "Vercel", icon: <Triangle size={15} weight="fill" />, bg: "#000000" },
+const ACCOUNTS: Record<string, { name: string; icon?: React.ReactNode; bg?: string; brand?: Brand }> = {
+  github: { name: "GitHub", brand: "github" },
+  vercel: { name: "Vercel", brand: "vercel" },
   database: { name: "Live database", icon: <Database size={18} weight="fill" />, bg: "#1f6f5c" },
 };
 /** A moved service stays where it was put while it's near its card; farther off, it comes back under it. */
@@ -86,9 +84,9 @@ const CARD_W = 232;
 
 /** What a bot thinks with: Claude (the default) or OpenAI (an OpenAI account, run with Codex). */
 export type Engine = "claude" | "openai";
-const ENGINE: Record<Engine, { name: string; icon: React.ComponentType<{ size?: number; weight?: "bold"; style?: React.CSSProperties }>; text: string; bg: string; border: string; ring: string }> = {
-  claude: { name: "Claude", icon: ClaudeLogo, text: "#b4532f", bg: "#fbf1ec", border: "#f1d4c5", ring: "#d97757" },
-  openai: { name: "OpenAI", icon: OpenAiLogo, text: "#0b6b55", bg: "#e9f6f1", border: "#c5e6da", ring: "#10a37f" },
+const ENGINE: Record<Engine, { name: string; brand: LogoBrand; text: string; bg: string; border: string; ring: string }> = {
+  claude: { name: "Claude", brand: "claude", text: "#b4532f", bg: "#fbf1ec", border: "#f1d4c5", ring: "#d97757" },
+  openai: { name: "OpenAI", brand: "openai", text: "#0b6b55", bg: "#e9f6f1", border: "#c5e6da", ring: "#10a37f" },
 };
 
 interface Ctx {
@@ -813,7 +811,7 @@ function EngineTag({ engine }: { engine: Engine }) {
       style={{ color: e.text, background: e.bg, borderColor: e.border }}
       title={engine === "openai" ? t("Runs on an OpenAI account (Codex)") : t("Runs on Claude")}
     >
-      <e.icon size={12} weight="bold" style={{ color: e.ring }} />
+      <Logo brand={e.brand} size={12} />
       {e.name}
     </span>
   );
@@ -943,6 +941,8 @@ function useAccounts(projectId: string, on: boolean): Record<string, boolean> | 
 
 function AccountTile({ name, size = 34 }: { name: string; size?: number }) {
   const a = ACCOUNTS[name];
+  // GitHub and Vercel: their official icons.
+  if (a?.brand) return <BrandTile brand={a.brand} size={size} />;
   return (
     <span className="grid shrink-0 place-items-center rounded-full text-white" style={{ width: size, height: size, background: a?.bg ?? "#333" }}>
       {a?.icon}

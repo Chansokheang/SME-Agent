@@ -7,7 +7,7 @@ import { LanguageToggle } from "@/components/LanguageSwitch";
 import { useT } from "@/lib/i18n";
 
 /** The project screen's sections, one click apart on the rail. */
-export type Section = "chat" | "bots" | "workflows";
+export type Section = "chat" | "bots" | "workflows" | "waiting" | "routines" | "activity" | "files" | "connections";
 
 type Mark = React.ComponentType<{ size?: number; weight?: "regular" | "fill" }>;
 

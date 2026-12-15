@@ -136,6 +136,20 @@ export interface RepoInfo {
 }
 export type RepoSaveMode = "pr" | "push" | "clone";
 
+/** The branch chip under the lead chat: the repository's branches and its recent saves, from GitHub. */
+export interface RepoBranches {
+  connected: boolean;
+  repo: string | null;
+  url: string | null;
+  /** The branch the team works on (bots' copies are made from it; pull requests go into it). */
+  branch: string | null;
+  /** The team's branch first, then the bots' open pull-request branches, then the rest. */
+  branches: { name: string; current: boolean; bot: string | null; pr_url: string | null }[];
+  recent: { sha: string; short: string; message: string; author: string; date: string | null; url: string; bot: string | null }[];
+  /** GitHub couldn't be read: the team's branch still shows. */
+  error: string | null;
+}
+
 /** What a bot the owner made has produced: its report, its task board, and its GitHub state. */
 /** For the lead's chat: whether one press puts the website online, and whether it's going now. */
 export interface DeployQuick {
@@ -171,9 +185,18 @@ export interface BotBrowser {
   tabs?: number;
   running: boolean;
   /** What the bot is waiting for the owner to do in it. */
-  ask: { id: string; kind: "take_over" | "approve"; message: string; asked_at: string } | null;
+  ask: {
+    id: string;
+    kind: "take_over" | "approve";
+    message: string;
+    asked_at: string;
+    /** The owner chose to sign in in a normal window on their screen: open, or it couldn't open. */
+    window?: "open" | "failed";
+  } | null;
   /** The owner may click and type in it: the bot handed it over, or isn't running. */
   can_control: boolean;
+  /** It can open as a normal window on the owner's screen (Stackee runs on a computer with one). */
+  can_window?: boolean;
   steps: { at: string; text: string }[];
   problem: string | null;
   sites: string[];
@@ -1162,6 +1185,8 @@ export interface Connector {
   signed_in?: boolean;
   /** When the owner signed in. */
   since?: string | null;
+  /** The account it signed in as (Google services), e.g. you@gmail.com. */
+  account?: string;
   /** Turns callers away and has no sign-in Stackee can use (GitHub): it takes a pasted token. */
   token_only?: boolean;
   updated_at: string;
@@ -1350,8 +1375,12 @@ export type ChiefCard =
       project_name?: string;
       name?: string;
       team?: string | null;
+      /** The ready-made team's name (create_project, add_team). */
+      team_name?: string | null;
       message?: string;
       to?: string;
+      /** The account's name (switch_account). */
+      to_name?: string;
       note?: string;
       result?: string;
       /** It goes without the owner's OK (tell_lead): no buttons. */
@@ -1361,6 +1390,7 @@ export type ChiefCard =
     }
   | HandoverCard
   | AskBotCard
+  | AutomationCard
   | BotReplyCard
   | BriefCard
   | TeamUpdateCard;
@@ -1474,6 +1504,26 @@ export interface OwnerRules {
 
 /** The owner's phone (backend gateway.py): their Telegram chat, paired once, and what reaches it. */
 /** One of the owner's servers, for their Server bot (backend server_bot.py). */
+/** A saved sign-in (backend vault.py): only its name and site ever come back, never the values. */
+/** The Stackee Chief extension in the owner's own Chrome (Settings, Your Chrome). */
+export interface OwnerChrome {
+  paired: boolean;
+  connected: boolean;
+  version: string | null;
+  since: number | null;
+  /** Where the extension's files are, for Chrome's Load unpacked. */
+  extension_folder: string;
+  steps: { at: number; text: string }[];
+}
+
+export interface SavedLogin {
+  id: string;
+  name: string;
+  site: string;
+  created_at: number;
+  last_used: number | null;
+}
+
 export interface OwnerServer {
   id: string;
   name: string;
@@ -1558,6 +1608,33 @@ export interface BriefSettings {
 
 /** A task for one of the owner's own bots (each works on its own, outside any project), or (ask_lead) a
  *  question for a team's lead, which the Chief asks without the owner's OK: the same conversation card. */
+/** An automation the Chief offers (backend chief_automations.py): a bot does a job on a schedule, with
+ * the owner's connected services it needs. Set up when the owner presses OK. */
+export interface AutomationCard {
+  type: "automation";
+  status: "waiting" | "done" | "dismissed" | "failed";
+  label: string;
+  name: string;
+  /** One of the owner's own bots, or "new" (made for this job on OK). */
+  bot: string;
+  /** The job reads websites: the bot gets web access on OK. */
+  web?: boolean;
+  bot_name: string;
+  does: string;
+  color?: string;
+  character?: string;
+  /** The bot's own workspace; null for a saved bot that hasn't run yet (the page opens it first). */
+  project?: string | null;
+  instruction: string;
+  /** In words, like "every day at 09:00 (Asia/Seoul)". */
+  when: string;
+  services: { id: string; name: string; state: string }[];
+  /** Why it couldn't be set up yet (a service to sign in to): it stays waiting. */
+  problem?: string;
+  result?: string;
+  automation?: string;
+}
+
 export interface AskBotCard {
   type: "ask_bot" | "ask_lead";
   /** ask_lead: the team's name. */
@@ -1575,6 +1652,10 @@ export interface AskBotCard {
   /** Its own workspace; null for a saved bot that hasn't run yet (the page opens it first). */
   project?: string | null;
   task: string;
+  /** ask_bot: skills the Chief found for this job that the bot doesn't have: read on the card, kept by the bot on yes. */
+  skills?: { name: string; description: string; body: string; source: string }[];
+  /** Skill links that couldn't be used, with why. */
+  skill_problems?: string[];
   /** After the button: it's working, it answered (the Chief is telling the owner), or the Chief told them. */
   asked?: "working" | "answered" | "told";
   /** The Chief and the bot's conversation in order (the task first); older cards have only task and answer. */
@@ -1674,12 +1755,45 @@ export interface ChiefChat {
   name?: string;
   /** The owner's messages waiting for the answer in progress to finish: answered together right after. */
   queued?: number[];
+  /** What it's doing now, for its face: on a web page, waiting for the owner, thinking, a bot it asked at work. */
+  doing?: "browsing" | "needs_you" | "thinking" | "helping" | "";
 }
+
+/** The Chief's models (Claude's aliases) and how hard it thinks. */
+/** One line of the sidebar's Activity (backend hub.py), latest first. */
+export interface ActivityItem {
+  kind: "task_done" | "task_failed" | "routine" | "routine_failed" | "run_failed";
+  title: string;
+  detail: string;
+  status?: string;
+  project_id: string;
+  project: string;
+  at: string;
+}
+
+/** A file in the sidebar's Files: one the Chief keeps, or one of a team's chat files. */
+export interface HubFile {
+  file: string;
+  name: string;
+  kind: string;
+  size: number;
+  at: string;
+  source: "chief" | "team";
+  project_id: string | null;
+  project: string;
+}
+
+/** Claude's alias, or a ChatGPT model as "openai:<model id>" ("openai:" alone: whatever Codex picks). */
+export type ChiefModel = "fable" | "opus" | "sonnet" | "haiku" | `openai:${string}`;
+export type ChiefEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** The Chief's own settings: its name, the owner's instructions for it, and its skills. */
 export interface ChiefSettings {
   name: string;
   instructions: string;
+  /** The model it answers with, and its reasoning effort. */
+  model?: ChiefModel;
+  effort?: ChiefEffort;
   skills: { id: string; name: string; description: string; body: string; enabled: boolean }[];
   /** Library skills (ids) the Chief doesn't use. */
   library_off: string[];
@@ -2968,6 +3082,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** During a hand-over: open the bot's own browser as a normal window on the owner's screen, to sign in there. */
+  windowBotBrowser: (id: string, key: string, askId: string) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/window`, {
+      method: "POST",
+      body: JSON.stringify({ id: askId }),
+    }),
   openBotBrowser: (id: string, key: string) =>
     request<{ ok: boolean }>(`/api/projects/${id}/bots/${encodeURIComponent(key)}/browser/open`, { method: "POST" }),
   /** Whether bots can have a computer here (Docker and the image), and the image set-up's progress. */
@@ -2991,6 +3111,8 @@ export const api = {
   getBotArtifact: (id: string, key: string) =>
     request<BotArtifact>(`/api/projects/${id}/stages/${encodeURIComponent(key)}/artifact`),
   getRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo`),
+  repoBranches: (id: string, fresh = false) =>
+    request<RepoBranches>(`/api/projects/${id}/repo/branches${fresh ? "?fresh=1" : ""}`),
   connectRepo: (id: string, body: { repo: string; token: string; branch: string; new?: boolean }) =>
     request<RepoInfo>(`/api/projects/${id}/repo`, { method: "PUT", body: JSON.stringify(body) }),
   pullRepo: (id: string) => request<RepoInfo>(`/api/projects/${id}/repo/pull`, { method: "POST" }),
@@ -3164,6 +3286,8 @@ export const api = {
       body: JSON.stringify({ bot, account_id: accountId }),
     }),
   getChief: () => request<ChiefChat>("/api/chief"),
+  getActivity: () => request<{ items: ActivityItem[]; days: number }>("/api/activity"),
+  getFiles: () => request<{ files: HubFile[] }>("/api/files"),
   tellChief: (content: string, attachments: string[] = []) =>
     request<ChiefChat>("/api/chief/messages", { method: "POST", body: JSON.stringify({ content, attachments }) }),
   /** A file for the owner's next message to the Chief: sent with it by its stored name. */
@@ -3189,6 +3313,14 @@ export const api = {
   checkinNow: () => request<{ sent: boolean; found: number }>(`/api/checkin/now`, { method: "POST" }),
   /** Whether the Chief's chat changed since `stamp` was read (cheap; polled by the open chat). */
   chiefStamp: () => request<{ stamp: string; busy: boolean }>(`/api/chief/stamp`),
+  ownerChrome: () => request<OwnerChrome>(`/api/owner-chrome`),
+  /** A new pairing code for the extension, shown once. */
+  pairOwnerChrome: () => request<OwnerChrome & { code: string }>(`/api/owner-chrome/pair`, { method: "POST" }),
+  unpairOwnerChrome: () => request<OwnerChrome>(`/api/owner-chrome/pair`, { method: "DELETE" }),
+  listLogins: () => request<{ logins: SavedLogin[]; problem: string | null }>(`/api/vault`),
+  addLogin: (body: { name: string; site: string; username: string; password: string }) =>
+    request<SavedLogin>(`/api/vault`, { method: "POST", body: JSON.stringify(body) }),
+  removeLogin: (id: string) => request<{ ok: boolean }>(`/api/vault/${id}`, { method: "DELETE" }),
   listServers: () => request<OwnerServer[]>(`/api/servers`),
   addServer: (body: { name: string; host: string; port: number; user: string }) =>
     request<OwnerServer>(`/api/servers`, { method: "POST", body: JSON.stringify(body) }),
@@ -3211,7 +3343,7 @@ export const api = {
   testPhone: () => request<PhoneSettings>(`/api/phone/test`, { method: "POST" }),
   /** What bots do on their own, what they ask the owner first, and what they never do (owner_rules.py). */
   ownerRules: () => request<OwnerRules>(`/api/rules`),
-  chiefCard: (messageId: number, index: number, go: boolean, choice?: "designed" | "ready", project?: string) =>
+  chiefCard: (messageId: number, index: number, go: boolean, choice?: "designed" | "ready" | "now", project?: string) =>
     request<ChiefMessage>(`/api/chief/messages/${messageId}/cards/${index}`, {
       method: "POST",
       body: JSON.stringify({ go, choice, project }),
@@ -3234,6 +3366,8 @@ export const api = {
     request<{ saved: number }>("/api/library/bots", { method: "PUT", body: JSON.stringify({ bots }) }),
   saveChiefSettings: (change: Partial<Omit<ChiefSettings, "compacted">>) =>
     request<ChiefSettings>("/api/chief/settings", { method: "PUT", body: JSON.stringify(change) }),
+  /** Ends the answer the Chief is writing (and its tools): the Stop button. */
+  stopChief: () => request<{ stopped: boolean }>("/api/chief/stop", { method: "POST" }),
   compactChief: () => request<{ compacted: boolean; note: string }>("/api/chief/compact", { method: "POST" }),
   getChiefNotes: () => request<{ notes: { id: number; text: string }[] }>("/api/chief/notes"),
   forgetChiefNote: (id: number) => request<{ notes: { id: number; text: string }[] }>(`/api/chief/notes/${id}`, { method: "DELETE" }),

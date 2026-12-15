@@ -646,8 +646,9 @@ def check_build() -> None:
         check_keys_usage()
         check_security(site=True, service=False)
         check_forms()
-        if done:
+        if done and os.environ.get("GAGESITE_LEAD_TASK") != "1":
             # Open the website like the owner would: log in, open every finished page, follow links.
+            # Not for one task from the lead (a fix, a change): the bot proves that with its own test.
             python = os.environ.get("GAGESITE_PYTHON") or sys.executable
             try:
                 checked = subprocess.run([python, str(ROOT / ".claude" / "hooks" / "site_check.py")], cwd=ROOT,

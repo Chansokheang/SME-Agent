@@ -373,6 +373,10 @@ def look(connector_id: str, fresh: bool = False) -> dict:
         out["error"] = f"Something went wrong talking to it: {type(e).__name__}."
     out["took_ms"] = int((time.time() - started) * 1000)
     _cache[connector_id] = (time.time(), out)
+    if out["ok"]:  # kept for the Chief, which plans automations from what each service can do
+        from . import chief_automations
+
+        chief_automations.remember_tools(connector_id, [t["name"] for t in out["tools"]])
     return out
 
 

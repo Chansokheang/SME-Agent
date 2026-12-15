@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Stackee Chief</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="popup">
+    <p class="eyebrow">Stackee Chief</p>
+    <p id="status" class="status"></p>
+
+    <section id="pairing">
+      <label for="code">Pairing code</label>
+      <p class="hint">In Stackee, open Settings, Your Chrome, and press Pair. Paste the code here.</p>
+      <div class="row">
+        <input id="code" type="text" autocomplete="off" spellcheck="false" placeholder="stk-..." />
+        <button id="save" class="primary">Pair</button>
+      </div>
+    </section>
+
+    <div class="row">
+      <button id="pause"></button>
+      <button id="forget">Unpair</button>
+    </div>
+
+    <details>
+      <summary>Stackee address</summary>
+      <div class="row">
+        <input id="server" type="text" spellcheck="false" />
+        <button id="saveServer">Save</button>
+      </div>
+    </details>
+
+    <p class="hint">
+      The Chief works only in its own tab group, "Chief". It asks you before it books or pays, and never types
+      passwords, card details or codes.
+    </p>
+    <script src="popup.js"></script>
+  </body>
+</html>

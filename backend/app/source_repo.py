@@ -410,7 +410,8 @@ async def prepare(project_id: str, key: str) -> str:
               else " The owner set it to clone only: changes are never saved back to GitHub, so don't write push.json."
               if mode == "clone"
               else (" Approved saves go to GitHub as a pull request from a new branch. Stackee reviews it and the "
-                    "owner merges it from the team chat.") if mode == "pr"
+                    "owner merges it from the team chat. Nothing is ever pushed straight to the branch: if asked "
+                    "to, say it goes as a pull request the owner merges in one tap.") if mode == "pr"
               else f" Approved saves are pushed straight to {row.branch}.")
     here = work_rel(key)
     return (f"\n\n[GitHub repository: {row.repo}, branch {row.branch}. Your own copy of it is `{here}/` (a git "
