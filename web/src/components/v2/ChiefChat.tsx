@@ -407,7 +407,9 @@ export default function ChiefChat({
 
   const latest = chat?.messages[chat.messages.length - 1];
   return (
-    <section className="relative flex min-h-0 flex-1 flex-col" aria-label={t("Chat with the Chief")}>
+    // At most 1100px wide, from the left: on a wide screen the chat stays near the list instead of drifting
+    // to the middle of the window (narrower screens are unchanged).
+    <section className="relative flex min-h-0 w-full max-w-[1100px] flex-1 flex-col" aria-label={t("Chat with the Chief")}>
       {/* No bar: the Chief alone, floating in the middle over the messages (they fade out under it). Its face
           shows what it's doing (searching, thinking, waiting for you); a tap opens its details. */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-16 items-center justify-center px-3">
