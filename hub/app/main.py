@@ -14,7 +14,7 @@ from sqlmodel import Session
 
 from . import devices, pages, proxy, relay, sessions, telegram
 from .config import settings
-from .db import User, engine, init_db
+from .db import User, engine, init_db, instance_of
 
 
 @asynccontextmanager
@@ -56,12 +56,13 @@ async def everything(path: str, request: Request):
     if user is None:
         return JSONResponse({"detail": "Sign in first."}, 401) if api else pages.to_login(request)
     link = relay.link_for(device)
-    if link is None and not user.instance_url:
+    instance = instance_of(user)
+    if link is None and not instance:
         if device:
             return relay.offline_answer(api, device)
         return JSONResponse({"detail": "Your Stackee isn't ready yet."}, 409) if api else pages.waiting(user)
     if api:
         if link:  # their PC is connected: its Stackee answers, through the relay
             return await relay.forward(request, link)
-        return await proxy.forward(request, user.instance_url, user.id, secret_for(user))
+        return await proxy.forward(request, instance, user.id, secret_for(user))
     return await proxy.forward(request, settings.web_url, user.id)

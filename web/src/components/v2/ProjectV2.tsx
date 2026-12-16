@@ -56,10 +56,10 @@ import { ActivityPage, ConnectionsPage, FilesPage, RoutinesPage, TeamFolder, use
 import WorkflowsHub from "./WorkflowsHub";
 import { ProjectHeader, ProjectHistory, ProjectMembers, type ProjectSettings } from "./ProjectPanel";
 import SettingsDialog from "./SettingsDialog";
+import { CHAT_ZOOM } from "@/lib/utils";
 
-/** The chats in the middle (team chat and a bot's own chat) are drawn larger here than on the other
- * screens. CSS zoom also carries into the bot's embedded page, whose layout then fits the frame. */
-const CHAT_ZOOM = 1.15;
+// The chats in the middle (team chat and a bot's own chat) are drawn larger here than on the other
+// screens (CHAT_ZOOM). CSS zoom also carries into the bot's embedded page, whose layout then fits the frame.
 /** Where the right panel's shown or hidden choice is kept (this browser). */
 const DETAILS_KEY = "stackee.v2.details";
 

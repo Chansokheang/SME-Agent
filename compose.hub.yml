@@ -6,9 +6,14 @@
 #
 # All settings are in hub/.env (never in git; hub/.env.example lists them). COMPOSE_PROFILES there picks
 # how people reach it:
-#   https   Caddy on ports 80 and 443, with a free certificate for HUB_DOMAIN (the domain points here).
+#   (none)  your own web server (nginx) already answers for HUB_DOMAIN with https, and passes everything on
+#           to the hub on HUB_PORT (deploy/hub/nginx.conf).
+#   https   Caddy on HUB_PUBLIC_PORT (443, or e.g. 9024), with a free certificate for HUB_DOMAIN (the domain
+#           points here; getting the certificate also needs port 80 or 443 reachable).
 #   tunnel  a Cloudflare Tunnel (CLOUDFLARE_TUNNEL_TOKEN): nothing opened in the firewall; for networks
 #           whose ports the internet can't reach (a university or office).
+# Add ",backend" to also run your own Stackee here, always on (the owner's account only): the AI assistant,
+# your projects and your AI accounts live on this server instead of your PC (HUB_OWNER_INSTANCE, HUB_SECRET).
 #
 # Host networking, like compose.yml: the hub and the web app listen on 127.0.0.1 only, and it avoids
 # Docker's default network, which on some servers can't look up addresses (Telegram, Google).
@@ -27,14 +32,15 @@ services:
       - path: hub/.env
         required: true
     environment:
-      HUB_PUBLIC_URL: https://${HUB_DOMAIN:?Set HUB_DOMAIN in hub/.env}
+      HUB_PUBLIC_URL: https://${HUB_DOMAIN:?Set HUB_DOMAIN in hub/.env}:${HUB_PUBLIC_PORT:-443}
       HUB_COOKIE_SECURE: "true"
       HUB_DATA_DIR: /data
-      HUB_BIND: 127.0.0.1
+      HUB_BIND: ${HUB_BIND:-127.0.0.1}
       HUB_PORT: ${HUB_PORT:-8090}
       HUB_WEB_URL: http://127.0.0.1:${HUB_WEB_PORT:-3090}
-      # Each user's Stackee is on their PC (connected through the relay), not next to the hub.
-      HUB_OWNER_INSTANCE: ""
+      # The owner's own Stackee on this server (profile "backend": http://127.0.0.1:8001), signed with
+      # HUB_SECRET. Empty: everyone's Stackee is on their PC, connected through the relay.
+      HUB_OWNER_INSTANCE: ${HUB_OWNER_INSTANCE:-}
     volumes:
       - ./hub/data:/data    # the hub's database (accounts, paired PCs, Telegram chats): back this up
 
@@ -49,6 +55,32 @@ services:
       HOSTNAME: 127.0.0.1
       PORT: ${HUB_WEB_PORT:-3090}
 
+  # The owner's own Stackee, always on (COMPOSE_PROFILES=...,backend): the same backend as compose.yml.
+  # It only takes requests the hub signed for the owner (HUB_SECRET), or from this server itself. Don't run
+  # it if compose.yml already runs a backend here: point HUB_OWNER_INSTANCE at that one instead.
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      network: host
+      args:
+        UID: ${HUB_UID:-1000}
+        DOCKER_GID: ${DOCKER_GID:-998}
+    profiles: ["backend"]
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - path: .env          # its own settings (CLAUDE_CODE_OAUTH_TOKEN ...): .env.example
+        required: false
+    environment:
+      BIND_HOST: 127.0.0.1
+      BACKEND_PORT: "8001"
+      HUB_SECRET: ${HUB_SECRET:-}
+    volumes:
+      - ./data:/data                                 # the database, the encryption key, every project
+      - claude-home:/home/builder/.claude            # Claude Code's own files (conversations)
+      - /var/run/docker.sock:/var/run/docker.sock    # APIs put on "this computer" run on the server's Docker
+
   https:
     image: caddy:2.8.4-alpine
     profiles: ["https"]
@@ -56,6 +88,7 @@ services:
     restart: unless-stopped
     environment:
       HUB_DOMAIN: ${HUB_DOMAIN}
+      HUB_PUBLIC_PORT: ${HUB_PUBLIC_PORT:-443}
       HUB_PORT: ${HUB_PORT:-8090}
     volumes:
       - ./deploy/hub/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -78,3 +111,4 @@ services:
 
 volumes:
   caddy-data:
+  claude-home:

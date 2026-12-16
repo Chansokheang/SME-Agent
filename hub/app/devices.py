@@ -10,7 +10,7 @@ from sqlmodel import Session
 
 from . import pages, relay, sessions
 from .config import settings
-from .db import Device, User, engine, utcnow
+from .db import Device, User, engine, instance_of, utcnow
 
 router = APIRouter()
 
@@ -79,7 +79,7 @@ catch(e){{}}}},2000)}})();</script>""")
         verb = "Connect a different PC" if device else "Connect this PC"
         parts.append(f'<form method="post" action="/hub/devices/code" data-busy="Making a code...">'
                      f'<button class="primary">{verb}</button></form>')
-    if (device and relay.online(device.id)) or user.instance_url:
+    if (device and relay.online(device.id)) or instance_of(user):
         parts.append('<p class="switch"><a href="/">Open Stackee</a></p>')
     if device:
         parts.append('<form method="post" action="/hub/devices/remove"><button class="ghost">Remove this PC'

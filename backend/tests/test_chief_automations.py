@@ -294,3 +294,12 @@ class Bridges(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OnceInThePast(unittest.TestCase):
+    def test_a_one_time_job_whose_time_passed(self):
+        from app import chief_automations
+
+        base = {"at_time": "12:00", "tz": "Asia/Seoul"}
+        self.assertTrue(chief_automations._passed({**base, "on_date": "2020-01-01"}))
+        self.assertFalse(chief_automations._passed({**base, "on_date": "2099-01-01"}))

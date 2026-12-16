@@ -47,7 +47,7 @@ import {
   type PullRequestView,
 } from "@/lib/api";
 import { translate, translateText, useT, useTText } from "@/lib/i18n";
-import { composerMax } from "@/lib/utils";
+import { CHAT_ZOOM, composerMax } from "@/lib/utils";
 import BranchChip from "./BranchChip";
 import RepoChip from "./RepoChip";
 import { AGENTS, type AgentView, joinNames, localNames, STATE_LABEL } from "./agents";
@@ -1224,8 +1224,11 @@ export function LeadChat({
         </div>
       </div>
 
-      {/* The composer, as in every bot's chat. */}
-      <div className="relative shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 lg:px-6 lg:pb-4">
+      {/* The composer, as in every bot's chat. In the /v2 team chat (drawn larger) it keeps the Chief's size. */}
+      <div
+        className="relative shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 lg:px-6 lg:pb-4"
+        style={pill ? { zoom: 1 / CHAT_ZOOM } : undefined}
+      >
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-canvas to-transparent"

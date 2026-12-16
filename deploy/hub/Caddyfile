@@ -1,11 +1,12 @@
 # The hub on its own address with HTTPS (compose.hub.yml, profile "https"; docs/DEPLOY-HUB.md).
-# Caddy gets and renews the certificate for HUB_DOMAIN by itself (Let's Encrypt): the domain must point at
-# this server, and ports 80 and 443 must be reachable from the internet.
+# People open https://HUB_DOMAIN:HUB_PUBLIC_PORT (443 by default, e.g. 9024). Caddy gets and renews the
+# certificate for HUB_DOMAIN by itself (Let's Encrypt): the domain must point at this server, and Let's Encrypt
+# must reach it on port 80 or 443 to check it (only while getting or renewing the certificate).
 {
 	admin off
 }
 
-{$HUB_DOMAIN} {
+{$HUB_DOMAIN}:{$HUB_PUBLIC_PORT:443} {
 	# Everything goes to the hub: its sign-in pages, the web app, each user's Stackee, the PCs' relay
 	# (a WebSocket) and Telegram's webhook. Live run updates are a stream: pass them on at once.
 	reverse_proxy 127.0.0.1:{$HUB_PORT:8090} {

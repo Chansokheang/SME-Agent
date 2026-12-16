@@ -20,6 +20,7 @@ import secrets
 import time
 from collections import OrderedDict
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Request
@@ -213,15 +214,26 @@ async def _ask_forever() -> None:
                 pass
 
 
+WEBHOOK_PORTS = {443, 80, 88, 8443}  # the only ports Telegram sends webhooks to
+
+
+def webhook_url() -> str:
+    """Where Telegram can send updates: the hub's https address on a port Telegram allows, or "" (then the hub
+    asks Telegram for them instead, which works on any address, a port like 9024 included)."""
+    url = urlsplit(settings.public_url)
+    if url.scheme != "https" or (url.port or 443) not in WEBHOOK_PORTS:
+        return ""
+    return settings.public_url.rstrip("/") + WEBHOOK
+
+
 async def start() -> None:
     global _task
     if not settings.telegram_token:
         return
-    if settings.public_url.startswith("https://"):
-        await tg("setWebhook", {"url": settings.public_url.rstrip("/") + WEBHOOK, "secret_token": _secret,
-                                "allowed_updates": UPDATES})
-    else:
-        _task = asyncio.create_task(_ask_forever())
+    url = webhook_url()
+    if url and (await tg("setWebhook", {"url": url, "secret_token": _secret, "allowed_updates": UPDATES})).get("ok"):
+        return
+    _task = asyncio.create_task(_ask_forever())
 
 
 async def stop() -> None:

@@ -271,6 +271,13 @@ def _attach(session: Session, project: Project, key: str, ids: list[str], web: b
     session.commit()
 
 
+def _passed(fields: dict) -> bool:
+    """A one-time job whose date and time are already past."""
+    probe = Automation(project_id="probe", bot="probe", name="", instruction="", repeat="once",
+                       at_time=fields["at_time"], on_date=fields["on_date"], tz=str(automations._zone(fields["tz"])))
+    return automations.next_time(probe, automations.utcnow()) is None
+
+
 async def apply(c: dict, project: str | None, run_now: bool) -> str:
     """Sets it up: the bot (made when new), its services, the automation. Returns what the card says."""
     from . import main
@@ -295,6 +302,11 @@ async def apply(c: dict, project: str | None, run_now: bool) -> str:
             automations.AutomationBody(project_id="check", **fields)
         except ValueError as exc:
             raise NotReady(f"The automation isn't valid: {exc}") from exc
+        if s["repeat"] == "once" and _passed(fields):
+            if not run_now:
+                raise NotReady("Its time has passed. Say \"do it now\" (or press Set up and test it now) to run it "
+                               "right away, or tell the Chief a new time.")
+            fields["enabled"] = False  # a one-time job whose time has passed, run now: it runs this once, no schedule
         home = _bot_project(session, c, project)
         if c["bot"] == "new":  # made now: pressing again uses this one, never another
             c.update(bot=home.solo_bot, project=home.id)

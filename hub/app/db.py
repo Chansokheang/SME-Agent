@@ -25,6 +25,13 @@ class User(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+def instance_of(user: User) -> str:
+    """Where this user's Stackee answers straight from the hub (not through their PC's connector), or "".
+    The owner's is HUB_OWNER_INSTANCE, read each time: their Stackee on the hub's own server can be added
+    or moved after they signed up."""
+    return settings.owner_instance if user.is_owner else (user.instance_url or "")
+
+
 class HubSession(SQLModel, table=True):
     id: str = Field(primary_key=True)  # sha256 of the cookie's token: the token itself is never stored
     user_id: str = Field(foreign_key="user.id", index=True)

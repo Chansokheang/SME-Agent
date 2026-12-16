@@ -55,3 +55,58 @@ class History(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApprovedByReply(unittest.TestCase):
+    """The owner's "yes, do it" presses a card still waiting, as its button would."""
+
+    def setUp(self):
+        from sqlalchemy.pool import StaticPool
+        from sqlmodel import Session, SQLModel, create_engine
+
+        self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        SQLModel.metadata.create_all(self.engine)
+        cards = [{"type": "automation", "status": "waiting", "bot": "new", "label": "Find Vorn Naro's email address"},
+                 {"type": "automation", "status": "waiting", "bot": "b1", "label": "Saved bot, workspace not open"},
+                 {"type": "email", "status": "done", "label": "Email: sent"}]
+        with Session(self.engine) as s:
+            s.add(ChiefMessage(id=41, role="chief", content="Here's the routine.", cards=json.dumps(cards), created_at=utcnow()))
+            s.add(ChiefMessage(id=42, role="user", content="Approve", cards="[]", created_at=utcnow()))
+            s.commit()
+        self.patch = mock.patch.object(chief, "engine", self.engine)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def test_only_waiting_cards_it_can_press(self):
+        got = chief._approvals([{"card": "41.0", "go": True, "choice": "now"}, {"card": "41.1", "go": True},
+                                {"card": "41.2", "go": True}])
+        self.assertEqual(got, [(41, 0, True, "now")])  # not a saved bot's (its page opens it), not a done card
+        self.assertEqual(chief._approvals([{"card": "42.0"}, {"card": "nonsense"}, {"card": "41.0", "go": False, "choice": "delete everything"}]),
+                         [(41, 0, False, None)])  # an owner's message isn't a card; an unknown choice is dropped
+
+    def test_the_press_happens_after_the_answer(self):
+        pressed = []
+
+        async def act(mid, idx, go, choice=None, *a, **k):
+            pressed.append((mid, idx, go, choice))
+
+        import asyncio
+
+        with mock.patch.object(chief, "act", side_effect=act), mock.patch.object(chief, "_approved", [(41, 0, True, "now")]):
+            asyncio.run(chief._start_auto())
+        self.assertEqual(pressed, [(41, 0, True, "now")])
+
+    def test_history_shows_each_waiting_card_by_its_id(self):
+        with Session_of(self.engine) as s:
+            lines = []
+            chief._history_lines(s.get(ChiefMessage, 41), lines)
+        self.assertIn("(card 41.0, waiting for the owner's OK: Find Vorn Naro's email address)", "\n".join(lines))
+        self.assertNotIn("41.2", "\n".join(lines))
+
+
+def Session_of(engine):
+    from sqlmodel import Session
+
+    return Session(engine)

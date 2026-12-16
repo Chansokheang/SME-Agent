@@ -176,7 +176,8 @@ def mcp_entry(workspace: Path, project_id: str, key: str, sites: list[str]) -> d
     args = [str(LAUNCHER), "--workspace", str(workspace), "--project", project_id, "--bot", key]
     if sites:
         args += ["--sites", ",".join(sites)]
-    return {"command": sys.executable, "args": args}
+    # UTF-8 throughout: on Windows the default code page garbles a page's Korean (or any non-English) text.
+    return {"command": sys.executable, "args": ["-X", "utf8", *args]}
 
 
 # ---------- the browser ----------

@@ -12,7 +12,7 @@ from sqlmodel import Session, func, select
 
 from . import google, passwords, sessions
 from .config import settings
-from .db import User, engine
+from .db import User, engine, instance_of
 
 router = APIRouter()
 
@@ -437,7 +437,7 @@ def me(request: Request):
         user = sessions.user_for(session, request)
     if user is None:
         return JSONResponse({"detail": "Sign in first."}, 401)
-    return {"email": user.email, "name": user.name, "owner": user.is_owner, "ready": bool(user.instance_url)}
+    return {"email": user.email, "name": user.name, "owner": user.is_owner, "ready": bool(instance_of(user))}
 
 
 def to_login(request: Request) -> RedirectResponse:

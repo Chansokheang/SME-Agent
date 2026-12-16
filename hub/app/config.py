@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 HUB_ROOT = Path(__file__).resolve().parents[1]
@@ -29,9 +30,17 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     # The one Telegram bot everyone shares (made in BotFather; its token from there). Empty: no phone chats.
-    # With an https public_url, Telegram sends updates to the hub (webhook); otherwise the hub asks for them.
+    # With an https public_url on port 443 (or 80, 88, 8443), Telegram sends updates to the hub (webhook);
+    # otherwise the hub asks for them.
     telegram_token: str = ""
     telegram_api: str = "https://api.telegram.org"  # Telegram's Bot API (a stand-in for tests)
+
+    @field_validator("public_url")
+    @classmethod
+    def _as_people_type_it(cls, value: str) -> str:
+        """https://x:443 is https://x (compose.hub.yml always adds the port): one spelling for Google's redirect."""
+        value = value.rstrip("/")
+        return value[: -len(":443")] if value.startswith("https://") and value.endswith(":443") else value
 
 
 settings = Settings()

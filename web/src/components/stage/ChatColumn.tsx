@@ -26,7 +26,7 @@ import { describeTool, ReplyImages, splitReply, StepsFold } from "@/components/s
 import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread";
 import type { TeamTask } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
-import { composerMax } from "@/lib/utils";
+import { CHAT_ZOOM, composerMax } from "@/lib/utils";
 import { StoredModelPicker } from "@/components/v2/ModelPill";
 
 /** What can be attached to a message: images and screenshots, PDFs, text, Word and PowerPoint. */
@@ -317,12 +317,16 @@ export default function ChatColumn({
 
       {/* The composer sits below the conversation (never over it), so notices and errors above it
           push the conversation up instead of covering it. The fade softens the edge. */}
-      <div className="relative shrink-0 bg-canvas px-6 pb-4 pt-1">
+      {/* On /v2 (box=pill) the chat is drawn larger: the box keeps the Chief's size and width. */}
+      <div
+        className={pill ? "relative shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 lg:px-6 lg:pb-4" : "relative shrink-0 bg-canvas px-6 pb-4 pt-1"}
+        style={pill ? { zoom: 1 / CHAT_ZOOM } : undefined}
+      >
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-canvas to-transparent"
         />
-        <div className="mx-auto max-w-[680px]">
+        <div className={`mx-auto ${pill ? "max-w-[820px]" : "max-w-[680px]"}`}>
           {error && <p className="mb-2 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{tText(error)}</p>}
           {notice}
           <form
