@@ -218,6 +218,8 @@ interface LeadProps {
   onOpenWork?: (key: string) => void;
   /** The /v2 message box: one rounded line (+, text, microphone, send) that grows as you write. */
   pill?: boolean;
+  /** In the pill box, between the text and the microphone: the lead's model, as in the Chief's box. */
+  composerModel?: React.ReactNode;
 }
 
 /**
@@ -299,6 +301,7 @@ export function LeadChat({
   onOpenBot,
   onOpenWork,
   pill = false,
+  composerModel,
 }: LeadProps) {
   const t = useT();
   const tText = useTText();
@@ -339,7 +342,6 @@ export function LeadChat({
   // The pill box: the + menu, and whether the text outgrew one line (it then takes the full width,
   // with the buttons on a row under it). `tallAt` is the length it outgrew at, so it doesn't flip
   // back and forth while the wider box fits the same text again.
-  const [plusOpen, setPlusOpen] = useState(false);
   const [tallAt, setTallAt] = useState<number | null>(null);
   const tall = tallAt !== null;
   const dictation = useDictation((spoken) => setText((t) => (t.trim() ? `${t.replace(/\s+$/, "")} ${spoken}` : spoken)));
@@ -1354,63 +1356,34 @@ export function LeadChat({
                 pill
                   ? `grid items-end gap-x-1 ${
                       tall
-                        ? "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'text_text_text_text'_'plus_gap_mic_send']"
-                        : "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'plus_text_mic_send']"
+                        ? "grid-cols-[auto_1fr_auto_auto_auto] [grid-template-areas:'text_text_text_text_text'_'plus_gap_model_mic_send']"
+                        : "grid-cols-[auto_1fr_auto_auto_auto] [grid-template-areas:'plus_text_model_mic_send']"
                     }`
                   : undefined
               }
             >
             {pill && (
-              <div
-                className="relative [grid-area:plus]"
-                onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setPlusOpen(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && plusOpen) {
-                    e.stopPropagation();
-                    setPlusOpen(false);
-                  }
-                }}
-              >
+              <div className="flex items-center [grid-area:plus]">
                 <button
                   type="button"
-                  onClick={() => setPlusOpen((v) => !v)}
-                  aria-label={t("Add files or mention a bot")}
-                  aria-expanded={plusOpen}
-                  className="grid size-10 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-line active:scale-95"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={pending.length >= MAX_FILES}
+                  aria-label={t("Attach files")}
+                  title={t("Attach a screenshot, image, PDF, Word, PowerPoint or text file (you can also paste or drop them here)")}
+                  className="grid size-10 place-items-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-40"
                 >
-                  <Plus size={18} weight="bold" className={`transition-transform duration-200 ${plusOpen ? "rotate-45" : ""}`} />
+                  <Paperclip size={19} />
                 </button>
-                {plusOpen && (
-                  <div
-                    role="menu"
-                    className="absolute bottom-full left-0 z-30 mb-2 w-56 rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-18px_rgba(14,27,44,0.45)]"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={pending.length >= MAX_FILES}
-                      onClick={() => {
-                        setPlusOpen(false);
-                        fileInput.current?.click();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition hover:bg-surface-2 disabled:opacity-40"
-                    >
-                      <Paperclip size={17} className="text-muted-foreground" /> {t("Attach files")}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={!people.length}
-                      onClick={() => {
-                        setPlusOpen(false);
-                        startMention();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition hover:bg-surface-2 disabled:opacity-40"
-                    >
-                      <At size={17} className="text-muted-foreground" /> {t("Mention a bot")}
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={startMention}
+                  disabled={!people.length}
+                  aria-label={t("Mention a bot")}
+                  title={t("Give a bot work directly: @ and its name")}
+                  className="grid size-10 place-items-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-40"
+                >
+                  <At size={19} />
+                </button>
                 <input
                   ref={fileInput}
                   type="file"
@@ -1504,6 +1477,7 @@ export function LeadChat({
             />
             {pill ? (
               <>
+                {composerModel}
                 {dictation.supported && (
                   <button
                     type="button"

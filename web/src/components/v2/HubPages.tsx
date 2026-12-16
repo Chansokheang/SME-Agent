@@ -11,6 +11,7 @@ import {
   FileText,
   ImageSquare,
   MagnifyingGlass,
+  Robot,
   Warning,
   XCircle,
 } from "@phosphor-icons/react";
@@ -23,6 +24,7 @@ import { chatTime, preview } from "@/components/shell/ChatList";
 import { leadColor } from "@/components/team/Orb";
 import { api, type ActivityItem, type HubFile, type LeadChatSummary } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { ChiefAvatar } from "./ChiefChat";
 
 /** The pages the sidebar opens beside the Chief and the teams, in the middle of the screen. */
 
@@ -123,7 +125,15 @@ const KIND: Record<ActivityItem["kind"], { icon: React.ReactNode; label: string 
   routine: { icon: <Clock size={18} weight="bold" className="text-[#2266d4]" />, label: "Routine ran" },
   routine_failed: { icon: <Warning size={18} weight="fill" className="text-amber-600" />, label: "Routine didn't run" },
   run_failed: { icon: <Warning size={18} weight="fill" className="text-danger" />, label: "A bot stopped with an error" },
+  made_file: { icon: <FileText size={18} weight="fill" className="text-[#2266d4]" />, label: "Made a file" },
+  update: { icon: <Bell size={18} weight="fill" className="text-[#2266d4]" />, label: "Update" },
 };
+
+/** Activity's two halves: the teams' projects, and the assistant (the Chief and the owner's own bots). */
+const SIDES = [
+  { id: "team", label: "Teams" },
+  { id: "assistant", label: "Assistant" },
+] as const;
 
 /** Sent when Activity is opened: its count in the sidebar starts again from here. */
 export const ACTIVITY_SEEN = "stackee:activity-seen";
@@ -151,10 +161,13 @@ export function useActivityCount(): number {
   return count;
 }
 
-/** What happened lately, across every team: finished and failed tasks, routine runs, bots that stopped. */
+/** What happened lately, in two tabs: the teams' projects (tasks, failed runs), and the assistant (what the
+ * Chief made and sent, and the owner's own bots: the routines it set up for them). */
 export function ActivityPage() {
   const t = useT();
-  const [items, setItems] = useState<ActivityItem[] | null>(null);
+  const [all, setItems] = useState<ActivityItem[] | null>(null);
+  const [side, setSide] = useState<ActivityItem["side"]>("team");
+  const items = all && all.filter((i) => i.side === side);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     api
@@ -176,7 +189,26 @@ export function ActivityPage() {
   }
   return (
     <Page>
-      <PageHeader title={t("Activity")} description={t("What your teams and routines did in the last two weeks.")} />
+      <PageHeader title={t("Activity")} description={t("What your teams and your assistant did in the last two weeks.")} />
+      <div role="tablist" aria-label={t("Activity")} className="mt-5 inline-flex rounded-lg bg-surface-2 p-0.5">
+        {SIDES.map((s) => {
+          const count = (all ?? []).filter((i) => i.side === s.id).length;
+          const on = side === s.id;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setSide(s.id)}
+              className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium transition ${on ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"}`}
+            >
+              {t(s.label)}
+              {all && <span className={`tabular-nums text-[11px] ${on ? "text-muted-foreground" : "text-faint"}`}>{count}</span>}
+            </button>
+          );
+        })}
+      </div>
       {problem && <p className="mt-4 rounded-lg bg-danger-soft px-3 py-2 text-[12px] text-danger">{problem}</p>}
       {items === null && !problem ? (
         <div className="mt-6 space-y-2" aria-hidden>
@@ -185,7 +217,10 @@ export function ActivityPage() {
           ))}
         </div>
       ) : items && items.length === 0 ? (
-        <Empty icon={<Clock size={26} />} text={t("Nothing happened in the last two weeks.")} />
+        <Empty
+          icon={<Clock size={26} />}
+          text={side === "team" ? t("Your teams did nothing in the last two weeks.") : t("Your assistant did nothing in the last two weeks.")}
+        />
       ) : (
         <div className="mt-6 space-y-6">
           {days.map(({ day, list }) => (
@@ -194,14 +229,20 @@ export function ActivityPage() {
               <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
                 {list.map((i, n) => (
                   <li key={`${i.at}-${n}`}>
-                    <Link href={`/${i.project_id}`} className="flex items-start gap-3 px-4 py-3 transition hover:bg-surface-2/60">
+                    <Link href={i.project_id ? `/${i.project_id}` : "/"} className="flex items-start gap-3 px-4 py-3 transition hover:bg-surface-2/60">
                       <span className="mt-0.5 shrink-0">{KIND[i.kind].icon}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-[13px] text-ink">
                           <span className="font-medium">{i.kind === "run_failed" ? t(KIND[i.kind].label) : i.title}</span>
                         </span>
                         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                          <TeamFolder id={i.project_id} size={12} />
+                          {!i.project_id ? (
+                            <ChiefAvatar size={14} crown={false} />
+                          ) : i.side === "assistant" ? (
+                            <Robot size={12} weight="bold" className="shrink-0" />
+                          ) : (
+                            <TeamFolder id={i.project_id} size={12} />
+                          )}
                           <span className="truncate">{i.project}</span>
                           {i.kind !== "run_failed" && <span className="shrink-0 text-faint">· {t(KIND[i.kind].label)}</span>}
                         </span>

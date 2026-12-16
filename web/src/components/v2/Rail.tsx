@@ -12,15 +12,16 @@ export type Section = "chat" | "bots" | "workflows" | "waiting" | "routines" | "
 type Mark = React.ComponentType<{ size?: number; weight?: "regular" | "fill" }>;
 
 /** Bots: a character's face (a soft blob with two eyes), as the bots look, not a robot box. */
-export function BotFace({ size = 22, weight = "regular" }: { size?: number; weight?: "regular" | "fill" }) {
+export function BotFace({ size = 22, weight = "regular" }: { size?: number; weight?: "regular" | "fill" | "bold" }) {
   const fill = weight === "fill";
+  const line = weight === "bold" ? 2.1 : 1.6; // bold: the sidebar's selected row
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
       <path
         d="M12 3.2c2.1 0 3.3 1 4.6 1.3 1.6.4 3.4 1 3.9 3.1.4 1.7-.4 2.8-.2 4.3.3 1.9 1.1 3.1.3 4.9-.9 2-2.9 2.6-4.7 3.3-1.4.5-2.5.7-3.9.7s-2.5-.2-3.9-.7c-1.8-.7-3.8-1.3-4.7-3.3-.8-1.8 0-3 .3-4.9.2-1.5-.6-2.6-.2-4.3.5-2.1 2.3-2.7 3.9-3.1 1.3-.3 2.5-1.3 4.6-1.3Z"
         fill={fill ? "currentColor" : "none"}
         stroke="currentColor"
-        strokeWidth={1.6}
+        strokeWidth={line}
         strokeLinejoin="round"
       />
       <circle cx="9.1" cy="11.6" r="1.55" fill={fill ? "var(--color-ink)" : "currentColor"} />

@@ -1,0 +1,67 @@
+"""Stackee's hub: one address for everyone. It signs people in, and sends each signed-in user's requests to
+their own Stackee (the API: on their PC through the relay, relay.py, or straight to it, signed: signing.py)
+and to the Stackee web app (everything else). Users' projects, keys and chats never live here: each Stackee
+keeps its own.
+
+Run it: `uv run --project hub uvicorn app.main:app --app-dir hub --port 8090`.
+"""
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlmodel import Session
+
+from . import devices, pages, proxy, relay, sessions, telegram
+from .config import settings
+from .db import User, engine, init_db
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    await telegram.start()
+    yield
+    await telegram.stop()
+    await proxy.close()
+
+
+app = FastAPI(title="Stackee hub", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(pages.router)
+app.include_router(devices.router)
+app.include_router(relay.router)
+app.include_router(telegram.router)
+
+METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
+# The web app's own public pictures, shown on the sign-in page before anyone is signed in.
+PUBLIC = ("/home/", "/icon.svg", "/favicon.ico")
+PICTURES = (".jpg", ".png", ".webp", ".svg", ".ico")
+
+
+def secret_for(user: User) -> str:
+    """The secret this user's Stackee shares with the hub. Today only the owner's own Stackee has one
+    (HUB_SECRET); hosted Stackees and PCs get their own when they're added."""
+    return settings.secret if user.is_owner else ""
+
+
+@app.api_route("/{path:path}", methods=METHODS, include_in_schema=False)
+async def everything(path: str, request: Request):
+    with Session(engine) as session:
+        user = sessions.user_for(session, request)
+        device = relay.device_of(session, user.id) if user else None
+    api = request.url.path.startswith("/api/")
+    if user is None and request.method == "GET" and request.url.path.startswith(PUBLIC) \
+            and request.url.path.endswith(PICTURES) and ".." not in path:
+        return await proxy.forward(request, settings.web_url, "")
+    if user is None:
+        return JSONResponse({"detail": "Sign in first."}, 401) if api else pages.to_login(request)
+    link = relay.link_for(device)
+    if link is None and not user.instance_url:
+        if device:
+            return relay.offline_answer(api, device)
+        return JSONResponse({"detail": "Your Stackee isn't ready yet."}, 409) if api else pages.waiting(user)
+    if api:
+        if link:  # their PC is connected: its Stackee answers, through the relay
+            return await relay.forward(request, link)
+        return await proxy.forward(request, user.instance_url, user.id, secret_for(user))
+    return await proxy.forward(request, settings.web_url, user.id)

@@ -58,7 +58,9 @@ class GoogleSignIn(unittest.TestCase):
         service_signin.check([c])  # not probed
 
     def test_needs_the_owners_app_first(self):
-        with self.assertRaises(service_signin.SignInError) as caught:
+        # no Google app at all: neither the owner's nor Stackee's own (.env)
+        with mock.patch.object(google_app, "builtin", return_value=None), \
+                self.assertRaises(service_signin.SignInError) as caught:
             service_signin.start(self.row(), _request())
         self.assertIn("Google app", str(caught.exception))
 
@@ -75,6 +77,31 @@ class GoogleSignIn(unittest.TestCase):
         self.assertNotIn("drive", query["scope"])  # Gmail asks only for Gmail
         self.assertNotIn("resource", query)
         self.assertNotIn("GOCSPX", url)  # the secret never goes to the browser
+
+    def test_no_leftover_entries(self):
+        """A sign-in Google refused leaves an empty entry: Connect again uses it, and once one signs in,
+        the other empty ones of that service go (one a bot uses stays)."""
+        from app import connectors
+
+        body = connectors.ConnectorBody(name="Gmail", brand="gmail", transport="http", url="https://gmailmcp.googleapis.com/mcp/v1")
+        with mock.patch.object(connectors, "engine", self.engine), mock.patch.object(connectors, "_all", return_value={}):
+            again = connectors.add_connector(body)
+            self.assertEqual((again["id"], again["reused"]), ("gm", True))  # the empty one, not a new one
+            with Session(self.engine) as s:
+                for cid in ("gm2", "gm3"):
+                    s.add(Connector(id=cid, name="Gmail", brand="gmail", transport="http",
+                                    url="https://gmailmcp.googleapis.com/mcp/v1"))
+                s.commit()
+            google_app.save(CLIENT, "GOCSPX-secret")
+            url = service_signin.start(self.row(), _request())
+            state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))["state"]
+            ok = (200, {}, {"access_token": "at", "refresh_token": "rt", "expires_in": 3600})
+            with mock.patch.object(service_signin, "_call", return_value=ok), \
+                    mock.patch.object(connectors, "_used_by", return_value={"gm3": [{"bot": "b"}]}):
+                service_signin.finish(state, "the-code")
+        with Session(self.engine) as s:
+            left = sorted(c.id for c in s.exec(connectors.select(Connector)).all())
+        self.assertEqual(left, ["gm", "gm3", "other"])
 
     def test_finish_and_renew(self):
         google_app.save(CLIENT, "GOCSPX-secret")
@@ -114,7 +141,7 @@ class GoogleSignIn(unittest.TestCase):
         with self.assertRaises(HTTPException):
             google_app.set_google_app(google_app.AppBody(client_id=CLIENT, client_secret=CLIENT), _request())
         view = google_app.set_google_app(google_app.AppBody(client_id=f" {CLIENT} ", client_secret="GOCSPX-s"), _request())
-        self.assertEqual(view, {"set": True, "client_id": CLIENT,
+        self.assertEqual(view, {"set": True, "client_id": CLIENT, "builtin": bool(google_app.builtin()), "ready": True,
                                 "redirect": "http://localhost:8001/api/services/signin/callback"})
         self.assertNotIn("GOCSPX", google_app._file().read_text(encoding="utf-8"))
         self.assertFalse(google_app.remove_google_app(_request())["set"])

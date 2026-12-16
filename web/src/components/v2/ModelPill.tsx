@@ -1,6 +1,8 @@
 "use client";
 
-import { Asterisk, CaretDown, Check, OpenAiLogo } from "@phosphor-icons/react";
+import { CaretDown, Check, OpenAiLogo } from "@phosphor-icons/react";
+import { Logo } from "@/components/ui/brands";
+import { loadPrefs, type Prefs, savePrefs } from "@/components/team/agents";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
@@ -51,7 +53,10 @@ export default function ModelPicker({
   openai,
   fallback,
   onModel,
+  compact = false,
 }: {
+  /** In a message box: the button only (the account it runs on stays in the team's Settings). */
+  compact?: boolean;
   projectId: string;
   /** The bot's key, or "lead". */
   bot: string;
@@ -159,7 +164,6 @@ export default function ModelPicker({
   const openaiNow = engine === "openai" ? openai : null;
   const openaiList = [{ id: "", name: t("Codex default"), note: t("Whatever Codex picks") }, ...(models ?? []).map((m) => ({ id: m.id, name: m.name || m.id, note: m.note }))];
   const shown = engine === "claude" ? (CLAUDE.find((m) => m.id === claudeNow)?.name ?? "Claude") : (openaiList.find((m) => m.id === openaiNow)?.name ?? openaiNow ?? t("Codex default"));
-  const Mark = engine === "claude" ? Asterisk : OpenAiLogo;
   // The sentence around the Settings link, in the owner's language: the link goes where {link} is.
   const noOpenAI = t("No OpenAI account yet. {link} to use these models.").split("{link}");
 
@@ -205,6 +209,56 @@ export default function ModelPicker({
     </p>
   );
 
+  const menu = (where: string) => (
+      <div
+        role="menu"
+        aria-label={t("{name}'s model", { name })}
+        className={`absolute ${where} z-30 max-h-[min(460px,70vh)] w-[280px] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)] [animation:rise-in_140ms_ease-out]`}
+      >
+        {heading("Claude", engine === "claude" ? account.plan : describe("", accounts?.claude ?? null, null, t).plan)}
+        {CLAUDE.map((m) => item("claude", m, m.id === claudeNow))}
+        <div className="my-1 border-t border-line" />
+        {heading("OpenAI", openaiAccount ? describe(openaiAccount, null, o ?? null, t).plan : "")}
+        {openaiAccount ? (
+          <>
+            {models === null && <p className="px-3 py-1.5 text-[11.5px] text-muted-foreground">{t("Loading models…")}</p>}
+            {openaiList.map((m) => item("openai", m, m.id === openaiNow))}
+          </>
+        ) : (
+          <p className="px-3 pb-2 text-[11.5px] leading-snug text-muted-foreground">
+            {noOpenAI[0]}
+            <Link href="/settings" className="font-medium text-ink underline underline-offset-2">
+              {t("Add one in Settings")}
+            </Link>
+            {noOpenAI[1]}
+          </p>
+        )}
+      </div>
+  );
+  const Mark = () => (engine === "claude" ? <Logo brand="claude" size={16} /> : <Logo brand="openai" size={16} />);
+
+  if (compact) {
+    // In a message box, as the Chief's: the model's name beside its logo; the menu opens upward.
+    return (
+      <div ref={box} className="relative [grid-area:model]">
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={t("{name}: {model}. Change the model", { name, model: shown })}
+          title={t("The model {name} works with", { name })}
+          className={`inline-flex h-10 max-w-[180px] items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink transition hover:bg-surface-2 ${open ? "bg-surface-2" : ""}`}
+        >
+          <Mark />
+          <span className="truncate whitespace-nowrap">{shown}</span>
+        </button>
+        {open && menu("bottom-[calc(100%+8px)] right-0")}
+        {problem && <p className="absolute bottom-[calc(100%+8px)] right-0 w-56 rounded-lg bg-danger-soft px-2.5 py-1.5 text-[11.5px] text-danger">{problem}</p>}
+      </div>
+    );
+  }
+
   return (
     // Model: who it is beside the model button, then the account it runs on, across the full width.
     <section>
@@ -220,36 +274,11 @@ export default function ModelPicker({
             aria-label={t("{name}: {model}. Change the model", { name, model: shown })}
             className="inline-flex h-9 items-center gap-2 rounded-full bg-ink pl-3 pr-2.5 text-[12px] font-medium text-white shadow-sm transition hover:bg-ink/85 active:scale-[0.98]"
           >
-            <Mark size={16} weight="bold" className={engine === "claude" ? "text-[#e8845c]" : "text-white"} />
+            {engine === "claude" ? <Logo brand="claude" size={16} /> : <OpenAiLogo size={16} weight="bold" className="text-white" />}
             <span className="max-w-[160px] truncate">{shown}</span>
             <CaretDown size={12} weight="bold" className={`text-white/70 transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
-          {open && (
-            <div
-              role="menu"
-              aria-label={t("{name}'s model", { name })}
-              className="absolute right-0 top-[calc(100%+6px)] z-30 max-h-[min(460px,70vh)] w-[280px] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)] [animation:rise-in_140ms_ease-out]"
-            >
-              {heading("Claude", engine === "claude" ? account.plan : describe("", accounts?.claude ?? null, null, t).plan)}
-              {CLAUDE.map((m) => item("claude", m, m.id === claudeNow))}
-              <div className="my-1 border-t border-line" />
-              {heading("OpenAI", openaiAccount ? describe(openaiAccount, null, o ?? null, t).plan : "")}
-              {openaiAccount ? (
-                <>
-                  {models === null && <p className="px-3 py-1.5 text-[11.5px] text-muted-foreground">{t("Loading models…")}</p>}
-                  {openaiList.map((m) => item("openai", m, m.id === openaiNow))}
-                </>
-              ) : (
-                <p className="px-3 pb-2 text-[11.5px] leading-snug text-muted-foreground">
-                  {noOpenAI[0]}
-                  <Link href="/settings" className="font-medium text-ink underline underline-offset-2">
-                    {t("Add one in Settings")}
-                  </Link>
-                  {noOpenAI[1]}
-                </p>
-              )}
-            </div>
-          )}
+          {open && menu("right-0 top-[calc(100%+6px)]")}
         </div>
       </div>
       <div className="mt-1 min-w-0">
@@ -478,5 +507,46 @@ function AccountSwitch({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A bot's model button in its own chat page (opened inside the team screen): it reads and saves the
+ * model where the team screen keeps it (this browser's team settings), and tells the team screen.
+ */
+export function StoredModelPicker({ projectId, bot, name }: { projectId: string; bot: string; name: string }) {
+  const [prefs, setPrefs] = useState<Prefs | null>(null);
+  useEffect(() => {
+    const read = () => setPrefs(loadPrefs(projectId));
+    read();
+    // The team screen (or another chat) changed it.
+    window.addEventListener("storage", read);
+    return () => window.removeEventListener("storage", read);
+  }, [projectId]);
+  if (!prefs) return null;
+  return (
+    <ModelPicker
+      compact
+      projectId={projectId}
+      bot={bot}
+      name={name}
+      claude={prefs.models[bot] ?? ""}
+      openai={prefs.openai?.[bot] ?? ""}
+      fallback={bot === "lead" || prefs.custom.some((c) => c.id === bot) ? "sonnet" : "opus"}
+      onModel={(engine, id) => {
+        const p = loadPrefs(projectId);
+        let next: Prefs;
+        if (engine === "claude") next = { ...p, models: { ...p.models, [bot]: id as Prefs["models"][string] } };
+        else {
+          const openai = { ...(p.openai ?? {}) };
+          if (id) openai[bot] = id;
+          else delete openai[bot];
+          next = { ...p, openai };
+        }
+        savePrefs(projectId, next);
+        setPrefs(next);
+        window.parent.postMessage({ type: "gagesite:prefs-changed", projectId }, window.location.origin);
+      }}
+    />
   );
 }

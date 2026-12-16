@@ -1104,7 +1104,17 @@ export interface SkillLibrary {
 /** A service set up once on the Connectors page (an MCP server). Bots get it when it's attached in their settings. */
 /** A bot's work on a schedule (Settings, Automations): the instruction reaches the bot through its
  * project's lead chat at each time. */
-export type AutomationRepeat = "hours" | "daily" | "weekdays" | "weekly" | "monthly" | "once";
+export type AutomationRepeat = "hours" | "daily" | "weekdays" | "weekly" | "monthly" | "once" | "when";
+/** What starts a "when" automation: a new Gmail email, a Calendar event, a message to the owner's Telegram bot. */
+export interface AutomationTrigger {
+  source: "gmail" | "calendar" | "telegram";
+  /** gmail, calendar: the accounts (connector ids) it watches. */
+  connectors?: string[];
+  /** gmail: a Gmail search; calendar: words in the title; telegram: words, comma-separated (empty: any). */
+  match: string;
+  event?: "new" | "before";
+  minutes?: number;
+}
 export interface AutomationRun {
   at: string;
   status: "sent" | "skipped" | "missed" | "failed";
@@ -1123,8 +1133,13 @@ export interface AutomationDetails {
   on_date: string;
   tz: string;
   enabled: boolean;
+  trigger?: AutomationTrigger | null;
 }
 export interface Automation extends AutomationDetails {
+  /** "when": what starts it, in words. */
+  trigger_text?: string;
+  /** "when": why its last check couldn't be done (an account to sign in to again). */
+  trigger_problem?: string;
   id: string;
   project: string | null;
   solo: boolean;
@@ -1165,6 +1180,13 @@ export interface ConnectorCheck {
   took_ms: number;
 }
 
+/** KakaoTalk's Manage window: the friend invite link, who can get messages, and the address to register. */
+export interface KakaoFriends {
+  invite: string;
+  friends: string[];
+  problem: string;
+  redirect: string;
+}
 export interface Connector {
   id: string;
   name: string;
@@ -1194,7 +1216,12 @@ export interface Connector {
 
 /** The owner's own Google app, which Google's services sign in with. Its secret never comes back. */
 export interface GoogleApp {
+  /** The owner added their own Google app. */
   set: boolean;
+  /** Stackee's own Google app is set up: Sign in with Google needs nothing from the owner. */
+  builtin: boolean;
+  /** A Google sign-in can start (their own app, or Stackee's). */
+  ready: boolean;
   client_id: string;
   /** The address to add under "Authorized redirect URIs" in Google Cloud. */
   redirect: string;
@@ -1391,6 +1418,7 @@ export type ChiefCard =
   | HandoverCard
   | AskBotCard
   | AutomationCard
+  | EmailCard
   | BotReplyCard
   | BriefCard
   | TeamUpdateCard;
@@ -1560,8 +1588,12 @@ export interface ServerCommand {
 }
 
 export interface PhoneSettings {
-  /** The Telegram connector has a bot token. */
+  /** The bot in use has what it needs: the Telegram connector's token, or (via "hub") this PC on a hub. */
   connected: boolean;
+  /** "own": the owner's own bot. "hub": the bot their Stackee account shares with everyone. */
+  via: "own" | "hub";
+  /** This PC is connected to a Stackee account (Settings, Use from anywhere), so its shared bot can be used. */
+  hub_ready: boolean;
   paired: boolean;
   chat_name: string;
   /** The bot's username, for its t.me link (known after a pairing code was made). */
@@ -1633,6 +1665,25 @@ export interface AutomationCard {
   problem?: string;
   result?: string;
   automation?: string;
+}
+
+/** What the owner changed on an email card before Save. */
+export interface EmailEdits {
+  to: string;
+  cc: string;
+  subject: string;
+  body: string;
+  account: string;
+}
+/** An email the Chief drafted (backend chief_email.py): the owner edits it and saves it to Drafts. */
+export interface EmailCard extends EmailEdits {
+  type: "email";
+  status: "waiting" | "done" | "dismissed" | "failed";
+  label: string;
+  /** Mailboxes it can be saved to: signed-in Gmail, or Stackee's Email service. */
+  accounts: { id: string; name: string; ready: boolean }[];
+  problem?: string;
+  result?: string;
 }
 
 export interface AskBotCard {
@@ -1762,11 +1813,13 @@ export interface ChiefChat {
 /** The Chief's models (Claude's aliases) and how hard it thinks. */
 /** One line of the sidebar's Activity (backend hub.py), latest first. */
 export interface ActivityItem {
-  kind: "task_done" | "task_failed" | "routine" | "routine_failed" | "run_failed";
+  kind: "task_done" | "task_failed" | "routine" | "routine_failed" | "run_failed" | "made_file" | "update";
   title: string;
   detail: string;
   status?: string;
-  project_id: string;
+  /** "team": a team's project. "assistant": the Chief itself (no project_id), or one of the owner's own bots. */
+  side: "team" | "assistant";
+  project_id: string | null;
   project: string;
   at: string;
 }
@@ -1986,6 +2039,26 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new Error("Stackee sent back an answer this page couldn't read. Try again.");
   }
+}
+
+export interface HubLink {
+  /** False when this page is open through the hub: changes are made on the PC itself. */
+  here: boolean;
+  paired: boolean;
+  hub: string;
+  connected: boolean;
+  status: string;
+  problem: string;
+  folders: string[];
+  home: string;
+}
+
+export interface LocalFolders {
+  /** null: the list is the PC's allowed folders themselves. */
+  path: string | null;
+  parent: string | null;
+  folders: { name: string; path: string }[];
+  more: boolean;
 }
 
 export interface PreviewInfo {
@@ -2506,6 +2579,9 @@ export const api = {
   localInfo: (name = "") => request<LocalInfo>(`/api/local?name=${encodeURIComponent(name)}`),
   /** Opens this computer's folder picker; null when it was cancelled. */
   pickFolder: () => request<{ folder: string | null }>("/api/local/pick-folder", { method: "POST" }),
+  /** Folders on the PC, listed by its connector when Stackee is used through the hub (none: the allowed roots). */
+  localFolders: (path = "") =>
+    request<LocalFolders>(`/api/local/folders?path=${encodeURIComponent(path)}`),
   openFolder: (id: string) => request<{ ok: boolean; folder: string }>(`/api/projects/${id}/open-folder`, { method: "POST" }),
   switchToLanding: (id: string) =>
     request<{ ok: boolean; next: string }>(`/api/projects/${id}/to-landing`, {
@@ -3184,7 +3260,8 @@ export const api = {
   getOpenAIAccounts: () => request<OpenAIAccounts>("/api/openai/accounts"),
   getServices: () => request<{ connectors: Connector[] }>("/api/services"),
   addService: (details: ConnectorDetails) =>
-    request<{ connectors: Connector[] }>("/api/services", { method: "POST", body: JSON.stringify(details) }),
+    // id: the entry added, or the empty one a Google sign-in that didn't finish left (reused: true).
+    request<{ connectors: Connector[]; id?: string; reused?: boolean }>("/api/services", { method: "POST", body: JSON.stringify(details) }),
   changeService: (id: string, details: ConnectorDetails) =>
     request<{ connectors: Connector[] }>(`/api/services/${id}`, { method: "PUT", body: JSON.stringify(details) }),
   setServiceValues: (id: string, values: Record<string, string | null>) =>
@@ -3196,6 +3273,8 @@ export const api = {
   /** The service's own sign-in page, to open in a small window (service_signin.py). */
   signInService: (id: string) => request<{ url: string }>(`/api/services/${id}/signin`, { method: "POST" }),
   signOutService: (id: string) => request<{ ok: boolean }>(`/api/services/${id}/signin`, { method: "DELETE" }),
+  kakaoFriends: (id: string) => request<KakaoFriends>(`/api/services/${id}/kakao`),
+  getKakaoApp: () => request<{ builtin: boolean }>("/api/kakao-app"),
   getGoogleApp: () => request<GoogleApp>(`/api/google-app`),
   setGoogleApp: (client_id: string, client_secret: string) =>
     request<GoogleApp>(`/api/google-app`, { method: "PUT", body: JSON.stringify({ client_id, client_secret }) }),
@@ -3322,6 +3401,14 @@ export const api = {
     request<SavedLogin>(`/api/vault`, { method: "POST", body: JSON.stringify(body) }),
   removeLogin: (id: string) => request<{ ok: boolean }>(`/api/vault/${id}`, { method: "DELETE" }),
   listServers: () => request<OwnerServer[]>(`/api/servers`),
+  /** Settings, Use from anywhere: this PC on the owner's hub account, and the folders other devices may browse. */
+  hubLink: () => request<HubLink>("/api/hub-link"),
+  hubLinkPair: (hub: string, code: string) =>
+    request<HubLink>("/api/hub-link/pair", { method: "POST", body: JSON.stringify({ hub, code }) }),
+  hubLinkDisconnect: () => request<HubLink>("/api/hub-link/disconnect", { method: "POST" }),
+  hubLinkAddFolder: () => request<HubLink>("/api/hub-link/folders/add", { method: "POST" }),
+  hubLinkRemoveFolder: (folder: string) =>
+    request<HubLink>("/api/hub-link/folders/remove", { method: "POST", body: JSON.stringify({ folder }) }),
   addServer: (body: { name: string; host: string; port: number; user: string }) =>
     request<OwnerServer>(`/api/servers`, { method: "POST", body: JSON.stringify(body) }),
   changeServer: (id: string, body: { name: string; host: string; port: number; user: string }) =>
@@ -3343,10 +3430,13 @@ export const api = {
   testPhone: () => request<PhoneSettings>(`/api/phone/test`, { method: "POST" }),
   /** What bots do on their own, what they ask the owner first, and what they never do (owner_rules.py). */
   ownerRules: () => request<OwnerRules>(`/api/rules`),
-  chiefCard: (messageId: number, index: number, go: boolean, choice?: "designed" | "ready" | "now", project?: string) =>
+  /** The owner's edits on a waiting email card, kept as they type (what they then tell the Chief uses them). */
+  keepEmailEdits: (messageId: number, index: number, edits: EmailEdits) =>
+    request<{ ok: boolean }>(`/api/chief/messages/${messageId}/cards/${index}/edits`, { method: "POST", body: JSON.stringify({ edits }) }),
+  chiefCard: (messageId: number, index: number, go: boolean, choice?: "designed" | "ready" | "now" | "send", project?: string, edits?: EmailEdits) =>
     request<ChiefMessage>(`/api/chief/messages/${messageId}/cards/${index}`, {
       method: "POST",
-      body: JSON.stringify({ go, choice, project }),
+      body: JSON.stringify({ go, choice, project, edits }),
     }),
   /** A sent tell_lead card: the lead's thread and tasks on that request. */
   chiefLeadWork: (messageId: number, index: number) =>

@@ -10,7 +10,7 @@ from unittest import mock
 from sqlmodel import Session, SQLModel, create_engine
 
 from app import hub
-from app.db import Automation, LeadTask, Project, Run, utcnow
+from app.db import Automation, ChiefMessage, LeadTask, Project, Run, utcnow
 
 
 class Hub(unittest.TestCase):
@@ -40,6 +40,24 @@ class Hub(unittest.TestCase):
         items = hub.activity(self.session)
         self.assertEqual([i["kind"] for i in items], ["routine", "run_failed", "task_done"])
         self.assertEqual(items[0]["project"], "Cafe")
+
+    def test_teams_and_the_assistant_apart(self):
+        now = utcnow()
+        self.session.add(Project(id="b1", name="Price watcher", stage_key="agent-solo", solo_bot="lib-1"))
+        self.session.add(LeadTask(project_id="p1", request="r", title="Fix the menu", detail="d", bot="b", status="done",
+                                  finished_at=now - timedelta(hours=3)))
+        self.session.add(Automation(project_id="b1", bot="agent-solo", name="Check prices", instruction="i",
+                                    history=json.dumps([{"at": (now - timedelta(hours=1)).isoformat(), "status": "sent"}])))
+        self.session.add(ChiefMessage(role="chief", content="Here it is", created_at=now - timedelta(hours=2),
+                                      files=json.dumps([{"name": "Report.pdf", "file": "x-Report.pdf"}])))
+        self.session.add(ChiefMessage(role="update", content="", created_at=now - timedelta(hours=4),
+                                      cards=json.dumps([{"type": "brief", "mode": "daily", "items": []}])))
+        self.session.add(ChiefMessage(role="chief", content="Just an answer", created_at=now - timedelta(hours=5)))
+        self.session.commit()
+        items = hub.activity(self.session)
+        self.assertEqual([(i["side"], i["title"]) for i in items], [
+            ("assistant", "Check prices"), ("assistant", "Made Report.pdf"), ("team", "Fix the menu"),
+            ("assistant", "Sent your daily brief")])
 
     def test_files_skip_text_copies_and_list_latest_first(self):
         with tempfile.TemporaryDirectory() as folder:

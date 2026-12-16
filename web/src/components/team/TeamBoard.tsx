@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import ModelPicker from "@/components/v2/ModelPill";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BrandMark from "@/components/BrandMark";
 import { Badge, btn, RowMenu } from "@/components/ui/kit";
@@ -311,13 +312,16 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
         e.data?.type === "gagesite:stage-changed"
       )
         refresh();
+      // A bot's chat changed its model from its message box: the same setting the panel shows.
+      if (e.origin === window.location.origin && e.data?.type === "gagesite:prefs-changed" && e.data.projectId === projectId)
+        setPrefs(loadPrefs(projectId));
     };
     window.addEventListener("message", heard);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("message", heard);
     };
-  }, [refresh]);
+  }, [refresh, projectId]);
 
   // While the lead works, its chat follows along more closely.
   const leadBusy = Boolean(lead?.busy);
@@ -1110,6 +1114,26 @@ ${layout}`;
               onOpenBot={openBot}
               onOpenWork={openWork}
               pill
+              composerModel={
+                <ModelPicker
+                  compact
+                  projectId={projectId}
+                  bot="lead"
+                  name={t("The lead")}
+                  claude={prefs.models.lead ?? ""}
+                  openai={prefs.openai?.lead ?? ""}
+                  fallback="sonnet"
+                  onModel={(engine, id) =>
+                    update((p) => {
+                      if (engine === "claude") return { ...p, models: { ...p.models, lead: id as Prefs["models"][string] } };
+                      const next = { ...(p.openai ?? {}) };
+                      if (id) next.lead = id;
+                      else delete next.lead;
+                      return { ...p, openai: next };
+                    })
+                  }
+                />
+              }
               onAddToTeam={(key) => place(key)}
               onAddBot={addSuggested}
               inputRef={composer}

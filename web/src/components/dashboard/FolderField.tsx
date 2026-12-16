@@ -1,13 +1,14 @@
 "use client";
 
-import { CircleNotch, FolderOpen } from "@phosphor-icons/react";
+import { ArrowUp, CaretRight, CircleNotch, Folder, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, PUBLIC, type LocalFolders } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 
 /**
  * Where a new project's files go, when Stackee runs on your own computer. It suggests a folder
  * named after the project until you type one or pick one with this computer's folder picker.
+ * Used from another device (through the hub), the PC's connector lists its folders here instead.
  * Returns `local: false` (and renders nothing) when Stackee runs on a server.
  */
 export function useProjectFolder(name: string) {
@@ -50,13 +51,42 @@ export default function FolderField({
   const t = useT();
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [list, setList] = useState<LocalFolders | null>(null);
   if (!state.local) return null;
   const dark = tone === "dark";
   const popup = tone === "popup";
 
-  async function pick() {
+  async function open(path: string) {
     setPicking(true);
     setError(null);
+    try {
+      setList(await api.localFolders(path));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  async function pick() {
+    if (list) return setList(null);
+    setPicking(true);
+    setError(null);
+    if (PUBLIC) {
+      try {
+        setList(await api.localFolders());
+        setPicking(false);
+        return;
+      } catch (e) {
+        // Reached without the hub (a tunnel straight to Stackee): no connector to list folders, so the
+        // PC's own picker opens as before.
+        if ((e as Error).message !== "Not Found") {
+          setError((e as Error).message);
+          setPicking(false);
+          return;
+        }
+      }
+    }
     try {
       const { folder } = await api.pickFolder();
       if (folder) state.set(folder);
@@ -102,10 +132,89 @@ export default function FolderField({
           {picking ? <CircleNotch size={14} className="animate-spin" /> : <FolderOpen size={15} />} {t("Browse")}
         </button>
       </div>
+      {list && (
+        <FolderList
+          list={list}
+          dark={dark}
+          busy={picking}
+          onOpen={open}
+          onUse={(path) => {
+            state.set(path);
+            setList(null);
+          }}
+        />
+      )}
       <p className={`mt-1.5 text-xs ${dark ? "text-white/60" : "text-faint"}`}>
-        {picking ? t("The folder picker is open on this PC. It may be behind this window.") : t("The bots write the team's files here. Use a new or empty folder.")}
+        {picking && !PUBLIC ? t("The folder picker is open on this PC. It may be behind this window.") : t("The bots write the team's files here. Use a new or empty folder.")}
       </p>
       {error && <p className={`mt-1.5 text-xs ${dark ? "text-white" : "text-danger"}`}>{error}</p>}
+    </div>
+  );
+}
+
+/** The PC's folders, one level at a time: open one to see inside, or use the one you're in. */
+function FolderList({
+  list,
+  dark,
+  busy,
+  onOpen,
+  onUse,
+}: {
+  list: LocalFolders;
+  dark: boolean;
+  busy: boolean;
+  onOpen: (path: string) => void;
+  onUse: (path: string) => void;
+}) {
+  const t = useT();
+  const line = dark ? "border-white/20" : "border-line";
+  const row = `flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] transition disabled:opacity-60 ${
+    dark ? "text-white hover:bg-white/10" : "hover:bg-surface-2"
+  }`;
+  return (
+    <div className={`mt-2 overflow-hidden rounded-xl border ${line} ${dark ? "bg-white/5" : "bg-surface"}`}>
+      {list.path && (
+        <div className={`flex items-center gap-2 border-b px-3 py-2 ${line}`}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onOpen(list.parent ?? "")}
+            aria-label={t("Up one folder")}
+            className={`grid h-7 w-7 shrink-0 place-items-center rounded-md ${dark ? "hover:bg-white/10" : "hover:bg-surface-2"}`}
+          >
+            <ArrowUp size={14} />
+          </button>
+          <span className={`min-w-0 flex-1 truncate font-mono text-[11px] ${dark ? "text-white/80" : "text-faint"}`}>
+            {list.path}
+          </span>
+          <button
+            type="button"
+            onClick={() => onUse(list.path as string)}
+            className={`h-7 shrink-0 rounded-md px-2.5 text-[11.5px] font-medium ${
+              dark ? "bg-white text-black" : "bg-ink text-white"
+            }`}
+          >
+            {t("Use this folder")}
+          </button>
+        </div>
+      )}
+      <div className="max-h-56 overflow-y-auto">
+        {list.folders.map((folder) => (
+          <button key={folder.path} type="button" disabled={busy} onClick={() => onOpen(folder.path)} className={row}>
+            <Folder size={14} className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+            <CaretRight size={12} className="shrink-0 opacity-50" />
+          </button>
+        ))}
+        {list.folders.length === 0 && (
+          <p className={`px-3 py-3 text-[12px] ${dark ? "text-white/60" : "text-faint"}`}>
+            {list.path ? t("No folders inside. Use this one, or add a new folder's name to the path above.") : t("No folders are shared from your PC yet.")}
+          </p>
+        )}
+        {list.more && (
+          <p className={`px-3 py-2 text-[11px] ${dark ? "text-white/60" : "text-faint"}`}>{t("Only the first 500 are shown.")}</p>
+        )}
+      </div>
     </div>
   );
 }

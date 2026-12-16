@@ -9,13 +9,12 @@ import {
   FileText,
   Microphone,
   Paperclip,
-  Plus,
   Sparkle,
   Square,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import { useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { LeadOrb, OrbFace, leadColor } from "@/components/team/Orb";
@@ -28,6 +27,7 @@ import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread
 import type { TeamTask } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
 import { composerMax } from "@/lib/utils";
+import { StoredModelPicker } from "@/components/v2/ModelPill";
 
 /** What can be attached to a message: images and screenshots, PDFs, text, Word and PowerPoint. */
 const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx";
@@ -100,6 +100,8 @@ export default function ChatColumn({
 }) {
   const t = useT();
   const tText = useTText();
+  // The bot this chat belongs to (its page: /projects/<id>/<bot>), for its model button.
+  const stageKey = (useParams() as { stage?: string }).stage;
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -400,42 +402,38 @@ export default function ChatColumn({
             <div
               className={
                 pill
-                  ? `grid grid-cols-[auto_1fr_auto_auto] items-end gap-x-1 ${
+                  ? `grid grid-cols-[auto_1fr_auto_auto_auto] items-end gap-x-1 ${
                       tall
-                        ? "[grid-template-areas:'text_text_text_text'_'plus_gap_mic_send']"
-                        : "[grid-template-areas:'plus_text_mic_send']"
+                        ? "[grid-template-areas:'text_text_text_text_text'_'plus_gap_model_mic_send']"
+                        : "[grid-template-areas:'plus_text_model_mic_send']"
                     }`
                   : undefined
               }
             >
             {pill && (
               <div className="flex items-center gap-1 [grid-area:plus]">
-                {canAttach ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => fileInput.current?.click()}
-                      disabled={pending.length >= MAX_FILES}
-                      aria-label={t("Attach files")}
-                      title={t("Attach a screenshot, image, PDF or text file (you can also paste or drop them here)")}
-                      className="grid size-10 place-items-center rounded-full bg-surface-2 text-ink transition hover:bg-line active:scale-95 disabled:opacity-40"
-                    >
-                      <Plus size={18} weight="bold" />
-                    </button>
-                    <input
-                      ref={fileInput}
-                      type="file"
-                      multiple
-                      accept={ATTACH_ACCEPT}
-                      className="hidden"
-                      onChange={(e) => {
-                        attach(Array.from(e.target.files ?? []));
-                        e.target.value = "";
-                      }}
-                    />
-                  </>
-                ) : (
-                  <span className="w-1" />
+                <button
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={!canAttach || pending.length >= MAX_FILES}
+                  aria-label={t("Attach files")}
+                  title={t("Attach a screenshot, image, PDF or text file (you can also paste or drop them here)")}
+                  className="grid size-10 place-items-center rounded-full text-muted-foreground transition hover:bg-surface-2 hover:text-ink disabled:opacity-40"
+                >
+                  <Paperclip size={19} />
+                </button>
+                {canAttach && (
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  accept={ATTACH_ACCEPT}
+                  className="hidden"
+                  onChange={(e) => {
+                    attach(Array.from(e.target.files ?? []));
+                    e.target.value = "";
+                  }}
+                />
                 )}
                 {composerAccessory}
               </div>
@@ -475,6 +473,7 @@ export default function ChatColumn({
             />
             {pill ? (
               <>
+                {projectId && stageKey && <StoredModelPicker projectId={projectId} bot={stageKey} name={title} />}
                 {dictation.supported && !approved && (
                   <button
                     type="button"
@@ -497,7 +496,7 @@ export default function ChatColumn({
                     disabled={stopping}
                     aria-label={t("Stop Stackee")}
                     title={t("Stop. What Stackee already wrote is kept.")}
-                    className="grid size-10 place-items-center rounded-full border border-line-strong bg-surface text-ink transition [grid-area:send] hover:border-danger/40 hover:bg-danger-soft hover:text-danger active:scale-95 disabled:cursor-wait disabled:opacity-60"
+                    className="grid size-10 place-items-center rounded-full bg-ink text-white transition [grid-area:send] hover:bg-ink/85 active:scale-95 disabled:cursor-wait disabled:opacity-60"
                   >
                     {stopping ? (
                       <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />

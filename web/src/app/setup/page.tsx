@@ -6,8 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Logo from "@/components/Logo";
 import { ConnectCatalog } from "@/components/connectors/ConnectorsPanel";
 import { CATALOG, type CatalogItem } from "@/components/connectors/catalog";
-import ClaudeLogo from "@/components/team/ClaudeLogo";
-import { type Brand, BrandTile } from "@/components/ui/brands";
+import { type Brand, BrandTile, Logo as BrandLogo } from "@/components/ui/brands";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { btn } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, type Connector, type GitHubAccount, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
@@ -366,7 +365,7 @@ function ClaudeRow({ data, onChange }: { data: ClaudeAccounts | null; onChange: 
       <Row
         tile={
           <EngineTile bg="#f6ede6">
-            <ClaudeLogo size={19} color="#c15f3c" />
+            <BrandLogo brand="claude" size={19} />
           </EngineTile>
         }
         name="Claude"

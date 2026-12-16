@@ -1,13 +1,23 @@
 "use client";
 
-import { ArrowSquareOut, CalendarBlank, CircleNotch, Clock, PencilSimple, Play, Plus, Trash } from "@phosphor-icons/react";
+import { ArrowSquareOut, CalendarBlank, CircleNotch, Clock, Lightning, PencilSimple, Play, Plus, Trash } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/shell/AppShell";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Badge, btn, RowMenu, type Tone } from "@/components/ui/kit";
 import { Toggle } from "@/components/ui/motion";
-import { api, type Automation, type AutomationDetails, type AutomationRepeat, type AutomationRun, type Automations, type AutomationTarget } from "@/lib/api";
+import {
+  api,
+  type Automation,
+  type AutomationDetails,
+  type AutomationRepeat,
+  type AutomationRun,
+  type Automations,
+  type AutomationTarget,
+  type AutomationTrigger,
+  type Connector,
+} from "@/lib/api";
 import { tr, useT, useTText } from "@/lib/i18n";
 
 type T = (text: string, vars?: Record<string, string | number>) => string;
@@ -24,6 +34,12 @@ const REPEATS: { value: AutomationRepeat; label: string }[] = [
   { value: "hours", label: "Every few hours" },
   { value: "monthly", label: "Every month" },
   { value: "once", label: "Once" },
+  { value: "when", label: "When something happens" },
+];
+const SOURCES: { value: AutomationTrigger["source"]; label: string; host?: string }[] = [
+  { value: "gmail", label: "A new email in Gmail", host: "gmailmcp.googleapis.com" },
+  { value: "calendar", label: "A Google Calendar event", host: "calendarmcp.googleapis.com" },
+  { value: "telegram", label: "A message to your Telegram bot" },
 ];
 const EVERY_HOURS = [1, 2, 3, 4, 6, 8, 12];
 
@@ -55,6 +71,8 @@ const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 /** "Weekdays at 09:00", "Every 6 hours from 09:00", ... */
 export function scheduleText(a: Pick<AutomationDetails, "repeat" | "at_time" | "days" | "every_hours" | "month_day" | "on_date">, t: T = tr): string {
   switch (a.repeat) {
+    case "when":
+      return t("When something happens");
     case "hours":
       return a.every_hours === 1 ? t("Every hour at :{minute}", { minute: a.at_time.slice(3) }) : t("Every {n} hours from {time}", { n: a.every_hours, time: a.at_time });
     case "weekdays":
@@ -143,6 +161,7 @@ const detailsOf = (a: Automation): AutomationDetails => ({
   on_date: a.on_date,
   tz: a.tz,
   enabled: a.enabled,
+  trigger: a.trigger ?? null,
 });
 
 /**
@@ -279,12 +298,12 @@ export function AutomationList({
           <li key={a.id} className="rounded-xl border border-line bg-surface px-4 py-3.5">
             <div className="flex items-start gap-3">
               <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-[9px] bg-surface-2 text-muted-foreground">
-                {a.repeat === "once" ? <CalendarBlank size={17} /> : <Clock size={17} />}
+                {a.repeat === "when" ? <Lightning size={17} /> : a.repeat === "once" ? <CalendarBlank size={17} /> : <Clock size={17} />}
               </span>
               <div className="min-w-0 flex-1">
                 <p className={`truncate text-sm font-medium ${a.enabled ? "" : "text-muted-foreground"}`}>{a.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {scheduleText(a, t)}
+                  {a.repeat === "when" && a.trigger_text ? a.trigger_text : scheduleText(a, t)}
                   {showBot && (
                     <>
                       {" · "}
@@ -294,6 +313,7 @@ export function AutomationList({
                   )}
                 </p>
                 <p className="mt-1 line-clamp-2 text-xs text-faint">{a.instruction}</p>
+                {a.trigger_problem && <p className="mt-1 text-xs text-danger">{a.trigger_problem}</p>}
               </div>
               <Toggle
                 on={a.enabled}
@@ -344,7 +364,129 @@ function problem(d: AutomationDetails): string | null {
   if (!d.instruction.trim()) return "Say what the bot should do";
   if (d.repeat === "weekly" && !d.days.length) return "Pick at least one day";
   if (d.repeat === "once" && !d.on_date) return "Pick the date";
+  if (d.repeat === "when") {
+    const w = d.trigger;
+    if (!w) return "Pick what starts it";
+    if (w.source !== "telegram" && !w.connectors?.length) return w.source === "gmail" ? "Pick the Gmail account to watch" : "Pick the Google Calendar to watch";
+    if (w.source === "gmail" && !w.match.trim()) return "Say which emails start it";
+  }
   return null;
+}
+
+/** What starts a "when" automation: the source, the accounts it watches (signed-in Google services) and
+ * which items count. */
+function TriggerFields({ value, onChange }: { value: AutomationTrigger; onChange: (next: AutomationTrigger) => void }) {
+  const t = useT();
+  const [services, setServices] = useState<Connector[] | null>(null);
+  useEffect(() => {
+    api
+      .getServices()
+      .then((s) => setServices(s.connectors))
+      .catch(() => setServices([]));
+  }, []);
+  const source = SOURCES.find((s) => s.value === value.source) ?? SOURCES[0];
+  const accounts = (services ?? []).filter((c) => source.host && c.url.includes(source.host));
+  const picked = value.connectors ?? [];
+  const set = (change: Partial<AutomationTrigger>) => onChange({ ...value, ...change });
+  return (
+    <div className="space-y-3 rounded-lg border border-line bg-surface-2/40 p-3">
+      <div>
+        <label className={label} htmlFor="auto-source">
+          {t("Starts it")}
+        </label>
+        <select
+          id="auto-source"
+          className={input}
+          value={value.source}
+          onChange={(e) => onChange({ source: e.target.value as AutomationTrigger["source"], connectors: [], match: "", event: "new", minutes: 10 })}
+        >
+          {SOURCES.map((s) => (
+            <option key={s.value} value={s.value}>
+              {t(s.label)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {source.host && (
+        <div>
+          <span className={label}>{value.source === "gmail" ? t("Gmail accounts to watch") : t("Calendars to watch")}</span>
+          {services === null ? (
+            <div className="h-8 animate-pulse rounded-md bg-surface-2" aria-hidden />
+          ) : accounts.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              {t("None connected yet.")}{" "}
+              <Link href="/settings/connectors" className="font-medium text-primary hover:underline">
+                {t("Connect one")}
+              </Link>
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {accounts.map((c) => (
+                <label key={c.id} className="flex items-center gap-2 text-[11.5px]">
+                  <input
+                    type="checkbox"
+                    checked={picked.includes(c.id)}
+                    onChange={(e) => set({ connectors: e.target.checked ? [...picked, c.id] : picked.filter((i) => i !== c.id) })}
+                  />
+                  <span className="truncate">{c.account || c.name}</span>
+                  {!c.signed_in && <span className="text-[10.5px] text-amber-700">{t("not signed in")}</span>}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {value.source === "calendar" && (
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={label} htmlFor="auto-event">
+              {t("When")}
+            </label>
+            <select id="auto-event" className={input} value={value.event ?? "new"} onChange={(e) => set({ event: e.target.value as "new" | "before" })}>
+              <option value="new">{t("A new event or invitation")}</option>
+              <option value="before">{t("Before each event")}</option>
+            </select>
+          </div>
+          {value.event === "before" && (
+            <div>
+              <label className={label} htmlFor="auto-minutes">
+                {t("Minutes before")}
+              </label>
+              <input
+                id="auto-minutes"
+                type="number"
+                min={1}
+                max={1440}
+                className={input}
+                value={value.minutes ?? 10}
+                onChange={(e) => set({ minutes: Math.max(1, Math.min(1440, Number(e.target.value) || 10)) })}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      <div>
+        <label className={label} htmlFor="auto-match">
+          {value.source === "gmail" ? t("Which emails") : value.source === "calendar" ? t("Words in the title (optional)") : t("Words in the message (optional)")}
+        </label>
+        <input
+          id="auto-match"
+          className={input}
+          maxLength={300}
+          value={value.match}
+          placeholder={value.source === "gmail" ? "from:anthropic.com subject:receipt" : value.source === "calendar" ? t("Meeting") : t("order, price")}
+          onChange={(e) => set({ match: e.target.value })}
+        />
+        <p className="mt-1 text-[10px] text-faint">
+          {value.source === "gmail"
+            ? t("Written as you would search in Gmail.")
+            : value.source === "telegram"
+              ? t("Messages other people send your bot. They're never answered by it on their own.")
+              : t("Empty: every event.")}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 /** Add or change one automation. `fixed` keeps it on one bot (from that bot's settings). */
@@ -440,12 +582,20 @@ export function Editor({
           />
           <p className="mt-1 text-[10px] text-faint">{t("Written as you would to the bot in chat. It uses its own connectors, skills and switches.")}</p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className={`grid gap-3 ${d.repeat === "when" ? "grid-cols-1" : "grid-cols-2"}`}>
           <div>
             <label className={label} htmlFor="auto-repeat">
               {t("How often")}
             </label>
-            <select id="auto-repeat" className={input} value={d.repeat} onChange={(e) => set({ repeat: e.target.value as AutomationRepeat })}>
+            <select
+              id="auto-repeat"
+              className={input}
+              value={d.repeat}
+              onChange={(e) => {
+                const repeat = e.target.value as AutomationRepeat;
+                set({ repeat, trigger: repeat === "when" ? (d.trigger ?? { source: "gmail", connectors: [], match: "" }) : d.trigger });
+              }}
+            >
               {REPEATS.map((r) => (
                 <option key={r.value} value={r.value}>
                   {t(r.label)}
@@ -453,13 +603,16 @@ export function Editor({
               ))}
             </select>
           </div>
-          <div>
-            <label className={label} htmlFor="auto-time">
-              {d.repeat === "hours" ? t("Starting at") : t("Time")}
-            </label>
-            <input id="auto-time" type="time" className={input} value={d.at_time} onChange={(e) => e.target.value && set({ at_time: e.target.value })} />
-          </div>
+          {d.repeat !== "when" && (
+            <div>
+              <label className={label} htmlFor="auto-time">
+                {d.repeat === "hours" ? t("Starting at") : t("Time")}
+              </label>
+              <input id="auto-time" type="time" className={input} value={d.at_time} onChange={(e) => e.target.value && set({ at_time: e.target.value })} />
+            </div>
+          )}
         </div>
+        {d.repeat === "when" && d.trigger && <TriggerFields value={d.trigger} onChange={(trigger) => set({ trigger })} />}
         {d.repeat === "hours" && (
           <div>
             <label className={label} htmlFor="auto-every">
@@ -520,7 +673,9 @@ export function Editor({
           </div>
         )}
         <p className="text-[10px] text-faint">
-          {t("{schedule}, {zone} time. Stackee must be running at that time; a time missed while it was off is skipped. If the bot is still busy with earlier work, that time is skipped too.", {
+          {d.repeat === "when"
+            ? t("Gmail and Calendar are checked every minute; a Telegram message starts it at once. Stackee must be running. Only what arrives after you save it counts, and if the bot is busy it runs as soon as it's free.")
+            : t("{schedule}, {zone} time. Stackee must be running at that time; a time missed while it was off is skipped. If the bot is still busy with earlier work, that time is skipped too.", {
             schedule: scheduleText(d, t),
             zone: d.tz.replace(/_/g, " "),
           })}

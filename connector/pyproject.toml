@@ -1,0 +1,12 @@
+[project]
+name = "stackee-connector"
+version = "0.1.0"
+description = "Connects the Stackee on your PC to your Stackee account, so you can use it from anywhere."
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "websockets>=14",
+]
+
+[tool.uv]
+package = false

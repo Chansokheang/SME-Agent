@@ -1,0 +1,4 @@
+# The hub's own database, its secret key, and local settings: never in git.
+/data/
+.env
+.venv/

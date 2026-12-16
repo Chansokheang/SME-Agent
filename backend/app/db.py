@@ -426,7 +426,7 @@ class Automation(SQLModel, table=True):
     bot: str  # the bot's key on that project's team
     name: str
     instruction: str
-    repeat: str = "daily"  # hours | daily | weekdays | weekly | monthly | once
+    repeat: str = "daily"  # hours | daily | weekdays | weekly | monthly | once | when (triggers.py)
     at_time: str = "09:00"  # HH:MM, in tz
     days: str = "[]"  # weekly: JSON list of weekdays, 0 = Monday
     every_hours: int = 1  # hours: every this many hours, from at_time
@@ -436,6 +436,8 @@ class Automation(SQLModel, table=True):
     enabled: bool = True
     next_at: datetime | None = Field(default=None, index=True)  # UTC
     history: str = "[]"  # JSON list, latest first: {at, status: sent|skipped|missed|failed, note}
+    trigger: str = ""  # repeat "when": JSON {source: gmail|calendar|telegram, connectors, match, event, minutes}
+    trigger_state: str = "{}"  # triggers.py's own: what it has seen, events waiting for the bot
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 

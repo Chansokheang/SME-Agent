@@ -16,6 +16,8 @@ export const SETTINGS_SECTIONS: { href: string; label: string; icon: Icon }[] = 
   { href: "/settings/sign-ins", label: "Saved sign-ins", icon: LockKey },
   { href: "/settings/chrome", label: "Your Chrome", icon: GoogleChromeLogo },
   { href: "/settings/servers", label: "Your servers", icon: HardDrives },
+  // Use from anywhere is only in the current Settings popup (v2/SettingsDialog.tsx), not this old page.
+  // { href: "/settings/anywhere", label: "Use from anywhere", icon: GlobeHemisphereWest },
   { href: "/settings/rules", label: "What needs your OK", icon: HandPalm },
 ];
 

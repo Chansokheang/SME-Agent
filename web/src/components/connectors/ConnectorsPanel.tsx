@@ -11,6 +11,7 @@ import { tr, useT } from "@/lib/i18n";
 import { CONNECTORS_CHANGED } from "./AttachConnectors";
 import ConnectorTools from "./ConnectorTools";
 import GoogleAppSetup, { useGoogleApp } from "./GoogleApp";
+import KakaoFriends from "./KakaoFriends";
 import TokenSetup, { GitHubAccounts } from "./TokenSetup";
 import { CATALOG, CATEGORIES, type CatalogItem, type Category, catalogFor, keyList, looksLikeSecret, parseMcpConfig, TRANSPORT, withFolder } from "./catalog";
 import { needsSignIn, openSignInWindow, signInToService } from "./signin";
@@ -123,7 +124,7 @@ export default function ConnectorsPanel() {
   const groups = useMemo(
     () =>
       CATEGORIES.filter((cat) => category === "All" || category === cat)
-        .map((cat) => ({ cat, items: CATALOG.filter((i) => i.category === cat && matches(`${i.name} ${i.does} ${i.category}`)) }))
+        .map((cat) => ({ cat, items: CATALOG.filter((i) => !i.retired && i.category === cat && matches(`${i.name} ${i.does} ${i.category}`)) }))
         .filter((g) => g.items.length),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [category, q],
@@ -329,14 +330,28 @@ const added = (before: Connector[] | undefined, after: Connector[]) => after.fin
 /** Connect a well-known service: its address is known; its token, if it needs one, goes in here. */
 export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (list: Connector[], id?: string) => void }) {
   const t = useT();
-  const keys = item.keys ?? [];
+  // KakaoTalk with Stackee's own Kakao app set: a sign-in alone, the owner's own app behind a link.
+  const [kakaoBuiltin, setKakaoBuiltin] = useState<boolean | null>(item.kakao ? null : false);
+  const [ownKakao, setOwnKakao] = useState(false);
+  useEffect(() => {
+    if (!item.kakao) return;
+    api
+      .getKakaoApp()
+      .then((a) => setKakaoBuiltin(a.builtin))
+      .catch(() => setKakaoBuiltin(false));
+  }, [item.kakao]);
+  const kakaoSimple = Boolean(item.kakao && kakaoBuiltin && !ownKakao);
+  const keys = kakaoSimple || (item.kakao && kakaoBuiltin === null) ? [] : (item.keys ?? []);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [folder, setFolder] = useState("");
   const [picking, setPicking] = useState(false);
   const google = useGoogleApp();
-  const needsApp = Boolean(item.google && !google.app?.set);
+  const needsApp = Boolean(item.google && !google.app?.ready);
+  // Stackee's own Google app is set: nothing to set up, so the owner's-own-app setup waits behind a link.
+  const [ownApp, setOwnApp] = useState(false);
+  const simple = Boolean(google.app?.builtin && !google.app.set && !ownApp);
   const command = item.command && item.folder && folder.trim() ? withFolder(item.command, folder) : item.command;
   const pickFolder = async () => {
     setPicking(true);
@@ -360,21 +375,31 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
     setBusy(true);
     setError(null);
     let id: string | undefined;
+    let fresh = false; // this Connect made the entry (not one an earlier, unfinished try left)
     try {
       const before = (await api.getServices()).connectors;
-      let after = (
-        await api.addService({ name: item.name, brand: item.brand, transport: item.transport, url: item.url, command, keys })
-      ).connectors;
-      id = added(before, after);
+      const made = await api.addService({ name: item.name, brand: item.brand, transport: item.transport, url: item.url, command, keys });
+      let after = made.connectors;
+      id = made.id ?? added(before, after);
+      fresh = !made.reused;
       const typed = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim()));
       if (id && Object.keys(typed).length) after = (await api.setServiceValues(id, typed)).connectors;
       if (id && item.signin) {
-        await signInToService(id, win);
+        const signedIn = await signInToService(id, win);
+        // Google refused it or the window was closed: no empty entry is left behind.
+        if (!signedIn && item.google && fresh) {
+          await api.removeService(id).catch(() => undefined);
+          id = undefined;
+        }
         after = (await api.getServices()).connectors;
       }
       onDone(after, id);
     } catch (e) {
       win?.close();
+      if (id && item.google && fresh) {
+        await api.removeService(id).catch(() => undefined);
+        id = undefined;
+      }
       if (id) {
         // Connected, but the sign-in didn't start: Manage has Sign in to try again.
         onDone((await api.getServices()).connectors, id);
@@ -399,7 +424,7 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
         </p>
       )}
       {item.google &&
-        (google.app ? (
+        (google.app && simple ? null : google.app ? (
           <GoogleAppSetup app={google.app} onChange={google.setApp} />
         ) : google.error ? (
           <p className="mt-3 text-xs text-danger">{google.error}</p>
@@ -460,9 +485,32 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
           <p className="text-[10px] leading-relaxed text-faint">{t("Kept encrypted on this computer. A bot gets it only while it runs, never in its instructions. You can add it later too.")}</p>
         </div>
       ) : item.google ? (
-        <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
-          {t("Google's sign-in opens in a small window: pick the account to use and allow access. Stackee never sees your password. For another account, press Add account later.")}
-        </p>
+        <>
+          <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
+            {t("Google's sign-in opens in a small window: pick the account to use and allow access. Stackee never sees your password. For another account, press Add account later.")}
+          </p>
+          {simple && (
+            <p className="mt-2 text-[10.5px] leading-relaxed text-faint">
+              {t("If Google says it hasn't verified Stackee yet, press Continue.")}{" "}
+              <button type="button" onClick={() => setOwnApp(true)} className="font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
+                {t("Use your own Google app instead")}
+              </button>
+            </p>
+          )}
+        </>
+      ) : item.kakao && kakaoBuiltin === null ? (
+        <div className="mt-4 h-10 animate-pulse rounded-lg bg-surface-2" aria-hidden />
+      ) : kakaoSimple ? (
+        <>
+          <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
+            {t("Kakao's sign-in opens in a small window: allow messages and your friends list there. Stackee never sees your password. Messages carry text and a link, not files.")}
+          </p>
+          <p className="mt-2 text-[10.5px] leading-relaxed text-faint">
+            <button type="button" onClick={() => setOwnKakao(true)} className="font-medium text-muted-foreground underline-offset-2 hover:text-ink hover:underline">
+              {t("Use your own Kakao app instead")}
+            </button>
+          </p>
+        </>
       ) : item.signin ? (
         <p className="mt-4 text-[11.5px] leading-relaxed text-muted-foreground">
           {t("You sign in on {name}'s own page, in a small window, and choose what to allow. Stackee never sees your password: it keeps only the access {name} gives it, encrypted on this computer.", { name: item.name })}
@@ -473,7 +521,7 @@ export function ConnectCatalog({ item, onDone }: { item: CatalogItem; onDone: (l
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
         <button type="button" onClick={connect} disabled={busy || needsApp} title={needsApp ? t("Save your Google app first") : undefined} className={btn.primary}>
-          {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? t("Waiting for the sign-in") : item.google ? t("Sign in with Google") : t("Connect and sign in")) : t("Connect")}
+          {busy && <CircleNotch size={14} className="animate-spin" />} {item.signin ? (busy ? t("Waiting for the sign-in") : item.google ? t("Sign in with Google") : kakaoSimple ? t("Sign in with Kakao") : t("Connect and sign in")) : t("Connect")}
         </button>
       </div>
     </div>
@@ -689,6 +737,8 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
         </section>
       )}
 
+      {c.transport === "stdio" && c.command.trim().split(/\s+/)[0] === "stackee-kakao" && <KakaoFriends id={c.id} signedIn={Boolean(c.signed_in)} />}
+
       {c.token_only && c.keys.length === 0 && (
         <TokenSetup c={c} keyName={catalogFor(c)?.keys?.[0] ?? "ACCESS_TOKEN"} brand={brand} onChange={onChange} />
       )}
@@ -794,6 +844,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
 function ManageGoogleApp() {
   const google = useGoogleApp();
   if (!google.app) return google.error ? <p className="mt-3 text-xs text-danger">{google.error}</p> : null;
+  if (google.app.builtin && !google.app.set) return null; // Stackee's own app signs in: nothing to set up
   return <GoogleAppSetup app={google.app} onChange={google.setApp} />;
 }
 

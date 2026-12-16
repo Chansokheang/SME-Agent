@@ -4,8 +4,8 @@ Chief and the teams say back out to the owner's phone.
 In: Stackee asks Telegram for new messages (long polling: only outgoing connections, so it works on the
 owner's own computer, with nothing hosted). Each message becomes an InboxEvent row, saved before
 anything else happens. Only the owner's own chat counts: they pair it once with a short code from
-Settings (or the t.me link that carries it). Anyone else who writes to the bot is logged and ignored,
-with no reply. A message from the owner's chat goes to the Chief like one typed in its chat; the
+Settings (or the t.me link that carries it). Anyone else who writes to the bot is logged, never answered
+or passed to the Chief; it only starts the owner's routines set to watch for that (triggers.py). A message from the owner's chat goes to the Chief like one typed in its chat; the
 Chief routes it on (it sends work to a team's lead by itself).
 
 Out: the Chief's answer to a message that came from the phone goes back to the same chat, cards as
@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, time, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -109,19 +110,43 @@ def _connector(session: Session) -> Connector | None:
     return None
 
 
+def hub() -> tuple[str, str] | None:
+    """The hub's shared bot, when the owner chose it (Settings, Your phone) and this PC is paired with a hub
+    (hub_link.py): its address and this Stackee's key. None: the owner's own bot."""
+    if state().get("via") != "hub":
+        return None
+    from . import hub_link
+
+    return hub_link.for_phone()
+
+
 def token() -> str:
+    """What the Bot API is called with: the owner's own bot's token, or this Stackee's key for the hub."""
+    shared = hub()
+    if shared:
+        return shared[1]
+    if state().get("via") == "hub":
+        return ""
     with Session(engine) as session:
         c = _connector(session)
         return connectors.values_of(c).get("TELEGRAM_BOT_TOKEN", "").strip() if c else ""
 
 
 def call(method: str, params: dict | None = None, wait: int = 0) -> object:
-    """One Bot API call. Errors never carry the token (it's part of the address)."""
+    """One Bot API call, to Telegram with the owner's own bot, or to the hub's shared bot (the same API).
+    Errors never carry the token (it's part of the address) or the hub's key."""
+    shared = hub()
     key = token()
     if not key:
-        raise Trouble("Telegram isn't connected: add your bot's token under Connectors.")
+        raise Trouble("Stackee's shared bot needs this PC connected to your account: Settings, Use from anywhere."
+                      if state().get("via") == "hub" else
+                      "Telegram isn't connected: add your bot's token under Connectors.")
     data = urllib.parse.urlencode(params or {}).encode()
-    request = urllib.request.Request(f"{API}/bot{key}/{method}", data=data, method="POST")
+    if shared:
+        request = urllib.request.Request(f"{shared[0]}/hub/telegram/bot/{method}", data=data, method="POST",
+                                         headers={"Authorization": f"Bearer {shared[1]}"})
+    else:
+        request = urllib.request.Request(f"{API}/bot{key}/{method}", data=data, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=wait + 15) as response:
             body = json.loads(response.read().decode("utf-8"))
@@ -131,8 +156,11 @@ def call(method: str, params: dict | None = None, wait: int = 0) -> object:
         except ValueError:
             raise Trouble(f"Telegram answered {e.code}.") from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise Trouble("Couldn't reach Telegram. Check this computer's internet connection.") from None
+        raise Trouble("Couldn't reach " + ("your Stackee account" if shared else "Telegram") +
+                      ". Check this computer's internet connection.") from None
     if not body.get("ok"):
+        if shared and body.get("error_code") in (401, 403, 503):
+            raise Trouble(str(body.get("description") or "Your Stackee account said no."))
         if body.get("error_code") == 401:
             raise Trouble("The bot's token isn't valid: copy it again from BotFather.")
         if body.get("error_code") == 409:
@@ -234,10 +262,12 @@ def take(update: dict) -> tuple[str, InboxEvent | None]:
                         _record(session, chat, name, "(wrong code)", "ignored"))
             if not data.get("chat") and code and fresh and text.startswith("/start"):
                 # Pairing is under way and nobody is paired yet: say what to send (never once paired).
-                return ("reply:Send the 6-digit code shown in Stackee (Settings, What needs your OK, Your phone).",
+                return ("reply:Send the code shown in Stackee (Settings, What needs your OK, Your phone).",
                         _record(session, chat, name, "(start)", "ignored"))
-            # Not the owner's chat: kept for the record, never answered or passed on.
-            return "", _record(session, chat, name, text or "(not text)", "ignored")
+            # Not the owner's chat: kept for the record, never answered or passed on (a routine may watch for it).
+            # A command or a code guess ("/start", "123456") is no one's message to a routine.
+            plain_message = text and not text.startswith("/") and not _code_of(text).isdigit()
+            return ("other" if plain_message else ""), _record(session, chat, name, text or "(not text)", "ignored")
         if not text:
             return ("reply:Only text reaches the Chief from here for now. Open Stackee to send files.",
                     _record(session, chat, name, "(not text)", "ignored"))
@@ -313,6 +343,10 @@ async def poll_once() -> None:
             if what == "chief" and event:
                 if not await yes_to_card(event):
                     _pass_on(event)
+            elif what == "other" and event:
+                from . import triggers
+
+                await asyncio.to_thread(triggers.telegram, event)
             elif what == "paired":
                 await asyncio.to_thread(send, "Paired. Messages you write here go to your Stackee Chief, and "
                                               "its answers come back here.")
@@ -837,6 +871,7 @@ def _card_alert(card: dict) -> None:
 # ---------- API ----------
 
 class PhoneBody(BaseModel):
+    via: Literal["own", "hub"] | None = None  # the owner's own bot, or the hub's shared one
     on: bool | None = None
     urgent: bool | None = None
     daily: bool | None = None
@@ -848,12 +883,15 @@ class PhoneBody(BaseModel):
 
 
 def _out(data: dict) -> dict:
+    from . import hub_link
+
     with Session(engine) as session:
-        connected = _connector(session) is not None and bool(token())
+        connected = bool(token()) if data.get("via") == "hub" else (_connector(session) is not None and bool(token()))
         events = session.exec(select(InboxEvent).order_by(InboxEvent.id.desc()).limit(8)).all()
     code_live = data.get("code") and data.get("code_until") and datetime.fromisoformat(data["code_until"]) > utcnow()
     return {
         "connected": connected, "paired": bool(data.get("chat")), "chat_name": data.get("chat_name") or "",
+        "via": data.get("via") or "own", "hub_ready": hub_link.for_phone() is not None,
         "bot": data.get("bot") or "", "code": data.get("code") if code_live else None,
         "problem": data.get("problem") or "", "held": len(data["held"]),
         **{k: data[k] for k in DEFAULTS},
@@ -879,17 +917,25 @@ def set_phone(body: PhoneBody) -> dict:
                 raise HTTPException(400, "Times look like 22:00.") from None
     if "per_hour" in changes:
         changes["per_hour"] = max(1, min(int(changes["per_hour"]), 60))
+    if changes.get("via") and changes["via"] != (state().get("via") or "own"):
+        # Another bot: the chat is paired again with it, and its messages are counted from the start.
+        changes.update(chat=None, chat_name="", code=None, code_until=None, offset=None, held=[], problem=None)
     return _out(change(lambda d: d.update(changes)))
 
 
 @router.post("/api/phone/pair")
 def pair() -> dict:
-    """A new code to pair the owner's Telegram chat (and the bot's username, for its t.me link)."""
+    """A new code to pair the owner's Telegram chat (and the bot's username, for its t.me link). On the hub's
+    shared bot the hub makes the code, so it knows whose chat sends it."""
     try:
-        me = call("getMe") or {}
+        if hub():
+            given = call("stackeePairCode") or {}
+            code, me = str(given.get("code") or ""), {"username": given.get("username") or ""}
+        else:
+            me = call("getMe") or {}
+            code = f"{secrets.randbelow(10**6):06d}"
     except Trouble as e:
         raise HTTPException(400, str(e)) from None
-    code = f"{secrets.randbelow(10**6):06d}"
     until = (utcnow() + CODE_FOR).isoformat()
     return _out(change(lambda d: d.update(code=code, code_until=until, tries=0, bot=(me or {}).get("username") or "")))
 

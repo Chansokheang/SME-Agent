@@ -54,6 +54,42 @@ class GoogleSignIn(unittest.TestCase):
         self.assertIn("gmail.readonly", scope)
 
 
+class StackeesGoogleApp(unittest.TestCase):
+    """With Stackee's own Google app in .env, owners sign in with no setup; their own app still wins."""
+
+    GMAIL = Connector(id="g2", name="Gmail", transport="http", url="https://gmailmcp.googleapis.com/mcp/v1", keys="[]")
+
+    def start(self, host: str, own=None, builtin=("9-stackee.apps.googleusercontent.com", "x")) -> str:
+        request = mock.Mock(headers={}, url=mock.Mock(scheme="http", netloc=host))
+        settings = service_signin.google_app.settings
+        with mock.patch.object(service_signin.google_app, "get", return_value=own), \
+                mock.patch.object(settings, "stackee_google_client_id", builtin[0]), \
+                mock.patch.object(settings, "stackee_google_client_secret", builtin[1]), \
+                mock.patch.object(service_signin, "_saved", return_value={}), mock.patch.object(service_signin, "_save"):
+            return service_signin._start_google(self.GMAIL, request)
+
+    def test_signs_in_with_stackees_app(self):
+        self.assertIn("client_id=9-stackee.apps.googleusercontent.com", self.start("localhost:8001"))
+
+    def test_the_owners_own_app_wins(self):
+        url = self.start("localhost:8001", own={"id": "1-mine.apps.googleusercontent.com", "secret": "s"})
+        self.assertIn("client_id=1-mine.apps.googleusercontent.com", url)
+
+    def test_stackees_app_only_on_this_computer(self):
+        with self.assertRaises(service_signin.SignInError):
+            self.start("stackee.example.com")
+
+    def test_nothing_set(self):
+        with self.assertRaises(service_signin.SignInError):
+            self.start("localhost:8001", builtin=("", ""))
+
+    def test_not_a_google_client_id(self):
+        settings = service_signin.google_app.settings
+        with mock.patch.object(settings, "stackee_google_client_id", "hello"), \
+                mock.patch.object(settings, "stackee_google_client_secret", "x"):
+            self.assertIsNone(service_signin.google_app.builtin())
+
+
 class FakeGmail:
     """messages/{id} and its attachments; one thread holding two messages."""
 

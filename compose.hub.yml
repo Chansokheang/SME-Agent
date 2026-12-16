@@ -1,0 +1,80 @@
+# Stackee's hub on a Linux server (docs/DEPLOY-HUB.md): one address where people sign in and use their
+# own Stackee from any device. Their Stackee runs on their own PC and connects out to the hub (connector/),
+# so the server holds accounts only, never anyone's projects or keys.
+#
+#   docker compose --env-file hub/.env -f compose.hub.yml up -d --build
+#
+# All settings are in hub/.env (never in git; hub/.env.example lists them). COMPOSE_PROFILES there picks
+# how people reach it:
+#   https   Caddy on ports 80 and 443, with a free certificate for HUB_DOMAIN (the domain points here).
+#   tunnel  a Cloudflare Tunnel (CLOUDFLARE_TUNNEL_TOKEN): nothing opened in the firewall; for networks
+#           whose ports the internet can't reach (a university or office).
+#
+# Host networking, like compose.yml: the hub and the web app listen on 127.0.0.1 only, and it avoids
+# Docker's default network, which on some servers can't look up addresses (Telegram, Google).
+name: stackee-hub
+
+services:
+  hub:
+    build:
+      context: ./hub
+      network: host
+      args:
+        UID: ${HUB_UID:-1000}
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - path: hub/.env
+        required: true
+    environment:
+      HUB_PUBLIC_URL: https://${HUB_DOMAIN:?Set HUB_DOMAIN in hub/.env}
+      HUB_COOKIE_SECURE: "true"
+      HUB_DATA_DIR: /data
+      HUB_BIND: 127.0.0.1
+      HUB_PORT: ${HUB_PORT:-8090}
+      HUB_WEB_URL: http://127.0.0.1:${HUB_WEB_PORT:-3090}
+      # Each user's Stackee is on their PC (connected through the relay), not next to the hub.
+      HUB_OWNER_INSTANCE: ""
+    volumes:
+      - ./hub/data:/data    # the hub's database (accounts, paired PCs, Telegram chats): back this up
+
+  # The Stackee web app everyone sees after signing in; its API calls go back through the hub to their PC.
+  web:
+    build:
+      context: ./web
+      network: host
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      HOSTNAME: 127.0.0.1
+      PORT: ${HUB_WEB_PORT:-3090}
+
+  https:
+    image: caddy:2.8.4-alpine
+    profiles: ["https"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      HUB_DOMAIN: ${HUB_DOMAIN}
+      HUB_PORT: ${HUB_PORT:-8090}
+    volumes:
+      - ./deploy/hub/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data    # its certificates
+    depends_on:
+      - hub
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.4.0
+    profiles: ["tunnel"]
+    network_mode: host
+    restart: unless-stopped
+    # The tunnel's public hostname (HUB_DOMAIN) is set in Cloudflare's dashboard, with the service
+    # http://127.0.0.1:8090 (HUB_PORT).
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - hub
+
+volumes:
+  caddy-data:

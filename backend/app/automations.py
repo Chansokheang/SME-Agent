@@ -1,4 +1,4 @@
-"""Automations: bots on a schedule.
+"""Automations: bots on a schedule, or started when something happens (repeat "when": triggers.py).
 
 An automation says: at these times, give this bot this instruction. When one comes due, Stackee
 writes the instruction in the project's lead chat with the bot @mentioned, exactly as the owner
@@ -22,12 +22,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from . import errors, project_keys
+from . import errors, project_keys, triggers
 from .db import Automation, LeadTask, Project, engine, get_session, utcnow
 
 router = APIRouter()
 
-REPEATS = ("hours", "daily", "weekdays", "weekly", "monthly", "once")
+REPEATS = ("hours", "daily", "weekdays", "weekly", "monthly", "once", "when")
 EVERY_HOURS = (1, 2, 3, 4, 6, 8, 12)
 MAX_AUTOMATIONS = 100
 MAX_HISTORY = 12
@@ -66,7 +66,10 @@ def _days(a: Automation) -> list[int]:
 
 
 def next_time(a: Automation, after: datetime) -> datetime | None:
-    """The first time this automation runs after `after` (UTC), or None (a one-off that has passed)."""
+    """The first time this automation runs after `after` (UTC), or None (a one-off that has passed, or one
+    started by what happens, not a clock)."""
+    if a.repeat == "when":
+        return None
     zone = _zone(a.tz)
     local = _aware(after).astimezone(zone)
     hour, minute = (int(x) for x in a.at_time.split(":"))
@@ -120,8 +123,9 @@ def _note(a: Automation, status: str, note: str) -> None:
     a.history = json.dumps(past[:MAX_HISTORY])
 
 
-def _run(session: Session, a: Automation) -> tuple[str, str]:
-    """Hand the instruction to the bot now. Returns (status, note): sent, skipped or failed."""
+def _run(session: Session, a: Automation, happened: str = "") -> tuple[str, str]:
+    """Hand the instruction to the bot now (with what started it, for a "when" routine). Returns (status,
+    note): sent, skipped or failed."""
     from . import lead
     project = session.get(Project, a.project_id)
     if not project:
@@ -135,7 +139,7 @@ def _run(session: Session, a: Automation) -> tuple[str, str]:
         return "skipped", f"{bot.get('name') or a.bot} was still on earlier work"
     name = bot.get("name") or a.bot
     lead.say(a.project_id, f"Automation \"{a.name}\": asking {name}.", kind="note")
-    lead.start(a.project_id, f"@{name} {a.instruction}")
+    lead.start(a.project_id, f"@{name} {a.instruction}{happened}")
     return "sent", f"Asked {name}"
 
 
@@ -195,7 +199,7 @@ def _names(session: Session) -> dict[str, tuple[Project, dict[str, str]]]:
     return out
 
 
-def _out(a: Automation, names: dict) -> dict:
+def _out(a: Automation, names: dict, accounts: dict | None = None) -> dict:
     project, bots = names.get(a.project_id, (None, {}))
     try:
         history = json.loads(a.history or "[]")
@@ -207,6 +211,9 @@ def _out(a: Automation, names: dict) -> dict:
         "name": a.name, "instruction": a.instruction, "repeat": a.repeat, "at_time": a.at_time,
         "days": _days(a), "every_hours": a.every_hours, "month_day": a.month_day, "on_date": a.on_date,
         "tz": a.tz, "enabled": a.enabled,
+        "trigger": triggers.config(a) if a.repeat == "when" else None,
+        "trigger_text": triggers.describe(triggers.config(a), accounts) if a.repeat == "when" else "",
+        "trigger_problem": (triggers.state(a).get("problem") or "") if a.repeat == "when" else "",
         "next_at": _aware(a.next_at).isoformat() if a.enabled and a.next_at else None,
         "history": history, "updated_at": _aware(a.updated_at).isoformat(),
     }
@@ -217,7 +224,8 @@ def _all(session: Session, project_id: str | None = None) -> dict:
     query = select(Automation).order_by(Automation.created_at)
     if project_id:
         query = query.where(Automation.project_id == project_id)
-    automations = [_out(a, names) for a in session.exec(query).all() if a.project_id in names]
+    accounts = triggers.account_names(session)
+    automations = [_out(a, names, accounts) for a in session.exec(query).all() if a.project_id in names]
     targets = [{"project_id": pid, "project": project.name, "solo": bool(project.solo_bot),
                 "bots": [{"key": k, "name": n} for k, n in bots.items()]}
                for pid, (project, bots) in names.items() if bots]
@@ -238,6 +246,7 @@ class AutomationBody(BaseModel):
     on_date: str = ""
     tz: str = "UTC"
     enabled: bool = True
+    trigger: dict | None = None  # repeat "when": what starts it (triggers.clean)
 
 
 def _check(session: Session, body: AutomationBody) -> None:
@@ -258,6 +267,11 @@ def _check(session: Session, body: AutomationBody) -> None:
         raise HTTPException(400, "Pick a day from 1 to 28")
     if body.repeat == "once" and not DATE.match(body.on_date):
         raise HTTPException(400, "Pick the date it runs")
+    if body.repeat == "when":
+        try:
+            body.trigger = triggers.clean(session, body.trigger)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     _zone(body.tz)
     if project_keys.looks_secret(body.instruction) or project_keys.looks_secret(body.name):
         raise HTTPException(400, "This looks like it contains a secret key, so it wasn't saved. Keep keys under "
@@ -271,6 +285,13 @@ def _apply(a: Automation, body: AutomationBody) -> None:
     a.days = json.dumps(sorted({d for d in body.days if 0 <= d <= 6}))
     a.every_hours, a.month_day, a.on_date = body.every_hours, body.month_day, body.on_date
     a.tz = str(_zone(body.tz))
+    if body.repeat == "when":
+        if json.dumps(body.trigger, sort_keys=True) != json.dumps(triggers.config(a), sort_keys=True):
+            a.trigger_state = "{}"  # watching something else: it starts again from what comes next
+        a.trigger = json.dumps(body.trigger)
+        a.enabled, a.next_at, a.updated_at = body.enabled, None, utcnow()
+        return
+    a.trigger, a.trigger_state = "", "{}"
     upcoming = next_time(a, utcnow())
     if body.repeat == "once" and upcoming is None and body.enabled:
         raise HTTPException(400, "That date and time has passed")

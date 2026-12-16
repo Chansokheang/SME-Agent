@@ -23,6 +23,10 @@ export interface CatalogItem {
   google?: { services: string[] };
   /** How to ask for each key when it isn't a token (a label, an example, and whether to hide what's typed). */
   fields?: Record<string, { label: string; placeholder: string; hidden?: boolean }>;
+  /** KakaoTalk: with Stackee's own Kakao app set, it connects with a sign-in alone (its keys are optional). */
+  kakao?: boolean;
+  /** Not offered any more (KakaoTalk does more): a connection made from it still works and shows as before. */
+  retired?: boolean;
   /** A line on where its keys come from. */
   help?: string;
 }
@@ -64,7 +68,25 @@ export const CATALOG: CatalogItem[] = [
   { brand: "slack", name: "Slack", does: "Channels, messages and threads", category: "Work", transport: "http", url: "https://mcp.slack.com/mcp" },
   // Stackee's own small server for the Bot API (backend/app/telegram_mcp.py): nothing to download.
   { brand: "telegram", name: "Telegram", does: "Messages from your own Telegram bot", category: "Work", transport: "stdio", command: "stackee-telegram", keys: ["TELEGRAM_BOT_TOKEN"] },
-  { brand: "kakao", name: "Kakao (PlayMCP)", does: "KakaoTalk messages to yourself, and Kakao's other tools", category: "Work", transport: "http", url: "https://playmcp.kakao.com/mcp", signin: true },
+  // Stackee's own KakaoTalk server (backend/app/kakao_mcp.py) with the owner's Kakao app: messages to
+  // friends too, which PlayMCP can't send. Nothing to download.
+  {
+    brand: "kakao",
+    name: "KakaoTalk",
+    does: "KakaoTalk messages to you and to your friends",
+    category: "Work",
+    transport: "stdio",
+    command: "stackee-kakao",
+    keys: ["KAKAO_REST_API_KEY", "KAKAO_CLIENT_SECRET"],
+    signin: true,
+    kakao: true,
+    fields: {
+      KAKAO_REST_API_KEY: { label: "REST API key", placeholder: "Kakao Developers: App, Platform key, REST API key" },
+      KAKAO_CLIENT_SECRET: { label: "Client secret", placeholder: "Same page: Client secret", hidden: true },
+    },
+    help: "Make an app at developers.kakao.com. On its REST API key page (App, Platform key), add the Redirect URI http://localhost:8001/api/services/signin/callback. Switch on Kakao Login, and its consent items for messages, friends list and nickname. Messages carry text and a link, not files.",
+  },
+  { brand: "kakao", name: "Kakao (PlayMCP)", does: "KakaoTalk messages to yourself, and Kakao's other tools", category: "Work", transport: "http", url: "https://playmcp.kakao.com/mcp", signin: true, retired: true },
   // Stackee's own small mail server (backend/app/email_mcp.py), any mailbox over IMAP and SMTP: nothing to download.
   {
     brand: "email",
@@ -96,7 +118,8 @@ const same = (a: string | undefined, b: string | undefined) => (a ?? "").trim() 
 
 /** The catalog entry a connector was made from (by its logo, or the same address or command). */
 export function catalogFor(c: Pick<Connector, "brand" | "transport" | "url" | "command">): CatalogItem | undefined {
-  return CATALOG.find((i) => i.brand === c.brand) ?? CATALOG.find((i) => i.transport === c.transport && same(i.url, c.url) && same(i.command, c.command));
+  // Its address first: two entries can share a brand (KakaoTalk and Kakao's PlayMCP).
+  return CATALOG.find((i) => i.transport === c.transport && same(i.url, c.url) && same(i.command, c.command)) ?? CATALOG.find((i) => i.brand === c.brand);
 }
 
 /** A value that is a token itself, not the name of the key that holds one. */

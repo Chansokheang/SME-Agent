@@ -7,8 +7,10 @@ one of the owner's own bots (or makes one for the job), lists the services the j
 instruction the bot follows each time, and the schedule. Nothing is set up until the owner presses OK on
 the card (apply): then the bot gets those services and the automation is made (automations.py runs it).
 
-"Whenever X arrives" is a check on a schedule: the instruction handles only new items and keeps a list of
-the ones it handled in the bot's own folder, so a run never does the same item twice.
+"Whenever X arrives" is a "when" automation (triggers.py) where Stackee can watch for it: a Gmail email
+(checked each minute), a Calendar event, a message to the owner's Telegram bot. Anything else is a check on a
+schedule. Either way the instruction keeps a list of the items it handled in the bot's own folder, so a run
+never does the same item twice.
 """
 
 import json
@@ -20,7 +22,7 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from . import automations, connectors, service_signin
+from . import automations, connectors, service_signin, triggers
 from .config import settings
 from .db import Automation, Connector, Project, engine
 
@@ -95,6 +97,9 @@ def known_tools(c: Connector, ready: bool) -> list[str] | None:
     if c.transport == "stdio" and first == "stackee-telegram":
         from . import telegram_mcp
         return [t["name"] for t in telegram_mcp.TOOLS]
+    if c.transport == "stdio" and first == "stackee-kakao":
+        from . import kakao_mcp
+        return [t["name"] for t in kakao_mcp.TOOLS]
     try:
         saved = json.loads(TOOLS_FILE.read_text(encoding="utf-8")).get(c.id) or {}
     except (OSError, ValueError, AttributeError):
@@ -168,7 +173,9 @@ def schedule_of(action: dict) -> dict | None:
     return out
 
 
-def when_text(s: dict) -> str:
+def when_text(s: dict, trigger: dict | None = None, names: dict | None = None) -> str:
+    if s["repeat"] == "when":
+        return triggers.describe(trigger or {}, names)
     at = s["at_time"]
     return {
         "hours": f"every {s['every_hours']} hour{'s' if s['every_hours'] > 1 else ''}",
@@ -189,17 +196,26 @@ def card(session: Session, action: dict, askable: list[dict]) -> dict | None:
     schedule = schedule_of(action)
     if not name or not instruction or not schedule:
         return None
+    trigger = None
+    if schedule["repeat"] == "when":
+        try:
+            trigger = triggers.clean(session, action.get("trigger"))
+        except ValueError:
+            return None
     if project_keys.looks_secret(instruction) or project_keys.looks_secret(name):
         return None
     wanted = [str(i) for i in action.get("services") or [] if isinstance(i, str)][:8]
+    # The accounts it watches are services its bot uses too (to open the email or the event).
+    wanted = list(dict.fromkeys([*wanted, *((trigger or {}).get("connectors") or [])]))[:12]
     services = []
     for i in wanted:
         c = session.get(Connector, i)
         services.append({"id": c.id, "name": c.name, "state": readiness(c)} if c else
                         {"id": i, "name": "A service", "state": "isn't connected (Connectors page)"})
+    when = when_text(schedule, trigger, triggers.account_names(session))
     out = {"type": "automation", "status": "waiting", "name": name, "instruction": instruction,
-           "schedule": schedule, "when": when_text(schedule), "services": services,
-           "label": f'Set up "{name}" ({when_text(schedule)})', "web": action.get("web") is True}
+           "schedule": schedule, "when": when, "services": services, "trigger": trigger,
+           "label": f'Set up "{name}" ({when})', "web": action.get("web") is True}
     if str(action.get("bot") or "") == "new":
         new = action.get("new_bot") if isinstance(action.get("new_bot"), dict) else {}
         bot_name = re.sub(r"\s+", " ", str(new.get("name") or name)).strip()[:60]
@@ -274,7 +290,7 @@ async def apply(c: dict, project: str | None, run_now: bool) -> str:
         s = c["schedule"]
         fields = dict(bot=main.SOLO_KEY, name=c["name"], instruction=c["instruction"], repeat=s["repeat"],
                       at_time=s["at_time"], days=s["days"], every_hours=s["every_hours"], month_day=s["month_day"],
-                      on_date=s["on_date"], tz=s["tz"])
+                      on_date=s["on_date"], tz=s["tz"], trigger=c.get("trigger"))
         try:
             automations.AutomationBody(project_id="check", **fields)
         except ValueError as exc:

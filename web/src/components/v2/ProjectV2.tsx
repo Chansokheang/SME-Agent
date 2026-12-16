@@ -11,10 +11,10 @@ import {
   GearSix,
   Graph,
   Kanban,
-  LinkSimple,
   ListChecks,
   MagnifyingGlass,
   Plugs,
+  PlugsConnected,
   Plus,
   Pulse,
   SealCheck,
@@ -527,7 +527,7 @@ export default function ProjectV2(props: V2Props) {
           const bots = (soloChats ?? []).filter((b) => b.bot_id === solo && (!q || b.name.toLowerCase().includes(q)));
           const botWaits = (b: SoloChatSummary) => (b.bot_id === solo ? agents[0]?.state === "your_turn" : b.needs_you);
           const waitingBots = (soloChats ?? []).filter(botWaits).length;
-          const navItem = (key: Section, Mark: React.ComponentType<{ size?: number; weight?: "regular" | "fill" }>, label: string, badge = 0, tone = "bg-amber-500") => {
+          const navItem = (key: Section, Mark: React.ComponentType<{ size?: number; weight?: "regular" | "bold" }>, label: string, badge = 0, tone = "bg-amber-500") => {
             const on = section === key;
             return (
               <button
@@ -539,7 +539,8 @@ export default function ProjectV2(props: V2Props) {
                   on ? "bg-[#e7e7e7] font-medium text-ink" : "text-[#404040] hover:bg-[#ececec] hover:text-ink"
                 }`}
               >
-                <Mark size={18} weight={on ? "fill" : "regular"} />
+                {/* Selected: a bolder outline. Filled shapes turn line icons (the plug, the pulse) into blocks. */}
+                <Mark size={18} weight={on ? "bold" : "regular"} />
                 <span className="flex-1 truncate">{t(label)}</span>
                 {badge > 0 && (
                   <span className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums text-white ${tone}`}>
@@ -628,7 +629,7 @@ export default function ProjectV2(props: V2Props) {
                     {navItem("routines", ArrowsClockwise, "Routines")}
                     {navItem("activity", Pulse, "Activity", activityCount, "bg-[#2266d4]")}
                     {navItem("files", FolderSimple, "Files")}
-                    {navItem("connections", LinkSimple, "Connections")}
+                    {navItem("connections", PlugsConnected, "Connections")}
                   </nav>
                 </>
               )}

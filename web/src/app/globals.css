@@ -407,6 +407,14 @@
   }
   html {
     @apply font-sans;
+    scrollbar-gutter: stable;
+  }
+  /* Room for the scrollbar is kept whether or not the content overflows, so a page doesn't shift
+     sideways when switching to a longer or shorter tab or list. */
+  .overflow-y-auto,
+  .overflow-y-scroll,
+  .overflow-auto {
+    scrollbar-gutter: stable;
   }
   /* Everything you can click shows the hand (Tailwind leaves buttons on the arrow); disabled ones don't. */
   button:not(:disabled),

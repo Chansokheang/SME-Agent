@@ -1,5 +1,5 @@
-"""The sidebar's cross-team pages: Activity (what happened lately, across every team, the Chief's routines
-included) and Files (everything attached or made: the Chief's files and each team's chat files).
+"""The sidebar's cross-team pages: Activity (what happened lately, in two halves: the teams' projects, and the
+assistant: the Chief itself and the owner's own bots, whose routines the Chief sets up) and Files (everything attached or made: the Chief's files and each team's chat files).
 
 Read-only views over what is already stored; nothing here changes anything.
 """
@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from sqlmodel import Session, select
 
 from . import chat_files, sources, workspace
-from .db import Automation, LeadTask, Project, Run, engine, utcnow
+from .db import Automation, ChiefMessage, LeadTask, Project, Run, engine, utcnow
 
 router = APIRouter()
 
@@ -34,11 +34,41 @@ def _when(text: str) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
+# What the Chief's updates in its chat are, by their card's mode (owner_inbox.py, checkin.py).
+UPDATES = {"daily": "Sent your daily brief", "now": "Told you something needs you", "checkin": "Checked in with you"}
+
+
+def _chief(session: Session, since: datetime) -> list[dict]:
+    """What the Chief itself did: the files it made (PDF, Word) and the updates it sent the owner."""
+    items = []
+    rows = session.exec(select(ChiefMessage).where(ChiefMessage.role.in_(("chief", "update")),
+                                                   ChiefMessage.created_at >= since)).all()
+    for m in rows:
+        base = {"project_id": None, "project": "Chief", "side": "assistant", "at": _iso(m.created_at), "detail": ""}
+        try:
+            made = json.loads(m.files) if m.files else []
+            cards = json.loads(m.cards) if m.cards else []
+        except ValueError:
+            made, cards = [], []
+        if m.role == "chief":
+            for f in made if isinstance(made, list) else []:
+                if isinstance(f, dict) and f.get("name"):
+                    items.append({**base, "kind": "made_file", "title": f"Made {f['name']}"})
+            continue
+        for card in cards if isinstance(cards, list) else []:
+            if isinstance(card, dict) and card.get("type") == "brief":
+                items.append({**base, "kind": "update", "title": UPDATES.get(str(card.get("mode")), "Sent you an update")})
+    return items
+
+
 def activity(session: Session) -> list[dict]:
-    """Latest first: finished and failed tasks, routine runs, and bots that stopped with an error."""
+    """Latest first: finished and failed tasks, routine runs, bots that stopped with an error, and what the
+    Chief did. Each says its side: "team" (a team's project) or "assistant" (the Chief, the owner's own bots)."""
     since = utcnow() - timedelta(days=DAYS)
-    names = {p.id: p.name for p in session.exec(select(Project))}
-    items: list[dict] = []
+    projects = list(session.exec(select(Project)))
+    names = {p.id: p.name for p in projects}
+    side = {p.id: "assistant" if p.solo_bot else "team" for p in projects}
+    items: list[dict] = _chief(session, since)
     tasks = session.exec(select(LeadTask).where(LeadTask.finished_at != None, LeadTask.finished_at >= since)  # noqa: E711
                          .where(LeadTask.status.in_(("done", "failed")))).all()
     for task in tasks:
@@ -46,7 +76,8 @@ def activity(session: Session) -> list[dict]:
             continue
         items.append({"kind": "task_done" if task.status == "done" else "task_failed", "title": task.title,
                       "detail": (task.note or "")[:200] if task.status == "failed" else "",
-                      "project_id": task.project_id, "project": names[task.project_id], "at": _iso(task.finished_at)})
+                      "project_id": task.project_id, "project": names[task.project_id], "side": side[task.project_id],
+                      "at": _iso(task.finished_at)})
     cutoff = since.replace(tzinfo=timezone.utc) if not since.tzinfo else since
     for a in session.exec(select(Automation)):
         if a.project_id not in names:
@@ -62,13 +93,15 @@ def activity(session: Session) -> list[dict]:
             status = str(h.get("status") or "")
             items.append({"kind": "routine_failed" if status in ("failed", "missed") else "routine", "title": a.name,
                           "detail": str(h.get("note") or "")[:200], "status": status,
-                          "project_id": a.project_id, "project": names[a.project_id], "at": at.isoformat()})
+                          "project_id": a.project_id, "project": names[a.project_id], "side": side[a.project_id],
+                      "at": at.isoformat()})
     runs = session.exec(select(Run).where(Run.status == "failed", Run.finished_at != None, Run.finished_at >= since)).all()  # noqa: E711
     for run in runs:
         if run.project_id not in names or (run.error or "").startswith("Server restarted"):
             continue
         items.append({"kind": "run_failed", "title": run.stage_key, "detail": (run.error or "")[:200],
-                      "project_id": run.project_id, "project": names[run.project_id], "at": _iso(run.finished_at)})
+                      "project_id": run.project_id, "project": names[run.project_id], "side": side[run.project_id],
+                      "at": _iso(run.finished_at)})
     items.sort(key=lambda i: i["at"], reverse=True)
     return items[:MAX_ITEMS]
 

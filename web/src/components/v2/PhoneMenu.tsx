@@ -1,7 +1,7 @@
 "use client";
 
 import { prefetchTeam } from "@/lib/teamCache";
-import { ArrowsClockwise, Bell, FolderSimple, GearSix, Graph, LinkSimple, MagnifyingGlass, PlusCircle, Pulse, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, Bell, FolderSimple, GearSix, Graph, MagnifyingGlass, PlugsConnected, PlusCircle, Pulse, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useT, useTText } from "@/lib/i18n";
@@ -125,7 +125,7 @@ export default function PhoneMenu({
                     ["routines", ArrowsClockwise, "Routines"],
                     ["activity", Pulse, "Activity"],
                     ["files", FolderSimple, "Files"],
-                    ["connections", LinkSimple, "Connections"],
+                    ["connections", PlugsConnected, "Connections"],
                   ] as const
                 ).map(([key, Mark, label]) => (
                   <button key={key} type="button" onClick={() => onSection(key)} className={row(false)}>

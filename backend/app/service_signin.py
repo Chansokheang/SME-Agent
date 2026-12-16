@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
-from . import errors, google_app, secrets_store
+from . import errors, google_app, kakao_app, secrets_store
 from .db import Connector, engine, utcnow
 
 router = APIRouter()
@@ -234,6 +234,8 @@ def check(connectors: list[Connector]) -> None:
 def can_sign_in(c: Connector) -> bool:
     """A remote service with no token to type in that asks for a sign-in instead (OAuth). Public
     servers that need neither, and Figma's desktop app on this computer, don't."""
+    if kakao_app.is_kakao(c):  # Stackee's KakaoTalk service signs in with the owner's Kakao app
+        return True
     if not _remote_keyless(c):
         return False
     if _google(c) or status(c)["signed_in"]:
@@ -260,12 +262,18 @@ def _base(request: Request) -> str:
     return f"{proto}://{host}"
 
 
+def _loopback(url: str) -> bool:
+    return (urllib.parse.urlsplit(url).hostname or "") in ("localhost", "127.0.0.1", "::1")
+
+
 def start(c: Connector, request: Request) -> str:
     """The service's sign-in page for this connector, ready to open in a small window."""
     if not can_sign_in(c):
         raise SignInError("This service doesn't use a sign-in.")
     if _google(c):
         return _start_google(c, request)
+    if kakao_app.is_kakao(c):
+        return _start_kakao(c, request)
     found = discover(c.url)
     redirect = _base(request) + CALLBACK
     data = _saved(c)
@@ -301,11 +309,15 @@ def start(c: Connector, request: Request) -> str:
 
 def _start_google(c: Connector, request: Request) -> str:
     """Google's sign-in page for one of its services, with the owner's own Google app."""
-    app = google_app.get()
-    if not app:
+    found = google_app.client()
+    if not found:
         raise SignInError("Add your Google app first: Google only lets in apps "
                           "registered with it, so Stackee signs in to Google with yours.")
+    app, stackees = found
     redirect = _base(request) + CALLBACK
+    if stackees and not _loopback(redirect):
+        # Stackee's app is a desktop one: Google sends the sign-in back only to this computer.
+        raise SignInError("Sign in to Google on the computer Stackee runs on, then it works from your phone too.")
     data = _saved(c)
     client = {"id": app["id"], "secret": app["secret"], "redirect": redirect, "token_endpoint": google_app.TOKEN}
     if data.get("client") != client:
@@ -328,6 +340,32 @@ def _start_google(c: Connector, request: Request) -> str:
     return google_app.AUTHORIZE + "?" + urllib.parse.urlencode(query)
 
 
+def _start_kakao(c: Connector, request: Request) -> str:
+    """Kakao Login with the owner's own Kakao app: messages, the friends list and the profile name."""
+    found = kakao_app.client(c)
+    if not found:
+        raise SignInError("Add your Kakao app's REST API key first (Manage, then Settings).")
+    app, stackees = found
+    redirect = _base(request) + CALLBACK
+    if stackees and not _loopback(redirect):
+        # Stackee's app has this computer's address registered for the sign-in to come back to.
+        raise SignInError("Sign in to Kakao on the computer Stackee runs on, then it works from your phone too.")
+    data = _saved(c)
+    client = {"id": app["id"], "secret": app["secret"], "redirect": redirect, "token_endpoint": kakao_app.TOKEN}
+    if data.get("client") != client:
+        _save(c.id, {**data, "client": client})
+    state = secrets.token_urlsafe(32)
+    with _lock:
+        now = time.time()
+        for old in [s for s, p in _pending.items() if now - p["at"] > PENDING_FOR]:
+            _pending.pop(old, None)
+        _pending[state] = {"connector": c.id, "verifier": "", "redirect": redirect, "at": now,
+                           "resource": "", "scopes": kakao_app.SCOPES}
+    query = {"response_type": "code", "client_id": app["id"], "redirect_uri": redirect, "state": state,
+             "scope": ",".join(kakao_app.SCOPES)}
+    return kakao_app.AUTHORIZE + "?" + urllib.parse.urlencode(query)
+
+
 def _tokens(answer: dict, before: dict) -> dict:
     expires = answer.get("expires_in")
     return {**before, "access_token": answer["access_token"],
@@ -345,10 +383,12 @@ def finish(state: str, code: str) -> str:
         c = session.get(Connector, pending["connector"])
         if not c:
             raise SignInError("That service was removed.")
-        name, data = c.name, _saved(c)
+        name, data, url, google, kakao = c.name, _saved(c), c.url, bool(_google(c)), kakao_app.is_kakao(c)
     client = data.get("client") or {}
     form = {"grant_type": "authorization_code", "code": code, "redirect_uri": pending["redirect"],
-            "client_id": client.get("id", ""), "code_verifier": pending["verifier"]}
+            "client_id": client.get("id", "")}
+    if pending["verifier"]:
+        form["code_verifier"] = pending["verifier"]
     if pending["resource"]:
         form["resource"] = pending["resource"]
     if client.get("secret"):
@@ -356,7 +396,7 @@ def finish(state: str, code: str) -> str:
     status_code, _, answer = _call(client.get("token_endpoint", ""), form, form=True)
     if status_code != 200 or not answer.get("access_token"):
         raise SignInError(f"The service didn't finish the sign-in ({answer.get('error_description') or answer.get('error') or status_code}).")
-    account = account_of(answer) or data.get("account") or ""
+    account = (kakao_app.nickname(answer["access_token"]) if kakao else account_of(answer)) or data.get("account") or ""
     _save(pending["connector"], {**_tokens(answer, data), "resource": pending["resource"],
                                  "signed_in_at": utcnow().isoformat(), **({"account": account} if account else {})})
     if account:
@@ -367,6 +407,10 @@ def finish(state: str, code: str) -> str:
                 session.add(c)
                 session.commit()
                 name = c.name
+    if google:  # the empty entries earlier tries left for this service go
+        from . import connectors
+
+        connectors.drop_unfinished(url, pending["connector"])
     return name
 
 
@@ -440,6 +484,10 @@ def _page(title: str, text: str, ok: bool) -> HTMLResponse:
 
 @router.get(CALLBACK)
 def callback(state: str = "", code: str = "", error: str = "", error_description: str = ""):
+    if state == kakao_app.INVITE:  # a friend's one-time OK: Kakao has it now, and Stackee keeps nothing
+        if error:
+            return _page("Not allowed", "You didn't allow it. You can close this window.", False)
+        return _page("Thanks, you're all set", "Your friend can now send you KakaoTalk messages from Stackee. You can close this window.", True)
     if error:
         reason = "You didn't allow access." if error == "access_denied" else (error_description or error)
         with _lock:

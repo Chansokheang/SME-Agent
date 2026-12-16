@@ -39,12 +39,14 @@ import {
   type ChiefCard,
   type ChiefChat as Chat,
   type ChiefMessage,
+  type EmailEdits,
   type HandoverCard as Handover,
 } from "@/lib/api";
 import { AGENT_COLORS } from "@/components/team/agents";
 import { CHATS_EVENT, WORKING_RING } from "@/components/shell/ChatList";
 import { MessageFiles } from "@/components/stage/ChatColumn";
 import AutomationCard from "@/components/v2/AutomationCard";
+import EmailCard from "@/components/v2/EmailCard";
 import BriefCard from "@/components/v2/BriefCard";
 import ChiefModelPicker from "@/components/v2/ChiefModelPicker";
 import LeadWorkCard from "@/components/v2/LeadWorkCard";
@@ -268,6 +270,14 @@ export default function ChiefChat({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
+  // Right after sending, Send turns into Stop under the same finger: a second click then would end the
+  // answer it just started, so Stop waits 2 seconds before it takes a click.
+  const [justSent, setJustSent] = useState(false);
+  useEffect(() => {
+    if (!justSent) return;
+    const timer = window.setTimeout(() => setJustSent(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [justSent]);
   const [error, setError] = useState<string | null>(null);
   // Files for the next message: uploaded as soon as they're picked, pasted or dropped, sent with it.
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -327,6 +337,7 @@ export default function ChiefChat({
     setError(null);
     try {
       setChat(await api.tellChief(body, ready.map((f) => f.file)));
+      setJustSent(true);
       setText("");
       pending.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
       setPending([]);
@@ -367,14 +378,14 @@ export default function ChiefChat({
     }
   }, [call, visible, tText]);
 
-  const press = async (m: ChiefMessage, index: number, go: boolean, choice?: "designed" | "ready" | "now") => {
+  const press = async (m: ChiefMessage, index: number, go: boolean, choice?: "designed" | "ready" | "now" | "send", edits?: EmailEdits) => {
     setError(null);
     try {
       // A bot that hasn't run on its own yet gets its workspace first (its settings live in this browser).
       const asked = m.cards[index];
       const opens = go && (asked?.type === "ask_bot" || (asked?.type === "automation" && asked.bot !== "new" && !asked.project));
       const home = opens && asked && "bot" in asked ? (await openSolo(asked.bot, loadLibrary())).project_id : undefined;
-      const next = await api.chiefCard(m.id, index, go, choice, home);
+      const next = await api.chiefCard(m.id, index, go, choice, home, edits);
       setChat((c) => (c ? { ...c, messages: c.messages.map((x) => (x.id === next.id ? next : x)) } : c));
       const card = next.cards[index];
       // A handover goes on in the new project: its screen puts the designed team together and gives the
@@ -513,6 +524,13 @@ export default function ChiefChat({
                           <AskBotCard key={i} card={card} chiefName={chiefName} onPress={(go) => press(m, i, go)} />
                         ) : card.type === "automation" ? (
                           <AutomationCard key={i} card={card} onPress={(go, now) => press(m, i, go, now ? "now" : undefined)} />
+                        ) : card.type === "email" ? (
+                          <EmailCard
+                            key={i}
+                            card={card}
+                            onPress={(go, edits, send) => press(m, i, go, send ? "send" : undefined, edits)}
+                            onEdit={(edits) => api.keepEmailEdits(m.id, i, edits).catch(() => undefined)}
+                          />
                         ) : card.type === "brief" ? (
                           <BriefCard key={i} card={card} />
                         ) : card.type === "team_update" ? (
@@ -708,6 +726,7 @@ export default function ChiefChat({
                   type="button"
                   disabled={stopping}
                   onClick={async () => {
+                    if (justSent) return;
                     setStopping(true);
                     try {
                       await api.stopChief();
@@ -973,7 +992,7 @@ function HandoverCard({
   );
 }
 
-type ActionKind = Exclude<ChiefCard, { type: "options" } | { type: "page" } | Handover | AskBot | { type: "automation" } | { type: "bot_reply" } | { type: "brief" } | { type: "team_update" }>;
+type ActionKind = Exclude<ChiefCard, { type: "options" } | { type: "page" } | Handover | AskBot | { type: "automation" } | { type: "email" } | { type: "bot_reply" } | { type: "brief" } | { type: "team_update" }>;
 
 /** Each action's icon and short title, for the card's header (older cards without their facts keep the long label). */
 const ACTION_HEAD: Record<ActionKind["type"], { icon: typeof Trash; title: string }> = {

@@ -163,6 +163,22 @@ def _out(c: Connector, used: list[dict]) -> dict:
             "updated_at": c.updated_at.isoformat()}
 
 
+def _unfinished(c: Connector, used: dict) -> bool:
+    """A Google service entry no one signed in to and no bot uses: left by a sign-in that didn't finish
+    (Google refused it, or the window was closed)."""
+    return bool(service_signin._google(c)) and c.id not in used and not service_signin._saved(c).get("access_token")
+
+
+def drop_unfinished(url: str, keep: str) -> None:
+    """A Google service just signed in: the empty entries of that service, left by earlier tries, go."""
+    with Session(engine) as session:
+        used = _used_by(session)
+        for c in session.exec(select(Connector).where(Connector.url == url)).all():
+            if c.id != keep and _unfinished(c, used):
+                session.delete(c)
+        session.commit()
+
+
 def _all() -> dict:
     with Session(engine) as session:
         used = _used_by(session)
@@ -215,12 +231,19 @@ def list_connectors():
 def add_connector(body: ConnectorBody):
     url, command, keys = _check(body)
     with Session(engine) as session:
+        # Connect again after a sign-in that didn't finish: the empty entry it left is used, not a second one.
+        used = _used_by(session)
+        again = next((c for c in session.exec(select(Connector).where(Connector.url == url)).all()
+                      if _unfinished(c, used)), None) if url else None
+        if again:
+            return {**_all(), "id": again.id, "reused": True}
         if len(session.exec(select(Connector)).all()) >= MAX_CONNECTORS:
             raise HTTPException(400, f"You can have up to {MAX_CONNECTORS} connectors")
-        session.add(Connector(id=uuid.uuid4().hex[:12], name=body.name.strip(), brand=body.brand, transport=body.transport,
+        made = uuid.uuid4().hex[:12]
+        session.add(Connector(id=made, name=body.name.strip(), brand=body.brand, transport=body.transport,
                               url=url, command=command, keys=json.dumps(keys)))
         session.commit()
-    return _all()
+    return {**_all(), "id": made, "reused": False}
 
 
 @router.put("/api/services/{connector_id}")

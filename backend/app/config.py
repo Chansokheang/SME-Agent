@@ -43,6 +43,16 @@ class Settings(BaseSettings):
     # Opened from the internet (compose profile "public"): the one password that signs people in,
     # and the public port Stackee answers on (the sign-in page lives there). See app/access.py.
     gagesite_password: str = ""
+    # Behind Stackee's hub (hub/: accounts for the public): the secret this Stackee shares with it. Set, every
+    # request must be signed by the hub or come from this computer (app/hub_trust.py). Empty: as before.
+    hub_secret: str = ""
+    # Stackee's own Google app (a "Desktop app" OAuth client, made once by whoever runs Stackee): with it,
+    # owners connect Gmail, Drive and the rest with just "Sign in with Google". Kept in .env, never in git.
+    stackee_google_client_id: str = ""
+    stackee_google_client_secret: str = ""
+    # Stackee's own Kakao app (Kakao Developers): KakaoTalk then signs in with one button.
+    stackee_kakao_rest_api_key: str = ""
+    stackee_kakao_client_secret: str = ""
     public_port: int = 0
     # Public links through Cloudflare quick tunnels (compose profile "tunnel"): the local status
     # ports where each tunnel reports its link. 0 = no tunnel. See app/tunnel.py.

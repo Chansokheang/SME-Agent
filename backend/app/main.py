@@ -23,7 +23,8 @@ from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
 from . import pull_requests  # noqa: E402
-from . import checkin, dreaming, gateway, google_app, owner_chrome, owner_inbox, owner_rules, repo_branches, server_bot, vault  # noqa: E402
+from . import hub_link, hub_trust  # noqa: E402
+from . import checkin, dreaming, gateway, google_app, kakao_app, owner_chrome, owner_inbox, owner_rules, repo_branches, server_bot, vault  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
@@ -117,6 +118,9 @@ async def lifespan(_: FastAPI):
     watcher = asyncio.create_task(skill_library.watch_forever())
     # Bots on a schedule: due automations go to their bots.
     scheduler = asyncio.create_task(automations.watch_forever())
+    # Routines started by what happens: Gmail and Calendar checked each minute (Telegram comes in at once).
+    from . import triggers
+    happenings = asyncio.create_task(triggers.watch_forever())
     # What reaches the owner: the urgent at once in the Chief's chat, the rest in a daily brief.
     inbox = asyncio.create_task(owner_inbox.watch_forever())
     # The Chief's check-in: now and then, in the owner's hours, what went wrong quietly (checkin.py).
@@ -128,6 +132,8 @@ async def lifespan(_: FastAPI):
     # The Server bot's commands: asks to the phone, and asks no bot waits for any more closed.
     server_bot.after_restart()
     servers = asyncio.create_task(server_bot.watch_forever())
+    # This PC on the owner's hub account (Settings, Use from anywhere): its connector runs while paired.
+    hub_link.begin()
     # Stopping (Ctrl-C reaches the bots' own processes too): a run cut off by it isn't the bot's failure.
     lead.watch_shutdown()
     yield
@@ -140,7 +146,9 @@ async def lifespan(_: FastAPI):
     reaper.cancel()
     watcher.cancel()
     scheduler.cancel()
+    happenings.cancel()
     site_runner.previews.stop_all()  # no website previews left running after the platform stops
+    hub_link.end()
 
 
 app = FastAPI(title="Stackee API", lifespan=lifespan)
@@ -152,6 +160,7 @@ app.include_router(connectors.router)
 app.include_router(connector_tools.router)  # a connector's tools, listed on the Connectors page
 app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
 app.include_router(google_app.router)  # the owner's Google app, for Google's own services
+app.include_router(kakao_app.router)  # KakaoTalk: the friend invite link and who can get messages
 app.include_router(automations.router)  # bots on a schedule
 from . import hub  # noqa: E402
 app.include_router(hub.router)  # the sidebar's Activity and Files
@@ -165,8 +174,11 @@ app.include_router(repo_branches.router)  # its branches and recent saves, for t
 app.include_router(vault.router)  # the owner's saved sign-ins, which bots use without seeing
 app.include_router(owner_chrome.router)  # the owner's own Chrome, through the Stackee Chief extension
 app.include_router(pull_requests.router)  # pull requests the owner merges from the team chat
+app.include_router(hub_link.router)  # Settings, Use from anywhere: this PC on the owner's hub account
 # Added first so it sits inside CORS: an unexpected error still reaches the browser as a readable answer.
 app.add_middleware(errors.CatchAll)
+# Behind the hub (HUB_SECRET set): only requests the hub signed, or from this computer. Off without it.
+app.middleware("http")(hub_trust.middleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -1795,9 +1807,11 @@ class ChiefSay(BaseModel):
 class ChiefCard(BaseModel):
     go: bool = True
     # A handover card: which team takes the project, the one the Chief designed or the ready-made one.
-    choice: Literal["designed", "ready", "now"] | None = None
+    choice: Literal["designed", "ready", "now", "send"] | None = None
     # An ask_bot card for a saved bot that hadn't run yet: the workspace the page just opened for it.
     project: str | None = PydanticField(default=None, max_length=64)
+    # An email card: what the owner changed on it before Save (to, cc, subject, body, account).
+    edits: dict[str, str] | None = None
 
 
 class ChiefHanded(BaseModel):
@@ -1845,7 +1859,18 @@ def get_chief_file(file: str):
 @app.post("/api/chief/messages/{message_id}/cards/{index}")
 async def chief_card(message_id: int, index: int, body: ChiefCard):
     """The owner's OK (or not) on one of the Chief's cards."""
-    return await chief.act(message_id, index, body.go, body.choice, body.project)
+    return await chief.act(message_id, index, body.go, body.choice, body.project, body.edits)
+
+
+class ChiefEmailEdits(BaseModel):
+    edits: dict[str, str]
+
+
+@app.post("/api/chief/messages/{message_id}/cards/{index}/edits")
+def chief_email_edits(message_id: int, index: int, body: ChiefEmailEdits):
+    """The owner's edits on a waiting email card, kept as they type."""
+    chief.keep_email(message_id, index, body.edits)
+    return {"ok": True}
 
 
 @app.get("/api/chief/messages/{message_id}/cards/{index}/work")

@@ -66,7 +66,8 @@ def servers(project: Project | None, key: str) -> list[dict]:
 
 # Services Stackee runs itself: the command the owner sees, and the script it stands for.
 BUILT_IN = {"stackee-telegram": Path(__file__).with_name("telegram_mcp.py"),
-            "stackee-email": Path(__file__).with_name("email_mcp.py")}
+            "stackee-email": Path(__file__).with_name("email_mcp.py"),
+            "stackee-kakao": Path(__file__).with_name("kakao_mcp.py")}
 # Built-in services that save or upload files: each gets its own setting names (two mailboxes on one bot
 # don't overwrite each other) and the bot's own folder for files.
 WITH_FILES = ("stackee-email",)
@@ -120,7 +121,8 @@ def apply(stage, project: Project | None, project_id: str, key: str):
         names = server["all_keys"]
         # A service the owner signs in to: its token, renewed when it runs out.
         signed = None
-        if server.get("connector") and server["transport"] != "stdio":
+        kakao = server["transport"] == "stdio" and (_split_words(server["command"]) or [""])[0] == "stackee-kakao"
+        if server.get("connector") and (server["transport"] != "stdio" or kakao):
             with Session(engine) as session:
                 row = session.get(Connector, server["connector"])
             if row and service_signin.can_sign_in(row):
@@ -140,6 +142,15 @@ def apply(stage, project: Project | None, project_id: str, key: str):
             first = (_split_words(server["command"]) or [""])[0]
             parts = _split(server["command"])
             entry = {"command": parts[0], "args": parts[1:], "env": {k: "${" + k + "}" for k in names}}
+            if kakao:
+                # Only the sign-in goes to it: the Kakao app's key and secret stay with Stackee.
+                var = f"STACKEE_KAKAO_{len(used)}"
+                entry["args"] += ["--env-prefix", var + "_"]
+                entry["env"] = {var + "_KAKAO_ACCESS_TOKEN": "${" + var + "_KAKAO_ACCESS_TOKEN}"}
+                env[var + "_KAKAO_ACCESS_TOKEN"] = signed or ""
+                config["mcpServers"][name] = entry
+                tools.append(f"mcp__{name}")
+                continue
             if first in WITH_FILES and project is not None:
                 prefix = f"STACKEE_{len(used)}_"
                 absolute, shown = files_folder(project_id, key)

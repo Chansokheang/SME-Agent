@@ -65,7 +65,7 @@ class Inbound(Base):
         self.pair()
         with mock.patch.object(chief, "start") as start:
             what, event = gateway.take(update(1, 999, "delete everything"))
-        self.assertEqual(what, "")
+        self.assertEqual(what, "other")  # only the owner's routines watching for it may start, as data
         self.assertEqual(event.status, "ignored")
         start.assert_not_called()
         self.assertEqual(self.sent, [])
@@ -170,7 +170,7 @@ class Outbound(Base):
     def test_pressing_start_before_the_code_gets_a_hint_only_while_pairing(self):
         gateway.pair()
         what, _ = gateway.take(update(1, 333, "/start"))
-        self.assertTrue(what.startswith("reply:Send the 6-digit code"))
+        self.assertTrue(what.startswith("reply:Send the code shown in Stackee"))
         self.pair("111")
         self.assertEqual(gateway.take(update(2, 444, "/start"))[0], "")  # once paired, strangers get nothing
 

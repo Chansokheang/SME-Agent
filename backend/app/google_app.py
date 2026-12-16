@@ -1,5 +1,8 @@
-"""The owner's own Google app: what lets Stackee sign in to Google's services (Gmail, Drive, Calendar,
-Docs, Sheets, Slides, Tasks), whose official MCP servers only let in apps registered with Google.
+"""The Google app Stackee signs in to Google's services with (Gmail, Drive, Calendar, Docs, Sheets,
+Slides, Tasks), whose official MCP servers only let in apps registered with Google.
+
+Two kinds: Stackee's own (builtin(): a "Desktop app" client set once in .env by whoever runs Stackee, so
+owners just press Sign in with Google), or the owner's own, below, which wins when they add one.
 
 The owner makes the app once in Google Cloud (Stackee never does it for them) and pastes its client ID
 and secret here. They're kept encrypted in data/ (never in git, never shown again); every Google
@@ -60,6 +63,22 @@ def get() -> dict | None:
     return found if isinstance(found, dict) and found.get("id") and found.get("secret") else None
 
 
+def builtin() -> dict | None:
+    """Stackee's own Google app from .env, or None when it isn't set (or isn't a Google client ID)."""
+    client_id = settings.stackee_google_client_id.strip()
+    secret = settings.stackee_google_client_secret.strip()
+    return {"id": client_id, "secret": secret} if CLIENT_ID.match(client_id) and secret else None
+
+
+def client() -> tuple[dict, bool] | None:
+    """The app a Google sign-in uses: (app, is Stackee's own). The owner's own wins when they added one."""
+    own = get()
+    if own:
+        return own, False
+    found = builtin()
+    return (found, True) if found else None
+
+
 def save(client_id: str, secret: str) -> None:
     path = _file()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,6 +106,8 @@ def _view(request: Request) -> dict:
 
     app = get()
     return {"set": bool(app), "client_id": app["id"] if app else "",
+            # Stackee's own app is set: Sign in with Google works with no setup ("ready").
+            "builtin": bool(builtin()), "ready": bool(app or builtin()),
             # The address to add under "Authorized redirect URIs" in Google Cloud.
             "redirect": _base(request) + CALLBACK}
 

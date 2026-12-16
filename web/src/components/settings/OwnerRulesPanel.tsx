@@ -321,7 +321,38 @@ function PhoneSection() {
         {t("Write to your Chief from Telegram and get its answers there, plus the alerts you pick below. Only your own chat is listened to; anyone else who writes to your bot is ignored. Anything that needs your OK still waits for you in Stackee.")}
       </p>
 
-      {!phone.connected && (
+      {(phone.hub_ready || phone.via === "hub") && (
+        <div className="mt-3">
+          <div role="radiogroup" aria-label={t("Which bot")} className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5">
+            {(["hub", "own"] as const).map((via) => (
+              <button
+                key={via}
+                type="button"
+                role="radio"
+                aria-checked={phone.via === via}
+                disabled={busy}
+                onClick={() => phone.via !== via && act(() => api.setPhone({ via }))}
+                className={`h-7 rounded-md px-3 text-[12px] font-medium transition disabled:opacity-60 ${
+                  phone.via === via ? "bg-surface text-ink shadow-sm" : "text-muted-foreground hover:text-ink"
+                }`}
+              >
+                {via === "hub" ? t("Stackee's bot") : t("My own bot")}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[12px] text-muted-foreground">
+            {phone.via === "hub"
+              ? t("The bot your Stackee account shares with everyone: nothing to set up. While this PC is off, your messages wait and reach the Chief when it's back.")
+              : t("A bot you made yourself in BotFather. Switching bots means pairing your chat again.")}
+          </p>
+        </div>
+      )}
+
+      {!phone.connected && phone.via === "hub" && (
+        <p className="mt-3 text-[12.5px] text-ink">{t("Connect this PC to your Stackee account first: Settings, Use from anywhere.")}</p>
+      )}
+
+      {!phone.connected && phone.via !== "hub" && (
         <p className="mt-3 text-[12.5px] text-ink">
           {t("First make a bot: in Telegram, message @BotFather, send /newbot and copy the token it gives. Then add it under")}{" "}
           <Link href="/settings/connectors" className="font-medium underline underline-offset-2">

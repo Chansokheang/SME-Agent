@@ -1,0 +1,16 @@
+[project]
+name = "stackee-hub"
+version = "0.1.0"
+description = "Stackee's hub: accounts, and each signed-in user's requests routed to their own Stackee."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "httpx>=0.27",
+    "sqlmodel>=0.0.22",
+    "pydantic-settings>=2.6",
+    "python-multipart>=0.0.32",
+]
+
+[tool.uv]
+package = false

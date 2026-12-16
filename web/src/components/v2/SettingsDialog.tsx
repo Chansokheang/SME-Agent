@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowSquareOut, CircleNotch, SignOut, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, CircleNotch, GlobeHemisphereWest, SignOut, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import AutomationsPanel from "@/components/automations/AutomationsPanel";
 import ConnectorsPanel from "@/components/connectors/ConnectorsPanel";
+import HubLinkPanel from "@/components/settings/HubLinkPanel";
 import KeysPage from "@/components/dashboard/KeysPage";
 import OwnerRulesPanel from "@/components/settings/OwnerRulesPanel";
 import ServersPanel from "@/components/settings/ServersPanel";
@@ -27,8 +28,14 @@ const PANELS: Record<string, () => React.ReactNode> = {
   "/settings/automations": () => <AutomationsPanel />,
   "/settings/keys": () => <KeysPage />,
   "/settings/servers": () => <ServersPanel />,
+  "/settings/anywhere": () => <HubLinkPanel />,
   "/settings/rules": () => <OwnerRulesPanel />,
 };
+
+/** The Settings page's sections, plus those only this popup has (the old Settings pages don't). */
+const SECTIONS = SETTINGS_SECTIONS.flatMap((s) =>
+  s.href === "/settings/servers" ? [s, { href: "/settings/anywhere", label: "Use from anywhere", icon: GlobeHemisphereWest }] : [s],
+);
 
 /** At the foot of the section list: ends this browser's session and opens the sign-in page. */
 function LogOut() {
@@ -106,7 +113,7 @@ export default function SettingsDialog({ start = "/settings", onClose }: { start
       >
         <nav aria-label={t("Settings sections")} className="flex w-[230px] shrink-0 flex-col gap-0.5 border-r border-line bg-sidebar p-3 max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:border-b max-md:border-r-0 max-md:pr-14">
           <p className="px-2.5 pb-2 pt-1 text-[15px] font-semibold max-md:hidden">{t("Settings")}</p>
-          {SETTINGS_SECTIONS.map((s) => {
+          {SECTIONS.map((s) => {
             const on = section === s.href;
             return (
               <button
