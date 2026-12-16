@@ -27,6 +27,9 @@ padding:18px;border-radius:16px;background:#fff;border:1px dashed #d6d3d1;margin
 font:12.5px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere;user-select:all}
 .ghost{width:100%;height:42px;margin-top:10px;border:1px solid #e7e5e4;border-radius:12px;background:#fff;
 color:#57534e;font:inherit;cursor:pointer}.ghost:hover{border-color:#d6d3d1;color:#171717}
+.field{display:block;margin-top:6px;padding:9px 12px;border-radius:10px;background:#fff;border:1px solid #e7e5e4;
+font:13px/1.4 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere;user-select:all}
+.alt{margin:0 0 18px;font-size:13px;color:#78716c}.alt summary{cursor:pointer}.alt p{margin:8px 0 0}
 .ok{background:#f0fdf4;color:#166534;border:1px solid #dcfce7;border-radius:12px;padding:10px 12px;font-size:14px;
 margin:0 0 18px}
 </style>"""
@@ -66,9 +69,14 @@ def _devices_page(request: Request, user: User, device: Device | None, code: str
         parts.append(_pc(device))
     if code:
         parts.append(f"""<div class="code" aria-label="Pairing code">{html.escape(code)}</div>
-<ol class="steps" style="padding-left:20px"><li>On your PC, open a terminal in the Stackee folder and run:
-<code class="cmd">{COMMAND} pair {hub} {html.escape(code)}</code></li>
-<li>Leave it running. Next time, start it with: <code class="cmd">{COMMAND}</code></li></ol>
+<ol class="steps" style="padding-left:20px"><li>On your PC, open Stackee and go to <b>Settings</b>, then
+<b>Use from anywhere</b>.</li>
+<li>Paste this address and the code above, then press <b>Connect this PC</b>:
+<code class="field">{hub}</code></li>
+<li>That's all: Stackee stays connected whenever it's running on your PC.</li></ol>
+<details class="alt"><summary>Or connect with a terminal instead</summary>
+<p>In the Stackee folder on your PC, run (and leave it running):</p>
+<code class="cmd">{COMMAND} pair {hub} {html.escape(code)}</code></details>
 <p class="hint" id="wait">This code works once, for {relay.CODE_MINUTES} minutes. This page updates when your PC
 connects.</p>
 <script>(()=>{{const first={str(device.id if device else "")!r};const t=setInterval(async()=>{{try{{
@@ -90,8 +98,9 @@ catch(e){{}}}},2000)}})();</script>""")
 
 def offline_page(device: Device) -> HTMLResponse:
     return pages.page("Your PC is offline", f"""{STYLE}<h1>Your PC is offline</h1><p class="lead">Your AI team runs on
-your PC. Turn it on and start Stackee's connector there, then reload this page.</p>{_pc(device)}
-<p class="steps">In the Stackee folder on your PC, run: <code class="cmd">{COMMAND}</code></p>
+your PC. Turn it on and start Stackee there: it connects again by itself. Then reload this page.</p>{_pc(device)}
+<details class="alt"><summary>Connected with a terminal instead?</summary>
+<p>In the Stackee folder on your PC, run:</p><code class="cmd">{COMMAND}</code></details>
 <p class="switch"><a href="/hub/devices">Your PC's settings</a></p>""", 503, visual=False)
 
 
