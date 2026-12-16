@@ -225,12 +225,17 @@ setTimeout(()=>{arrive();setTimeout(arrive,700);setInterval(()=>{if(!document.hi
 """
 
 
-def page(title: str, body: str, status: int = 200, visual: bool = True) -> HTMLResponse:
-    aside = """<aside class="visual" aria-hidden="true"><div class="photo"></div><div class="story"><h2>Your AI team,
+STORY = """<h2>Your AI team,
 on the web, your PC and your phone.</h2><div class="stack"><div class="note" data-slot="0"><div class="dot">L</div>
 <div><b>The menu page is ready</b><span>Lead, Bakery website</span></div><div class="pill">Approve</div></div>
 <div class="note" data-slot="1"><div class="dot">C</div><div><b>Two new orders came in overnight</b><span>Chief,
-this morning's brief</span></div></div></div></div></aside>""" if visual else ""
+this morning's brief</span></div></div></div>"""
+
+
+def page(title: str, body: str, status: int = 200, visual: bool = True, story: str = STORY) -> HTMLResponse:
+    """A hub page: the card on the left and, on wide screens, the photo with a short story on the right."""
+    aside = (f'<aside class="visual" aria-hidden="true"><div class="photo"></div><div class="story">{story}</div>'
+             f"</aside>") if visual else ""
     return HTMLResponse(
         f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
         f'content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">'

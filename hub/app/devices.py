@@ -3,6 +3,7 @@ online, and remove it. Also the page shown when your PC is off."""
 
 import html
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -37,8 +38,22 @@ margin:0 0 18px}
 COMMAND = "uv run --project connector connector/connect.py"
 
 
+# The right side of the Your PC pages: what connecting the PC gives you.
+PC_STORY = """<h2>Your PC does the work.
+Your phone keeps up.</h2><div class="stack"><div class="note" data-slot="0"><div class="dot">P</div>
+<div><b>Your PC is connected</b><span>Online, ready from anywhere</span></div><div class="pill">Live</div></div>
+<div class="note" data-slot="1"><div class="dot">C</div><div><b>The menu page is ready</b><span>Chief, on your
+phone</span></div></div></div>"""
+
+
 def _hub_address(request: Request) -> str:
-    return (settings.public_url or str(request.base_url)).rstrip("/")
+    """This hub's address as the person opened it (what their PC should connect to): HUB_PUBLIC_URL when it is
+    this same address, otherwise the address in the browser (so a wrong or example setting never shows)."""
+    here = str(request.base_url).rstrip("/")
+    public = settings.public_url.rstrip("/")
+    if public and urlsplit(public).hostname == request.url.hostname:
+        return public
+    return here
 
 
 def _ago(moment: datetime | None) -> str:
@@ -93,7 +108,7 @@ catch(e){{}}}},2000)}})();</script>""")
         parts.append('<form method="post" action="/hub/devices/remove"><button class="ghost">Remove this PC'
                      '</button></form>')
     parts.append('<form method="post" action="/hub/logout"><button class="ghost">Sign out</button></form>')
-    return pages.page("Your PC", "".join(parts), visual=False)
+    return pages.page("Your PC", "".join(parts), story=PC_STORY)
 
 
 def offline_page(device: Device) -> HTMLResponse:
@@ -101,7 +116,7 @@ def offline_page(device: Device) -> HTMLResponse:
 your PC. Turn it on and start Stackee there: it connects again by itself. Then reload this page.</p>{_pc(device)}
 <details class="alt"><summary>Connected with a terminal instead?</summary>
 <p>In the Stackee folder on your PC, run:</p><code class="cmd">{COMMAND}</code></details>
-<p class="switch"><a href="/hub/devices">Your PC's settings</a></p>""", 503, visual=False)
+<p class="switch"><a href="/hub/devices">Your PC's settings</a></p>""", 503, story=PC_STORY)
 
 
 def _user(request: Request):

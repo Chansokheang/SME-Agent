@@ -44,6 +44,17 @@ function LogOut() {
   const leave = async () => {
     setLeaving(true);
     try {
+      // Opened through the hub (your Stackee account's address): sign out of the account there. The hub
+      // answers with a redirect to its sign-in page; anywhere else nothing answers it that way.
+      const hub = await fetch("/hub/logout", { method: "POST", credentials: "same-origin", redirect: "manual" });
+      if (hub.type === "opaqueredirect") {
+        window.location.href = "/hub/login";
+        return;
+      }
+    } catch {
+      // Not the hub: the old sign-in below.
+    }
+    try {
       await fetch(`${API_URL}/auth/logout`, { method: "POST", credentials: "include" });
     } catch {
       // The sign-in page still opens; a session the server didn't end just signs this browser back in.
