@@ -4,6 +4,7 @@ import { ArrowSquareOut, CircleNotch, GlobeHemisphereWest, SignOut, X } from "@p
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import AutomationsPanel from "@/components/automations/AutomationsPanel";
+import ChromePanel from "@/components/settings/ChromePanel";
 import ConnectorsPanel from "@/components/connectors/ConnectorsPanel";
 import HubLinkPanel from "@/components/settings/HubLinkPanel";
 import KeysPage from "@/components/dashboard/KeysPage";
@@ -12,6 +13,7 @@ import ServersPanel from "@/components/settings/ServersPanel";
 import SettingsPage from "@/components/settings/SettingsPage";
 import { SETTINGS_SECTIONS } from "@/components/settings/SettingsShell";
 import SkillLibraryPage from "@/components/skills/SkillLibraryPage";
+import VaultPanel from "@/components/settings/VaultPanel";
 import { API_URL } from "@/lib/api";
 import { LanguagePicker } from "@/components/LanguageSwitch";
 import { useT } from "@/lib/i18n";
@@ -27,6 +29,8 @@ const PANELS: Record<string, () => React.ReactNode> = {
   "/settings/skills": () => <SkillLibraryPage />,
   "/settings/automations": () => <AutomationsPanel />,
   "/settings/keys": () => <KeysPage />,
+  "/settings/sign-ins": () => <VaultPanel />,
+  "/settings/chrome": () => <ChromePanel />,
   "/settings/servers": () => <ServersPanel />,
   "/settings/anywhere": () => <HubLinkPanel />,
   "/settings/rules": () => <OwnerRulesPanel />,

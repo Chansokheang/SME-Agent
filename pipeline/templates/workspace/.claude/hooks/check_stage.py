@@ -47,8 +47,8 @@ SCOPE_OBJECT_SHAPES = {
     ("details",): ({"phone", "email", "address", "hours", "links", "legal_name", "representative", "registration_number", "domain", "other", "not_needed"}, '{ "phone": "", "email": "", "address": "", "hours": [...], "links": [...], "legal_name": "", "representative": "", "registration_number": "", "domain": "", "other": [...] }'),
     ("brief", "economics"): ({"costs", "expected_return", "payback", "basis"}, '{ "costs": [...], "expected_return": "...", "payback": "...", "basis": "..." }'),
     ("brief", "launch"): ({"owner_time", "timeline"}, '{ "owner_time": [...], "timeline": [...] }'),
-    ("data_storage",): ({"needs_database", "why", "existing"}, '{ "needs_database": true | false | null, "why": "...", "existing": "" | "database" | "spreadsheets" | "other" }'),
-    ("program_access",): ({"needed", "why", "users", "reads", "writes"}, '{ "needed": true | false | null, "why": "...", "users": ["Partner labs analysis scripts"], "reads": ["Proteins with their results"], "writes": [] }'),
+    ("data_storage",): ({"needs_database", "why", "existing", "owner_said"}, '{ "needs_database": true | false | null, "why": "...", "existing": "" | "database" | "spreadsheets" | "other", "owner_said": "the owner\'s own words" }'),
+    ("program_access",): ({"needed", "why", "users", "reads", "writes", "owner_said"}, '{ "needed": true | false | null, "why": "...", "users": ["Partner labs analysis scripts"], "reads": ["Proteins with their results"], "writes": [], "owner_said": "the owner\'s own words" }'),
     ("existing_site",): ({"url", "owned", "keep"}, '{ "url": "https://...", "owned": true | false | null, "keep": "..." }'),
 }
 

@@ -1,27 +1,34 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowSquareOut, ChatCircleDots, Check, CircleNotch, Code, Copy, Minus, OpenAiLogo, Sparkle } from "@phosphor-icons/react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowSquareOut,
+  Check,
+  CircleNotch,
+  Code,
+  Copy,
+  Lightbulb,
+  OpenAiLogo,
+  PlugsConnected,
+  Sparkle,
+} from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Logo from "@/components/Logo";
+import { LanguagePicker } from "@/components/LanguageSwitch";
 import { ConnectCatalog } from "@/components/connectors/ConnectorsPanel";
+import { CHIEF_DRAFT } from "@/components/v2/ChiefChat";
 import { CATALOG, type CatalogItem } from "@/components/connectors/catalog";
 import { type Brand, BrandTile, Logo as BrandLogo } from "@/components/ui/brands";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { btn } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, type Connector, type GitHubAccount, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
+import { gsap, MOTION_OK, useGSAP } from "@/lib/gsap";
 import { useT } from "@/lib/i18n";
 
 /** The services this page offers, from the Connectors page's own list. */
 const item = (brand: string) => CATALOG.find((c) => c.brand === brand) as CatalogItem;
-const CHANNELS = ["slack", "telegram", "kakao"] as const;
-
-/** How to get each channel's way in, said before the connect window opens. */
-const CHANNEL_HELP: Record<string, string> = {
-  slack: "Sign in to your Slack workspace. Bots can then post and read in the channels you allow.",
-  telegram: "In Telegram, message @BotFather, send /newbot and copy the token it gives. Then open your new bot and press Start once, so it can message you.",
-  kakao: "Sign in with your Kakao account. Bots can then send KakaoTalk messages to you.",
-};
 
 /** The plan name as the CLI gives it ("max", "pro"), as people write it. */
 const planName = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
@@ -35,16 +42,25 @@ function ready(list: Connector[] | null, brand: string): boolean {
   );
 }
 
-type StepKey = "ai" | "github" | "channels";
-// "channels" is left out for now: chat apps come back as a step once teams can receive messages from them
-// (webhooks), not only send. Add it here again to show it; its screen and summary row are kept below.
-const STEPS: StepKey[] = ["ai", "github"];
+type StepKey = "ai" | "github" | "tools" | "goal";
+/** The steps in order. Before them, a short welcome; after the last, the Chief's chat. */
+const STEPS: StepKey[] = ["ai", "github", "tools", "goal"];
+/** The services most owners start with; the rest of the catalog is one click away. */
+const SUGGESTED = ["email", "notion", "slack", "vercel"];
+/** Ideas for the first project, as the owner might say them. */
+const IDEAS = [
+  "A website for my business",
+  "A team that fixes bugs in my GitHub code",
+  "Answer customer emails every morning",
+  "A weekly report of my sales",
+];
 
 /**
- * Setup, once, after signing in and before the Chief's chat, one step per screen: the AI accounts bots run on
- * (this computer's Claude or Codex login, or a new one), GitHub, and the channels bots can message the owner
- * on. Each step can be skipped for now, and all of it can be changed later in Settings. A short summary
- * closes it.
+ * Setup, once, after signing in and before the Chief's chat: a welcome, then the AI accounts bots run on
+ * (this computer's Claude or Codex login, or a new one), GitHub, the services bots can use, and what to make
+ * first. Every step can be skipped and changed later in Settings. On a wide screen a dark panel on the right
+ * shows the team so far, filling in as each step is done; a card there opens its step again. What the owner
+ * wants to make first waits in the Chief's message box, so the first screen after setup isn't empty.
  */
 export default function SetupPage() {
   const t = useT();
@@ -55,131 +71,172 @@ export default function SetupPage() {
   const [github, setGithub] = useState<GitHubAccount | null>(null);
   const [connecting, setConnecting] = useState<CatalogItem | null>(null);
   const [skipped, setSkipped] = useState<Partial<Record<StepKey, boolean>>>({});
-  // An index into STEPS; STEPS.length: the summary.
-  const [at, setAt] = useState(0);
+  const [goal, setGoal] = useState("");
+  // -1: the welcome; else an index into STEPS.
+  const [at, setAt] = useState(-1);
   const [leaving, setLeaving] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     api.getClaudeAccounts().then(setClaude).catch(() => undefined);
     api.getOpenAIAccounts().then(setOpenai).catch(() => undefined);
-    if (STEPS.includes("channels")) api.getServices().then((r) => setServices(r.connectors)).catch(() => setServices([]));
+    api.getServices().then((r) => setServices(r.connectors)).catch(() => setServices([]));
     api.getGitHubAccount().then(setGithub).catch(() => setGithub({ connected: false }));
   }, []);
   useEffect(load, [load]);
 
+  // Each screen's parts rise in one after another; with reduced motion they're simply there.
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia();
+      mm.add(MOTION_OK, () => {
+        gsap.from("[data-rise]", { y: 16, opacity: 0, duration: 0.55, ease: "power3.out", stagger: 0.06 });
+      });
+      return () => mm.revert();
+    },
+    { scope: stage, dependencies: [at] },
+  );
+
   const finish = async () => {
     setLeaving(true);
+    if (goal.trim()) sessionStorage.setItem(CHIEF_DRAFT, goal.trim());
     await api.setSetup(true).catch(() => undefined);
     router.replace("/");
   };
 
-  const aiReady = !!(claude?.computer.logged_in || claude?.accounts.length || openai?.computer.logged_in || openai?.accounts.length);
+  const claudeOn = !!(claude?.computer.logged_in || claude?.accounts.length);
+  const codexOn = !!(openai?.computer.logged_in || openai?.accounts.length);
   // Saved in setup itself: an account only a project holds isn't one bots can use.
   const githubReady = !!github?.connected && !github.from_project;
-  const channelsReady = CHANNELS.filter((b) => ready(services, b));
-  const done: Record<StepKey, boolean> = { ai: aiReady, github: githubReady, channels: channelsReady.length > 0 };
+  const tools = CATALOG.filter((c, i) => CATALOG.findIndex((o) => o.brand === c.brand) === i && ready(services, c.brand));
+  const done: Record<StepKey, boolean> = { ai: claudeOn || codexOn, github: githubReady, tools: tools.length > 0, goal: !!goal.trim() };
 
-  const key = STEPS[at] as StepKey | undefined;
-  const next = () => setAt((n) => Math.min(n + 1, STEPS.length));
+  const key = at >= 0 ? STEPS[at] : undefined;
+  const last = at === STEPS.length - 1;
+  const next = () => (last ? finish() : setAt((n) => n + 1));
   const skipStep = () => {
     if (key) setSkipped((s) => ({ ...s, [key]: true }));
     next();
   };
 
-  const meta: Record<StepKey, { icon: React.ReactNode; title: string; hint: string }> = {
+  const meta: Record<StepKey, { icon: React.ReactNode; label: string; title: string; hint: string }> = {
     ai: {
-      icon: <Sparkle size={20} weight="fill" />,
+      icon: <Sparkle size={18} weight="fill" />,
+      label: t("AI"),
       title: t("Choose the AI your bots run on"),
       hint: t("Bots need a Claude or ChatGPT plan. Stackee uses the one signed in on this computer."),
     },
     github: {
-      icon: <Code size={20} weight="bold" />,
+      icon: <Code size={18} weight="bold" />,
+      label: "GitHub",
       title: t("Connect GitHub"),
       hint: t("Bots save code and read issues in your GitHub account. Each project picks its own repository later."),
     },
-    channels: {
-      icon: <ChatCircleDots size={20} weight="fill" />,
-      title: t("Where should bots reach you?"),
-      hint: t("Bots and the Chief can send you messages here. Connect any you use, or none."),
+    tools: {
+      icon: <PlugsConnected size={18} weight="bold" />,
+      label: t("Tools"),
+      title: t("Pick the tools your bots can use"),
+      hint: t("Connect the services you already work with. Bots ask before they send or change anything."),
+    },
+    goal: {
+      icon: <Lightbulb size={18} weight="fill" />,
+      label: t("First project"),
+      title: t("What would you like to make first?"),
+      hint: t("Say it in your own words. The Chief reads it, asks what it needs, and sets up a team for it."),
     },
   };
 
+  const aiDetail = [
+    claudeOn && (claude?.computer.plan ? `Claude ${planName(claude.computer.plan)}` : "Claude"),
+    codexOn && "ChatGPT",
+  ]
+    .filter(Boolean)
+    .join(" + ");
+  const cards: { step: StepKey; detail: string }[] = [
+    { step: "ai", detail: aiDetail },
+    { step: "github", detail: github?.login ? `@${github.login}` : "" },
+    { step: "tools", detail: tools.map((c) => c.name).join(", ") },
+    { step: "goal", detail: goal.trim() },
+  ];
+
   return (
-    <main className="flex min-h-[100dvh] flex-col bg-canvas">
-      <header className="flex items-center justify-between px-5 py-4 sm:px-8">
+    <main className="flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-clip bg-canvas">
+      <header className="flex h-16 shrink-0 items-center gap-4 px-5 sm:px-8">
         <span className="flex items-center gap-2.5">
           <Logo size={28} />
           <span className="text-[14px] font-semibold tracking-tight text-ink">Stackee</span>
         </span>
-        {key && (
-          <button type="button" onClick={finish} disabled={leaving} className="text-[12.5px] font-medium text-muted-foreground transition hover:text-ink">
-            {t("Skip setup")}
-          </button>
-        )}
+        <span className="flex-1" />
+        <button type="button" onClick={finish} disabled={leaving} className="text-[12.5px] font-medium text-muted-foreground transition hover:text-ink">
+          {last ? t("Finish later") : t("Skip setup")}
+        </button>
       </header>
 
-      {/* Same top on every step, so the heading doesn't jump as the steps change height. */}
-      <div className="flex flex-1 justify-center px-5 pb-16 pt-6 sm:pt-[12vh]">
-        <div className="w-full max-w-[480px]">
-          {key ? (
-            <>
-              <Progress at={at} done={done} skipped={skipped} />
-              <section key={key} className="mt-8 [animation:rise-in_220ms_ease-out]">
-                <span className="grid size-11 place-items-center rounded-2xl bg-ink text-white">{meta[key].icon}</span>
-                <h1 className="mt-5 text-[22px] font-semibold leading-tight sm:text-[26px] tracking-tight text-ink">{meta[key].title}</h1>
-                <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">{meta[key].hint}</p>
+      <div className="grid flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(380px,0.8fr)]">
+        <div ref={stage} className="flex justify-center px-5 pb-16 pt-4 sm:px-10 sm:pt-[8vh]">
+          <div className="w-full max-w-[560px]">
+            {key ? (
+              <>
+                <Steps at={at} labels={STEPS.map((s) => meta[s].label)} done={STEPS.map((s) => done[s])} onOpen={setAt} />
+                <section key={key} className="mt-10">
+                  <span data-rise className="grid size-11 place-items-center rounded-2xl bg-ink text-white">
+                    {meta[key].icon}
+                  </span>
+                  <h1 data-rise className="mt-5 text-[clamp(1.6rem,2.6vw,2.25rem)] font-semibold leading-[1.12] tracking-[-0.02em] text-ink">
+                    {meta[key].title}
+                  </h1>
+                  <p data-rise className="mt-3 max-w-[480px] text-[14.5px] leading-relaxed text-muted-foreground">
+                    {meta[key].hint}
+                  </p>
 
-                <div className="mt-6 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
-                  {key === "ai" && (
-                    <>
-                      <ClaudeRow data={claude} onChange={setClaude} />
-                      <CodexRow data={openai} onChange={setOpenai} />
-                    </>
-                  )}
-                  {key === "github" && <GitHubRow account={github} onChange={setGithub} />}
-                  {key === "channels" &&
-                    CHANNELS.map((b) => <ServiceRow key={b} brand={b} line={t(CHANNEL_HELP[b])} list={services} onConnect={setConnecting} />)}
-                </div>
-              </section>
+                  <div data-rise className="mt-7">
+                    {key === "ai" && (
+                      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+                        <ClaudeRow data={claude} onChange={setClaude} />
+                        <CodexRow data={openai} onChange={setOpenai} />
+                      </div>
+                    )}
+                    {key === "github" && (
+                      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+                        <GitHubRow account={github} onChange={setGithub} />
+                      </div>
+                    )}
+                    {key === "tools" && <ToolPicker list={services} onConnect={setConnecting} />}
+                    {key === "goal" && <GoalPicker value={goal} onChange={setGoal} />}
+                  </div>
+                </section>
 
-              <footer className="mt-8 flex items-center gap-3">
-                {at > 0 && (
+                <footer data-rise className="mt-9 flex items-center gap-2">
                   <button type="button" onClick={() => setAt((n) => n - 1)} className={`${btn.ghost} -ml-3`}>
                     <ArrowLeft size={14} weight="bold" /> {t("Back")}
                   </button>
-                )}
-                <span className="flex-1" />
-                {!done[key] && (
-                  <button type="button" onClick={skipStep} className={btn.ghost}>
-                    {t("Skip for now")}
+                  <span className="flex-1" />
+                  {!done[key] && !last && (
+                    <button type="button" onClick={skipStep} className={btn.ghost}>
+                      {t("Skip for now")}
+                    </button>
+                  )}
+                  <button type="button" onClick={next} disabled={(!done[key] && !last) || leaving} className={btn.primary}>
+                    {leaving && <CircleNotch size={14} className="animate-spin" />}
+                    {last ? t("Start with the Chief") : t("Continue")} <ArrowRight size={14} weight="bold" />
                   </button>
-                )}
-                <button type="button" onClick={next} disabled={!done[key]} className={btn.primary}>
-                  {t("Continue")} <ArrowRight size={14} weight="bold" />
-                </button>
-              </footer>
-            </>
-          ) : (
-            <Summary
-              rows={(
-                [
-                  { step: "ai", label: t("AI for your bots"), done: aiReady, skipped: !!skipped.ai },
-                  { step: "github", label: "GitHub", done: githubReady, skipped: !!skipped.github },
-                  {
-                    step: "channels",
-                    label: t("Channels"),
-                    done: channelsReady.length > 0,
-                    skipped: !!skipped.channels,
-                    detail: channelsReady.length ? channelsReady.map((b) => item(b).name).join(", ") : undefined,
-                  },
-                ] as const
-              ).filter((r) => STEPS.includes(r.step))}
-              onEdit={(i) => setAt(i)}
-              onFinish={finish}
-              leaving={leaving}
-            />
-          )}
+                </footer>
+              </>
+            ) : (
+              <Welcome labels={STEPS.map((s) => ({ icon: meta[s].icon, label: meta[s].label, line: meta[s].title }))} onStart={() => setAt(0)} />
+            )}
+          </div>
         </div>
+
+        <TeamPanel
+          cards={cards.map((c, i) => ({
+            ...c,
+            icon: meta[c.step].icon,
+            label: meta[c.step].label,
+            state: done[c.step] ? "done" : at === i ? "now" : skipped[c.step] ? "skipped" : "later",
+          }))}
+          onOpen={(i) => setAt(i)}
+        />
       </div>
 
       {connecting && (
@@ -199,70 +256,251 @@ export default function SetupPage() {
   );
 }
 
-/** "Step 2 of 3" and one bar per step: green once done, dark for this one, grey for one skipped. */
-function Progress({ at, done, skipped }: { at: number; done: Record<StepKey, boolean>; skipped: Partial<Record<StepKey, boolean>> }) {
+/** The first screen: what setup is for, the four steps it takes, the language, and the way in. */
+function Welcome({ labels, onStart }: { labels: { icon: React.ReactNode; label: string; line: string }[]; onStart: () => void }) {
   const t = useT();
   return (
+    <section>
+      <h1 data-rise className="text-[clamp(1.9rem,3.2vw,2.75rem)] font-semibold leading-[1.08] tracking-[-0.025em] text-ink">
+        {t("Set up your AI team")}
+      </h1>
+      <p data-rise className="mt-4 max-w-[460px] text-[15px] leading-relaxed text-muted-foreground">
+        {t("Four short steps, about 3 minutes. Skip any of them: everything can be changed later in Settings.")}
+      </p>
+      <ol data-rise className="mt-8 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+        {labels.map((s) => (
+          <li key={s.label} className="flex items-center gap-3.5 px-5 py-3.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink">{s.icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium text-ink">{s.label}</span>
+              <span className="block truncate text-[12px] text-muted-foreground">{s.line}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div data-rise className="mt-6 flex items-center gap-3">
+        <span className="text-[12.5px] font-medium text-muted-foreground">{t("Language")}</span>
+        <div className="w-44">
+          <LanguagePicker />
+        </div>
+      </div>
+      <button data-rise type="button" onClick={onStart} className={`${btn.primary} mt-9 h-11 px-6 text-[14px]`}>
+        {t("Start setup")} <ArrowRight size={15} weight="bold" />
+      </button>
+    </section>
+  );
+}
+
+/** Where the owner is: each step by name, done ones ticked; a step already seen opens again with a click. */
+function Steps({ at, labels, done, onOpen }: { at: number; labels: string[]; done: boolean[]; onOpen: (i: number) => void }) {
+  const t = useT();
+  return (
+    <nav aria-label={t("Setup steps")}>
+      <ol className="flex items-center gap-1.5">
+        {labels.map((label, i) => {
+          const now = i === at;
+          // Done: green. Passed without doing it (skipped): grey. This one: part filled.
+          const fill = done[i] ? "bg-emerald-500" : i < at ? "bg-line-strong" : "bg-ink";
+          return (
+            <li key={label} className="flex min-w-0 flex-1 flex-col gap-2">
+              <span className="relative h-1 overflow-hidden rounded-full bg-line">
+                <span
+                  className={`absolute inset-y-0 left-0 rounded-full transition-[width,background-color] duration-500 ease-out ${fill}`}
+                  style={{ width: done[i] || i < at ? "100%" : now ? "45%" : "0%" }}
+                />
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpen(i)}
+                aria-current={now ? "step" : undefined}
+                className={`flex min-w-0 items-center gap-1 truncate text-left text-[11.5px] transition ${
+                  now ? "font-semibold text-ink" : "font-medium text-muted-foreground hover:text-ink"
+                }`}
+              >
+                {done[i] && <Check size={11} weight="bold" className="shrink-0 text-emerald-600" />}
+                <span className="truncate">{label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+type CardState = "done" | "now" | "skipped" | "later";
+
+/**
+ * The right side on a wide screen: the team being put together, one card per step. A card turns green with
+ * what was set up (the plan, the GitHub name, the tools, the first project) as its step is done, with a small
+ * lift so the change is seen. Hidden on narrow screens, where the step names at the top do the same job.
+ */
+function TeamPanel({ cards, onOpen }: { cards: { label: string; icon: React.ReactNode; detail: string; state: CardState }[]; onOpen: (i: number) => void }) {
+  const t = useT();
+  const panel = useRef<HTMLElement>(null);
+  useGSAP(
+    () => {
+      const mm = gsap.matchMedia();
+      mm.add(MOTION_OK, () => {
+        gsap.from("[data-card]", { y: 28, opacity: 0, duration: 0.7, ease: "power3.out", stagger: 0.08, delay: 0.15 });
+      });
+      return () => mm.revert();
+    },
+    { scope: panel },
+  );
+  return (
+    <aside
+      ref={panel}
+      aria-label={t("Your team so far")}
+      className="relative m-3 ml-0 hidden self-start overflow-hidden rounded-[28px] bg-[#0e0f11] lg:sticky lg:top-3 lg:block lg:h-[calc(100dvh-4.75rem)]"
+    >
+      {/* Light that drifts slowly behind the cards. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        <div className="absolute -left-24 top-[-10%] size-[520px] rounded-full bg-[radial-gradient(circle,rgba(255,138,92,0.22),transparent_62%)] blur-2xl [animation:setup-drift_18s_ease-in-out_infinite_alternate] motion-reduce:[animation:none]" />
+        <div className="absolute -right-32 bottom-[-15%] size-[560px] rounded-full bg-[radial-gradient(circle,rgba(84,132,255,0.18),transparent_60%)] blur-2xl [animation:setup-drift_22s_ease-in-out_infinite_alternate-reverse] motion-reduce:[animation:none]" />
+      </div>
+      <div className="relative flex h-full flex-col justify-center px-10 py-12 xl:px-14">
+        <p className="text-[12px] font-medium text-white/50">{t("Your team so far")}</p>
+        <h2 className="mt-2 max-w-[420px] text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-white">
+          {t("Everything your bots need, in one place.")}
+        </h2>
+        <ul className="mt-9 space-y-2.5">
+          {cards.map((c, i) => (
+            <TeamCard key={c.label} {...c} onOpen={() => onOpen(i)} />
+          ))}
+        </ul>
+        <p className="mt-8 text-[12px] leading-relaxed text-white/45">{t("All of it can be changed later in Settings.")}</p>
+      </div>
+    </aside>
+  );
+}
+
+function TeamCard({ label, icon, detail, state, onOpen }: { label: string; icon: React.ReactNode; detail: string; state: CardState; onOpen: () => void }) {
+  const t = useT();
+  const card = useRef<HTMLLIElement>(null);
+  const was = useRef(state);
+  // Just done: a small lift and a glow, once.
+  useGSAP(
+    () => {
+      if (state === "done" && was.current !== "done") {
+        const mm = gsap.matchMedia();
+        mm.add(MOTION_OK, () => {
+          gsap.fromTo(card.current, { scale: 0.97 }, { scale: 1, duration: 0.6, ease: "back.out(2)" });
+        });
+      }
+      was.current = state;
+    },
+    { dependencies: [state] },
+  );
+  const line =
+    state === "done" ? detail || t("Set up") : state === "now" ? t("Setting up now") : state === "skipped" ? t("Skipped for now") : t("Not set up yet");
+  return (
+    <li ref={card} data-card>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={`group flex w-full items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left backdrop-blur-sm transition-[background-color,border-color,transform] duration-300 hover:-translate-y-0.5 ${
+          state === "done"
+            ? "border-emerald-400/25 bg-emerald-400/[0.08]"
+            : state === "now"
+              ? "border-white/25 bg-white/[0.09]"
+              : "border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.07]"
+        }`}
+      >
+        <span
+          className={`grid size-9 shrink-0 place-items-center rounded-xl transition-colors duration-300 ${
+            state === "done" ? "bg-emerald-400 text-[#0e0f11]" : state === "now" ? "bg-white text-[#0e0f11]" : "bg-white/10 text-white/70"
+          }`}
+        >
+          {state === "done" ? <Check size={16} weight="bold" /> : icon}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium text-white">{label}</span>
+          <span className={`block truncate text-[12px] ${state === "done" ? "text-emerald-200/80" : "text-white/50"}`}>{line}</span>
+        </span>
+        <ArrowRight size={14} className="shrink-0 text-white/30 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:text-white/70" />
+      </button>
+    </li>
+  );
+}
+
+/** The services bots can use: the four most owners start with, and the whole catalog behind "Show all". */
+function ToolPicker({ list, onConnect }: { list: Connector[] | null; onConnect: (item: CatalogItem) => void }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  const rest = CATALOG.filter((c, i) => !SUGGESTED.includes(c.brand) && CATALOG.findIndex((o) => o.name === c.name) === i);
+  const shown = [...SUGGESTED.map(item), ...(all ? rest : [])];
+  return (
     <div>
-      <p className="text-[12px] font-medium text-muted-foreground">{t("Step {n} of {total}", { n: at + 1, total: STEPS.length })}</p>
-      <div className="mt-2 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${STEPS.length}, minmax(0, 1fr))` }} aria-hidden>
-        {STEPS.map((s, i) => (
-          <span
-            key={s}
-            className={`h-1 rounded-full transition-colors duration-300 ${
-              done[s] ? "bg-emerald-500" : i === at ? "bg-ink" : i < at && skipped[s] ? "bg-line-strong" : "bg-line"
-            }`}
-          />
+      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+        {shown.map((it) => (
+          <ToolRow key={it.name} it={it} list={list} onConnect={onConnect} />
         ))}
       </div>
+      <button type="button" onClick={() => setAll((v) => !v)} className="mt-3 text-[12.5px] font-medium text-muted-foreground underline-offset-2 transition hover:text-ink hover:underline">
+        {all ? t("Show fewer") : t("Show all {n} services", { n: rest.length + SUGGESTED.length })}
+      </button>
     </div>
   );
 }
 
-/** The last screen: what's set up, what was skipped (each can be reopened), and the way to the Chief. */
-function Summary({ rows, onEdit, onFinish, leaving }: {
-  rows: { label: string; done: boolean; skipped: boolean; detail?: string }[];
-  onEdit: (step: number) => void;
-  onFinish: () => void;
-  leaving: boolean;
-}) {
+function ToolRow({ it, list, onConnect }: { it: CatalogItem; list: Connector[] | null; onConnect: (item: CatalogItem) => void }) {
+  const t = useT();
+  const on = ready(list, it.brand);
+  return (
+    <Row
+      tile={<BrandTile brand={it.brand as Brand} size={34} />}
+      name={it.name}
+      line={t(it.does)}
+      action={
+        !list ? (
+          <Pending />
+        ) : on ? (
+          <Connected text="Connected" />
+        ) : (
+          <button type="button" onClick={() => onConnect(it)} className={btn.line}>
+            {t("Connect")}
+          </button>
+        )
+      }
+    />
+  );
+}
+
+/** What to make first: the owner's own words, or one of the ideas to start from. */
+function GoalPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const t = useT();
   return (
-    <section className="[animation:rise-in_220ms_ease-out]">
-      <span className="grid size-11 place-items-center rounded-2xl bg-emerald-600 text-white">
-        <Check size={22} weight="bold" />
-      </span>
-      <h1 className="mt-5 text-[22px] font-semibold leading-tight sm:text-[26px] tracking-tight text-ink">{t("You're all set")}</h1>
-      <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
-        {t("Next, tell the Chief what you'd like to build. Anything you skipped can be set up later in Settings.")}
-      </p>
-      <ul className="mt-6 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
-        {rows.map((r, i) => (
-          <li key={r.label} className="flex items-center gap-3 px-5 py-3.5">
-            <span
-              className={`grid size-6 shrink-0 place-items-center rounded-full ${r.done ? "bg-emerald-600 text-white" : "bg-surface-2 text-faint"}`}
+    <div>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={4}
+        maxLength={2000}
+        placeholder={t("For example: a booking page for my cafe, with a menu and opening hours")}
+        aria-label={t("What would you like to make first?")}
+        className="w-full resize-none rounded-2xl border border-line bg-surface px-4 py-3.5 text-[14px] leading-relaxed text-ink shadow-xs outline-none transition placeholder:text-faint focus:border-ink/40"
+      />
+      <p className="mt-4 text-[12px] font-medium text-muted-foreground">{t("Or start from an idea")}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {IDEAS.map((idea) => {
+          const on = value.trim() === t(idea);
+          return (
+            <button
+              key={idea}
+              type="button"
+              onClick={() => onChange(t(idea))}
+              aria-pressed={on}
+              className={`rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition active:scale-[0.97] ${
+                on ? "border-ink bg-ink text-white" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
+              }`}
             >
-              {r.done ? <Check size={13} weight="bold" /> : <Minus size={13} weight="bold" />}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13.5px] font-medium text-ink">{r.label}</span>
-              <span className="block truncate text-[12px] text-muted-foreground">
-                {r.done ? (r.detail ?? t("Connected")) : r.skipped ? t("Skipped for now") : t("Not set up")}
-              </span>
-            </span>
-            {!r.done && (
-              <button type="button" onClick={() => onEdit(i)} className={btn.line}>
-                {t("Set up")}
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <button type="button" onClick={onFinish} disabled={leaving} className={`${btn.primary} mt-8 w-full`}>
-        {leaving && <CircleNotch size={14} className="animate-spin" />}
-        {t("Go to the Chief")} <ArrowRight size={14} weight="bold" />
-      </button>
-    </section>
+              {t(idea)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -291,28 +529,6 @@ function Connected({ text }: { text: "Connected" | "Ready" }) {
     <span className="inline-flex items-center gap-1 text-[12px] font-medium text-emerald-700">
       <Check size={13} weight="bold" /> {t(text)}
     </span>
-  );
-}
-
-function ServiceRow({ brand, line, list, onConnect }: { brand: string; line: string; list: Connector[] | null; onConnect: (item: CatalogItem) => void }) {
-  const t = useT();
-  const it = item(brand);
-  const on = ready(list, brand);
-  return (
-    <Row
-      tile={<BrandTile brand={brand as Brand} size={34} />}
-      name={it.name}
-      line={line}
-      action={
-        on ? (
-          <Connected text="Connected" />
-        ) : (
-          <button type="button" onClick={() => onConnect(it)} disabled={!list} className={btn.line}>
-            {t("Connect")}
-          </button>
-        )
-      }
-    />
   );
 }
 

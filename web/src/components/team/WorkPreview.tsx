@@ -157,7 +157,7 @@ function DesignPreview({ projectId, refresh, onOpen, noStyles }: { projectId: st
  * address is the one this browser can open (localhost here; the preview link on the tunnel or a public
  * address). A stopped website starts with one tap.
  */
-function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refresh?: unknown; onOpen?: () => void }) {
+export function BuildPreview({ projectId, refresh, onOpen }: { projectId: string; refresh?: unknown; onOpen?: () => void }) {
   const t = useT();
   const build = useArtifact<BuildArtifact>(() => api.getBuild(projectId), [projectId, refresh]);
   const access = usePreviewAccess();

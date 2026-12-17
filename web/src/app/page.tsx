@@ -1,13 +1,20 @@
 "use client";
 
-import { ArrowClockwise } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowsClockwise, Bell, FolderSimple, GearSix, Graph, PlugsConnected, Plus, Pulse } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import BrandMark from "@/components/BrandMark";
 import LogoLoader from "@/components/LogoLoader";
 import { useLeadChats } from "@/components/shell/ChatList";
 import TeamBoard from "@/components/team/TeamBoard";
+import { LanguageToggle } from "@/components/LanguageSwitch";
+import BotsHub from "@/components/v2/BotsHub";
 import ChiefChat, { ChiefTile } from "@/components/v2/ChiefChat";
+import { NewProjectDialog } from "@/components/v2/Harnesses";
+import { ActivityPage, ConnectionsPage, FilesPage, RoutinesPage, useActivityCount, WaitingPage } from "@/components/v2/HubPages";
+import { BotFace, MobileTabs, type Section } from "@/components/v2/Rail";
+import SettingsDialog from "@/components/v2/SettingsDialog";
+import WorkflowsHub from "@/components/v2/WorkflowsHub";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 
@@ -100,22 +107,117 @@ function Shell({ children, side }: { children: React.ReactNode; side?: React.Rea
 
 /**
  * No projects yet: the Chief greets the newcomer, finds out what they want to make and starts the first
- * project with a fitting team. Once there is one, the start page opens it.
+ * project with a fitting team. Once there is one, the start page opens it. The sidebar is the project
+ * screen's (ProjectV2): what runs across teams, the teams (none yet, and a button to make one), Bots,
+ * Workflows and Settings, so nothing is out of reach before the first project.
  */
 function Welcome() {
   const t = useT();
+  const [section, setSection] = useState<Section>("chat");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [startWith, setStartWith] = useState<string | undefined>(undefined);
+  const activityCount = useActivityCount();
+  const navItem = (key: Section, Mark: React.ComponentType<{ size?: number; weight?: "regular" | "bold" }>, label: string, badge = 0, tone = "bg-amber-500") => {
+    const on = section === key;
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => setSection(key)}
+        aria-current={on ? "page" : undefined}
+        className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition ${
+          on ? "bg-[#e7e7e7] font-medium text-ink" : "text-[#404040] hover:bg-[#ececec] hover:text-ink"
+        }`}
+      >
+        <Mark size={18} weight={on ? "bold" : "regular"} />
+        <span className="flex-1 truncate">{t(label)}</span>
+        {badge > 0 && (
+          <span className={`grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-semibold tabular-nums text-white ${tone}`}>
+            {badge}
+          </span>
+        )}
+      </button>
+    );
+  };
+  const main = "relative m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-xs md:ml-0 max-md:m-0 max-md:rounded-none max-md:border-0 max-md:pb-24";
   return (
     <div className="flex h-[100dvh] bg-sidebar">
-      <aside className="hidden w-[332px] shrink-0 flex-col px-4 py-4 md:flex">
-        <BrandMark />
-        <div className="mt-6">
-          <ChiefTile selected onOpen={() => undefined} />
+      <MobileTabs section={section} onSection={setSection} onSettings={() => setSettingsOpen(true)} settingsOpen={settingsOpen} />
+      <aside className="hidden w-[272px] shrink-0 flex-col md:flex">
+        <div className="flex h-14 shrink-0 items-center pl-4 pr-2">
+          <BrandMark />
         </div>
-        <p className="mt-4 px-2.5 text-[11.5px] leading-relaxed text-muted-foreground">{t("Your teams and their chats show here once you make one.")}</p>
+        <ChiefTile selected={section === "chat"} onOpen={() => setSection("chat")} />
+        <nav className="shrink-0 space-y-0.5 px-2" aria-label={t("Across your teams")}>
+          {navItem("waiting", Bell, "Waiting for you")}
+          {navItem("routines", ArrowsClockwise, "Routines")}
+          {navItem("activity", Pulse, "Activity", activityCount, "bg-[#2266d4]")}
+          {navItem("files", FolderSimple, "Files")}
+          {navItem("connections", PlugsConnected, "Connections")}
+        </nav>
+        <div className="mt-4 flex shrink-0 items-center gap-0.5 pb-1 pl-4 pr-2">
+          <p className="flex-1 text-[11.5px] font-medium text-faint">
+            {t("Teams")} <span className="tabular-nums">0</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setStartWith(undefined);
+              setCreating(true);
+            }}
+            aria-label={t("New team")}
+            title={t("New team")}
+            className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-[#ececec] hover:text-ink"
+          >
+            <Plus size={15} weight="bold" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          <p className="px-2.5 py-1 text-[11.5px] leading-relaxed text-muted-foreground">{t("Your teams and their chats show here once you make one.")}</p>
+        </div>
+        <div className="shrink-0 space-y-0.5 border-t border-line/70 p-2">
+          {navItem("bots", BotFace, "Bots")}
+          {navItem("workflows", Graph, "Workflows")}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-[#404040] transition hover:bg-[#ececec] hover:text-ink"
+            >
+              <GearSix size={18} />
+              {t("Settings")}
+            </button>
+            <LanguageToggle />
+          </div>
+        </div>
       </aside>
-      <main className="m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-canvas md:ml-0">
-        <ChiefChat />
+      <main className={main}>
+        {section === "chat" ? (
+          <ChiefChat />
+        ) : section === "bots" ? (
+          <BotsHub />
+        ) : section === "waiting" ? (
+          <WaitingPage teams={[]} />
+        ) : section === "routines" ? (
+          <RoutinesPage />
+        ) : section === "activity" ? (
+          <ActivityPage />
+        ) : section === "files" ? (
+          <FilesPage />
+        ) : section === "connections" ? (
+          <ConnectionsPage />
+        ) : (
+          <WorkflowsHub
+            onStartProject={(id) => {
+              setStartWith(id);
+              setCreating(true);
+            }}
+          />
+        )}
       </main>
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {creating && <NewProjectDialog template={startWith} onClose={() => setCreating(false)} />}
     </div>
   );
 }

@@ -121,6 +121,10 @@ export function ChiefAvatar({
   );
 }
 
+/** What the owner wants to make first, kept by setup (app/setup) for the Chief's message box: read once, then
+ *  forgotten, so it's waiting there (not sent) when the chat first opens. */
+export const CHIEF_DRAFT = "stackee.chief.draft";
+
 /** Sent when the Chief's settings or history change elsewhere (its details panel): its chat reloads. */
 export const CHIEF_EVENT = "stackee:chief";
 
@@ -268,6 +272,12 @@ export default function ChiefChat({
   const tText = useTText();
   const chiefName = tText(chat?.name || "Chief");
   const [text, setText] = useState("");
+  useEffect(() => {
+    const draft = sessionStorage.getItem(CHIEF_DRAFT);
+    if (!draft) return;
+    sessionStorage.removeItem(CHIEF_DRAFT);
+    setText(draft);
+  }, []);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   // Right after sending, Send turns into Stop under the same finger: a second click then would end the
@@ -316,6 +326,34 @@ export default function ChiefChat({
   useLayoutEffect(() => {
     feed.current?.scrollTo({ top: feed.current.scrollHeight });
   }, [count, chat?.busy, typing]);
+
+  // Cards that load after the messages (the website under a lead's answer, pictures) grow the chat: while the
+  // owner is at the bottom, it stays at the bottom. Once they scroll up to read, it leaves them there.
+  useEffect(() => {
+    const box = feed.current;
+    const body = box?.firstElementChild;
+    if (!box || !body) return;
+    // Only the owner scrolling up lets go: growth itself never moves scrollTop up.
+    let pinned = true;
+    let top = box.scrollTop;
+    const onScroll = () => {
+      if (box.scrollHeight - box.scrollTop - box.clientHeight < 80) pinned = true;
+      else if (box.scrollTop < top - 2) pinned = false;
+      top = box.scrollTop;
+    };
+    let last = body.getBoundingClientRect().height;
+    const grew = new ResizeObserver(() => {
+      const height = body.getBoundingClientRect().height;
+      if (pinned && height > last) box.scrollTo({ top: box.scrollHeight });
+      last = height;
+    });
+    box.addEventListener("scroll", onScroll, { passive: true });
+    grew.observe(body);
+    return () => {
+      box.removeEventListener("scroll", onScroll);
+      grew.disconnect();
+    };
+  }, []);
 
   // Like the team chat's box: one line in a pill, taller (the buttons drop below) once the words wrap.
   const [tall, setTall] = useState(false);
@@ -406,10 +444,13 @@ export default function ChiefChat({
   };
 
   const latest = chat?.messages[chat.messages.length - 1];
+  const shown = foldWork(visible);
+  // The newest lead answer of each project shows the website itself under it; older answers would only repeat it.
+  const siteAt = new Map<string, number>();
+  for (const m of chat?.messages ?? [])
+    for (const c of m.cards) if (c.type === "team_update" && c.items.some((x) => x.kind === "answer")) siteAt.set(c.project, m.id);
   return (
-    // At most 1100px wide, from the left: on a wide screen the chat stays near the list instead of drifting
-    // to the middle of the window (narrower screens are unchanged).
-    <section className="relative flex min-h-0 w-full max-w-[1100px] flex-1 flex-col" aria-label={t("Chat with the Chief")}>
+    <section className="relative flex min-h-0 flex-1 flex-col" aria-label={t("Chat with the Chief")}>
       {/* No bar: the Chief alone, floating in the middle over the messages (they fade out under it). Its face
           shows what it's doing (searching, thinking, waiting for you); a tap opens its details. */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-16 items-center justify-center px-3">
@@ -446,7 +487,7 @@ export default function ChiefChat({
           {/* As in a messaging app: messages in a row from one side group together (one avatar, at the
               group's foot), and a time sits between messages far apart. */}
           {chat &&
-            visible.map((m, n, list) => {
+            shown.map((m, n, list) => {
               const at = sentAt(m.created_at);
               const prev = list[n - 1];
               const next = list[n + 1];
@@ -536,7 +577,7 @@ export default function ChiefChat({
                         ) : card.type === "brief" ? (
                           <BriefCard key={i} card={card} />
                         ) : card.type === "team_update" ? (
-                          <TeamUpdateCard key={i} card={card} />
+                          <TeamUpdateCard key={i} card={card} site={siteAt.get(card.project) === m.id} />
                         ) : card.type === "tell_lead" && card.status === "done" && card.thread && card.project ? (
                           <LeadWorkCard
                             key={i}
@@ -771,6 +812,40 @@ export default function ChiefChat({
 }
 
 /** One of the Chief's replies: pops up when it just came in. */
+/** Only bots' finished tasks: no words, nothing for the owner to answer or open. */
+function workOnly(m: ChiefMessage): boolean {
+  return (
+    m.role !== "user" &&
+    !m.content.trim() &&
+    m.cards.length > 0 &&
+    m.cards.every((c) => c.type === "team_update" && c.items.every((x) => x.kind === "done"))
+  );
+}
+
+/**
+ * Updates that only say a bot finished a task, one after another, fold into one message (one small line per
+ * project, as an app's background tasks do) instead of a card each down the chat. It sits where the newest
+ * one came in; anything the owner says, or an update that needs them, ends the run.
+ */
+function foldWork(messages: ChiefMessage[]): ChiefMessage[] {
+  const out: ChiefMessage[] = [];
+  for (const m of messages) {
+    const prev = out[out.length - 1];
+    if (!prev || !workOnly(prev) || !workOnly(m)) {
+      out.push(m);
+      continue;
+    }
+    const cards = prev.cards.map((c) => ({ ...c })) as Extract<ChiefCard, { type: "team_update" }>[];
+    for (const c of m.cards as Extract<ChiefCard, { type: "team_update" }>[]) {
+      const same = cards.find((x) => x.project === c.project);
+      if (same) same.items = [...same.items, ...c.items];
+      else cards.push(c);
+    }
+    out[out.length - 1] = { ...m, cards };
+  }
+  return out;
+}
+
 function ChiefReply({ fresh, children }: { fresh: boolean; children: React.ReactNode }) {
   return <div className={`flex items-end gap-2 ${popClass(fresh)}`}>{children}</div>;
 }

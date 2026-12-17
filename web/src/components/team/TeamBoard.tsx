@@ -830,13 +830,26 @@ ${layout}`;
     if (!layoutLoaded) return;
     const url = new URL(window.location.href);
     const ref = url.searchParams.get("handover");
-    if (!ref) return;
-    url.searchParams.delete("handover");
-    window.history.replaceState(null, "", url.pathname + url.search);
-    const [message, index] = ref.split(".").map(Number);
+    // Without the address (the owner said yes in the Chief's chat, or opened the team from the sidebar):
+    // the Chief's handover still waiting for this team, only while it has no bots yet (never twice).
+    if (!ref && agents.some((a) => a.connected)) return;
+    if (ref) {
+      url.searchParams.delete("handover");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
     api
       .getChief()
       .then((chat) => {
+        let [message, index] = ref ? ref.split(".").map(Number) : [-1, -1];
+        if (!ref) {
+          for (const m of [...chat.messages].reverse()) {
+            const i = m.cards.findIndex((c) => c.type === "handover" && c.handover === "pending" && c.project === projectId);
+            if (i >= 0) {
+              [message, index] = [m.id, i];
+              break;
+            }
+          }
+        }
         const card = chat.messages.find((m) => m.id === message)?.cards[index];
         if (!card || card.type !== "handover" || card.handover !== "pending" || card.project !== projectId) return;
         // Wired as the Chief said: a bot waits for the earlier bots it names ("after"; none: it starts

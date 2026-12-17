@@ -49,12 +49,18 @@ def talk(project_id: str) -> str | None:
 
     from .db import Message, engine
 
+    from .lead import TASK_OPENS
+
     with Session(engine) as session:
-        last = session.exec(select(Message.content).where(Message.project_id == project_id, Message.role == "user")
-                            .order_by(Message.id.desc()).limit(1)).first()
-    if not last or not last.strip():
+        recent = session.exec(select(Message.content).where(Message.project_id == project_id, Message.role == "user")
+                              .order_by(Message.id.desc()).limit(50)).all()
+    # A task the lead gives a bot is stored as that bot's "user" message, but it's the lead's words, not the
+    # owner's: it may quote the Korean site's text while the owner writes in English.
+    last = next((m for m in recent if m and m.strip() and not m.lstrip().startswith(TASK_OPENS)), None)
+    if not last:
         return None
-    return "ko" if _HANGUL.search(last) else "en"
+    # Mostly Hangul, not any Hangul at all: an English message quoting a Korean line is still English.
+    return "ko" if korean(last) else "en"
 
 
 def told(lang: str | None) -> str:

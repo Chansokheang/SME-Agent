@@ -93,6 +93,30 @@ export const ko: Record<string, string> = {
   "Stackee saves this project's code there, next to what is already in it.": "Stackee가 이 프로젝트의 코드를 기존 내용과 함께 그곳에 저장해요.",
   "Use another GitHub account": "다른 GitHub 계정 사용하기",
   "Create and connect": "만들고 연결하기",
+  // The setup page's welcome, step names, Tools and First project steps, and its "Your team so far" panel
+  "First project": "첫 프로젝트",
+  "Pick the tools your bots can use": "봇이 쓸 도구를 고르세요",
+  "Connect the services you already work with. Bots ask before they send or change anything.":
+    "이미 쓰고 있는 서비스를 연결하세요. 봇은 무언가를 보내거나 바꾸기 전에 먼저 물어봐요.",
+  "What would you like to make first?": "무엇부터 만들어 볼까요?",
+  "Say it in your own words. The Chief reads it, asks what it needs, and sets up a team for it.":
+    "편하게 적어 주세요. 치프가 읽고 필요한 걸 물어본 뒤 팀을 꾸려요.",
+  "Finish later": "나중에 마치기",
+  "Start with the Chief": "치프와 시작하기",
+  "Set up your AI team": "AI 팀을 준비해요",
+  "Four short steps, about 3 minutes. Skip any of them: everything can be changed later in Settings.":
+    "짧은 4단계, 3분 정도 걸려요. 어떤 단계든 건너뛸 수 있고, 모두 나중에 설정에서 바꿀 수 있어요.",
+  "Start setup": "설정 시작",
+  "Setup steps": "설정 단계",
+  "Your team so far": "지금까지의 팀",
+  "Everything your bots need, in one place.": "봇에게 필요한 모든 것을 한곳에.",
+  "All of it can be changed later in Settings.": "모두 나중에 설정에서 바꿀 수 있어요.",
+  "Setting up now": "설정하는 중",
+  "Show all {n} services": "서비스 {n}개 모두 보기",
+  "For example: a booking page for my cafe, with a menu and opening hours": "예: 메뉴와 영업시간이 있는 우리 카페 예약 페이지",
+  "Or start from an idea": "또는 아이디어에서 시작하기",
+  "Answer customer emails every morning": "매일 아침 고객 이메일에 답장하기",
+  "A weekly report of my sales": "매주 매출 보고서",
 };
 
 /** Text the server or the AI writes, with a changing part: pattern -> Korean ($1 for the parts). */
