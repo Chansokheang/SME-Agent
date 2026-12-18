@@ -130,8 +130,12 @@ def public(account: ClaudeAccount) -> dict:
 def overview(session: Session) -> dict:
     accounts = session.exec(select(ClaudeAccount).order_by(ClaudeAccount.created_at)).all()
     active = next((a for a in accounts if a.active), None)
+    from . import claude_signin
+    from .config import settings
+
+    # signin: Stackee can run the claude.ai sign-in itself (no terminal); hosted: a friend's online Stackee.
     return {"active_id": active.id if active else None, "computer": computer_login(),
-            "accounts": [public(a) for a in accounts]}
+            "accounts": [public(a) for a in accounts], "signin": claude_signin.available(), "hosted": settings.hosted}
 
 
 def for_run(account_id: str | None = None) -> tuple[str, str, str | None]:
@@ -257,6 +261,18 @@ _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 def limit_hit(text: str | None) -> bool:
     """Whether a run's error says its account reached its usage limit."""
     return bool(text and _LIMIT.search(text))
+
+
+_SIGNED_OUT = re.compile(r"not logged in|please run /login|oauth token has expired|invalid api key|authentication_error", re.I)
+
+
+def signed_out(text: str | None) -> bool:
+    """Whether a run's error says no AI account is signed in (or its sign-in ran out)."""
+    return bool(text and _SIGNED_OUT.search(text))
+
+
+SIGNED_OUT_REPLY = ("I'm not signed in to an AI yet. Sign in with your own Claude or ChatGPT account in Settings "
+                    "(AI accounts), then write to me again.")
 
 
 def reset_phrase(text: str | None) -> str:

@@ -1,5 +1,6 @@
-import AgentLibrary from "@/components/dashboard/AgentLibrary";
+import { redirect } from "next/navigation";
 
+/** The old bots page: Bots is a section of the start page now. */
 export default function BotsPage() {
-  return <AgentLibrary />;
+  redirect("/?view=bots");
 }

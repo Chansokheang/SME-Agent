@@ -127,7 +127,7 @@ export default function BotPicker({
           title={t("Your saved bots")}
           count={library.length}
           action={
-            <Link href="/bots" className="text-xs font-medium text-primary hover:underline">
+            <Link href="/?view=bots" className="text-xs font-medium text-primary hover:underline">
               {t("Manage")}
             </Link>
           }

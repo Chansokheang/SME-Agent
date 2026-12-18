@@ -25,6 +25,17 @@ class User(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class Instance(SQLModel, table=True):
+    """A user's online Stackee: a Docker container on this server (instances.py)."""
+
+    user_id: str = Field(primary_key=True, foreign_key="user.id")
+    port: int = Field(index=True, unique=True)  # where it answers, on 127.0.0.1
+    # Shared with that Stackee only (its HUB_SECRET): the hub signs this user's requests with it, and no
+    # other user's Stackee (or anything else on the server) can make a signature it accepts.
+    secret: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 def instance_of(user: User) -> str:
     """Where this user's Stackee answers straight from the hub (not through their PC's connector), or "".
     The owner's is HUB_OWNER_INSTANCE, read each time: their Stackee on the hub's own server can be added

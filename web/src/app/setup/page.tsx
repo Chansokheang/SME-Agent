@@ -22,6 +22,7 @@ import { CHIEF_DRAFT } from "@/components/v2/ChiefChat";
 import { CATALOG, type CatalogItem } from "@/components/connectors/catalog";
 import { type Brand, BrandTile, Logo as BrandLogo } from "@/components/ui/brands";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import ClaudeSignIn from "@/components/settings/ClaudeSignIn";
 import { btn } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, type Connector, type GitHubAccount, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
 import { gsap, MOTION_OK, useGSAP } from "@/lib/gsap";
@@ -124,7 +125,9 @@ export default function SetupPage() {
       icon: <Sparkle size={18} weight="fill" />,
       label: t("AI"),
       title: t("Choose the AI your bots run on"),
-      hint: t("Bots need a Claude or ChatGPT plan. Stackee uses the one signed in on this computer."),
+      hint: claude?.hosted
+        ? t("Bots need a Claude or ChatGPT plan. Sign in with your own: Stackee runs on it, never on anyone else's.")
+        : t("Bots need a Claude or ChatGPT plan. Stackee uses the one signed in on this computer."),
     },
     github: {
       icon: <Code size={18} weight="bold" />,
@@ -588,7 +591,12 @@ function ClaudeRow({ data, onChange }: { data: ClaudeAccounts | null; onChange: 
         line={
           !data
             ? t("Checking this computer...")
-            : signedIn || (accounts ? t("Accounts added: {n}", { n: accounts }) : t("Not signed in on this computer."))
+            : signedIn ||
+              (accounts
+                ? t("Accounts added: {n}", { n: accounts })
+                : data.hosted
+                  ? t("Sign in with your own Claude Pro or Max account.")
+                  : t("Not signed in on this computer."))
         }
         action={
           !data ? (
@@ -602,7 +610,18 @@ function ClaudeRow({ data, onChange }: { data: ClaudeAccounts | null; onChange: 
           )
         }
       />
-      {open && (
+      {open && data?.signin && (
+        <div className="px-5 pb-4">
+          <ClaudeSignIn
+            onDone={(d) => {
+              onChange(d);
+              setOpen(false);
+            }}
+            onCancel={() => setOpen(false)}
+          />
+        </div>
+      )}
+      {open && !data?.signin && (
         <Guide
           steps={[
             <p key="terminal">

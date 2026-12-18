@@ -487,6 +487,12 @@ export const ko: Record<string, string> = {
   "Automation not found": "자동화를 찾을 수 없어요",
   // dashboard/FolderField
   "Folder on this PC": "이 PC의 폴더",
+  "Folder on your PC": "내 PC의 폴더",
+  "No Claude accounts yet.": "아직 Claude 계정이 없어요.",
+  "Have a token from claude setup-token? Paste it instead": "claude setup-token으로 받은 토큰이 있나요? 대신 붙여 넣기",
+  "This team is kept online. To work in a folder on your computer, connect your PC.":
+    "이 팀은 온라인에 보관돼요. 내 컴퓨터의 폴더에서 작업하려면 PC를 연결하세요.",
+  "Connect your PC": "PC 연결하기",
   "The bots write the team's files here. Use a new or empty folder.": "봇이 팀의 파일을 여기에 써요. 새 폴더나 빈 폴더를 쓰세요.",
   "Up one folder": "상위 폴더로",
   "Use this folder": "이 폴더 쓰기",

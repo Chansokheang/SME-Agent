@@ -51,6 +51,7 @@ import BriefCard from "@/components/v2/BriefCard";
 import ChiefModelPicker from "@/components/v2/ChiefModelPicker";
 import LeadWorkCard from "@/components/v2/LeadWorkCard";
 import TeamUpdateCard from "@/components/v2/TeamUpdateCard";
+import ResultCard, { ConnectChromeCard } from "@/components/v2/ResultCard";
 import { LeadOrb, OrbFace, leadColor } from "@/components/team/Orb";
 import { BrowserPeek, Bubble, PageShot, useRunSteps } from "@/components/team/WorkCard";
 import { chatTime, clock, GROUP_GAP, MINE, sentAt, THEIRS } from "@/components/chat/messaging";
@@ -443,6 +444,42 @@ export default function ChiefChat({
     }
   };
 
+  // What waits on the owner right now (null until known): the cards fold what doesn't any more.
+  const [stillWaiting, setStillWaiting] = useState<Set<string> | null>(null);
+  const hasBrief = Boolean(chat?.messages.some((m) => m.cards.some((c) => c.type === "brief")));
+  useEffect(() => {
+    if (!hasBrief) return;
+    let stop = false;
+    const load = () =>
+      api
+        .stillWaiting()
+        .then((r) => !stop && setStillWaiting(new Set(r.ids)))
+        .catch(() => undefined);
+    load();
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), 5000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [hasBrief]);
+  // Projects whose team card shows their questions and reviews to answer: "Needs you now" leaves those out.
+  const [covering, setCovering] = useState<Record<string, string>>({});
+  const onAsks = useRef(new Map<string, (shows: boolean) => void>());
+  const asksFor = (key: string, project: string) => {
+    let f = onAsks.current.get(key);
+    if (!f) {
+      f = (shows: boolean) =>
+        setCovering((prev) => ((prev[key] ?? "") === (shows ? project : "") ? prev : { ...prev, [key]: shows ? project : "" }));
+      onAsks.current.set(key, f);
+    }
+    return f;
+  };
+  const covered = new Set(Object.values(covering).filter(Boolean));
+  // Each thing waiting shows once: in the newest card that has it.
+  const newestWith = new Map<string, number>();
+  for (const m of chat?.messages ?? [])
+    for (const c of m.cards) if (c.type === "brief" && c.mode !== "checkin") for (const x of c.items) newestWith.set(x.id, m.id);
+
   const latest = chat?.messages[chat.messages.length - 1];
   const shown = foldWork(visible);
   // The newest lead answer of each project shows the website itself under it; older answers would only repeat it.
@@ -575,9 +612,20 @@ export default function ChiefChat({
                             onEdit={(edits) => api.keepEmailEdits(m.id, i, edits).catch(() => undefined)}
                           />
                         ) : card.type === "brief" ? (
-                          <BriefCard key={i} card={card} />
+                          <BriefCard
+                            key={i}
+                            card={card}
+                            view={{ waiting: stillWaiting, covered, mine: (id) => newestWith.get(id) === m.id }}
+                          />
                         ) : card.type === "team_update" ? (
                           <TeamUpdateCard key={i} card={card} site={siteAt.get(card.project) === m.id} />
+                        ) : card.type === "result" ? (
+                          <ResultCard key={i} card={card} />
+                        ) : card.type === "connect_chrome" ? (
+                          <ConnectChromeCard key={i} card={card} onRetry={() => send(card.ask)}
+                            retried={list.slice(n + 1).some((x) => x.role === "user" && x.content.trim() === card.ask.trim())}
+                            stale={list.slice(n + 1).some((x) => x.role === "user")}
+                          />
                         ) : card.type === "tell_lead" && card.status === "done" && card.thread && card.project ? (
                           <LeadWorkCard
                             key={i}
@@ -588,6 +636,7 @@ export default function ChiefChat({
                             message={card.message ?? ""}
                             chiefName={chiefName}
                             chiefFace={(size) => <ChiefAvatar size={size} />}
+                            onAsks={asksFor(`${m.id}:${i}`, card.project)}
                           />
                         ) : card.type === "bot_reply" ? null : (
                           <ActionCard key={i} card={card} passed={list.slice(n + 1).some((x) => x.role === "user")} onPress={(go) => press(m, i, go)} />
@@ -614,7 +663,7 @@ export default function ChiefChat({
               {/* Its own browser, live, while it uses it (shows only once it's open). */}
               {chat.busy && (
                 <div className="max-w-[560px] pl-9">
-                  <BrowserPeek projectId="chief" botKey="chief" name={chiefName} fresh />
+                  <BrowserPeek projectId="chief" botKey="chief" name={chiefName} fresh compact />
                 </div>
               )}
             </div>
@@ -1069,7 +1118,7 @@ function HandoverCard({
   );
 }
 
-type ActionKind = Exclude<ChiefCard, { type: "options" } | { type: "page" } | Handover | AskBot | { type: "automation" } | { type: "email" } | { type: "bot_reply" } | { type: "brief" } | { type: "team_update" }>;
+type ActionKind = Exclude<ChiefCard, { type: "options" } | { type: "page" } | Handover | AskBot | { type: "automation" } | { type: "email" } | { type: "bot_reply" } | { type: "brief" } | { type: "team_update" } | { type: "result" } | { type: "connect_chrome" }>;
 
 /** Each action's icon and short title, for the card's header (older cards without their facts keep the long label). */
 const ACTION_HEAD: Record<ActionKind["type"], { icon: typeof Trash; title: string }> = {

@@ -167,6 +167,12 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
   // This browser's copy of the team's layout from the first frame (the server's replaces it): a team
   // opened from the list draws its bots right away, not empty first.
   const [prefs, setPrefs] = useState<Prefs>(() => (typeof window === "undefined" ? emptyPrefs() : loadPrefs(projectId)));
+  // The latest layout for the team's refresh (a stable callback), and the bots it already read the team again for.
+  const prefsRef = useRef(prefs);
+  useEffect(() => {
+    prefsRef.current = prefs;
+  }, [prefs]);
+  const reread = useRef(new Set<string>());
   const [open, setOpen] = useState<{ key: string; tab: DrawerTab } | null>(
     null,
   );
@@ -228,6 +234,21 @@ export default function TeamBoard({ projectId, chatOnly = false, v2 = false, v3 
       if (l) setLead(keep(l));
       setDetail(keep(d));
       setError(null); // back after a failed try: the team shows again
+      // A bot the lead put on the team itself (the bug bots, when the owner reports a bug): the saved team is
+      // read again, so this page never saves its older copy over it. Once per bot, so it can't loop.
+      const fresh = (d.bots ?? []).map((b) => b.key).filter((k) => !prefsRef.current.custom.some((c) => c.id === k) && !reread.current.has(k));
+      if (fresh.length) {
+        fresh.forEach((k) => reread.current.add(k));
+        api
+          .getTeamLayout(projectId)
+          .then((saved) => {
+            if (!saved.view) return;
+            const next = { ...emptyPrefs(), ...(saved.view as Partial<Prefs>) };
+            savePrefs(projectId, next);
+            setPrefs(next);
+          })
+          .catch(() => undefined);
+      }
       api
         .getBotAccounts(projectId)
         .then((b) => {
@@ -1334,7 +1355,7 @@ ${layout}`;
       <div className="flex h-[100dvh] min-h-0 flex-col bg-canvas max-lg:animate-[chat-push_300ms_cubic-bezier(0.2,0,0,1)_both] lg:h-[calc(100dvh-1rem-2px)]">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur-md max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:gap-2.5 max-lg:pl-1.5 max-lg:pt-[env(safe-area-inset-top)] max-lg:h-[calc(3.5rem+env(safe-area-inset-top))]">
           <Link
-            href="/chats"
+            href="/"
             aria-label={t("Back to chats")}
             className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-transform duration-150 active:scale-90 lg:hidden"
           >
@@ -1359,11 +1380,11 @@ ${layout}`;
               {t(status.label)}
             </Badge>
           </span>
-          <Link href={`/projects/${projectId}`} className={`${btn.secondary} max-lg:hidden`}>
+          <Link href={`/${projectId}`} className={`${btn.secondary} max-lg:hidden`}>
             {t("Open team")}
           </Link>
           <Link
-            href={`/projects/${projectId}`}
+            href={`/${projectId}`}
             aria-label={t("Open team")}
             className="grid size-10 shrink-0 place-items-center rounded-full text-ink transition-transform duration-150 active:scale-90 lg:hidden"
           >
@@ -1413,7 +1434,7 @@ ${layout}`;
               className="flex min-w-0 items-center gap-0.5 rounded-full border border-line bg-surface-2/70 p-0.5 text-[11.5px]"
             >
               <Link
-                href="/projects"
+                href="/"
                 className="flex h-7 shrink-0 items-center rounded-full px-2.5 text-muted-foreground transition hover:bg-surface hover:text-ink"
               >
                 {t("Teams")}
@@ -1714,10 +1735,8 @@ ${layout}`;
         <SaveTemplateDialog
           project={{ id: projectId, name: detail.project.name }}
           onClose={() => setSavingTemplate(false)}
-          onSaved={() => {
-            setSavingTemplate(false);
-            router.push("/templates");
-          }}
+          // It's listed under "Your templates" when starting a team.
+          onSaved={() => setSavingTemplate(false)}
         />
       )}
     </div>

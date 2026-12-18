@@ -35,6 +35,23 @@ class Settings(BaseSettings):
     telegram_token: str = ""
     telegram_api: str = "https://api.telegram.org"  # Telegram's Bot API (a stand-in for tests)
 
+    # Online Stackees (docs/plans/hosted-stackee.md, instances.py): a Stackee of their own on this server, one
+    # Docker container each, for the people on this list (the owner's friends), so they need no PC.
+    # Emails, comma-separated. Empty: nobody gets "Use it online", only "Connect your PC".
+    online_emails: str = ""
+    # Where each online Stackee keeps its files (<folder>/<user id>/data and /claude), as Docker's host sees
+    # the path. Empty: online use is off.
+    instances_dir: str = ""
+    instance_image: str = "stackee-backend:latest"  # the same backend image as the owner's (backend/Dockerfile)
+    instance_ports: str = "18100-18999"  # each one's port on 127.0.0.1
+    instance_memory: str = "2g"
+    instance_cpus: str = "1"
+    instance_pids: int = 512
+    # Only for trying it on a PC: the repo folder whose backend code online Stackees run (read-only) instead of
+    # the image's own copy, so a change needs no new image. Empty on a server.
+    instance_code: str = ""
+    docker: str = "docker"  # the Docker command
+
     @field_validator("public_url")
     @classmethod
     def _as_people_type_it(cls, value: str) -> str:

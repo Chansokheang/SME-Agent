@@ -223,7 +223,7 @@ export function NewProjectDialog({
           className="mt-1.5 h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-[13px] outline-none transition placeholder:text-faint focus:border-line-strong"
         />
       </label>
-      {folder.local && (
+      {(folder.local || folder.hosted) && (
         <div className="mt-4">
           <FolderField state={folder} tone="popup" />
         </div>

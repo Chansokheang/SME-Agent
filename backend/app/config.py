@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # Behind Stackee's hub (hub/: accounts for the public): the secret this Stackee shares with it. Set, every
     # request must be signed by the hub or come from this computer (app/hub_trust.py). Empty: as before.
     hub_secret: str = ""
+    # A friend's online Stackee on the hub's server (HOSTED=1, set by hub/app/instances.py): there is no PC of
+    # theirs here, so what needs one (a folder on it) offers "Connect your PC" instead.
+    hosted: bool = False
     # Stackee's own Google app (a "Desktop app" OAuth client, made once by whoever runs Stackee): with it,
     # owners connect Gmail, Drive and the rest with just "Sign in with Google". Kept in .env, never in git.
     stackee_google_client_id: str = ""

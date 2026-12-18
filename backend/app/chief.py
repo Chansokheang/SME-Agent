@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -155,7 +156,9 @@ Answer with one JSON object and nothing else:
     {{"type": "automation", "name": "<short name for the job, like Anthropic receipts to Drive>", "bot": "<one of the owner's own bots by id, or new>", "new_bot": {{"name": "<for new: 1-3 words, after the job>", "does": "<for new: its job, one line>"}}, "web": <true when the job reads websites, else false>, "services": [<ids of every connected service the job uses>], "instruction": "<what the bot does on each run, complete and step by step: it hasn't seen this chat>", "repeat": "<when, hours, daily, weekdays, weekly, monthly or once>", "trigger": {{"source": "<for when: gmail, calendar or telegram>", "connectors": [<for gmail or calendar: the id of each account to watch>], "match": "<gmail: a Gmail search, like from:anthropic.com subject:receipt; calendar: words in the event title, or empty; telegram: words the message contains, comma-separated, or empty for any>", "event": "<calendar: new or before>", "minutes": <calendar before: 1 to 1440>}}, "at_time": "<HH:MM in the owner's time>", "every_hours": <for hours: 1, 2, 3, 4, 6, 8 or 12>, "days": [<for weekly: 0 Monday to 6 Sunday>], "month_day": <for monthly: 1 to 28>, "on_date": "<for once: YYYY-MM-DD>"}}>],
     {{"type": "email", "now": <true only when the owner's own message says to send it now; else false: it waits as a draft>, "to": "<addresses, comma-separated, or empty when you don't know it>", "cc": "<or empty>", "subject": "<subject>", "body": "<the whole email, ready to send, in the language it's written to; a placeholder like [Your name] only for what you can't know>"}}
   "options": [<0 to 3 short replies the owner can tap, in their words, when you asked them something>],
-  "document": <null, or a file to attach: {{"title": "<short title>", "format": "pdf" or "docx", "body": "<the full content in Markdown: # headings, - lists, | tables |, **bold**, [links](https://...)>"}}>,
+  "result": <null, or for live search results and any list of options the owner compares (trains, flights, buses, rooms, tables, appointments, products): a card {{"title": "<what, where and when, like Seoul -> Busan KTX (Fri, Dec 18 morning)>", "subtitle": "<the count and what matters, like 8 trains with open seats · nothing booked>", "rows": [<one per option, best first, at most 12: {{"text": "<the option in a few words, like KTX 001 05:13 -> 07:50 (2h 37m)>", "note": "<what decides it, like Economy & First · 54,400 KRW, or Sold out>", "url": "<the exact page for it you saw, or empty>"}}>], "note": "<one line that holds for all of them: fares, what's sold out, what you couldn't check; or empty>", "sources": [<the pages you read it on: {{"label": "<site name>", "url": "<its address>"}}>]}}; with it, "reply" is only the takeaway in one or two sentences (the best one and why, and the next step you can take), never the list again>,
+  "needs_chrome": <true only when every official site for a live task refused your own browser and the owner's own Chrome isn't connected (said in your tools); else false>,
+  "document": <null, or a file to attach:{{"title": "<short title>", "format": "pdf" or "docx", "body": "<the full content in Markdown: # headings, - lists, | tables |, **bold**, [links](https://...)>"}}>,
   "approve": [<0 to 3 cards still waiting above (by their card id), only when the owner's own latest message plainly says yes or no to that card ("approve", "yes do it", "send it", "not now"): {{"card": "<its id, like 41.0>", "go": <true for yes, false for no>, "choice": "<automation: now to set it up and run it once now, or empty to set it up only; email: send, or empty to save the draft; handover: designed or ready; else empty>"}}>],
   "remember": [<0 to 3 changes to what you keep: {{"add": "<a lasting owner preference or fact that holds for every project>"}} or {{"remove": <note id>}}>]
 }}
@@ -182,12 +185,14 @@ Rules:
   the airline after a booking site, the hotel's own site after a booking site). Only when every official
   site refused or failed, say so in one line, give what you found with where it's
   from, and offer to try in the owner's own Chrome.
-- A live result reads like a ticket: one line per option with what decides it, for example
+- Live results and options to compare go in "result" (a card the owner scans), not in "reply". Each row
+  reads like a ticket: the option and what decides it, for example
   "KTX 101 06:11 Osong -> 07:31 Singyeongju, seats left, 30,700 KRW", "Hotel Hyundai, Dec 23-24,
   1 room left, 180,000 KRW with tax", "Table for 4, 19:00, free" (sold out or full says so). The best one
-  first, with why in three words ("arrives 59 min early"). Then the link to where the owner gets exactly
-  that (the results page, or the search page with the same choices), and the next step you can take
-  ("Want me to book the 06:11? You sign in and approve the payment"). What else decides whether it works
+  first. The card's sources link to where the owner gets exactly that (the results page, or the search
+  page with the same choices). "reply" says the best one with why in a few words ("arrives 59 min early")
+  and the next step you can take ("Want me to book the 06:11? You sign in and approve the payment"). When
+  you found nothing live, no card: say so in "reply". What else decides whether it works
   for them (getting to the venue, a transfer, a cancellation rule) in one line when it matters.
 - Link what you name: each place, product, listing or source as a Markdown link to the exact page you
   found it on ([Il Sung Bomun Resort](https://...)), so the owner opens it in one tap. Only real URLs you
@@ -782,8 +787,10 @@ YOUR_CHROME_PART = """- The owner's own Chrome, connected now (the your_chrome t
 REFUSED_USE_CHROME = """Go on in the owner's own Chrome instead (below), in the same
   answer, and remember it ("<site> refuses my own browser: use the owner's Chrome") so you go straight there
   next time."""
-REFUSED_NO_CHROME = """Tell the owner you can try this site in
-  their own Chrome once they connect it: Settings, Your Chrome (a one-time setup); it isn't connected now."""
+REFUSED_NO_CHROME = """The owner's own Chrome isn't connected
+  now: set "needs_chrome" to true (they get a button to connect it, a one-time setup, and to try again
+  there) and say in one line which sites turned your browser away. Don't explain the setup or ask them
+  to connect it in your reply: the button under it does that."""
 
 
 def _tools_part(on: dict, services: list[str]) -> str:
@@ -1084,6 +1091,8 @@ async def _answer_soon() -> None:
             when = claude_accounts.reset_phrase(text)
             say("My account has reached its usage limit" + (f", which resets {when}" if when else "")
                 + ". Pick another default account in Settings, then write to me again.")
+        elif claude_accounts.signed_out(text):
+            say(claude_accounts.SIGNED_OUT_REPLY)
         else:
             say("I couldn't answer just now: " + _short(claude_accounts.scrub(text), 200) + " Try again in a moment.")
         if from_phone:
@@ -1209,7 +1218,13 @@ def _answer(message: str, bot: dict | None = None, files: list[dict] | None = No
                                skills=_skills_part(me), tools=_tools_part(on, services), summary=_summary_part(me))
     prompt += "\n\n" + _reply_language(message if not bot else "") + _phone_part()
     begun = time.time()
-    found = _json(_brain(prompt, on))
+    # Work that takes a while (the web, its browser) first gets a line saying what it's doing, in seconds.
+    noted = _note_soon(message) if not bot and (on["web"] or on["browser"]) else None
+    try:
+        found = _json(_brain(prompt, on))
+    finally:
+        if noted:
+            noted.set()
     follow = str(found.get("to_bot") or "").strip()[:6000]
     if bot:
         last = _turns(card)[-1]
@@ -1226,13 +1241,18 @@ def _answer(message: str, bot: dict | None = None, files: list[dict] | None = No
     _remember(found.get("remember"))
     _approved.extend(_approvals(found.get("approve")))
     # The page its browser ended on, sent with the reply like a photo: an answer in seconds still shows it.
+    result = _result_card(found.get("result"))
     try:
         name = uuid.uuid4().hex[:12]
-        page = bot_browser.keep_shot(ID, ID, begun, name) if on.get("browser") else None
+        page = bot_browser.keep_shot(ID, ID, begun, name) if on.get("browser") and not result else None
     except (OSError, ValueError):
         page = None
     if page:
         cards.insert(0, {"type": "page", "shot": name, **page})
+    if result:  # the results themselves lead; the page they came from is one of its sources
+        cards.insert(0, result)
+    if found.get("needs_chrome") is True and not bot and not owner_chrome.connected():
+        cards.append({"type": "connect_chrome", "ask": message[:2000]})
     attached = None
     if isinstance(found.get("document"), dict):
         from . import chief_docs
@@ -1243,6 +1263,81 @@ def _answer(message: str, bot: dict | None = None, files: list[dict] | None = No
             reply += f"\n\n(I couldn't make the file: {_short(str(exc), 160)})"
     say(reply, cards, files=attached)
     return (follow, target) if target else ("", None)
+
+
+def _link(url) -> str:
+    url = str(url or "").strip()
+    return url[:600] if re.match(r"https?://", url) else ""
+
+
+def _result_card(raw) -> dict | None:
+    """The Chief's "result" (live options to compare) as a card: kept to what fits on a phone, links only
+    when they're real web addresses."""
+    if not isinstance(raw, dict):
+        return None
+    rows = [{"text": _short(str(r.get("text") or ""), 120), "note": _short(str(r.get("note") or ""), 120), "url": _link(r.get("url"))}
+            for r in (raw.get("rows") or [])[:12] if isinstance(r, dict) and str(r.get("text") or "").strip()]
+    if not rows:
+        return None
+    sources = [{"label": _short(str(s.get("label") or ""), 60) or _link(s.get("url")), "url": _link(s.get("url"))}
+               for s in (raw.get("sources") or [])[:4] if isinstance(s, dict) and _link(s.get("url"))]
+    return {"type": "result", "title": _short(str(raw.get("title") or ""), 120), "subtitle": _short(str(raw.get("subtitle") or ""), 160),
+            "rows": rows, "note": _short(str(raw.get("note") or ""), 300), "sources": sources}
+
+
+NOTE_PROMPT = """You are the owner's assistant. They just sent you the message below, and you'll now work on it.
+
+<owner-message>
+{message}
+</owner-message>
+
+If doing it means looking things up (the web, a site, live prices or seats) or other work that takes more than
+a few seconds, write ONE short sentence, under 20 words, saying what you're checking now, with the details
+they gave (places, date, what they want), and any limit they set ("I won't book anything"). For example:
+Checking tomorrow morning's KTX trains from Seoul to Busan with open seats. I won't book anything.
+If it's a quick question, a greeting, or something you'd answer at once, write only: NONE
+{language}
+Write only the sentence (or NONE), nothing else."""
+
+
+def _first_note(message: str) -> str:
+    """One quick line on what the Chief is about to do, from a small fast model, so the owner hears back in
+    seconds while the real answer takes its time. "" when the message doesn't need one or it fails."""
+    from .runner import NESTED_SESSION_VARS, claude_binary
+
+    env = {k: v for k, v in os.environ.items() if k not in NESTED_SESSION_VARS}
+    claude_accounts.run_env(env, claude_accounts.for_run(None))
+    folder = Path(tempfile.mkdtemp(prefix="gagesite-chief-note-"))
+    language = _reply_language(message)
+    try:
+        done = subprocess.run(
+            [claude_binary(), "-p", "--max-turns", "1", "--model", "haiku", "--output-format", "text",
+             "--setting-sources", "project", "--strict-mcp-config",
+             "--disallowedTools", "Bash,Edit,Write,Read,Glob,Grep,Task,NotebookEdit,TodoWrite,WebFetch,WebSearch,PowerShell"],
+            input=NOTE_PROMPT.format(message=message[:2000], language=language), cwd=folder, env=env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    line = " ".join((done.stdout or "").split()).strip('"').strip()
+    if done.returncode != 0 or not line or line.upper().startswith("NONE") or len(line) > 240:
+        return ""
+    return line
+
+
+def _note_soon(message: str) -> threading.Event:
+    """Writes the quick line alongside the answer and posts it, unless the answer came first. Set the event
+    when the answer is in."""
+    answered = threading.Event()
+
+    def note() -> None:
+        line = _first_note(message)
+        if line and not answered.is_set():
+            say(line)
+
+    threading.Thread(target=note, daemon=True, name="chief-note").start()
+    return answered
 
 
 @dataclasses.dataclass
@@ -1825,6 +1920,8 @@ def _lead_heard(message_id: int, index: int, card: dict) -> tuple[str, bool] | N
         return job.result(), False
     except Exception as exc:
         errors.log.exception("A lead couldn't answer the Chief")
+        if claude_accounts.signed_out(str(exc)):
+            return "It couldn't answer: no AI account is signed in. Sign in with yours in Settings (AI accounts).", True
         return "It couldn't answer just now: " + _short(claude_accounts.scrub(str(exc)), 200), True
 
 

@@ -335,6 +335,13 @@ engine = create_engine(settings.database_url, connect_args={"check_same_thread":
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     add_missing_columns()
+    # The Chief's one settings row, made here before anything else starts: on a new database the
+    # background watchers (Telegram, check-ins, the inbox, the nightly tidy-up) would each make it at
+    # the same moment, and all but one would fail.
+    with Session(engine) as session:
+        if session.get(ChiefSettings, 1) is None:
+            session.add(ChiefSettings(id=1))
+            session.commit()
 
 
 def add_missing_columns() -> None:

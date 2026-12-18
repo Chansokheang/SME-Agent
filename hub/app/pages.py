@@ -293,12 +293,33 @@ required placeholder="you@example.com" value="{html.escape(email)}"></div>
 <p class="switch">Have an account? <a href="/hub/login">Sign in</a></p>""", status)
 
 
-def waiting(user: User) -> HTMLResponse:
-    """Signed in, but no Stackee of their own yet: connect a PC (devices.py), or later a hosted one."""
-    return page("Almost ready", f"""<div class="wait"><h1>Hi {html.escape(user.name or user.email)}</h1>
+def waiting(user: User, online: bool = False) -> HTMLResponse:
+    """Signed in, but no Stackee of their own yet: connect a PC (devices.py), or, for the people on the owner's
+    list, a Stackee of their own on this server (online.py)."""
+    hi = f"<h1>Hi {html.escape(user.name or user.email)}</h1>"
+    signout = ('<form method="post" action="/hub/logout"><p class="switch"><button class="linkish">Sign out</button>'
+               "</p></form>")
+    if online:
+        return page("Almost ready", f"""<div class="wait">{hi}
+<p class="lead">Your account is made. Use your AI assistant and bots online, nothing to install. Or connect your
+PC to work on folders on it.</p><form method="post" action="/hub/online"><button class="primary">Use it online
+</button></form><p class="switch"><a href="/hub/devices">Connect your PC instead</a></p>{signout}</div>""")
+    return page("Almost ready", f"""<div class="wait">{hi}
 <p class="lead">Your account is made. Connect your PC, and your AI team works on it from here and from your
 phone.</p><form method="get" action="/hub/devices"><button class="primary">Connect your PC</button></form>
-<form method="post" action="/hub/logout"><p class="switch"><button class="linkish">Sign out</button></p></form></div>""")
+{signout}</div>""")
+
+
+def starting() -> HTMLResponse:
+    """While a user's online Stackee starts (online.py): it asks every second or two, then opens the app."""
+    return page("Setting up", """<div class="wait"><h1>Setting up your Stackee</h1>
+<p class="lead" id="say">This takes a few seconds the first time.</p><button class="primary" disabled><span class="spin">
+</span>Starting</button><p class="hint" id="problem" role="alert" hidden></p></div>
+<script>(()=>{let tries=0;const go=async()=>{tries++;try{const r=await fetch('/hub/online/status',{cache:'no-store'});
+const s=await r.json();if(s.ready){location.replace('/');return}
+if(s.problem){const p=document.getElementById('problem');p.textContent=s.problem;p.hidden=false;return}}catch(e){}
+if(tries===20)document.getElementById('say').textContent='Still starting. It can take up to a minute.';
+if(tries<90)setTimeout(go,1500)};setTimeout(go,800)})();</script>""")
 
 
 def _first_account(session: Session) -> bool:

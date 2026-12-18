@@ -26,7 +26,7 @@ from . import pull_requests  # noqa: E402
 from . import hub_link, hub_trust  # noqa: E402
 from . import checkin, dreaming, gateway, google_app, kakao_app, owner_chrome, owner_inbox, owner_rules, repo_branches, server_bot, vault  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
-from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
+from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, claude_signin, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
 from .db import ApiServer, ChiefSettings, ClaudeAccount, Connector, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, PullRequest, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
@@ -892,6 +892,43 @@ async def add_claude_account(body: AddClaudeAccount, session: Session = Depends(
     return claude_accounts.overview(session)
 
 
+class ClaudeSignInCode(BaseModel):
+    code: str = PydanticField(min_length=1, max_length=2000)
+
+
+@app.post("/api/claude/signin")
+async def start_claude_signin():
+    """Sign in to a Claude subscription without a terminal (app/claude_signin.py): returns the claude.ai link."""
+    try:
+        return await asyncio.to_thread(claude_signin.start)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/claude/signin/{signin_id}")
+async def finish_claude_signin(signin_id: str, body: ClaudeSignInCode, session: Session = Depends(get_session)):
+    """The code claude.ai showed: the account is saved (encrypted) and, when none is picked yet, used."""
+    try:
+        token = await asyncio.to_thread(claude_signin.finish, signin_id, body.code)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    accounts = session.exec(select(ClaudeAccount)).all()
+    names = {a.name.lower() for a in accounts}
+    name = next(n for n in (f"My Claude account{f' {i}' if i > 1 else ''}" for i in range(1, 100)) if n.lower() not in names)
+    session.add(ClaudeAccount(name=name, encrypted_token=secrets_store.encrypt(token), hint=token[-4:], kind="token",
+                              active=not any(a.active for a in accounts)))
+    session.commit()
+    return claude_accounts.overview(session)
+
+
+@app.delete("/api/claude/signin/{signin_id}")
+def cancel_claude_signin(signin_id: str):
+    claude_signin.cancel(signin_id)
+    return {"ok": True}
+
+
 @app.put("/api/claude/accounts/active")
 def choose_claude_account(body: ChooseClaudeAccount, session: Session = Depends(get_session)):
     accounts = session.exec(select(ClaudeAccount)).all()
@@ -1453,6 +1490,91 @@ _LINKS = {
     "pr-reviewer": (_PR_REVIEWER, PR_REVIEW_NOTES + _CHECKS_NOTE, {**_CHECKS, "code": False}, "auto",
                     ["pr-review", "secure-coding"]),
 }
+
+
+# ---------- the bug bots a team gets when the owner first reports a bug ----------
+# A bug is not new work: it goes to the bots whose job is bugs (reproduce, fix at the cause, verify), never to
+# the bots that make new work (the Build team, the designer). A team without them gets them from the lead the
+# first time the owner reports one (lead._intake). On a website team they work on the website itself (site/,
+# service/); elsewhere on the repository, as in the engineering teams.
+_SITE_CHECKS_NOTE = ('With your computer (your `run` tool), work in /work/site (and /work/service when there is '
+                     'one): start the website there when it isn\'t running, run its tests, type check and build, '
+                     'and quote the results. How the website starts and is checked is in docs/04-build.md.')
+SITE_REPRODUCER_NOTES = (
+    'Reproduce the bug in the owner\'s message, following your reproduce-first skill, before anyone changes code. '
+    'The website\'s code is in site/ (and service/ when there is one); read docs/04-build.md and the plan '
+    '(docs/01-scope.md) first. Start where the owner starts: the address they open, at the screen size they used, '
+    'only clicking (no typed addresses), and write the exact steps that make the bug happen, with what you saw. '
+    'Add a failing test when the website has tests. Never change the website\'s code, settings or existing tests. '
+    'End with the likely cause, where in the code it is, and the evidence. ' + _SITE_CHECKS_NOTE)
+SITE_ENGINEER_NOTES = (
+    'Fix the bug the Bug reproducer reproduced, following your root-cause-fix skill: read its report first, '
+    'make the smallest fix at the cause in site/ (or service/), keep the design and everything else as it is, '
+    'then repeat the reproducer\'s exact steps to show the bug is gone and nothing near it broke. Build only what '
+    'the fix needs: a missing page the owner can\'t get past is fixed in the website\'s existing design, not '
+    'redesigned. Never drop data, change sign-ins or remove what other pages use without the owner\'s OK. Note the '
+    'fix in docs/04-build.md so the Build team knows. ' + _SITE_CHECKS_NOTE)
+SITE_VERIFIER_NOTES = (
+    'Check the fix the bots before you made, following your verify-with-evidence skill: read the change, repeat '
+    'the reproducer\'s steps from where the owner starts (the address they open, only clicking), try the pages '
+    'next to it, and run every check. Trust no claim you did not check yourself. Never change the code. End with '
+    'Verified or Not verified and the evidence. ' + _SITE_CHECKS_NOTE)
+BUG_BOTS = ("reproducer", "engineer", "verifier")
+
+
+def add_bug_bots(project_id: str) -> list[str]:
+    """Puts the bug bots the team lacks on it (the Bug reproducer, the Change engineer, the Change verifier), each
+    hanging off the lead as a helper outside the build chain, with their skills, in the lead's roster and on the
+    team view alike. Returns the names added ([] when it had them all)."""
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        if not project or not project.team_config:
+            return []
+        try:
+            data = json.loads(project.team_config)
+        except ValueError:
+            return []
+        bots = [b for b in data.get("bots") or [] if isinstance(b, dict) and isinstance(b.get("key"), str)]
+        view = data.get("view") if isinstance(data.get("view"), dict) else {}
+        have = {b["key"] for b in bots} | {c.get("id") for c in view.get("custom") or [] if isinstance(c, dict)}
+        site = any(b["key"] == BUILD_STAGE for b in bots)
+        site_notes = {"reproducer": SITE_REPRODUCER_NOTES, "engineer": SITE_ENGINEER_NOTES,
+                      "verifier": SITE_VERIFIER_NOTES}
+        # A team the owner left to the lead ("Let the lead decide") keeps working without them.
+        auto = bool(bots) and all(b.get("approval") == "auto" for b in bots)
+        canvas = view.get("canvas") if isinstance(view.get("canvas"), dict) else {}
+        nodes = dict(canvas.get("nodes") or {"lead": {"x": 0, "y": 0}})
+        edges = list(canvas.get("edges") or [])
+        lead_at = nodes.get("lead") or {"x": 0, "y": 0}
+        below = max((at.get("y", 0) for k, at in nodes.items() if k != "lead" and isinstance(at, dict)), default=0)
+        added: list[str] = []
+        for n, name in enumerate(BUG_BOTS):
+            look, notes, tools, approval, skill_names = _LINKS[name]
+            key = look["id"]
+            if key in have:
+                continue
+            notes = site_notes[name] if site else notes
+            approval = "auto" if auto else approval
+            skills = [_skill(s) for s in skill_names]
+            bots.append({"key": key, "name": look["name"], "does": look["does"], "wave": 1, "connected": True,
+                         "needs": [], "approval": approval, "notes": notes, "skills_off": [],
+                         "skills": [{"name": s["name"], "body": s["body"]} for s in skills]})
+            view["custom"] = [*(view.get("custom") or []), {**look, "after": ""}]
+            for field, value in (("notes", notes), ("tools", tools), ("approval", approval), ("skills", skills),
+                                 ("models", "opus"), ("turns", 150)):
+                view[field] = {**(view.get(field) or {}), key: value}
+            view["detached"] = [d for d in view.get("detached") or [] if d != key]
+            nodes[key] = {"x": lead_at.get("x", 0) + (n - 1) * 290, "y": below + 260}
+            edges.append({"from": "lead", "to": key})
+            added.append(look["name"])
+        if not added:
+            return []
+        view["canvas"] = {"nodes": nodes, "edges": edges}
+        data["bots"], data["view"] = bots, view
+        project.team_config = json.dumps(data)
+        session.add(project)
+        session.commit()
+    return added
 
 
 def _harness(template_id: str, name: str, description: str, *links: str):
@@ -2518,14 +2640,17 @@ def delete_project(project_id: str, session: Session = Depends(get_session)):
 
 @app.get("/api/local")
 def local_info(name: str = ""):
-    """Whether projects can live in folders on this computer, and the folder suggested for a new one."""
-    if not settings.local_folders:
-        return {"local_folders": False, "projects_root": None, "suggested": None}
+    """Whether projects can live in folders on this computer, and the folder suggested for a new one. Online
+    (hosted): no folders here, so the app offers connecting their PC for that."""
+    if settings.hosted or not settings.local_folders:
+        return {"local_folders": False, "projects_root": None, "suggested": None, "hosted": settings.hosted}
     return {"local_folders": True, "projects_root": workspace.host_root_display() or str(settings.projects_root),
-            "suggested": workspace.outside(workspace.suggest_folder(name.strip() or "project"))}
+            "suggested": workspace.outside(workspace.suggest_folder(name.strip() or "project")), "hosted": False}
 
 
 def require_local() -> None:
+    if settings.hosted:
+        raise HTTPException(403, "Your Stackee is online, so there's no folder of yours here. Connect your PC to use one.")
     if not settings.local_folders:
         raise HTTPException(403, "This works only when Stackee runs on your own computer.")
 
@@ -3025,6 +3150,7 @@ async def send_message(project_id: str, stage_key: str, body: SendMessage, sessi
         raise HTTPException(409, "This stage is approved. Reopen it to make changes.")
     require_earlier_approved(session, project_id, stage_key)
     if stage_key == BUILD_STAGE:
+        settle_setup(session, project_id)  # nobody picked one: Stackee's recommendation, not a silent default
         require_setup_database(session, project_id)
     team_build = stage_key == BUILD_STAGE and build_team.load_board(project_id) is not None
     # During a team build a message is queued for the Advisor even while an agent is mid-task;
@@ -3494,6 +3620,36 @@ def recommended_setup(project_id: str, why: bool = False) -> str:
             if why else "all_in_one")
 
 
+SETUP_NAMES = {"all_in_one": "the pages and their API together", "api_service": "the pages plus a separate API service",
+               "landing": "a single landing page"}
+
+
+def settle_setup(session: Session, project_id: str) -> str | None:
+    """The first build is starting and nobody picked how the website is built (left to Stackee at the start, or
+    a team the lead runs on its own): Stackee's recommendation for the plan is written down and used, never a
+    silent fallback to the pages and API together, and the owner hears which one. Returns the pick, or None
+    when a setup was already chosen or the build has begun."""
+    root = workspace.workspace_path(project_id)
+    if ((root / SETUP_JSON).exists() or (root / site_runner.BUILD_JSON).exists()
+            or (site_runner.site_path(project_id) / "package.json").exists()):
+        return None
+    pick, why = recommended_setup(project_id), recommended_setup(project_id, why=True)
+    if pick not in SETUP_NAMES:
+        return None
+    if pick == "api_service":
+        schema, _ = read_json(project_id, SCHEMA_JSON)
+        if not (get_stage_state(session, project_id, DATA_STAGE).status == "approved"
+                and isinstance(schema, dict) and schema.get("mode") != "none"):
+            # A separate API keeps its own database: without one designed, the pages and API go together.
+            pick, why = "all_in_one", ("Your plan has other programs using it, which suits a separate API, but no "
+                                       "database was designed for one, so the pages and API go together.")
+    write_setup(project_id, BuildSetup(setup=pick, api_language=read_start(project_id).get("api_language")
+                                       or "typescript").model_dump())
+    lead.say(project_id, f"Nobody picked how the website is built, so I'm using Stackee's pick for your plan: "
+                         f"{SETUP_NAMES[pick]}. {why}", kind="note")
+    return pick
+
+
 def write_setup(project_id: str, data: dict) -> None:
     path = workspace.workspace_path(project_id) / SETUP_JSON
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -3792,6 +3948,7 @@ async def team_start(project_id: str, body: TeamStart | None = None, session: Se
     if state.status != "active":
         raise HTTPException(409, "Approve the design first" if state.status == "locked" else "This stage is approved. Reopen it to make changes.")
     require_earlier_approved(session, project_id, BUILD_STAGE)
+    settle_setup(session, project_id)
     require_setup_database(session, project_id)
     if read_setup(project_id)["setup"] == "landing" and build_team.load_board(project_id) is None:
         raise HTTPException(409, "A landing page is built by one builder, not a team. Use 'Build my landing page'.")

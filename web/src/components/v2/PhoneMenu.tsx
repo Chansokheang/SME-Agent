@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useT, useTText } from "@/lib/i18n";
 import { ChiefAvatar, useChief } from "./ChiefChat";
-import { TeamFolder } from "./HubPages";
+import { TeamFolder, TeamWorking } from "./HubPages";
 import { BotFace, type Section } from "./Rail";
 
 export type MenuTeam = { id: string; name: string; waiting: boolean; busy: boolean };
@@ -179,10 +179,10 @@ export default function PhoneMenu({
               const body = (
                 <>
                   <span className={mark}>
-                    <TeamFolder id={c.id} busy={c.busy} needsYou={c.waiting} size={22} />
+                    <TeamFolder id={c.id} needsYou={c.waiting} size={22} />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                  {c.waiting && <span title={t("Waiting for you")} className="size-2 shrink-0 rounded-full bg-amber-500" />}
+                  {c.waiting ? <span title={t("Waiting for you")} className="size-2 shrink-0 rounded-full bg-amber-500" /> : c.busy && <TeamWorking />}
                 </>
               );
               return c.id === currentId ? (

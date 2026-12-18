@@ -45,6 +45,19 @@ export const ko: Record<string, string> = {
   "{plan} plan": "{plan} 요금제",
   "Accounts added: {n}": "추가된 계정: {n}개",
   "Not signed in on this computer.": "이 컴퓨터에 로그인되어 있지 않아요.",
+  "Sign in with your own Claude Pro or Max account.": "내 Claude Pro 또는 Max 계정으로 로그인하세요.",
+  "Bots need a Claude or ChatGPT plan. Sign in with your own: Stackee runs on it, never on anyone else's.":
+    "봇은 Claude 또는 ChatGPT 요금제가 필요해요. 내 계정으로 로그인하세요. Stackee는 다른 사람의 계정이 아닌 내 계정으로만 실행돼요.",
+  "Getting a Claude sign-in link...": "Claude 로그인 링크를 받는 중...",
+  "Start again": "다시 시작",
+  "Sign in on claude.ai with your own Claude account, then press Authorize.":
+    "claude.ai에서 내 Claude 계정으로 로그인한 뒤 Authorize를 누르세요.",
+  "Open claude.ai": "claude.ai 열기",
+  "claude.ai then shows a code. Copy it and paste it here:": "claude.ai에 코드가 표시돼요. 복사해서 여기에 붙여 넣으세요:",
+  "Code from claude.ai": "claude.ai의 코드",
+  "Signing in": "로그인하는 중",
+  "Stackee never sees your password. It keeps only the access Claude gives it, encrypted.":
+    "Stackee는 비밀번호를 보지 않아요. Claude가 준 접근 권한만 암호화해서 보관해요.",
   "Checking this computer...": "이 컴퓨터를 확인하는 중...",
   "Sign in": "로그인",
   "In a terminal on this computer, run claude setup-token, sign in on the page it opens, then paste the token it prints. Or run claude and log in, then reload this page.":

@@ -55,6 +55,13 @@ CARRY_ON = ("You ran out of turns before finishing this task. Carry on exactly w
             "redo what is already done, finish what is left, then report as the task asks.")
 MAX_AUTO_ANSWERS = 3  # bot questions the lead answers in a row before it asks the owner
 MAX_TASKS = 16  # tasks in one plan (a big request: a graph of tasks, some side by side)
+# The bots a bug goes to (main.add_bug_bots puts them on a team that lacks them): reproduce, then fix.
+BUG_KEYS = {"agent-reproducer", "agent-engineer"}
+
+
+def _and(names: list[str]) -> str:
+    """"A", "A and B", "A, B and C"."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 # Bots that never work at the same time, whatever the wiring: the code mustn't change while it goes online.
 APART = {"04-build": {"05-deploy"}, "05-deploy": {"04-build"}}
 # A task closed without the owner's review because a newer task for the same bot was queued (_supersede).
@@ -569,8 +576,15 @@ def _parse_ask(text: str) -> tuple[list[str], list[str]]:
             questions.append(found.group(1).strip())
         elif questions and line.strip() and listed:
             questions[-1] += " " + line.strip()
-    if not questions:  # one question in its own words: the sentences that ask
-        questions = [x.strip() for x in re.findall(r"[^.?!\n]*\?", text) if len(x.strip()) > 8][:3]
+    if not questions:  # one question in its own words: the sentences that ask, each with its A) B) C) lines
+        plain = re.sub(r"\*\*|__", "", text)
+        for found in re.finditer(r"[^.?!\n]*\?((?:\s*\n\s*[A-D][.)][ \t]+[^\n]+)*)", plain):
+            asked = found.group(0)[:len(found.group(0)) - len(found.group(1))].strip()
+            picks = re.findall(r"(?m)^\s*([A-D])[.)][ \t]+(.+)$", found.group(1))
+            if len(asked) > 8:
+                questions.append(" ".join([asked] + [f"{k}) {v.strip()}" for k, v in picks]))
+        questions = questions[:3]
+    questions = [re.sub(r"\*\*|__", "", q).strip() for q in questions]
     settled: list[str] = []
     if SETTLED in text:
         for line in text.split(SETTLED, 1)[1].splitlines()[1:]:
@@ -1743,6 +1757,7 @@ Answer with JSON only:
   "also_answer": [{{"bot": "<key of one of the OTHER bots waiting on the owner (see above)>", "answer": "<the part of this message that answers that bot's questions, complete and faithful>"}}],
   {remember},
   {cards},
+  "bug": <true when the owner's message reports a bug (see the rules), else false>,
   "tasks": [{{"id": "<t1, t2...>", "after": ["<ids of EARLIER tasks in this list it needs finished first; [] when none>"], "bot": "<key>", "title": "<the result, in at most 8 plain words>", "detail": "<the complete brief for that bot: what to do, with the owner's wishes passed on faithfully>", "if_busy": "<queue | ask_to_stop | stop>", "needs_web": <true or false>}}]}}
 
 Rules:
@@ -1759,17 +1774,20 @@ Rules:
   database is designed, two separate pages). When in doubt whether one needs the other, it does.
 - Do what the owner asked, nothing more. A review, a test run or a check task (for a QA, a reviewer, a
   bug hunter) only when the owner asks for one ("review it", "test everything", "check the security").
-  A bug fix or a change gets no extra check task: the bot that makes it proves it with the test for that
-  bug or change. When the owner does ask for a review, it covers lint and type errors, logic with real
+  A change gets no extra check task: the bot that makes it proves it with the test for that change (a
+  bug gets the Change verifier, see below). When the owner does ask for a review, it covers lint and type errors, logic with real
   inputs (empty, wrong, twice, no permission), error handling and security (permissions checked on the
   server, inputs validated, no secrets in the browser).
-- A bug report (something breaks, shakes, jumps, shows an error, looks wrong or does nothing): it's
-  reproduced before anyone changes code. When the team has a bot whose job is reproducing bugs (a Bug
-  reproducer), its task comes first and the fix goes "after" it, to the bot that fixes code. Without
-  one, the fixing bot's brief says, in this order: make the bug happen first with exact steps (the page,
-  the screen size, what to do) and measure it, find the cause, make the smallest fix there, then repeat
-  the same steps to show it's gone. Stackee's Build team does this with its fix-reported-bugs skill:
-  name the skill in its brief. A bug and a change in one message are two tasks: the bug first.
+- A bug report (something on the built site or app breaks, shakes, jumps, shows an error, looks wrong, does
+  nothing, or can't be reached or used though it was meant to work, like a front page with no way in): set
+  "bug": true. A bug is not new work: it goes to the team's bug bots, never to the bots that make new work
+  (the Build team, the designer). The Bug reproducer first: make it happen from where the owner starts (the
+  address they open, the screen size, only clicking), with exact steps, and find the likely cause. The
+  Change engineer "after" it: the smallest fix at the cause, then the same steps again to show it's gone.
+  The Change verifier "after" the fix, when the team has one: it checks from where the owner starts. That
+  check is the one the owner doesn't have to ask for. When the team has no Bug reproducer and Change
+  engineer yet, still set "bug": true and plan no task for the bug: Stackee adds them to the team and asks
+  you again. A bug and a change in one message are two tasks: the bug first, the change to its usual bot.
 - Never refuse or shrink a request because it's big. A large project becomes more tasks (1 to {max_tasks}),
   in phases: the first working version now; say in "note" what the next phase holds, to plan once this
   one is done. Each task has one clear result. Split a request that touches several bots; don't chop
@@ -1906,6 +1924,7 @@ def _plan_tasks(project_id: str, project: Project, team: list[dict], request: st
         if isinstance(item, dict) and item.get("bot") in also_keys and str(item.get("answer") or "").strip():
             also.append({"bot": item["bot"], "answer": str(item["answer"]).strip()[:4000]})
     return {"tasks": planned[:MAX_TASKS], "note": str(answer.get("note") or "").strip()[:600],
+            "bug": answer.get("bug") is True,
             "also": also,
             "reply": str(answer.get("reply") or "").strip()[:6000],
             "cards": _cards(project_id, team, answer.get("cards")),
@@ -2707,6 +2726,26 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
                          team, announce=False)
         _files[ids[0]] = files
         return
+    # A bug, and no bug bots on the team: they join it now (a bug isn't work for the bots that make new
+    # things), and the lead plans the message again with them on the roster.
+    if thought.get("bug") and not BUG_KEYS <= {b["key"] for b in team}:
+        from . import main
+
+        added = await asyncio.to_thread(main.add_bug_bots, project_id)
+        if added:
+            with Session(engine) as session:
+                project = session.get(Project, project_id)
+            team = _team(project_id, project)
+            say(project_id, f"This is a bug, not new work, so I added {_and(added)} to the team: bugs go to "
+                            "them from now on, not to the Build team.", kind="note")
+            save_state(project_id, status="thinking", detail="Planning the tasks")
+            try:
+                thought = await asyncio.to_thread(_plan_tasks, project_id, project, team, owner_text,
+                                                  (waiting_bot, held) if held else None, asked, others)
+            except RuntimeError as exc:
+                say(project_id, f"I couldn't plan the fix ({str(exc)[:160]}). Write to the Bug reproducer with @ "
+                                "and I'll pass it on.")
+                return
     planned = thought["tasks"]
     note = thought["note"]  # said once: emptied once it's posted, so the plan doesn't repeat it
     for extra in thought["also"]:  # other waiting bots this message answers too
@@ -3396,6 +3435,11 @@ The sign-ins for trying the site, as the team wrote them down earlier (in report
 {sign_ins}
 </sign-ins>
 
+The website's front page, opened by Stackee just now, as the owner will first see it:
+<front-page>
+{front}
+</front-page>
+
 Write your final answer to the owner's request: what they have now, and what to do with it, all in words they can
 read without opening anything. The chat shows {shown} right under your words. Answer with JSON only:
 {{"answer": "<one or two plain sentences: what is ready now, in the owner's terms (what they can do with it), not how it was made or which bot did what>",
@@ -3404,7 +3448,11 @@ read without opening anything. The chat shows {shown} right under your words. An
   "use": ["<2 to 4 short steps to see and use it, in order. Name the buttons as the chat shows them. Say which test account to use for what (the accounts are listed above the steps, so don't repeat the passwords). What to try first.>"],
   "check": ["<0 to 3 things still open that the owner should know: a placeholder to replace (opening hours, a contact e-mail, prices), a known small issue from the reports, anything in not-done-yet, and each feature in feature-tests that failed or couldn't be tested here (say it wasn't tried, and why). Leave it empty when there is nothing.>"],
   "next": ["<2 or 3 short messages the owner could send you next, in their own words, each under 40 characters: a change they might want, or the natural next step (putting it online when it isn't).>"]}}
-Rules: use only what the reports and sign-ins say, and never invent facts, addresses, accounts or prices. Plain
+Rules: use only what the reports and sign-ins say, and never invent facts, addresses, accounts or prices.
+The front page decides the steps: when it gives no way into the site or app (no links or buttons, or it says it
+is being built or coming soon), never tell the owner to open the website as if it works. Say so in "answer"
+("the front page doesn't lead into the app yet"), put it first in "check", and in "use" give only the pages
+the reports name that do work, by their full address. When it wasn't opened, don't claim it works. Plain
 words: no file names, code, frameworks or commands. No thanks, no praise, no "great news". Every item short.
 What the chat shows under this answer, for the steps (name only these, as written; never invent a button or a
 view): the bot's work card, with "See it" (opens the work in the chat) and "Its chat"; for a website, a website
@@ -3453,6 +3501,32 @@ def _sign_ins(project_id: str) -> str:
             found += [ln.strip(" */#") for ln in head if ln.strip().startswith(("*", "//", "#")) and _EMAIL.search(ln)]
             break
     return "\n".join(dict.fromkeys(x for x in found if x))[:2000] or "(none written down)"
+
+
+def _front_page(project_id: str) -> str:
+    """What the website's front page shows a visitor, opened right before the lead tells the owner to open
+    it: its links and buttons and its first words, or why it couldn't be opened."""
+    import urllib.request
+
+    from . import site_runner
+
+    info = site_runner.previews.info(project_id) or {}
+    url = str(info.get("url") or "").rstrip("/")
+    if info.get("status") != "running" or not url:
+        return "(the website isn't running, so its front page wasn't opened)"
+    try:
+        with urllib.request.urlopen(f"{url}/", timeout=30) as reply:
+            html = reply.read(600_000).decode("utf-8", "replace")
+    except Exception as exc:  # a page that errors or never answers is what the owner would meet too
+        return f"(the front page at {url}/ didn't open: {str(exc)[:160]})"
+    links = sorted({h for h in re.findall(r'<a\b[^>]*?\bhref="([^"#][^"]*)"', html, re.I)
+                    if not h.startswith(("/_next", "mailto:", "tel:"))})
+    buttons = len(re.findall(r"<button\b", html, re.I))
+    body = html.split("<body", 1)[-1].split(">", 1)[-1]
+    body = re.sub(r"(?is)<(script|style|noscript|template)\b.*?</\1>", " ", body)
+    words = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+    return (f"{url}/ has {len(links)} links" + (f" ({', '.join(links[:10])})" if links else "")
+            + f" and {buttons} buttons. Its words: {words[:700] or '(none)'}")
 
 
 def _wrapped_upto(project_id: str) -> int | None:
@@ -3660,7 +3734,8 @@ async def _compose_final(project_id: str, project: Project, rows: list[LeadTask]
     try:
         answer = _json(await asyncio.to_thread(_brain, project, FINAL_PROMPT.format(
             project=project.name, request=request, reports=reports, shown=shown,
-            sign_ins=_sign_ins(project_id))))
+            sign_ins=_sign_ins(project_id),
+            front=_front_page(project_id) if main_bot == "04-build" else "(not a website request)")))
     except Exception:  # no account, an unreadable answer: the plain line will do
         errors.log.warning("The lead couldn't write the final answer on project %s", project_id)
     said = str(answer.get("answer") or "").strip() or \

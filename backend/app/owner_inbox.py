@@ -142,7 +142,7 @@ def _owner_here(session: Session, project_id: str, now: datetime) -> bool:
 
 def _browser_asks(projects: dict[str, Project]) -> list[dict]:
     """Bots whose browser waits for the owner (bot_browser's ask.json), still within their wait."""
-    from . import bot_browser, lead
+    from . import bot_browser, custom_bots, lead
 
     out = []
     if not bot_browser.ROOT.is_dir():
@@ -161,6 +161,8 @@ def _browser_asks(projects: dict[str, Project]) -> list[dict]:
             continue
         if time.time() - asked > bot_browser.ASK_WAIT:
             continue  # the bot gave up waiting
+        if not custom_bots._running(project_id, key):
+            continue  # its run ended (a restart closes the bots' browsers): nobody takes the browser back
         bot = lead.browser_bot(key)  # a Build team developer's browser belongs to the Build team
         out.append({"id": f"browser:{project_id}:{key}:{ask.get('id', '')}", "kind": "browser",
                     "project": project_id, "project_name": project.name, "bot": bot,
@@ -188,7 +190,8 @@ def waiting(session: Session) -> list[dict]:
             else:
                 questions = [q["text"] for q in a["questions"]]
                 items.append({**base, "id": f"task:{a['task']}:ask", "kind": "question",
-                              "text": questions[0] if questions else a["title"], "more": max(len(questions) - 1, 0)})
+                              "text": questions[0] if questions else a["title"], "more": max(len(questions) - 1, 0),
+                              "options": a["questions"][0]["options"][:4] if a["questions"] else []})
         st = lead.state(project)
         if st["status"] == "waiting_owner" and not asks and st["question"]:
             q = str(st["question"])
@@ -518,6 +521,13 @@ def set_brief(body: BriefBody) -> dict:
                 data[name] = value
         _store(session, row, data)
         return _out(data)
+
+
+@router.get("/api/brief/waiting")
+def still_waiting() -> dict:
+    """The ids of what waits on the owner right now: the Chief's chat folds the cards' items that don't."""
+    with Session(engine) as session:
+        return {"ids": [i["id"] for i in waiting(session)]}
 
 
 @router.post("/api/brief/now")

@@ -175,6 +175,7 @@ export default function LeadWorkCard({
   message,
   chiefName,
   chiefFace,
+  onAsks,
 }: {
   messageId: number;
   index: number;
@@ -183,6 +184,8 @@ export default function LeadWorkCard({
   message: string;
   chiefName: string;
   chiefFace: (size: number) => React.ReactNode;
+  /** Says whether this card shows the team's questions and reviews to answer, so the chat doesn't repeat them. */
+  onAsks?: (shows: boolean) => void;
 }) {
   const t = useT();
   const tText = useTText();
@@ -225,6 +228,8 @@ export default function LeadWorkCard({
   const done = tasks.filter((x) => x.status === "done").length;
   const waiting = work?.waiting ?? false;
   const state: "working" | "waiting" | "done" = waiting ? "waiting" : finished ? "done" : "working";
+  const showsAsks = state === "waiting" && Boolean(work?.questions?.length || work?.reviews?.length);
+  useEffect(() => onAsks?.(showsAsks), [showsAsks, onAsks]);
   // Finished, the exchange folds (the team's results card says what came of it); it opens on demand.
   const showThread = open ?? state !== "done";
   const lead = t("{name} lead", { name: projectName });

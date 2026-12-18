@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, CaretRight, CircleNotch, Folder, FolderOpen } from "@phosphor-icons/react";
+import { ArrowRight, ArrowUp, CaretRight, CircleNotch, Desktop, Folder, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { api, PUBLIC, type LocalFolders } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -9,10 +9,12 @@ import { useT } from "@/lib/i18n";
  * Where a new project's files go, when Stackee runs on your own computer. It suggests a folder
  * named after the project until you type one or pick one with this computer's folder picker.
  * Used from another device (through the hub), the PC's connector lists its folders here instead.
- * Returns `local: false` (and renders nothing) when Stackee runs on a server.
+ * Returns `local: false` (and renders nothing) when Stackee runs on a server. A friend's online Stackee on
+ * the hub (`hosted`) has no folders of theirs, so it shows the choice with "Connect your PC" for it.
  */
 export function useProjectFolder(name: string) {
   const [local, setLocal] = useState(false);
+  const [hosted, setHosted] = useState(false);
   const [folder, setFolder] = useState("");
   const touched = useRef(false);
 
@@ -23,6 +25,7 @@ export function useProjectFolder(name: string) {
         .localInfo(name.trim())
         .then((info) => {
           setLocal(info.local_folders);
+          setHosted(Boolean(info.hosted));
           if (!touched.current) setFolder(info.suggested ?? "");
         })
         .catch(() => setLocal(false));
@@ -32,6 +35,7 @@ export function useProjectFolder(name: string) {
 
   return {
     local,
+    hosted,
     folder: local ? folder.trim() : null,
     value: folder,
     set: (value: string) => {
@@ -52,9 +56,10 @@ export default function FolderField({
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [list, setList] = useState<LocalFolders | null>(null);
-  if (!state.local) return null;
   const dark = tone === "dark";
   const popup = tone === "popup";
+  if (state.hosted) return <ConnectPcForFolder dark={dark} popup={popup} />;
+  if (!state.local) return null;
 
   async function open(path: string) {
     setPicking(true);
@@ -214,6 +219,41 @@ function FolderList({
         {list.more && (
           <p className={`px-3 py-2 text-[11px] ${dark ? "text-white/60" : "text-faint"}`}>{t("Only the first 500 are shown.")}</p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A friend's online Stackee: the team is kept online, and a folder on their own computer needs their PC
+ * connected (the hub's Devices page). The choice stays visible so they know it's there.
+ */
+function ConnectPcForFolder({ dark, popup }: { dark: boolean; popup: boolean }) {
+  const t = useT();
+  return (
+    <div>
+      <p className={popup ? "text-[12px] font-medium text-ink" : `text-[11.5px] font-medium ${dark ? "text-white/85" : ""}`}>
+        {t("Folder on your PC")}
+      </p>
+      <div
+        className={`mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2.5 ${
+          dark ? "border-white/20 bg-white/5" : "border-line bg-surface-2/60"
+        }`}
+      >
+        <Desktop size={18} className={`shrink-0 ${dark ? "text-white/70" : "text-muted-foreground"}`} />
+        <p className={`min-w-[12rem] flex-1 text-[12px] leading-snug ${dark ? "text-white/75" : "text-muted-foreground"}`}>
+          {t("This team is kept online. To work in a folder on your computer, connect your PC.")}
+        </p>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- the hub's own page, not this app's */}
+        <a
+          href="/hub/devices"
+          className={`ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold transition active:scale-[0.98] ${
+            dark ? "bg-white text-ink hover:bg-white/90" : "bg-ink text-white hover:bg-ink/85"
+          }`}
+        >
+          {t("Connect your PC")}
+          <ArrowRight size={12} />
+        </a>
       </div>
     </div>
   );

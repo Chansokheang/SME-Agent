@@ -108,7 +108,7 @@ export default function ErrorScene({
               </button>
             )}
             <Link
-              href="/projects"
+              href="/"
               className={`group inline-flex h-12 items-center gap-2 rounded-full pl-5 pr-6 text-sm font-semibold transition active:scale-[0.98] ${
                 onRetry
                   ? "border border-line-strong bg-surface text-ink hover:border-ink/30"

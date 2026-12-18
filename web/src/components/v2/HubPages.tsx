@@ -28,8 +28,9 @@ import { ChiefAvatar } from "./ChiefChat";
 
 /** The pages the sidebar opens beside the Chief and the teams, in the middle of the screen. */
 
-/** A team as a folder in its own colour; a dot says it's working (spinning) or needs the owner (amber). */
-export function TeamFolder({ id, busy = false, needsYou = false, size = 18 }: { id: string; busy?: boolean; needsYou?: boolean; size?: number }) {
+/** A team as a folder in its own colour; an amber dot says it needs the owner. That it's working shows beside the
+ *  name instead (TeamWorking): over the folder it collided with the outline and read as a broken circle. */
+export function TeamFolder({ id, needsYou = false, size = 18 }: { id: string; needsYou?: boolean; size?: number }) {
   const color = leadColor(id);
   return (
     <span className="relative grid shrink-0 place-items-center" style={{ width: size + 4, height: size + 4 }}>
@@ -37,12 +38,21 @@ export function TeamFolder({ id, busy = false, needsYou = false, size = 18 }: { 
         <path d="M3 7.2c0-1.2 1-2.2 2.2-2.2h3.9c.6 0 1.1.2 1.5.6l1.3 1.3c.4.4.9.6 1.5.6h5.4c1.2 0 2.2 1 2.2 2.2v8.1c0 1.2-1 2.2-2.2 2.2H5.2C4 20 3 19 3 17.8V7.2Z" fill={color} fillOpacity={0.18} stroke={color} strokeWidth={1.6} strokeLinejoin="round" />
         <path d="M3 10h18" stroke={color} strokeWidth={1.6} />
       </svg>
-      {needsYou ? (
-        <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500 ring-2 ring-sidebar" />
-      ) : busy ? (
-        <span className="absolute -right-1 -top-1 size-2.5 animate-spin rounded-full border-[1.5px] border-[#2266d4] border-t-transparent motion-reduce:animate-none" />
-      ) : null}
+      {needsYou && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500 ring-2 ring-sidebar" />}
     </span>
+  );
+}
+
+/** A team at work, at the end of its row: a faint ring with one turning arc. */
+export function TeamWorking() {
+  const t = useT();
+  return (
+    <span
+      role="status"
+      aria-label={t("Working")}
+      title={t("Working")}
+      className="size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-[#2266d4]/20 border-t-[#2266d4] motion-reduce:animate-none"
+    />
   );
 }
 

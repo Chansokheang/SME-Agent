@@ -200,7 +200,7 @@ export default function AutomationsPanel({ title = "Automations" }: { title?: st
         <div className="rounded-xl border border-dashed border-line-strong px-5 py-8 text-center">
           <p className="text-sm font-medium">{t("No bots to schedule yet")}</p>
           <p className="mx-auto mt-1 max-w-md text-[11.5px] text-muted-foreground">{t("Make a team and wire a bot to the lead on its canvas. Then any of its bots can work on a schedule.")}</p>
-          <Link href="/projects" className={`${btn.secondary} mt-4`}>
+          <Link href="/" className={`${btn.secondary} mt-4`}>
             {t("Go to teams")}
           </Link>
         </div>
@@ -341,7 +341,7 @@ export function AutomationList({
                 </span>
               )}
               <span className="ml-auto flex items-center gap-1">
-                <Link href={`/projects/${a.project_id}`} className={`${btn.ghost} h-7 px-2 text-xs`}>
+                <Link href={`/${a.project_id}`} className={`${btn.ghost} h-7 px-2 text-xs`}>
                   {t("Open chat")} <ArrowSquareOut size={12} />
                 </Link>
                 <button type="button" disabled={busy === a.id} className={`${btn.line} h-7`} onClick={() => act(a.id, () => api.runAutomation(a.id))}>

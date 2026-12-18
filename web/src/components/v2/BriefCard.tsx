@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle, Globe, HandPointing, HardDrives, Heartbeat, Ho
 import Link from "next/link";
 import type { BriefCard as Brief, BriefItem } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
+import NeedsYouAction from "./NeedsYouAction";
 
 const WAITING = new Set(["question", "review", "lead", "browser", "server"]);
 
@@ -12,9 +13,29 @@ const WAITING = new Set(["question", "review", "lead", "browser", "server"]);
  * team up, a bot waiting in its browser) or the daily brief (waiting on you, what broke, what finished).
  * Each line opens its project.
  */
-export default function BriefCard({ card }: { card: Brief }) {
+/** What the chat knows now, for the items that wait on the owner: what still waits (null until known), the
+ *  projects whose team card shows their questions and reviews, and whether this card is the newest with an item. */
+export interface BriefView {
+  waiting: Set<string> | null;
+  covered: Set<string>;
+  mine: (id: string) => boolean;
+}
+
+export default function BriefCard({ card, view }: { card: Brief; view?: BriefView }) {
   if (card.mode === "checkin") return <CheckinCard card={card} />;
-  return <InboxCard card={card} />;
+  return <InboxCard card={card} view={view} />;
+}
+
+/** An item waiting on the owner, as this card shows it: with what to do about it, folded to one faded line
+ *  (it doesn't wait any more), or left out (the team's card or a newer one shows it). */
+function waitState(item: BriefItem, view?: BriefView): "act" | "over" | "hidden" {
+  if (!view) return "over";
+  if (!view.mine(item.id)) return "hidden"; // a newer card shows it
+  if (view.waiting && !view.waiting.has(item.id)) return "over";
+  // The Chief's chat shows every waiting server command in its own box over the message box (ServerAsks).
+  if (item.kind === "server") return "hidden";
+  if (item.kind !== "browser" && view.covered.has(item.project)) return "hidden";
+  return view.waiting ? "act" : "over";
 }
 
 /** The Chief's check-in (checkin.py): its words on the owner's checklist, then what it found, one line each. */
@@ -49,12 +70,17 @@ function CheckinCard({ card }: { card: Brief }) {
   );
 }
 
-function InboxCard({ card }: { card: Brief }) {
+function InboxCard({ card, view }: { card: Brief; view?: BriefView }) {
   const t = useT();
-  const waiting = card.items.filter((i) => WAITING.has(i.kind));
+  const state = (i: BriefItem) => (WAITING.has(i.kind) ? waitState(i, view) : "act");
+  const waiting = card.items.filter((i) => WAITING.has(i.kind) && state(i) !== "hidden");
   const failed = card.items.filter((i) => i.kind === "failed");
   const done = card.items.filter((i) => i.kind === "done" || i.kind === "live");
   const now = card.mode === "now";
+  // Everything it held is shown elsewhere (the team's card, a newer card): nothing to show here.
+  if (card.items.length > 0 && waiting.length === 0 && failed.length === 0 && done.length === 0) return null;
+  const open = waiting.filter((i) => state(i) === "act");
+  const settled = now && waiting.length > 0 && open.length === 0;
   const groups: [string, BriefItem[]][] = [
     ["Waiting on you", waiting],
     ["Stopped", failed],
@@ -62,13 +88,21 @@ function InboxCard({ card }: { card: Brief }) {
   ];
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-[0_10px_28px_-24px_rgba(14,27,44,0.5)]">
-      <div className={`flex items-center gap-2 px-3.5 py-2.5 ${now ? "bg-[#fff4e5]" : "bg-surface-2"}`}>
-        {now ? <HandPointing size={16} weight="fill" className="text-[#b4690e]" /> : <Sun size={16} weight="fill" className="text-[#b4690e]" />}
-        <p className="text-[12.5px] font-semibold text-ink">{now ? t("Needs you now") : t("Your daily brief")}</p>
+      <div className={`flex items-center gap-2 px-3.5 py-2.5 ${now && !settled ? "bg-[#fff4e5]" : "bg-surface-2"}`}>
+        {settled ? (
+          <CheckCircle size={16} weight="fill" className="text-faint" />
+        ) : now ? (
+          <HandPointing size={16} weight="fill" className="text-[#b4690e]" />
+        ) : (
+          <Sun size={16} weight="fill" className="text-[#b4690e]" />
+        )}
+        <p className={`text-[12.5px] font-semibold ${settled ? "text-muted-foreground" : "text-ink"}`}>
+          {settled ? t("Nothing waits on you here any more") : now ? t("Needs you now") : t("Your daily brief")}
+        </p>
         {!now && card.items.length > 0 && (
           <p className="ml-auto text-[11.5px] text-muted-foreground">
             {[
-              waiting.length && t("{n} waiting", { n: waiting.length }),
+              open.length && t("{n} waiting", { n: open.length }),
               failed.length && t("{n} stopped", { n: failed.length }),
               done.length && t("{n} finished", { n: done.length }),
             ]
@@ -86,7 +120,7 @@ function InboxCard({ card }: { card: Brief }) {
               {!now && <p className="px-3.5 pb-0.5 pt-2.5 text-[11px] font-medium text-faint">{t(title)}</p>}
               <ul>
                 {items.map((item) => (
-                  <Row key={item.id} item={item} />
+                  <Row key={item.id} item={item} state={WAITING.has(item.kind) ? state(item) : undefined} />
                 ))}
               </ul>
             </div>
@@ -112,8 +146,9 @@ const ICON: Record<BriefItem["kind"], React.ReactNode> = {
   down: <WifiSlash size={15} weight="fill" className="text-danger" />,
 };
 
-function Row({ item }: { item: BriefItem }) {
+function Row({ item, state }: { item: BriefItem; state?: "act" | "over" | "hidden" }) {
   const t = useT();
+  const act = state === "act";
   const tText = useTText();
   const reminded = item.id.startsWith("remind:");
   const m = item.minutes ?? 0;
@@ -145,26 +180,59 @@ function Row({ item }: { item: BriefItem }) {
               : item.kind === "failed"
                 ? t("stopped")
                 : "";
+  const words = (
+    <>
+      <span className="block text-[12px] text-muted-foreground">
+        <span className="font-semibold text-ink">{item.project_name}</span>
+        {item.bot_name ? ` · ${tText(item.bot_name)}` : ""}
+        {what ? ` ${what}` : ""}
+      </span>
+      {item.text && (
+        <span className={`mt-0.5 block text-[12.5px] leading-relaxed text-ink ${act ? "" : "line-clamp-3"}`}>
+          {item.kind === "lead" ? tText(item.text) : item.text}
+        </span>
+      )}
+      {item.kind === "failed" && item.note && (
+        <span className="mt-0.5 line-clamp-2 block text-[11.5px] leading-relaxed text-muted-foreground">{item.note}</span>
+      )}
+      {!!item.more && <span className="mt-0.5 block text-[11.5px] text-muted-foreground">{t("and {n} more questions", { n: item.more })}</span>}
+    </>
+  );
+  // It waited on the owner and doesn't any more (answered, handed back, or the bot stopped waiting): one faded line.
+  if (state === "over")
+    return (
+      <li className="flex items-center gap-2.5 px-3.5 py-2 text-[12px] text-muted-foreground">
+        <CheckCircle size={15} weight="fill" className="shrink-0 text-faint" />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-medium">{item.project_name}</span>
+          {item.bot_name ? ` · ${tText(item.bot_name)}` : ""}
+          {what ? ` ${what}` : ""}
+        </span>
+        <span className="shrink-0 text-[11px] text-faint">{t("No longer waiting")}</span>
+      </li>
+    );
+  // Waiting on the owner: what to do about it is right here (answer, approve, the bot's browser), and the
+  // team opens from a small link instead of the whole row.
+  if (act)
+    return (
+      <li className="flex items-start gap-2.5 px-3.5 py-2.5">
+        <span className="mt-0.5 shrink-0">{ICON[item.kind]}</span>
+        <div className="min-w-0 flex-1">
+          <NeedsYouAction item={item}>{words}</NeedsYouAction>
+        </div>
+        <Link
+          href={`/${item.project}`}
+          className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-muted-foreground transition hover:text-ink"
+        >
+          {t("Open team")} <ArrowRight size={12} />
+        </Link>
+      </li>
+    );
   return (
     <li>
       <Link href={`/${item.project}`} className="group flex items-start gap-2.5 px-3.5 py-2 transition hover:bg-surface-2">
         <span className="mt-0.5 shrink-0">{ICON[item.kind]}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[12px] text-muted-foreground">
-            <span className="font-semibold text-ink">{item.project_name}</span>
-            {item.bot_name ? ` · ${tText(item.bot_name)}` : ""}
-            {what ? ` ${what}` : ""}
-          </span>
-          {item.text && (
-            <span className="mt-0.5 line-clamp-3 block text-[12.5px] leading-relaxed text-ink">
-              {item.kind === "lead" ? tText(item.text) : item.text}
-            </span>
-          )}
-          {item.kind === "failed" && item.note && (
-            <span className="mt-0.5 line-clamp-2 block text-[11.5px] leading-relaxed text-muted-foreground">{item.note}</span>
-          )}
-          {!!item.more && <span className="mt-0.5 block text-[11.5px] text-muted-foreground">{t("and {n} more questions", { n: item.more })}</span>}
-        </span>
+        <span className="min-w-0 flex-1">{words}</span>
         <ArrowRight size={14} className="mt-1 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
       </Link>
     </li>

@@ -72,6 +72,8 @@ export interface LocalInfo {
   projects_root: string | null;
   /** A free folder for a project with the name asked about. */
   suggested: string | null;
+  /** A friend's online Stackee on the hub's server: no folders here; "Connect your PC" for one. */
+  hosted?: boolean;
 }
 
 export interface StageInfo {
@@ -1044,6 +1046,10 @@ export interface ClaudeAccounts {
   /** `installed`: Claude Code is on this computer (older servers leave it out). */
   computer: { installed?: boolean; logged_in: boolean; email: string | null; plan: string | null };
   accounts: ClaudeAccount[];
+  /** Stackee can run the claude.ai sign-in itself, no terminal needed (not on Windows). */
+  signin?: boolean;
+  /** A friend's online Stackee on the hub: there is no "this computer" login. */
+  hosted?: boolean;
 }
 
 /**
@@ -1421,7 +1427,28 @@ export type ChiefCard =
   | EmailCard
   | BotReplyCard
   | BriefCard
-  | TeamUpdateCard;
+  | TeamUpdateCard
+  | ResultCard
+  | ConnectChromeCard;
+
+/** Live options the Chief found (trains, rooms, products), as a card to scan: one row each, best first. */
+export interface ResultCard {
+  type: "result";
+  title: string;
+  /** The count and what matters ("8 trains with open seats · nothing booked"). */
+  subtitle: string;
+  rows: { text: string; note: string; url: string }[];
+  /** One line that holds for all of them (fares, what's sold out). */
+  note: string;
+  sources: { label: string; url: string }[];
+}
+
+/** Every site turned the Chief's own browser away and the owner's Chrome isn't connected: a button to set it
+ *  up, then to ask again there (ask: the owner's request). */
+export interface ConnectChromeCard {
+  type: "connect_chrome";
+  ask: string;
+}
 
 /** A request the Chief passed to a team's lead, and the lead's work on it so far (lead.work_since). */
 export interface LeadWork {
@@ -1500,6 +1527,11 @@ export interface BriefItem {
   minutes?: number | null;
   /** The work was paused by a restart and waits for "carry on" (stalled). */
   paused?: boolean;
+  /** The first question's answers to tap (question). */
+  options?: string[];
+  /** A command for the owner's server (server): its id to answer, and why the bot wants it. */
+  command_id?: number;
+  why?: string;
 }
 
 /** What reached the owner without them asking: "now" (can't wait), the "daily" brief, or a "checkin"
@@ -3250,6 +3282,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, token }),
     }),
+  /** Starts the claude.ai sign-in: the link to open; the code claude.ai then shows goes to finishClaudeSignIn. */
+  startClaudeSignIn: () => request<{ id: string; url: string }>("/api/claude/signin", { method: "POST" }),
+  finishClaudeSignIn: (id: string, code: string) =>
+    request<ClaudeAccounts>(`/api/claude/signin/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  cancelClaudeSignIn: (id: string) =>
+    request<{ ok: boolean }>(`/api/claude/signin/${encodeURIComponent(id)}`, { method: "DELETE" }),
   chooseClaudeAccount: (id: string | null) =>
     request<ClaudeAccounts>("/api/claude/accounts/active", {
       method: "PUT",
@@ -3386,6 +3427,8 @@ export const api = {
   setBrief: (body: Partial<BriefSettings>) =>
     request<BriefSettings>(`/api/brief`, { method: "PUT", body: JSON.stringify(body) }),
   briefNow: () => request<{ sent: boolean }>(`/api/brief/now`, { method: "POST" }),
+  /** The ids of what waits on the owner right now (the Chief's chat folds the rest of its cards). */
+  stillWaiting: () => request<{ ids: string[] }>(`/api/brief/waiting`),
   getCheckin: () => request<CheckinSettings>(`/api/checkin`),
   setCheckin: (body: Partial<Omit<CheckinSettings, "last_at">>) =>
     request<CheckinSettings>(`/api/checkin`, { method: "PUT", body: JSON.stringify(body) }),

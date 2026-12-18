@@ -474,6 +474,8 @@ export const ko: Record<string, string> = {
   "Review the step": "단계 검토",
   "Take over": "직접 하기",
   "Watch full size": "크게 보기",
+  "Looking at {site}": "{site} 보는 중",
+  Watch: "보기",
 
   // WorkPreview.tsx
   Components: "컴포넌트",

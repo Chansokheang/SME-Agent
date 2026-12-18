@@ -1027,12 +1027,16 @@ export function BrowserPeek({
   botKey,
   name,
   fresh = false,
+  compact = false,
 }: {
   projectId: string;
   botKey: string;
   name: string;
   /** Only once it takes a step in this piece of work (its browser may still be open on an older page). */
   fresh?: boolean;
+  /** One quiet line (where it is) with the live picture a tap away, as an assistant app shows background
+   *  work; the whole window still opens when the browser needs the owner. */
+  compact?: boolean;
 }) {
   const t = useT();
   const { status, reload } = useBotBrowser(projectId, botKey, true);
@@ -1062,6 +1066,45 @@ export function BrowserPeek({
       ? t("Waiting for your OK: {message}", { message: ask.message })
       : t("Your turn: {message}", { message: ask.message })
     : narrate(did, true, t) || t("Opening its browser");
+  const watch = full
+    ? createPortal(
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) setFull(false);
+          }}
+        >
+          <div role="dialog" aria-label={t("{name}'s computer", { name: t(name) })} className="max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-surface p-4 shadow-xl">
+            <div className="flex items-center gap-2">
+              <Browser size={16} className="text-muted-foreground" />
+              <p className="flex-1 text-[13px] font-semibold">{t("{name}'s computer", { name: t(name) })}</p>
+              <button type="button" aria-label={t("Close")} onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
+                <X size={16} />
+              </button>
+            </div>
+            <LiveBrowser projectId={projectId} botKey={botKey} name={name} status={status} reload={reload} />
+          </div>
+        </div>,
+        document.body,
+      )
+    : null;
+  if (compact && !ask)
+    return (
+      <div className="mt-1.5 flex max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pl-3 pr-1 text-[12px] text-muted-foreground">
+        <Globe size={13} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{t("Looking at {site}", { site })}</span>
+        <button
+          type="button"
+          onClick={() => setFull(true)}
+          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-surface px-2.5 text-[11.5px] font-medium text-ink shadow-xs transition hover:bg-surface-2"
+        >
+          <Browser size={12} />
+          {t("Watch")}
+        </button>
+        {watch}
+      </div>
+    );
   return (
     <div className="mt-2.5">
       <ComputerFrame
@@ -1136,30 +1179,9 @@ export function BrowserPeek({
           </button>
         </div>
       </ComputerFrame>
-      {full &&
-        createPortal(
-          // Over the whole page (the card's own animation would otherwise hold a fixed panel inside it).
-          <div
-            className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3 sm:p-6"
-            onClick={(e) => {
-              // A click stops here: it would otherwise reach the card under the page and open the bot's chat.
-              e.stopPropagation();
-              if (e.target === e.currentTarget) setFull(false);
-            }}
-          >
-            <div role="dialog" aria-label={t("{name}'s computer", { name: t(name) })} className="max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-surface p-4 shadow-xl">
-              <div className="flex items-center gap-2">
-                <Browser size={16} className="text-muted-foreground" />
-                <p className="flex-1 text-[13px] font-semibold">{t("{name}'s computer", { name: t(name) })}</p>
-                <button type="button" aria-label={t("Close")} onClick={() => setFull(false)} className="rounded-md p-1 text-muted-foreground hover:bg-surface-2 hover:text-ink">
-                  <X size={16} />
-                </button>
-              </div>
-              <LiveBrowser projectId={projectId} botKey={botKey} name={name} status={status} reload={reload} />
-            </div>
-          </div>,
-          document.body,
-        )}
+      {/* Over the whole page (the card's own animation would otherwise hold a fixed panel inside it); a click
+          stops there, as it would otherwise reach the card under the page and open the bot's chat. */}
+      {watch}
     </div>
   );
 }

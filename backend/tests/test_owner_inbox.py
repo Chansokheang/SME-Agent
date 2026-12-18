@@ -10,8 +10,8 @@ from unittest import mock
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app import bot_browser, chief, gateway, lead, owner_inbox, owner_rules, server_bot
-from app.db import ChiefMessage, Deployment, LeadTask, Message, Project
+from app import bot_browser, chief, custom_bots, gateway, lead, owner_inbox, owner_rules, server_bot
+from app.db import ChiefMessage, Deployment, LeadTask, Message, Project, Run
 
 TEAM = {"bots": [{"key": "01-scope", "name": "Scope analyst", "connected": True, "wave": 1},
                  {"key": "05-deploy", "name": "Ship Bot", "connected": True, "wave": 6}]}
@@ -23,7 +23,7 @@ class Base(unittest.TestCase):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         SQLModel.metadata.create_all(self.engine)
         self.dir = tempfile.TemporaryDirectory()
-        self.patches = [mock.patch.object(m, "engine", self.engine) for m in (lead, chief, owner_inbox, gateway, server_bot)]
+        self.patches = [mock.patch.object(m, "engine", self.engine) for m in (lead, chief, custom_bots, owner_inbox, gateway, server_bot)]
         self.patches.append(mock.patch.object(bot_browser, "ROOT", Path(self.dir.name) / "browsers"))
         for p in self.patches:
             p.start()
@@ -80,9 +80,20 @@ class Waiting(Base):
         (folder / "ask.json").write_text(json.dumps({"id": "a1", "kind": "take_over", "message": "Sign in to Vercel",
                                                      "asked_at": datetime.now(timezone.utc).isoformat()}))
         with Session(self.engine) as s:
+            s.add(Run(project_id="meal", stage_key="05-deploy"))  # the bot's run, waiting for the browser back
+            s.commit()
             items = owner_inbox.waiting(s)
         self.assertEqual([(i["kind"], i["bot_name"], i["text"]) for i in items],
                          [("browser", "Ship Bot", "Sign in to Vercel")])
+
+    def test_a_browser_whose_bot_stopped_is_not(self):
+        # A restart ends the run and closes its browser: nobody would take it back.
+        folder = bot_browser.ROOT / "meal" / "05-deploy"
+        folder.mkdir(parents=True)
+        (folder / "ask.json").write_text(json.dumps({"id": "a1", "kind": "take_over", "message": "Sign in to Vercel",
+                                                     "asked_at": datetime.now(timezone.utc).isoformat()}))
+        with Session(self.engine) as s:
+            self.assertEqual(owner_inbox.waiting(s), [])
 
     def test_a_browser_the_bot_gave_up_on_is_not(self):
         folder = bot_browser.ROOT / "meal" / "05-deploy"

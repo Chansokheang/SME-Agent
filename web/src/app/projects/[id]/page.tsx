@@ -1,10 +1,8 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useParams } from "next/navigation";
-import TeamBoard from "@/components/team/TeamBoard";
-
-/** A project's home: its stages as a team of agents. Each stage still has its own page. */
-export default function ProjectHome() {
-  const { id } = useParams<{ id: string }>();
-  return <TeamBoard projectId={id} />;
+/** The old team page: a team now opens at /<team>. Its stage pages (/projects/<team>/<stage>) stay, as the
+ *  team screen shows them inside it. */
+export default async function ProjectHome({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  redirect(`/${encodeURIComponent(id)}`);
 }

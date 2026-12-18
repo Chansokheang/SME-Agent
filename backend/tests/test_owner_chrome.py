@@ -163,12 +163,25 @@ class ChiefSees(unittest.TestCase):
         self.assertIn("Go on in the owner's own Chrome", text)
         self.assertNotIn("it isn't connected now", text)
 
-    def test_a_refusing_site_says_how_to_connect_chrome(self):
+    def test_a_refusing_site_offers_the_connect_chrome_button(self):
         on = {"web": True, "browser": True, "connectors": False}
         with mock.patch.object(owner_chrome, "connected", return_value=False):
             text = chief._tools_part(on, [])
-        self.assertIn("Settings, Your Chrome", text)
+        self.assertIn('set "needs_chrome" to true', text)
         self.assertNotIn("Go on in the owner's own Chrome", text)
+
+    def test_a_result_card_keeps_real_links_only(self):
+        card = chief._result_card({"title": "Seoul -> Busan", "subtitle": "2 trains", "note": "",
+                                   "rows": [{"text": "KTX 001", "note": "seats", "url": "javascript:alert(1)"},
+                                            {"text": "", "note": "dropped: no text"},
+                                            {"text": "KTX 003", "note": "", "url": "https://www.korail.com/x"}],
+                                   "sources": [{"label": "Korail", "url": "https://www.korail.com"},
+                                               {"label": "bad", "url": "ftp://x"}]})
+        self.assertEqual([r["text"] for r in card["rows"]], ["KTX 001", "KTX 003"])
+        self.assertEqual(card["rows"][0]["url"], "")
+        self.assertEqual(card["rows"][1]["url"], "https://www.korail.com/x")
+        self.assertEqual(card["sources"], [{"label": "Korail", "url": "https://www.korail.com"}])
+        self.assertIsNone(chief._result_card({"title": "x", "rows": []}))
 
 
 # background.js runs in Chrome: stand-ins for what it touches as it loads.

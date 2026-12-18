@@ -2,6 +2,7 @@
 
 import { ArrowSquareOut, Check, CircleNotch, Copy, Desktop, Key, Plus, Trash, UserCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import ClaudeSignIn from "@/components/settings/ClaudeSignIn";
 import { PageHeader } from "@/components/shell/AppShell";
 import { Badge, btn, tableClass, tableWrap, tdClass, thClass } from "@/components/ui/kit";
 import { api, type ClaudeAccounts, type OpenAIAccounts, type OpenAILogin } from "@/lib/api";
@@ -267,8 +268,11 @@ function AddSecret({ help, placeholder, label, checking, busy, onAdd, onCancel }
 function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_key"; data: ClaudeAccounts | null; setData: (d: ClaudeAccounts) => void }) {
   const t = useT();
   const [adding, setAdding] = useState(false);
+  const [paste, setPaste] = useState(false);
   const { busy, error, run, setError } = useAction(setData);
   const keys = kind === "api_key";
+  // Stackee can run the claude.ai sign-in itself (not on Windows): a button instead of a terminal.
+  const signIn = adding && !keys && !!data?.signin && !paste;
 
   const makeDefault = (id: string | null) => (
     <button type="button" onClick={() => run(id ?? "computer", () => api.chooseClaudeAccount(id))} disabled={busy !== null} className={btn.ghost}>
@@ -278,7 +282,8 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
   );
   const computer = data?.computer;
   const rows: Row[] = [
-    ...(keys
+    // A friend's online Stackee has no computer login of its own: only the accounts they sign in with.
+    ...(keys || data?.hosted
       ? []
       : [{
           id: "computer",
@@ -320,11 +325,25 @@ function ClaudeAccountsSection({ kind, data, setData }: { kind: "token" | "api_k
         rows={rows}
         middle={t("Default")}
         loading={data === null}
-        empty={t("No Anthropic API keys yet.")}
+        empty={keys ? t("No Anthropic API keys yet.") : t("No Claude accounts yet.")}
         busy={busy}
         onRemove={(id) => run(`rm-${id}`, () => api.removeClaudeAccount(id))}
       />
-      {adding && (
+      {signIn && (
+        <div className="mt-3 space-y-2">
+          <ClaudeSignIn
+            onDone={(d) => {
+              setData(d);
+              setAdding(false);
+            }}
+            onCancel={() => setAdding(false)}
+          />
+          <button type="button" onClick={() => setPaste(true)} className="text-[11.5px] text-muted-foreground underline underline-offset-2 hover:text-ink">
+            {t("Have a token from claude setup-token? Paste it instead")}
+          </button>
+        </div>
+      )}
+      {adding && !signIn && (
         <AddSecret
           help={
             keys ? (

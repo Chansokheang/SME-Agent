@@ -52,7 +52,7 @@ import ProjectMemory from "./ProjectMemory";
 import { BotFace, MobileTabs, type Section } from "./Rail";
 import BrandMark from "@/components/BrandMark";
 import { LanguageToggle } from "@/components/LanguageSwitch";
-import { ActivityPage, ConnectionsPage, FilesPage, RoutinesPage, TeamFolder, useActivityCount, WaitingPage } from "./HubPages";
+import { ActivityPage, ConnectionsPage, FilesPage, RoutinesPage, TeamFolder, TeamWorking, useActivityCount, WaitingPage } from "./HubPages";
 import WorkflowsHub from "./WorkflowsHub";
 import { ProjectHeader, ProjectHistory, ProjectMembers, type ProjectSettings } from "./ProjectPanel";
 import SettingsDialog from "./SettingsDialog";
@@ -580,9 +580,9 @@ export default function ProjectV2(props: V2Props) {
             }`;
             const body = (
               <>
-                <TeamFolder id={c.id} busy={busy} needsYou={waiting} />
+                <TeamFolder id={c.id} needsYou={waiting} />
                 <span className="min-w-0 flex-1 truncate">{here ? name : c.name}</span>
-                {waiting && <span className="shrink-0 text-[10.5px] font-medium text-amber-700">{t("Needs you")}</span>}
+                {waiting ? <span className="shrink-0 text-[10.5px] font-medium text-amber-700">{t("Needs you")}</span> : busy && <TeamWorking />}
               </>
             );
             return here ? (
