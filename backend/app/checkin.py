@@ -52,6 +52,7 @@ MOST_NOTES = 1500  # characters of the owner's checklist
 MOST_ITEMS = 10
 KEEP = 300
 SAY_CHARS = 700
+CHECKLIST_FAILED = "I couldn't go through your checklist this time. I'll try again at the next check-in."
 
 PROMPT = """You are the Chief, the assistant a business owner talks to about all their software projects (teams of
 AI bots that build and run them). Every so often you check in on the projects for the owner. This is one
@@ -311,12 +312,13 @@ def beat(now: datetime | None = None, asked: bool = False) -> dict | None:
         found = look(session, data, now)
         current = {i["id"] for i in found}
         new = [i for i in found if asked or i["id"] not in data["told"]]
-        text = ""
+        text, failed = "", False
         if data["notes"].strip():
             try:
                 text = ask_model(session, data, found, now, tz)
             except Exception:
                 errors.log.exception("Check-in: the checklist couldn't be read")
+                failed = True
     with Session(engine) as session:  # saved fresh: the model can take a while
         row = _row(session)
         data2 = _load(row)
@@ -329,6 +331,8 @@ def beat(now: datetime | None = None, asked: bool = False) -> dict | None:
         if text:
             data2["said"].append(text[:200])
         _store(session, row, data2)
+    if failed and asked:  # the owner pressed Check in now: they hear the checklist wasn't gone through
+        text = CHECKLIST_FAILED
     if not new and not text and not asked:
         return None
     card = _card(new, text, quiet=not new and not text)

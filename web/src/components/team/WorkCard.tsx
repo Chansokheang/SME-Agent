@@ -583,6 +583,7 @@ export function Bubble({
   tint,
   children,
   to,
+  tone,
 }: {
   side: "left" | "right";
   avatar: React.ReactNode;
@@ -596,6 +597,8 @@ export function Bubble({
   children?: React.ReactNode;
   /** Who the message is for: an @ chip before it (the lead's task to a bot). */
   to?: { name: string; color: string; onClick?: () => void };
+  /** The bubble's own colours, as in the team chat: "lead" grey, "mine" dark (the owner's side). */
+  tone?: "lead" | "mine";
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -607,8 +610,10 @@ export function Bubble({
       </span>
       <div className={`flex min-w-0 max-w-[85%] flex-col gap-1 ${right ? "items-end" : "items-start"}`}>
       <div
-        className={`min-w-0 max-w-full rounded-[18px] px-3.5 py-2 text-[12.5px] leading-relaxed text-ink ${tint ? "" : "bg-surface"} ${right ? "rounded-br-[6px]" : "rounded-bl-[6px]"}`}
-        style={tint ? { background: `${tint}1c` } : undefined}
+        className={`min-w-0 max-w-full rounded-[20px] px-3.5 py-2 text-[13.5px] leading-relaxed ${
+          tone === "mine" ? "bg-ink text-white" : tone === "lead" ? "bg-surface-2 text-ink" : tint ? "text-ink" : "bg-surface text-ink"
+        } ${right ? "rounded-br-[6px]" : "rounded-bl-[6px]"}`}
+        style={tint && !tone ? { background: `${tint}1c` } : undefined}
       >
         <p className="whitespace-pre-wrap break-words">
           {to && (
@@ -631,7 +636,7 @@ export function Bubble({
               type="button"
               onClick={() => setOpen(!open)}
               aria-expanded={open}
-              className="mt-0.5 text-[11px] font-medium text-muted-foreground/80 underline-offset-2 transition hover:text-ink hover:underline"
+              className={`mt-0.5 text-[11px] font-medium underline-offset-2 transition hover:underline ${tone === "mine" ? "text-white/70 hover:text-white" : "text-muted-foreground/80 hover:text-ink"}`}
             >
               {open ? t("Hide") : more}
             </button>
@@ -644,7 +649,7 @@ export function Bubble({
                   transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                   className="overflow-hidden"
                 >
-                  <p className="mt-1.5 max-h-[300px] overflow-y-auto whitespace-pre-wrap border-t border-black/10 pt-1.5 text-[11.5px] text-muted-foreground">
+                  <p className={`mt-1.5 max-h-[300px] overflow-y-auto whitespace-pre-wrap border-t pt-1.5 text-[12.5px] ${tone === "mine" ? "border-white/20 text-white/80" : "border-black/10 text-muted-foreground"}`}>
                     {talk.full}
                   </p>
                 </motion.div>

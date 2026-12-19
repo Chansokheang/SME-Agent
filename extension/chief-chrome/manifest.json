@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Stackee Chief",
-  "version": "0.1.0",
-  "description": "Lets your Stackee Chief use this Chrome while you watch: only in its own tab group, asking before it books or pays, never typing passwords, cards or codes.",
+  "version": "0.2.0",
+  "description": "Lets your Stackee Chief use this Chrome while you watch: only in its own tab group, asking before it sends, books or pays, never typing passwords, cards or codes.",
   "permissions": ["tabs", "tabGroups", "scripting", "storage", "alarms"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },

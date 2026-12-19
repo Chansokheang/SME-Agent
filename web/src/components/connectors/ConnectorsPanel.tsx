@@ -27,6 +27,12 @@ const pillDark = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-in
 const input =
   "h-9 w-full rounded-md border border-line bg-surface px-2.5 text-[11.5px] outline-none transition placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-primary/15";
 
+/** A key as the owner knows it: its field's name on a well-known service ("App password"), else the key's own name. */
+export const keyLabel = (c: Connector, key: string) => {
+  const label = catalogFor(c)?.fields?.[key]?.label;
+  return label ? tr(label) : key;
+};
+
 /** What a connector still needs before a bot can use it. */
 export const missingKeys = (c: Connector) => c.keys.filter((k) => !c.set.includes(k));
 
@@ -35,7 +41,9 @@ export const missingKeys = (c: Connector) => c.keys.filter((k) => !c.set.include
  * as a run looks there too) and, for one that signs in, the owner's sign-in.
  */
 export const stillNeeds = (c: Connector, projectKeys?: Set<string> | null) => [
-  ...missingKeys(c).filter((k) => !projectKeys?.has(k)),
+  ...missingKeys(c)
+    .filter((k) => !projectKeys?.has(k))
+    .map((k) => keyLabel(c, k)),
   ...(needsSignIn(c) ? [tr("a sign-in")] : []),
   ...(c.token_only && !c.keys.length ? [tr("a token")] : []),
 ];
@@ -135,7 +143,7 @@ export default function ConnectorsPanel() {
   return (
     <>
       <PageHeader
-        title={t("Connectors")}
+        title={t("Connections")}
         description={t("Services your bots can reach. Connect one here once, then attach it to a bot in that bot's settings.")}
         actions={list && <span className="text-[11.5px] text-muted-foreground">{t("{n} connected", { n: list.length })}</span>}
       />
@@ -171,8 +179,9 @@ export default function ConnectorsPanel() {
           {connected.length > 0 && (
             <Group title={t("Connected")}>
               {connected.map((c) => {
-                const need = missingKeys(c);
+                const need = missingKeys(c).map((k) => keyLabel(c, k));
                 const bots = c.used_by.length;
+                const tokenOnly = Boolean(c.token_only && !c.keys.length);
                 return (
                   <Row
                     key={c.id}
@@ -187,6 +196,16 @@ export default function ConnectorsPanel() {
                         <span className="inline-flex items-center gap-1 text-[#94570f]">
                           <Warning size={11} weight="bold" /> {t("Needs a sign-in")}
                         </span>
+                      ) : tokenOnly ? (
+                        <span className="inline-flex items-center gap-1 text-[#94570f]">
+                          <Warning size={11} weight="bold" /> {t("Needs a token")}
+                        </span>
+                      ) : c.problem ? (
+                        // The last check failed (a wrong password, a server that's down): Manage says why.
+                        <span className="text-danger" title={c.problem}>
+                          <Warning size={11} weight="bold" className="mr-1 inline align-[-1px]" />
+                          {t("Not working: {why}", { why: c.problem })}
+                        </span>
                       ) : bots ? (
                         bots === 1 ? t("On 1 bot") : t("On {n} bots", { n: bots })
                       ) : (
@@ -196,8 +215,9 @@ export default function ConnectorsPanel() {
                     action={
                       <span className="flex shrink-0 items-center gap-1.5">
                         {needsSignIn(c) && <SignInButton id={c.id} className={pillDark} />}
-                        <button type="button" onClick={() => setOpen({ kind: "manage", id: c.id })} className={pill}>
-                          {t("Manage")}
+                        {/* Something to fill in (a token, a password): the one thing to do next, like Sign in. */}
+                        <button type="button" onClick={() => setOpen({ kind: "manage", id: c.id })} className={(need.length || tokenOnly) && !needsSignIn(c) ? pillDark : pill}>
+                          {(need.length || tokenOnly) && !needsSignIn(c) ? t("Set up") : t("Manage")}
                         </button>
                       </span>
                     }
@@ -751,6 +771,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
               <TokenRow
                 key={k}
                 name={k}
+                label={keyLabel(c, k)}
                 set={c.set.includes(k)}
                 busy={busy}
                 onSave={(value) => run(() => api.setServiceValues(c.id, { [k]: value }))}
@@ -778,7 +799,7 @@ function Manage({ c, onChange, onRemoved }: { c: Connector; onChange: (list: Con
             ))}
           </ul>
         ) : (
-          <p className="mt-1 text-[11.5px] text-muted-foreground">{t("None yet. Open a bot's settings and switch it on under Connectors.")}</p>
+          <p className="mt-1 text-[11.5px] text-muted-foreground">{t("None yet. Open a bot's settings and switch it on under Connections.")}</p>
         )}
       </section>
 
@@ -848,7 +869,23 @@ function ManageGoogleApp() {
   return <GoogleAppSetup app={google.app} onChange={google.setApp} />;
 }
 
-export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; set: boolean; busy: boolean; onSave: (value: string) => Promise<boolean>; onClear: () => void }) {
+export function TokenRow({
+  name,
+  label,
+  set,
+  busy,
+  onSave,
+  onClear,
+}: {
+  name: string;
+  /** What the owner calls it ("App password"), when it isn't the key's own name. */
+  label?: string;
+  set: boolean;
+  busy: boolean;
+  onSave: (value: string) => Promise<boolean>;
+  onClear: () => void;
+}) {
+  const friendly = Boolean(label && label !== name);
   const t = useT();
   const [replacing, setReplacing] = useState(!set);
   const [value, setValue] = useState("");
@@ -856,7 +893,9 @@ export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; s
   return (
     <li className="rounded-lg border border-line px-3 py-2">
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] font-medium">{name}</span>
+        <span className={`min-w-0 flex-1 truncate font-medium ${friendly ? "text-[11.5px]" : "font-mono text-[10.5px]"}`} title={friendly ? name : undefined}>
+          {friendly ? label : name}
+        </span>
         {set ? (
           <span className="rounded bg-[#e6f5ee] px-1.5 text-[10px] font-medium text-[#16714a]">{t("Set")}</span>
         ) : (
@@ -885,8 +924,8 @@ export function TokenRow({ name, set, busy, onSave, onClear }: { name: string; s
                 if (await onSave(value.trim())) setValue("");
               }
             }}
-            placeholder={t("Paste {key}", { key: name })}
-            aria-label={name}
+            placeholder={t("Paste {key}", { key: friendly ? label! : name })}
+            aria-label={friendly ? label : name}
             autoComplete="off"
             spellCheck={false}
             className={`${input} h-8 font-mono`}

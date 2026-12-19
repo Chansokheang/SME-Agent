@@ -1107,7 +1107,7 @@ export interface SkillLibrary {
   watch: { on: boolean; last_checked: string | null; error: string | null; checking: boolean };
 }
 
-/** A service set up once on the Connectors page (an MCP server). Bots get it when it's attached in their settings. */
+/** A service set up once on the Connections page (an MCP server). Bots get it when it's attached in their settings. */
 /** A bot's work on a schedule (Settings, Automations): the instruction reaches the bot through its
  * project's lead chat at each time. */
 export type AutomationRepeat = "hours" | "daily" | "weekdays" | "weekly" | "monthly" | "once" | "when";
@@ -1125,6 +1125,8 @@ export interface AutomationRun {
   at: string;
   status: "sent" | "skipped" | "missed" | "failed";
   note: string;
+  /** How a run that reached the bot ended (from the task the lead made for it), when known. */
+  result?: { state: "working" | "waiting" | "done" | "failed" | "stopped"; note: string };
 }
 export interface AutomationDetails {
   project_id: string;
@@ -1217,6 +1219,8 @@ export interface Connector {
   account?: string;
   /** Turns callers away and has no sign-in Stackee can use (GitHub): it takes a pasted token. */
   token_only?: boolean;
+  /** What went wrong the last time Stackee checked it (empty when it worked or wasn't checked since it changed). */
+  problem?: string;
   updated_at: string;
 }
 
@@ -1459,7 +1463,9 @@ export interface LeadWork {
   /** The lead or a bot waits on the owner. */
   waiting: boolean;
   /** Bots' finished work waiting for the owner's review in this team: approved right from the card. */
-  reviews?: { bot: string; bot_name: string; title: string }[];
+  reviews?: { bot: string; bot_name: string; title: string; done?: string }[];
+  /** The bots at work in the team now, by name (an older task can carry the request on). */
+  working?: string[];
   /** Bots' questions only the owner can answer, with answers to tap: answered from the card. */
   questions?: { bot: string; bot_name: string; text: string; options: string[] }[];
   tasks: { id: number; title: string; bot: string; bot_name: string; status: "todo" | "doing" | "waiting" | "done" | "failed" }[];
@@ -1481,7 +1487,9 @@ export interface LeadWork {
  *  owner, or the website going live. */
 export interface TeamUpdateItem {
   id: string;
-  kind: "done" | "failed" | "answer" | "live";
+  kind: "done" | "failed" | "answer" | "live" | "erp";
+  /** An entry a bot made in the team's ERP (erp): its request, read live for its state now. */
+  request_id?: number;
   bot: string | null;
   bot_name: string;
   /** The task's title (done, failed). */
@@ -1506,7 +1514,7 @@ export interface TeamUpdateCard {
  *  (done, live) or broken (failed), in one project. */
 export interface BriefItem {
   id: string;
-  kind: "question" | "review" | "lead" | "browser" | "server" | "done" | "live" | "failed" | "stalled" | "slow" | "down";
+  kind: "question" | "review" | "lead" | "browser" | "server" | "erp" | "send" | "done" | "live" | "failed" | "stalled" | "slow" | "down";
   project: string;
   project_name: string;
   bot?: string | null;
@@ -1532,6 +1540,9 @@ export interface BriefItem {
   /** A command for the owner's server (server): its id to answer, and why the bot wants it. */
   command_id?: number;
   why?: string;
+  /** A draft in the project's ERP waiting for the owner's OK (erp): its request id, and where it opens in ERPNext. */
+  request_id?: number;
+  link?: string;
 }
 
 /** What reached the owner without them asking: "now" (can't wait), the "daily" brief, or a "checkin"
@@ -1570,6 +1581,8 @@ export interface OwnerChrome {
   paired: boolean;
   connected: boolean;
   version: string | null;
+  /** An older copy of the extension runs there: it needs a reload in Chrome first. */
+  outdated: boolean;
   since: number | null;
   /** Where the extension's files are, for Chrome's Load unpacked. */
   extension_folder: string;
@@ -1600,6 +1613,29 @@ export interface OwnerServer {
 }
 
 /** A command a bot asked to run on one of the owner's servers. Nothing runs until the owner allows it. */
+/** A message a bot wants to send for the owner (backend send_gate.py): it goes out only after their OK. */
+export interface SendRequest {
+  id: number;
+  project_id: string;
+  /** The team's name ("" for the Chief and a bot on its own). */
+  project: string;
+  bot: string;
+  bot_name: string;
+  /** The connected service it goes out with, as the owner named it. */
+  service: string;
+  /** Everything in the message. `known`: a label Stackee has words for (To, Subject...). */
+  fields: { label: string; text: string; known: boolean }[];
+  why: string;
+  headline: string;
+  /** unsure: it may have gone out, so it's never repeated by itself. */
+  status: "asking" | "sending" | "sent" | "failed" | "declined" | "unsure";
+  result: string;
+  /** It certainly never left: it may be approved again. */
+  can_retry: boolean;
+  asked_at: string;
+  answered_at: string | null;
+}
+
 export interface ServerCommand {
   id: number;
   server_id: string;
@@ -1618,6 +1654,50 @@ export interface ServerCommand {
   answered_at: string | null;
   finished_at: string | null;
 }
+
+/** A draft entry a bot made in the project's ERP and asks the owner to make final (backend erp.py). */
+export interface ErpRequest {
+  id: number;
+  project_id: string;
+  bot: string;
+  doctype: string;
+  docname: string;
+  /** What the draft says, read from it (plain text). */
+  summary: string;
+  /** The bot's own sentence on why. */
+  why: string;
+  party: string;
+  amount: number | null;
+  currency: string;
+  status: "asking" | "submitting" | "done" | "failed" | "declined" | "gone";
+  /** What happened, in plain words, once answered. */
+  result: string;
+  /** The draft in ERPNext. */
+  link: string;
+  asked_at: string | null;
+  answered_at: string | null;
+}
+
+/** A project's ERP (ERPNext): none yet, or one Stackee runs on this PC ("local") or the owner's own ("own"). */
+export type ErpStatus =
+  | { exists: false; can_run_here: boolean }
+  | {
+      exists: true;
+      kind: "local" | "own";
+      url: string;
+      status: "starting" | "stopping" | "ready" | "failed" | "stopped";
+      /** What it's doing while it starts. */
+      step: string;
+      error: string;
+      company: string;
+      country: string;
+      currency: string;
+      /** "Administrator" for one Stackee runs, "" for the owner's own. */
+      login_user: string;
+      can_run_here: boolean;
+      /** Drafts waiting for the owner's OK. */
+      waiting: ErpRequest[];
+    };
 
 export interface PhoneSettings {
   /** The bot in use has what it needs: the Telegram connector's token, or (via "hub") this PC on a hub. */
@@ -1812,6 +1892,8 @@ export interface HandoverCard {
   /** After the button: the brief went to the lead, waits for the project's screen, or got stuck. */
   handover?: "sent" | "pending" | "stuck";
   result?: string;
+  /** Sent: the brief in the new team's lead chat, which the team's work on it starts from (followed live). */
+  thread?: number;
 }
 
 export interface ChiefMessage {
@@ -1853,6 +1935,8 @@ export interface ActivityItem {
   side: "team" | "assistant";
   project_id: string | null;
   project: string;
+  /** One of the owner's own bots: its page is /v2/bot/<bot_id> (project_id is its hidden workspace). */
+  bot_id?: string;
   at: string;
 }
 
@@ -1866,6 +1950,10 @@ export interface HubFile {
   source: "chief" | "team";
   project_id: string | null;
   project: string;
+  /** In one of the owner's own bots' chats: its page is /v2/bot/<bot_id>. */
+  bot_id?: string;
+  /** A file the owner gave the Chief that it passed on: the teams that have it too. */
+  also?: { project_id: string; project: string }[];
 }
 
 /** Claude's alias, or a ChatGPT model as "openai:<model id>" ("openai:" alone: whatever Codex picks). */
@@ -3459,12 +3547,36 @@ export const api = {
   removeServer: (id: string) => request<{ ok: boolean }>(`/api/servers/${id}`, { method: "DELETE" }),
   testServer: (id: string) =>
     request<{ ok: boolean; who?: string; sudo?: string[]; sudo_problem?: string; problem?: string }>(`/api/servers/${id}/test`, { method: "POST" }),
+  listSends: (q: { project_id?: string; bot?: string } = {}) =>
+    request<SendRequest[]>(`/api/sends?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
+  answerSend: (id: number, allow: boolean) =>
+    request<SendRequest>(`/api/sends/${id}/answer`, { method: "POST", body: JSON.stringify({ allow }) }),
+  closeSend: (id: number) => request<{ ok: boolean }>(`/api/sends/${id}/close`, { method: "POST" }),
   serverCommands: (q: { status?: string; project_id?: string; bot?: string; limit?: number } = {}) =>
     request<ServerCommand[]>(
       `/api/server-commands?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]))}`,
     ),
   answerServerCommand: (id: number, allow: boolean) =>
     request<ServerCommand>(`/api/server-commands/${id}/answer`, { method: "POST", body: JSON.stringify({ allow }) }),
+  /** The project's ERP (backend erp.py): started in Docker on this PC, or the owner's own ERPNext connected. */
+  getErp: (projectId: string) => request<ErpStatus>(`/api/projects/${projectId}/erp`),
+  startErp: (projectId: string, body: { company: string; country: string; currency: string; fy_start: string }) =>
+    request<ErpStatus>(`/api/projects/${projectId}/erp/start`, { method: "POST", body: JSON.stringify(body) }),
+  retryErp: (projectId: string) => request<ErpStatus>(`/api/projects/${projectId}/erp/retry`, { method: "POST" }),
+  stopErp: (projectId: string) => request<ErpStatus>(`/api/projects/${projectId}/erp/stop`, { method: "POST" }),
+  connectErp: (projectId: string, body: { url: string; api_key: string; api_secret: string }) =>
+    request<ErpStatus>(`/api/projects/${projectId}/erp/connect`, { method: "POST", body: JSON.stringify(body) }),
+  /** Forgets a connected ERPNext (the owner's own); its data stays where it runs. */
+  forgetErp: (projectId: string) => request<ErpStatus>(`/api/projects/${projectId}/erp`, { method: "DELETE" }),
+  /** The Administrator sign-in of an ERP Stackee runs, for the owner only. */
+  openErp: (projectId: string) => request<{ url: string }>(`/api/projects/${projectId}/erp/open`, { method: "POST" }),
+  erpLogin: (projectId: string) => request<{ user: string; password: string; url: string }>(`/api/projects/${projectId}/erp/login`),
+  listErpRequests: (q: { project_id?: string; status?: string; limit?: number } = {}) =>
+    request<ErpRequest[]>(
+      `/api/erp-requests?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]))}`,
+    ),
+  answerErpRequest: (id: number, approve: boolean) =>
+    request<ErpRequest>(`/api/erp-requests/${id}/answer`, { method: "POST", body: JSON.stringify({ approve }) }),
   getPhone: () => request<PhoneSettings>(`/api/phone`),
   setPhone: (body: Partial<PhoneSettings>) =>
     request<PhoneSettings>(`/api/phone`, { method: "PUT", body: JSON.stringify(body) }),

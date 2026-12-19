@@ -62,6 +62,36 @@ class ChiefFiles(unittest.TestCase):
             self.assertEqual(chief.out(s.get(ChiefMessage, row.id))["files"][0]["name"], "receipt.jpg")
 
 
+class ExcelSpreadsheets(unittest.TestCase):
+    """The ERP importer asks owners to share their spreadsheet in the chat: Excel files must attach."""
+
+    def test_excel_files_are_allowed(self):
+        self.assertTrue(chat_files.allowed("prices.xlsx"))
+        self.assertTrue(chat_files.allowed("old.XLS"))
+        self.assertEqual(chat_files.KINDS[".xlsx"], "spreadsheet")
+        self.assertNotIn(".xlsx", chat_files.TEXT_KINDS)
+
+    def test_an_xlsx_skips_the_text_secret_scan(self):
+        import asyncio
+        import io
+
+        from fastapi import HTTPException
+        from starlette.datastructures import UploadFile
+
+        from app import main
+
+        upload = lambda name: UploadFile(io.BytesIO(b"PK\x03\x04 zipped sheet"), filename=name)  # noqa: E731
+        with mock.patch.object(main.project_keys, "looks_secret", return_value=True):
+            self.assertEqual(asyncio.run(main._chat_upload(upload("prices.xlsx"))), b"PK\x03\x04 zipped sheet")
+            with self.assertRaises(HTTPException):
+                asyncio.run(main._chat_upload(upload("prices.csv")))
+
+    def test_the_chief_passes_a_spreadsheet_on_instead_of_reading_it(self):
+        told = chief._attached([{"file": "abc123-prices.xlsx", "name": "prices.xlsx", "kind": "spreadsheet"}])
+        self.assertIn("files/abc123-prices.xlsx (an Excel spreadsheet: don't open it", told)
+        self.assertIn("tell_lead", told)
+
+
 class BuildChoicesStayWithTheOwner(unittest.TestCase):
     """The lead may settle a bot's small questions, never how the system is built (Meal Split, Dec 2026:
     it answered "will other programs reach it?" itself)."""

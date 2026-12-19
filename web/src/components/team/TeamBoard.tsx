@@ -1262,6 +1262,7 @@ ${layout}`;
               return { ...p, openai: next };
             })
           }
+          erp={agents.some((a) => onTeam.has(a.stage.key) && (prefs.tools[a.stage.key]?.erp || a.stage.key.startsWith("agent-erp-")))}
           autopilot={{
             auto: agents.filter((a) => onTeam.has(a.stage.key) && prefs.approval[a.stage.key] === "auto").length,
             of: agents.filter((a) => onTeam.has(a.stage.key)).length,

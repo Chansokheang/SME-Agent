@@ -1,6 +1,6 @@
 """A connector's tools: connects to its MCP server the way a bot's run would, and asks what it offers.
 
-For the Connectors page: whether the service answers (and who it says it is), and the tools a bot can
+For the Connections page: whether the service answers (and who it says it is), and the tools a bot can
 call there, each with what it does and what it takes. Three kinds of server:
 
 - Remote over HTTP (streamable): initialize, then tools/list, as JSON-RPC POSTs. Answers come back as
@@ -13,6 +13,7 @@ Tokens travel as a run sends them (bot_mcp.apply): the first key as `Authorizati
 as headers of their own name, a sign-in's token as the Bearer. They're never shown or logged here.
 """
 
+import datetime
 import json
 import os
 import queue
@@ -231,7 +232,13 @@ def _sse(url: str, headers: dict) -> tuple[dict, list[dict]]:
 
 # ---------- local: a command on this computer ----------
 
-def _local(command: str, env_values: dict) -> tuple[dict, list[dict]]:
+# Stackee's own services list their tools without touching the account, so the check also calls one
+# tool that only reads (it signs in to the mailbox, asks Telegram who the bot is): a wrong password or
+# token shows here, not first in a bot's run.
+PROBES = {"stackee-email": "list_folders", "stackee-telegram": "bot_info"}
+
+
+def _local(command: str, env_values: dict, probe: str = "") -> tuple[dict, list[dict]]:
     from .bot_mcp import _split
 
     parts = _split(command)
@@ -288,6 +295,12 @@ def _local(command: str, env_values: dict) -> tuple[dict, list[dict]]:
             cursor, next_id = page.get("nextCursor"), next_id + 1
             if not cursor:
                 break
+        if probe and any(t.get("name") == probe for t in tools):
+            send(_message("tools/call", next_id, {"name": probe, "arguments": {}}))
+            answer = _answer_or_fail(wait(next_id))
+            if answer.get("isError"):
+                said = " ".join(str(p.get("text") or "") for p in answer.get("content") or [] if isinstance(p, dict))
+                raise Trouble(said.strip()[:400] or "It started, but couldn't reach the account.")
         return server, tools
     finally:
         _stop(process)
@@ -330,25 +343,70 @@ def _tool(t: dict) -> dict:
     }
 
 
+# Built-in services' key names, as the owner knows them.
+FRIENDLY = {"EMAIL_ADDRESS": "the email address", "EMAIL_PASSWORD": "the app password",
+            "TELEGRAM_BOT_TOKEN": "the bot's token"}
+
+
+def _kakao_still_allowed(token: str) -> None:
+    """Asks Kakao who the sign-in is for (read only): a sign-in the owner took back in Kakao shows here."""
+    from . import kakao_app
+
+    try:
+        kakao_app._get("/v2/user/me", token)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise Trouble("Kakao turned the sign-in away: sign in to KakaoTalk again.") from None
+        raise Trouble(f"Kakao answered with an error ({e.code}).") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise Trouble("Stackee couldn't reach Kakao. Check this computer's internet connection.") from None
+    except ValueError:  # an odd answer, but not a refusal
+        pass
+
+
+def last_check(c: Connector) -> dict | None:
+    """The last check of this connector, unless it changed since (its tokens, address or sign-in)."""
+    cached = _cache.get(c.id)
+    if not cached:
+        return None
+    changed = c.updated_at
+    if changed is not None:
+        changed = changed if changed.tzinfo else changed.replace(tzinfo=datetime.timezone.utc)
+        if cached[0] < changed.timestamp():
+            return None
+    return cached[1]
+
+
 def look(connector_id: str, fresh: bool = False) -> dict:
     """Connect to the connector's server and list its tools (from the last 10 minutes unless fresh)."""
-    cached = _cache.get(connector_id)
-    if cached and not fresh and time.time() - cached[0] < CACHE_SECONDS:
-        return cached[1]
     with Session(engine) as session:
         c = session.get(Connector, connector_id)
         if not c:
             raise HTTPException(404, "That connector was removed")
         session.expunge(c)
+    cached = _cache.get(connector_id)
+    if cached and not fresh and time.time() - cached[0] < CACHE_SECONDS and last_check(c) is not None:
+        return cached[1]  # not when its token, address or sign-in changed since
     started = time.time()
     names, held = connectors.keys_of(c), connectors.values_of(c)
     lacking = [k for k in names if not held.get(k)]
     out: dict = {"ok": False, "tools": [], "server": None, "error": None, "checked_at": started}
     try:
         if lacking:
-            raise Trouble(f"Add {', '.join(lacking)} above first. (A team's own keys only count during that team's runs.)")
+            raise Trouble(f"Add {', '.join(FRIENDLY.get(k, k) for k in lacking)} above first. (A team's own keys only "
+                          "count during that team's runs.)")
         if c.transport == "stdio":
-            server, tools = _local(c.command, {k: held[k] for k in names})
+            from .bot_mcp import _split_words
+
+            first = (_split_words(c.command) or [""])[0]
+            env = {k: held[k] for k in names}
+            if service_signin.can_sign_in(c):  # KakaoTalk: its sign-in, as a run gets it
+                signed = service_signin.token(c)
+                if not signed:
+                    raise Trouble("Sign in first: bots can't use it until you do.")
+                env["KAKAO_ACCESS_TOKEN"] = signed
+                _kakao_still_allowed(signed)
+            server, tools = _local(c.command, env, PROBES.get(first, ""))
         else:
             headers: dict[str, str] = {}
             for i, k in enumerate(names):
@@ -372,7 +430,7 @@ def look(connector_id: str, fresh: bool = False) -> dict:
         errors.log.exception("Listing the tools of connector %s failed", connector_id)
         out["error"] = f"Something went wrong talking to it: {type(e).__name__}."
     out["took_ms"] = int((time.time() - started) * 1000)
-    _cache[connector_id] = (time.time(), out)
+    _cache[connector_id] = (started, out)  # as of its start: a change made while it ran makes it stale
     if out["ok"]:  # kept for the Chief, which plans automations from what each service can do
         from . import chief_automations
 

@@ -356,7 +356,7 @@ function PhoneSection() {
         <p className="mt-3 text-[12.5px] text-ink">
           {t("First make a bot: in Telegram, message @BotFather, send /newbot and copy the token it gives. Then add it under")}{" "}
           <Link href="/settings/connectors" className="font-medium underline underline-offset-2">
-            {t("Connectors")}
+            {t("Connections")}
           </Link>
           .
         </p>

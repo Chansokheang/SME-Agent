@@ -1,13 +1,14 @@
 "use client";
 
-import { ArrowRight, BookOpenText, CaretDown, ChatCircleDots, FileText, Globe, MagnifyingGlass, PencilSimple, Plus, X } from "@phosphor-icons/react";
-import { useCallback, useEffect, useState } from "react";
+import { ArrowRight, BookOpenText, CaretDown, ChatCircleDots, ChatCircleText, FileText, Globe, MagnifyingGlass, PencilSimple, Plus, Trash, X } from "@phosphor-icons/react";
+import Link from "next/link";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { BotEditor, type BotRow } from "@/components/dashboard/AgentLibrary";
 import { AGENTS, BUILT_IN_SKILLS, CUSTOM_TOOLS, type Tool, TOOLS } from "@/components/team/agents";
 import { api, type InstructionFile, type StageInstructions } from "@/lib/api";
-import { addToLibrary, LIBRARY_EVENT, libraryUsage, loadLibrary, type SavedAgent } from "@/components/team/library";
+import { addToLibrary, LIBRARY_EVENT, libraryUsage, loadLibrary, removeFromLibrary, type SavedAgent } from "@/components/team/library";
 import NewAgentDialog from "@/components/team/NewAgentDialog";
 import { CHARACTERS, OrbFace } from "@/components/team/Orb";
 import { useT } from "@/lib/i18n";
@@ -96,17 +97,26 @@ export function BotDetail({
   bot: given,
   onClose,
   onEdit,
+  chatHref,
+  onDelete,
   note = "To put it on a team, open the team in Chat and add it there.",
   editLabel = "Edit",
 }: {
   bot: Bot;
   onClose: () => void;
   onEdit?: () => void;
+  /** Its own chat (one of your bots, run on its own outside any team). */
+  chatHref?: string;
+  /** One of your bots: takes it out of Bots (asks first). Throws when it can't. */
+  onDelete?: () => Promise<void>;
   /** The line at the bottom. */
   note?: string;
   editLabel?: string;
 }) {
   const t = useT();
+  const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
   // A developer bot's tools and instructions are set in its team: read them from there.
   const [team, setTeam] = useState<{ tools?: Tool[]; notes?: string; skills?: Bot["skills"] } | null>(null);
   useEffect(() => {
@@ -255,6 +265,56 @@ export function BotDetail({
           </section>
         </div>
 
+        {onDelete && (
+          <div className="shrink-0 border-t border-line px-6 py-3">
+            {!deleting ? (
+              <button
+                type="button"
+                onClick={() => setDeleting(true)}
+                className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-danger transition hover:underline"
+              >
+                <Trash size={13} /> {t("Delete bot")}
+              </button>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-[11.5px] leading-snug text-ink">
+                  {t("Delete {name}? Its own chat and files go too. Teams that have a copy keep theirs.", { name: bot.name })}
+                </p>
+                {deleteProblem && <p className="text-[11.5px] text-danger">{deleteProblem}</p>}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={removing}
+                    onClick={async () => {
+                      setRemoving(true);
+                      setDeleteProblem(null);
+                      try {
+                        await onDelete();
+                      } catch (e) {
+                        setDeleteProblem(e instanceof Error ? e.message : t("Couldn't delete it"));
+                        setRemoving(false);
+                      }
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-danger px-3.5 text-[11.5px] font-medium text-white transition hover:bg-danger/85 disabled:opacity-60"
+                  >
+                    {removing ? t("Deleting…") : t("Delete")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={removing}
+                    onClick={() => {
+                      setDeleting(false);
+                      setDeleteProblem(null);
+                    }}
+                    className="inline-flex h-8 items-center rounded-full border border-line px-3.5 text-[11.5px] font-medium text-ink transition hover:bg-surface-2"
+                  >
+                    {t("Keep it")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <footer className="flex shrink-0 items-center gap-3 border-t border-line px-6 py-4">
           <p className="flex min-w-0 flex-1 items-start gap-2 text-[11px] leading-snug text-muted-foreground">
             <ChatCircleDots size={15} className="mt-px shrink-0" />
@@ -268,6 +328,14 @@ export function BotDetail({
             >
               <PencilSimple size={14} /> {t(editLabel)}
             </button>
+          )}
+          {chatHref && (
+            <Link
+              href={chatHref}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-[11.5px] font-medium text-white transition hover:bg-ink/85"
+            >
+              <ChatCircleText size={14} weight="bold" /> {t("Chat")}
+            </Link>
           )}
         </footer>
       </aside>
@@ -383,6 +451,20 @@ export default function BotsHub() {
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<BotRow | null>(null);
+  // Switching the kind while scrolled down: the bar stays at the top and the new list starts under it,
+  // instead of the page jumping (a shorter list) or landing halfway down the new one.
+  const scroller = useRef<HTMLDivElement>(null);
+  const barAt = useRef<HTMLDivElement>(null);
+  const [keepAt, setKeepAt] = useState<{ top: number; height: number } | null>(null);
+  const pick = (id: Category) => {
+    const box = scroller.current;
+    const top = barAt.current?.offsetTop ?? 0;
+    setKeepAt(box && top > 0 && box.scrollTop >= top - 2 ? { top, height: box.clientHeight } : null);
+    setCategory(id);
+  };
+  useLayoutEffect(() => {
+    if (keepAt) scroller.current?.scrollTo({ top: keepAt.top });
+  }, [keepAt, category]);
 
   const load = useCallback(() => {
     setLibrary(loadLibrary());
@@ -453,7 +535,7 @@ export default function BotsHub() {
   const detail = open ? all.find((b) => b.id === open) : undefined;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[1180px] px-6 py-6 max-sm:px-4 max-sm:py-4">
         {/* On a phone the title and New bot share one row: New bot as a round + beside the title. */}
         <header className="flex flex-wrap items-end justify-between gap-4 max-sm:flex-nowrap max-sm:items-start max-sm:gap-3">
@@ -471,6 +553,7 @@ export default function BotsHub() {
           </button>
         </header>
 
+        <div ref={barAt} aria-hidden />
         {/* On a phone: the kinds in one row that scrolls sideways, the search under them at full width. */}
         <div className="sticky top-0 z-10 -mx-6 mt-5 flex flex-wrap items-center justify-between gap-3 bg-canvas/90 px-6 py-3 backdrop-blur-md max-sm:-mx-4 max-sm:mt-3 max-sm:gap-2.5 max-sm:px-4 max-sm:py-2.5">
           <div
@@ -491,7 +574,7 @@ export default function BotsHub() {
                   type="button"
                   role="tab"
                   aria-selected={on}
-                  onClick={() => setCategory(id as Category)}
+                  onClick={() => pick(id as Category)}
                   className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11.5px] font-medium transition ${
                     on ? "bg-ink text-white" : "bg-surface text-muted-foreground ring-1 ring-line hover:text-ink"
                   }`}
@@ -513,7 +596,7 @@ export default function BotsHub() {
           </label>
         </div>
 
-        <div className="space-y-9 pb-10 pt-3 max-sm:space-y-7">
+        <div className="space-y-9 pb-10 pt-3 max-sm:space-y-7" style={keepAt ? { minHeight: keepAt.height } : undefined}>
           {shown.map((s) => (
             <section key={s.id} aria-label={s.title}>
               <div className="mb-3 flex items-baseline gap-2">
@@ -552,6 +635,19 @@ export default function BotsHub() {
           bot={detail}
           onClose={() => setOpen(null)}
           onEdit={detail.saved ? () => setEditing({ id: detail.id, builtIn: false, bot: detail.saved! }) : undefined}
+          chatHref={detail.saved ? `/v2/bot/${encodeURIComponent(detail.id)}` : undefined}
+          note={detail.saved ? "Chat with it on its own here, or add it to a team from that team's chat." : undefined}
+          onDelete={
+            detail.saved
+              ? async () => {
+                  // Its own workspace (made the first time it ran on its own) goes with it; copies in teams stay.
+                  const own = (await api.soloChats()).find((c) => c.bot_id === detail.id);
+                  if (own) await api.deleteProject(own.project_id);
+                  removeFromLibrary(detail.id);
+                  setOpen(null);
+                }
+              : undefined
+          }
         />
       )}
       {editing && (

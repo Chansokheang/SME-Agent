@@ -147,3 +147,17 @@ class OnTheOwnersWord(unittest.TestCase):
         self.assertTrue(chief._now({"type": "automation"}, {"now": True}).get("now"))
         self.assertIsNone(chief._now({"type": "remove_project"}, {"now": True}).get("now"))
         self.assertIsNone(chief._now({"type": "email"}, {"now": "yes"}).get("now"))
+
+
+class EmailDraftWording(unittest.TestCase):
+    def test_the_chief_fills_in_the_business_it_knows(self):
+        # A draft to a supplier came back with "[Your shop name]" while the chat and the teams named the bakery.
+        from app import chief
+
+        rule = chief.PROMPT[chief.PROMPT.index("- email when the owner asks"):]
+        rule = rule[:rule.index("\n- create_project")]
+        self.assertIn("their projects", rule)
+        self.assertIn("their business and its name", rule)
+        # The card can send (Send, or "now" on the owner's own words): the rule mustn't say it never does.
+        self.assertNotIn("nothing is sent from the", rule)
+        self.assertIn("nothing is sent until\n  they press Send", rule)

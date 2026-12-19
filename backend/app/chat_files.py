@@ -22,8 +22,11 @@ KINDS = {
     ".csv": "text",
     ".json": "text",
     ".log": "text",
+    ".xlsx": "spreadsheet",  # Excel: not text, so the Read tool can't open it; a script with its computer can
+    ".xls": "spreadsheet",
 }
 TEXT_KINDS = {".txt", ".md", ".csv", ".json", ".log"}
+SPREADSHEETS = {".xlsx", ".xls"}
 
 
 def folder(project_id: str) -> Path:
@@ -95,6 +98,9 @@ def prompt_block(project_id: str, attached: list[dict]) -> str:
         if path.suffix.lower() in (".docx", ".pptx"):
             text = path.with_name(path.name + sources.TEXT_SUFFIX)
             relative = f"{DIR}/{text.name}" if text.exists() else relative + " (no readable text copy could be made)"
+        elif path.suffix.lower() in SPREADSHEETS:
+            relative += " (an Excel spreadsheet: the Read tool can't open it; read it with a script if you can run "
+            relative += "commands, e.g. Python's openpyxl, otherwise say you can't open it)"
         lines.append(f"- {relative} ({item['kind']}, named \"{item['name']}\" by the owner)")
     return (
         "\n\n<attached-files>\nThe owner attached these files to this message. Open every one with the Read tool "

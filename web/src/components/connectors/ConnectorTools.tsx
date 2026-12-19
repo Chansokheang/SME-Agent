@@ -4,6 +4,7 @@ import { ArrowClockwise, CaretRight, CircleNotch, MagnifyingGlass, Play, Warning
 import { useCallback, useEffect, useState } from "react";
 import { api, type Connector, type ConnectorCheck, type ConnectorTool } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
+import { CONNECTORS_CHANGED } from "./AttachConnectors";
 
 /** How long ago, in a few words. */
 function ago(seconds: number, t: (text: string, vars?: Record<string, string | number>) => string): string {
@@ -34,6 +35,8 @@ export default function ConnectorTools({ c }: { c: Connector }) {
       setProblem(null);
       try {
         setCheck(await api.serviceTools(c.id, fresh));
+        // The lists show what the check found ("Not working: ..."), so they read it again.
+        window.dispatchEvent(new Event(CONNECTORS_CHANGED));
       } catch (e) {
         setProblem(e instanceof Error ? e.message : "Couldn't check it");
       } finally {

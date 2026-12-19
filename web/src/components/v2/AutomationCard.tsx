@@ -76,7 +76,7 @@ export default function AutomationCard({ card, onPress }: { card: Automation; on
           <span>
             {tText(card.problem)}{" "}
             <Link href="/settings/connectors" className="font-medium underline underline-offset-2">
-              {t("Open Connectors")}
+              {t("Open Connections")}
             </Link>
           </span>
         </p>
@@ -118,9 +118,10 @@ export default function AutomationCard({ card, onPress }: { card: Automation; on
           <CheckCircle size={14} weight="fill" className="mt-0.5 shrink-0 text-[#0f766e]" />
           <span>
             {tText(card.result ?? "")}{" "}
-            <Link href="/settings/automations" className="font-medium underline underline-offset-2">
-              {t("Automations")}
-            </Link>
+            {/* A full load: the start page reads its section from the address when it opens. */}
+            <button type="button" onClick={() => window.location.assign("/?view=routines")} className="font-medium underline underline-offset-2">
+              {t("Open Routines")}
+            </button>
           </span>
         </p>
       )}

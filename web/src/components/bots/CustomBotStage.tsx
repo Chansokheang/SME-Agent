@@ -30,6 +30,7 @@ import { useStageRun } from "@/lib/useStageRun";
 import { useT, useTText } from "@/lib/i18n";
 import LiveBrowser, { useBotBrowser } from "./LiveBrowser";
 import ServerAsks from "@/components/server/ServerAsks";
+import SendAsks from "@/components/v2/SendAsks";
 import RepoConnect from "./RepoConnect";
 
 // "Open{status}" (filled with nothing) shows as "Open": its own key, apart from the verb "Open" elsewhere.
@@ -126,11 +127,16 @@ export default function CustomBotStage({
           onStop={run.stop}
           stopping={run.stopping}
           notice={
-            artifact?.tools.server ? (
-              <div className="mb-2">
-                <ServerAsks project_id={projectId} bot={key} />
+            <>
+              {artifact?.tools.server && (
+                <div className="mb-2 empty:hidden">
+                  <ServerAsks project_id={projectId} bot={key} />
+                </div>
+              )}
+              <div className="mb-2 empty:hidden">
+                <SendAsks project_id={projectId} bot={key} />
               </div>
-            ) : undefined
+            </>
           }
           emptyState={
             <ChatGreeting title={t("{name} is ready", { name })}>

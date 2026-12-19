@@ -63,6 +63,11 @@ TOOLS = [
 ]
 
 
+# Tools that only read: the Connections page marks them, so the owner sees which ones can send.
+for _tool in TOOLS:
+    if _tool["name"] in ('list_friends',):
+        _tool["annotations"] = {"readOnlyHint": True}
+
 class Trouble(Exception):
     """What went wrong, in words the bot can pass on."""
 

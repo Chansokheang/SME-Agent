@@ -18,9 +18,9 @@ const pillDark = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-in
 
 /**
  * The project's services, on the lead itself (not on a bot): GitHub, Vercel, Slack and the rest, laid out
- * like the Connectors page. The ones you've connected come first (add one to the lead, or take it off);
+ * like the Connections page. The ones you've connected come first (add one to the lead, or take it off);
  * under them the catalog by kind, where a well-known service connects in one click (with its sign-in, if
- * it has one). Tokens are set on the Connectors page.
+ * it has one). Tokens are set on the Connections page.
  */
 export default function AddServiceDialog({ value, onChange, onClose }: { value: string[]; onChange: (ids: string[]) => void; onClose: () => void }) {
   const t = useT();
@@ -83,7 +83,7 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
         <>
           {problem && <p className="mr-auto text-[11.5px] text-danger">{problem}</p>}
           <Link href="/settings/connectors" className="mr-auto inline-flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground hover:text-ink">
-            {t("Manage tokens on the Connectors page")} <ArrowRight size={12} />
+            {t("Manage tokens on the Connections page")} <ArrowRight size={12} />
           </Link>
           <button type="button" onClick={onClose} className="h-10 rounded-full bg-ink px-5 text-[12.5px] font-medium text-white transition hover:bg-ink/85">
             {t("Done")}
@@ -134,7 +134,7 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
                         <span className="inline-flex items-center gap-1 text-[#94570f]">
                           <Warning size={11} weight="bold" />{" "}
                           {keys.length > 0
-                            ? t("Needs {what} on the Connectors page", { what: lacking.map((w) => t(w)).join(", ") })
+                            ? t("Needs {what} on the Connections page", { what: lacking.map((w) => t(w)).join(", ") })
                             : t("Needs {what}", { what: lacking.map((w) => t(w)).join(", ") })}
                         </span>
                       ) : on ? (
@@ -179,7 +179,7 @@ export default function AddServiceDialog({ value, onChange, onClose }: { value: 
                         <Check size={13} weight="bold" /> {t("Connected")}
                       </span>
                     ) : item.folder ? (
-                      // A service that needs a folder (Obsidian's vault) is set up on the Connectors page.
+                      // A service that needs a folder (Obsidian's vault) is set up on the Connections page.
                       <Link href="/settings/connectors" className={pill}>
                         {t("Set up")}
                       </Link>

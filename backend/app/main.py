@@ -23,12 +23,12 @@ from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
 from . import pull_requests  # noqa: E402
-from . import hub_link, hub_trust  # noqa: E402
-from . import checkin, dreaming, gateway, google_app, kakao_app, owner_chrome, owner_inbox, owner_rules, repo_branches, server_bot, vault  # noqa: E402
+from . import from_bot, hub_link, hub_trust  # noqa: E402
+from . import checkin, dreaming, erp, gateway, google_app, kakao_app, owner_chrome, owner_inbox, owner_rules, repo_branches, send_gate, server_bot, vault  # noqa: E402
 from . import automations, bot_catalog, bot_mcp, bot_skills, connector_tools, connectors, custom_bots, image_tool, local_access, memory, references, service_signin, skill_library, source_repo, work_view
 from . import access, api_server, build_team, bughunter, chat_files, chief, chat_tools, claude_accounts, claude_signin, instruction_helper, lead, openai_accounts, errors, flow_video, stitch, data_browser, patterns, project_keys, data_import, db_connect, deploy_runner, design_kit, github, link_reader, profiler, samples, schema_sql, secrets_store, simple_site, site_runner, source_db, sources, vercel, workspace
 from .config import settings
-from .db import ApiServer, ChiefSettings, ClaudeAccount, Connector, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, PullRequest, Run, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
+from .db import ApiServer, ChiefSettings, ClaudeAccount, Connector, OpenAIAccount, DatabaseConnection, Deployment, GitHubConnection, LeadTask, MemoryNote, Message, Project, PullRequest, Run, SendRequest, SourceDatabase, SourceRepo, StageState, Template, VercelConnection, engine, get_session, init_db, utcnow
 from .runner import RunHandle, RunResult, claude_binary, runs, stage_prompt_file
 from .schema_model import validate_schema
 from .scope import Details, validate_scope
@@ -132,6 +132,11 @@ async def lifespan(_: FastAPI):
     # The Server bot's commands: asks to the phone, and asks no bot waits for any more closed.
     server_bot.after_restart()
     servers = asyncio.create_task(server_bot.watch_forever())
+    # Messages that wait for the owner's OK before they go out: to the phone too, with Send and Don't send.
+    send_gate.after_restart()
+    outgoing = asyncio.create_task(send_gate.watch_forever())
+    # A project's ERP whose setup was cut off by this restart says so (Try again picks it up).
+    erp.resume_after_restart()
     # This PC on the owner's hub account (Settings, Use from anywhere): its connector runs while paired.
     hub_link.begin()
     # Stopping (Ctrl-C reaches the bots' own processes too): a run cut off by it isn't the bot's failure.
@@ -143,6 +148,7 @@ async def lifespan(_: FastAPI):
     dreamer.cancel()
     phone.cancel()
     servers.cancel()
+    outgoing.cancel()
     reaper.cancel()
     watcher.cancel()
     scheduler.cancel()
@@ -157,7 +163,7 @@ app.include_router(custom_bots.router)  # bots the owner made: their saved outpu
 app.include_router(bot_catalog.router)  # the owner's saved bots, by name, for the lead to suggest
 app.include_router(skill_library.router)
 app.include_router(connectors.router)
-app.include_router(connector_tools.router)  # a connector's tools, listed on the Connectors page
+app.include_router(connector_tools.router)  # a connector's tools, listed on the Connections page
 app.include_router(service_signin.router)  # signing in to a service (OAuth)  # skills installed once for every bot, and suggested playbooks
 app.include_router(google_app.router)  # the owner's Google app, for Google's own services
 app.include_router(kakao_app.router)  # KakaoTalk: the friend invite link and who can get messages
@@ -167,7 +173,9 @@ app.include_router(hub.router)  # the sidebar's Activity and Files
 app.include_router(owner_inbox.router)  # the daily brief and what can't wait
 app.include_router(checkin.router)  # the Chief's check-in now and then
 app.include_router(owner_rules.router)
+app.include_router(send_gate.router)  # messages that wait for the owner's OK before they're sent
 app.include_router(server_bot.router)  # the owner's servers and the Server bot's commands
+app.include_router(erp.router)  # a project's ERP (ERPNext) and the drafts waiting for the owner's OK
 app.include_router(gateway.router)  # the owner's phone: pairing Telegram, what reaches it  # what bots do alone, ask first, never do
 app.include_router(source_repo.router)  # the GitHub repository those bots work on
 app.include_router(repo_branches.router)  # its branches and recent saves, for the branch chip
@@ -179,6 +187,8 @@ app.include_router(hub_link.router)  # Settings, Use from anywhere: this PC on t
 app.add_middleware(errors.CatchAll)
 # Behind the hub (HUB_SECRET set): only requests the hub signed, or from this computer. Off without it.
 app.middleware("http")(hub_trust.middleware)
+# A bot can't press the owner's buttons: no changes from a program Stackee started for one.
+app.middleware("http")(from_bot.middleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -1240,8 +1250,11 @@ ENGINEERING_SKILLS = settings.pipeline_dir / "agents" / "engineering"
 
 
 def _skill(name: str) -> dict:
-    """One of the engineering skills (pipeline/agents/engineering/<name>.md), as a bot's own skill."""
-    body = (ENGINEERING_SKILLS / f"{name}.md").read_text(encoding="utf-8")
+    """One of the engineering skills (pipeline/agents/engineering/<name>.md), as a bot's own skill. A name with a
+    folder ("erp/erpnext-setup") is read from that folder of pipeline/agents instead."""
+    path = (settings.pipeline_dir / "agents" / f"{name}.md") if "/" in name else (ENGINEERING_SKILLS / f"{name}.md")
+    body = path.read_text(encoding="utf-8")
+    name = name.rsplit("/", 1)[-1]
     found = re.search(r"^description:\s*(.+)$", body, re.MULTILINE)
     return {"id": f"skill-{name}", "name": name, "description": found.group(1).strip() if found else "",
             "body": body, "enabled": True}
@@ -1465,6 +1478,34 @@ PR_REVIEW_NOTES = ('Review the pull request your message names, following your p
                    'pull request\'s card for the owner, who decides whether to merge. Never change the code, never '
                    'merge, never approve for the owner. ')
 
+# ---------- the ERP team: an ERPNext for a small business, set up and kept up to date ----------
+# Every bot works in the project's ERP only through its ERP tools (erp_bot.py): drafts only, and the owner
+# approves each entry before Stackee makes it final (erp.py). The lead calls whichever the request needs.
+_ERP_SETUP = {"id": "agent-erp-setup", "name": "ERP setup", "color": "#0f766e", "icon": "wrench", "character": "pebble",
+              "does": "fits the ERP to the business: shops and warehouses, product groups, suppliers, customers, items"}
+_ERP_IMPORT = {"id": "agent-erp-import", "name": "Data importer", "color": "#7c3aed", "icon": "database", "character": "sprout",
+               "does": "brings your spreadsheets of customers, suppliers and products into the ERP, after a preview"}
+_ERP_BOOKKEEPER = {"id": "agent-erp-bookkeeper", "name": "Bookkeeper", "color": "#d97706", "icon": "receipt",
+                   "character": "mochi",
+                   "does": "turns supplier bills, receipts and orders into draft entries for your approval"}
+_ERP_REPORTER = {"id": "agent-erp-reporter", "name": "ERP reporter", "color": "#2563eb", "icon": "chart",
+                 "character": "bolt", "does": "answers questions like who owes you money and what's running low"}
+ERP_SETUP_NOTES = ('Fit the project\'s ERP to the business the owner described, following your erpnext-setup skill: read '
+                   'what is there, plan it in the owner\'s words, then create the warehouses, groups, suppliers, '
+                   'customers and items it needs, skipping what already exists. Ask numbered questions for anything '
+                   'you don\'t know instead of guessing. Never create invoices, orders or payments.')
+ERP_IMPORT_NOTES = ('Bring the owner\'s spreadsheet into the ERP, following your erpnext-import skill: read and clean '
+                    'it, write the preview, and ask before you add anything. Add only new records; never change or '
+                    'delete what is already there.')
+ERP_BOOKKEEPER_NOTES = ('Enter the documents the owner or the lead gives you (supplier bills, receipts, customer '
+                        'orders: files, photos or emails) following your erpnext-data-entry skill: read every number '
+                        'exactly, check the totals add up, match the supplier and items, never enter a document twice, '
+                        'make a draft, compare it with the document, then ask the owner to approve it with '
+                        'erp_ask_approval. You can never submit anything yourself.')
+ERP_REPORTER_NOTES = ('Answer the owner\'s questions about the business from the ERP, following your erpnext-reports '
+                      'skill: the answer first in one sentence, then a short table and a link, with exact figures and '
+                      'the dates you used. Never change anything.')
+
 _CHECKS = {"github": True, "checks": True}
 # Each engineering bot as a link in a chain (look, instructions, switches, approval, skills).
 _LINKS = {
@@ -1489,6 +1530,12 @@ _LINKS = {
     # Approval "auto": its review goes on the pull request's card, where the owner decides.
     "pr-reviewer": (_PR_REVIEWER, PR_REVIEW_NOTES + _CHECKS_NOTE, {**_CHECKS, "code": False}, "auto",
                     ["pr-review", "secure-coding"]),
+    "erp-setup": (_ERP_SETUP, ERP_SETUP_NOTES, {"files": True, "links": False, "web": False, "browser": False, "code": False, "erp": True}, "ask", ["erp/erpnext-setup"]),
+    # The importer reads .xlsx files with its computer ("checks").
+    "erp-import": (_ERP_IMPORT, ERP_IMPORT_NOTES, {**{"files": True, "links": False, "web": False, "browser": False, "code": False, "erp": True}, "checks": True}, "ask", ["erp/erpnext-import"]),
+    # Approval "auto": each entry waits for the owner's OK in the ERP itself (erp_ask_approval).
+    "erp-bookkeeper": (_ERP_BOOKKEEPER, ERP_BOOKKEEPER_NOTES, {"files": True, "links": False, "web": False, "browser": False, "code": False, "erp": True}, "auto", ["erp/erpnext-data-entry"]),
+    "erp-reporter": (_ERP_REPORTER, ERP_REPORTER_NOTES, {"files": True, "links": False, "web": False, "browser": False, "code": False, "erp": True}, "auto", ["erp/erpnext-reports"]),
 }
 
 
@@ -1635,6 +1682,14 @@ HARNESSES = {
         "website's photos in the design's style with your ChatGPT plan, up to 5 at once, instead of photos from "
         "the internet. The Chief adds both to every website team it puts together.",
         "design-research", "site-imager"),
+    "erp-team": _harness(
+        "erp-team", "ERP team",
+        "An ERP for a small business, run for you. Stackee starts an ERPNext for this project (or connects yours); "
+        "ERP setup fits it to your shops, products, suppliers and customers; the Data importer brings in your "
+        "spreadsheets after a preview; the Bookkeeper turns supplier bills, receipts and orders into draft entries; "
+        "the ERP reporter answers questions like who owes you money. Bots only make drafts: every entry waits for "
+        "your Approve before it counts.",
+        "+erp-setup", "+erp-import", "+erp-bookkeeper", "+erp-reporter"),
     "docker-setup": _harness(
         "docker-setup", "Docker setup",
         "Get your code ready to run in Docker: the System mapper reads it, the Docker builder writes a Dockerfile "
@@ -2588,7 +2643,7 @@ def rename_project(project_id: str, body: RenameProject, session: Session = Depe
 
 
 # Rows that belong to a project, removed with it (children before the project itself).
-PROJECT_TABLES = (LeadTask, PullRequest, MemoryNote, Message, Run, StageState, SourceDatabase, SourceRepo, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
+PROJECT_TABLES = (SendRequest, LeadTask, PullRequest, MemoryNote, Message, Run, StageState, SourceDatabase, SourceRepo, GitHubConnection, VercelConnection, Deployment, DatabaseConnection)
 
 
 @app.delete("/api/projects/{project_id}")
@@ -3622,6 +3677,11 @@ def recommended_setup(project_id: str, why: bool = False) -> str:
 
 SETUP_NAMES = {"all_in_one": "the pages and their API together", "api_service": "the pages plus a separate API service",
                "landing": "a single landing page"}
+# The same, as the owner hears it in the team chat (no "API"): the note when Stackee settles it for them.
+SETUP_SAID = {"all_in_one": "I'm building it as one website, since no other program needs to reach it.",
+              "api_service": "I'm building the website with a separate service other programs can reach, as your "
+                             "plan asks.",
+              "landing": "I'm building it as a single page."}
 
 
 def settle_setup(session: Session, project_id: str) -> str | None:
@@ -3645,8 +3705,10 @@ def settle_setup(session: Session, project_id: str) -> str | None:
                                        "database was designed for one, so the pages and API go together.")
     write_setup(project_id, BuildSetup(setup=pick, api_language=read_start(project_id).get("api_language")
                                        or "typescript").model_dump())
-    lead.say(project_id, f"Nobody picked how the website is built, so I'm using Stackee's pick for your plan: "
-                         f"{SETUP_NAMES[pick]}. {why}", kind="note")
+    said = SETUP_SAID[pick] if pick == recommended_setup(project_id) else (
+        "Your plan has other programs reaching it, but no database was designed for that yet, so I'm building it "
+        "as one website for now.")
+    lead.say(project_id, said, kind="note")
     return pick
 
 
@@ -4146,8 +4208,8 @@ async def upload_chat_file(project_id: str, file: UploadFile = File(...), sessio
 async def _chat_upload(file: UploadFile) -> bytes:
     """An attached file's bytes, once it's a kind the AI can read, not empty, not too big, and no secret."""
     if not chat_files.allowed(file.filename or ""):
-        raise HTTPException(400, "Attach an image or screenshot, a PDF, a text file (.txt, .md, .csv, .json, .log), "
-                                 "or a Word or PowerPoint file")
+        raise HTTPException(400, "Attach an image or screenshot, a PDF, a text file (.txt, .md, .json, .log), "
+                                 "an Excel or CSV spreadsheet (.xlsx, .xls, .csv), or a Word or PowerPoint file")
     content = await file.read()
     if not content:
         raise HTTPException(400, "This file is empty")
@@ -4306,8 +4368,16 @@ def choose_content(project_id: str, index: int, choice: ContentChoice, session: 
 @app.post("/api/projects/{project_id}/stages/{stage_key}/approve")
 async def approve_stage_route(project_id: str, stage_key: str, session: Session = Depends(get_session)):
     """The owner approves a bot's work; the lead then hands the next part on (when it follows the wiring)."""
-    # Approving can save changes to GitHub (a custom bot's work), which takes a while: off the event loop.
-    result = await asyncio.to_thread(approve_stage, project_id, stage_key, session)
+    # The button, the owner's words in the Chief chat and the lead can approve the same work at once: one
+    # approval (the lead's own guard), the others find it under way and do nothing.
+    if (project_id, stage_key) in lead._approving:
+        return {"ok": True, "already": True}
+    lead._approving.add((project_id, stage_key))
+    try:
+        # Approving can save changes to GitHub (a custom bot's work), which takes a while: off the event loop.
+        result = await asyncio.to_thread(approve_stage, project_id, stage_key, session)
+    finally:
+        lead._approving.discard((project_id, stage_key))
     if not result.get("already"):
         lead.after_owner_approved(project_id, stage_key)
     return result

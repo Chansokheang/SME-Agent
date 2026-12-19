@@ -198,7 +198,7 @@ function Welcome() {
         ) : section === "bots" ? (
           <BotsHub />
         ) : section === "waiting" ? (
-          <WaitingPage teams={[]} />
+          <WaitingPage teams={[]} onChief={() => setSection("chat")} />
         ) : section === "routines" ? (
           <RoutinesPage />
         ) : section === "activity" ? (

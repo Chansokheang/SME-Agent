@@ -21,7 +21,7 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default="8001")
     args = parser.parse_args()
-    command = [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", str(BACKEND),
+    command = [sys.executable, "-m", "uvicorn", "app.main:app", "--no-proxy-headers", "--app-dir", str(BACKEND),
                "--host", args.host, "--port", str(args.port)]
     stops: list[float] = []
     while True:

@@ -8,7 +8,7 @@ import { useT } from "@/lib/i18n";
 
 /**
  * Settings, Your Chrome (backend owner_chrome.py): the Stackee Chief extension in the owner's own Chrome. The
- * Chief can use that Chrome when the owner asks, in its own tab group, asking before it books or pays and never
+ * Chief can use that Chrome when the owner asks, in its own tab group, asking before it sends, books or pays and never
  * typing passwords, cards or codes. Pairing shows a code once; only its hash is kept.
  */
 export default function ChromePanel() {
@@ -64,7 +64,7 @@ export default function ChromePanel() {
         </h1>
         <p className="mt-1 max-w-[680px] text-[12.5px] leading-relaxed text-muted-foreground">
           {t(
-            "The Chief can use your own Chrome, signed in as you, when you ask it to: for sites that turn away its own browser. It works only in its own tab group, asks you before it books or pays, and never types passwords, card details or codes. You can pause it from Chrome's toolbar.",
+            "The Chief can use your own Chrome, signed in as you, when you ask it to: for sites that turn away its own browser. It works only in its own tab group, asks you before it sends, books or pays, and never types passwords, card details or codes. You can pause it from Chrome's toolbar.",
           )}
         </p>
       </header>
@@ -83,6 +83,12 @@ export default function ChromePanel() {
                 : t("Not set up yet")}
         </p>
       </div>
+
+      {status?.outdated && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[12.5px] text-amber-950">
+          {t("The extension needs one refresh: open chrome://extensions in Chrome and press the reload arrow on Stackee Chief. Until then the Chief can only open and read pages there.")}
+        </p>
+      )}
 
       {!status?.connected && (
         <ol className="space-y-2 rounded-xl border border-line bg-surface px-4 py-3 text-[12.5px] text-ink">

@@ -40,15 +40,29 @@ _saving = threading.Lock()
 
 # ---------- what is connected ----------
 
+# What a connector's keys are, in the owner's words (the Connections page asks for them by these names).
+KEY_WORDS = {"EMAIL_ADDRESS": "its email address", "EMAIL_PASSWORD": "its app password",
+             "TELEGRAM_BOT_TOKEN": "its bot token", "KAKAO_ACCESS_TOKEN": "a Kakao sign-in"}
+
+
+def _key_words(keys: list[str]) -> str:
+    words = list(dict.fromkeys(KEY_WORDS.get(k, "a key") for k in keys))
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
 def readiness(c: Connector) -> str:
     """"ready", or what the owner still has to do for it, in plain words."""
+    from . import kakao_app
+
     lacking = [k for k in connectors.keys_of(c) if not connectors.values_of(c).get(k)]
     if lacking:
-        return f"needs {', '.join(lacking)} on the Connectors page"
+        return f"needs {_key_words(lacking)} on the Connections page"
     if service_signin.needs_token(c):
-        return "needs a token on the Connectors page"
-    if c.transport != "stdio" and service_signin.can_sign_in(c) and not service_signin.status(c)["signed_in"]:
-        return "not signed in yet (Connectors page)"
+        return "needs a token on the Connections page"
+    # Remote services that sign in, and Stackee's own KakaoTalk service (a local one that signs in with Kakao).
+    signs_in = c.transport != "stdio" or kakao_app.is_kakao(c)
+    if signs_in and service_signin.can_sign_in(c) and not service_signin.status(c)["signed_in"]:
+        return "not signed in yet (Connections page)"
     return "ready"
 
 
@@ -211,7 +225,7 @@ def card(session: Session, action: dict, askable: list[dict]) -> dict | None:
     for i in wanted:
         c = session.get(Connector, i)
         services.append({"id": c.id, "name": c.name, "state": readiness(c)} if c else
-                        {"id": i, "name": "A service", "state": "isn't connected (Connectors page)"})
+                        {"id": i, "name": "A service", "state": "isn't connected (Connections page)"})
     when = when_text(schedule, trigger, triggers.account_names(session))
     out = {"type": "automation", "status": "waiting", "name": name, "instruction": instruction,
            "schedule": schedule, "when": when, "services": services, "trigger": trigger,
@@ -293,7 +307,7 @@ async def apply(c: dict, project: str | None, run_now: bool) -> str:
         if problems:
             raise NotReady("Not set up yet: " + "; ".join(problems) + ". Then press it again.")
         if len(session.exec(select(Automation.id)).all()) >= automations.MAX_AUTOMATIONS:
-            raise NotReady(f"You have {automations.MAX_AUTOMATIONS} automations already: remove one first.")
+            raise NotReady(f"You have {automations.MAX_AUTOMATIONS} routines already: remove one first.")
         s = c["schedule"]
         fields = dict(bot=main.SOLO_KEY, name=c["name"], instruction=c["instruction"], repeat=s["repeat"],
                       at_time=s["at_time"], days=s["days"], every_hours=s["every_hours"], month_day=s["month_day"],
@@ -301,7 +315,7 @@ async def apply(c: dict, project: str | None, run_now: bool) -> str:
         try:
             automations.AutomationBody(project_id="check", **fields)
         except ValueError as exc:
-            raise NotReady(f"The automation isn't valid: {exc}") from exc
+            raise NotReady(f"The routine isn't valid: {exc}") from exc
         if s["repeat"] == "once" and _passed(fields):
             if not run_now:
                 raise NotReady("Its time has passed. Say \"do it now\" (or press Set up and test it now) to run it "
@@ -326,12 +340,14 @@ async def apply(c: dict, project: str | None, run_now: bool) -> str:
 
         try:
             with Session(engine) as session:
-                await automations.run_automation(made["id"], session)
+                ran = await automations.run_automation(made["id"], session)
         except HTTPException as exc:
             return said + f" Its first run couldn't start: {exc.detail}"
+        if ran.get("status") == "skipped":
+            return said + f" Its test run didn't start: {ran.get('note')}. Press Run now on the Routines page when it's free."
         return said + " Its first run has started: its answer shows in its chat."
     nxt = made.get("next_at")
     if nxt:
         moment = datetime.fromisoformat(nxt).astimezone(automations._zone(s["tz"]))
         said += f" First run: {moment.strftime('%b %d, %H:%M')}."
-    return said + " You can run it now, change or pause it under Settings, Automations."
+    return said + " You can run it now, change or pause it on the Routines page."

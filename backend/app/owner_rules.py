@@ -40,6 +40,9 @@ OWN = [
 ]
 
 ASK = [
+    _rule("Sending any email or message for you",
+          "Email, Gmail, KakaoTalk, Telegram, Slack and every other service you connect, also from a routine. Stackee "
+          "shows you the exact message and sends it only after you approve. Invitations and shared files too, and when a bot presses Send on a website.", CODE),
     _rule("Approving each bot's work", "Unless you set that bot to approve automatically.", CODE),
     _rule("Putting your website online",
           "Ship Bot waits for your Allow, unless you set it to approve automatically.", CODE),

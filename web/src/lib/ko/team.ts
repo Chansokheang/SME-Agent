@@ -374,9 +374,9 @@ export const ko: Record<string, string> = {
   "Paste its key here. It's saved encrypted, never shown in the chat.": "여기에 키를 붙여넣으세요. 암호화해서 저장하고, 채팅에는 절대 보이지 않아요.",
   "Let {name} use it": "{name}이(가) 쓰게 하기",
   "Not added yet": "아직 추가 안 됨",
-  "Open Connectors": "커넥터 열기",
+  "Open Connections": "연결 열기",
   "Add {service}": "{service} 추가",
-  "It needs a folder on this computer, so it's set up on the Connectors page.": "이 컴퓨터의 폴더가 필요해서 커넥터 페이지에서 설정해요.",
+  "It needs a folder on this computer, so it's set up on the Connections page.": "이 컴퓨터의 폴더가 필요해서 연결 페이지에서 설정해요.",
   "Add it here and sign in on {service}'s own page. {name} gets it switched on.": "여기서 추가하고 {service} 페이지에서 로그인하세요. {name}에게 바로 켜 둘게요.",
   "Add it here, then its key goes in this card. {name} gets it switched on.": "여기서 추가한 다음 이 카드에 키를 넣으세요. {name}에게 바로 켜 둘게요.",
   "Add it here and sign in on {service}'s own page.": "여기서 추가하고 {service} 페이지에서 로그인하세요.",
@@ -772,4 +772,5 @@ export const patterns: [RegExp, string][] = [
     "변경 사항이 GitHub의 $1 브랜치에 있지만, 토큰으로는 풀 리퀘스트를 열 수 없어요. 여기서 열어 주세요: $2",
   ],
   [/^Automation "(.+?)": asking (.+)\.$/, "자동화 “$1”: $2에게 요청하는 중이에요."],
+  [/^Routine "(.+?)": asking (.+)\.$/, "루틴 “$1”: $2에게 요청하는 중이에요."],
 ];

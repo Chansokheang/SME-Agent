@@ -200,6 +200,14 @@ class Checklist(Base):
             card = checkin.beat(NOW)
         self.assertEqual([i["kind"] for i in card["items"]], ["stalled"])
 
+    def test_asked_and_the_checklist_failed_says_so(self):
+        self.settings(notes="Anything odd")
+        with mock.patch.object(chief, "_brain", side_effect=RuntimeError("no account")):
+            card = checkin.beat(NOW, asked=True)
+        self.assertEqual(card["text"], checkin.CHECKLIST_FAILED)
+        with Session(self.engine) as s:
+            self.assertEqual(checkin._load(s.get(ChiefSettings, 1))["said"], [])  # not kept as something it said
+
 
 class Phone(Base):
     def test_the_phone_gets_the_check_in_in_words(self):

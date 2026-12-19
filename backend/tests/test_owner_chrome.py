@@ -120,7 +120,7 @@ class Relay(unittest.TestCase):
 
         async def go():
             ws = FakeSocket()
-            await ws.inbox.put(json.dumps({"type": "hello", "token": code, "version": "0.1.0"}))
+            await ws.inbox.put(json.dumps({"type": "hello", "token": code, "version": "0.2.0"}))
             socket = asyncio.create_task(owner_chrome.extension_socket(ws))
             self.assertEqual((await ws.sent.get())["type"], "welcome")
             self.assertTrue(owner_chrome.status()["connected"])
@@ -144,6 +144,20 @@ class Relay(unittest.TestCase):
             self.assertFalse(owner_chrome.connected())
 
         self.run_async(go())
+
+
+class OlderExtension(unittest.TestCase):
+    def test_it_may_read_but_not_press(self):
+        step = lambda name: asyncio.run(owner_chrome.step(owner_chrome.Step(name=name), FakeRequest(owner_chrome.internal_key())))  # noqa: E731
+
+        async def call(_name, _args):
+            return {"content": []}
+
+        for version, old in (("0.1.0", True), ("", True), ("0.2.0", False), ("1.0", False)):
+            with mock.patch.dict(owner_chrome._conn, {"ws": object(), "version": version}), mock.patch.object(owner_chrome, "call", side_effect=call):
+                self.assertEqual(owner_chrome.status()["outdated"], old, version)
+                self.assertEqual("error" in step("chrome_click"), old, version)
+                self.assertNotIn("error", step("chrome_read"))
 
 
 class ChiefSees(unittest.TestCase):
@@ -191,12 +205,19 @@ const chrome = { runtime: { getManifest: () => ({ version: "t" }), onStartup: an
   storage: { local: { get: async () => ({ token: "", paused: false }) }, session: any, onChanged: any }, alarms: any, action: any };
 const module_ = { exports: {} };
 new Function("module", "chrome", "setInterval", require("fs").readFileSync(process.argv[1], "utf8"))(module_, chrome, () => {});
-const { pagePart } = module_.exports;
+const { pagePart, ownPage } = module_.exports;
 """
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")
 class LongPages(unittest.TestCase):
+    def test_it_knows_stackees_own_pages(self):
+        script = LOAD_EXTENSION + """
+console.log(JSON.stringify(["http://localhost:3000/?chief", "http://127.0.0.1:8001/api", "https://mail.google.com/", "http://localhost:3100", ""].map((u) => ownPage(u))));
+"""
+        done = subprocess.run(["node", "-e", script, str(owner_chrome.EXTENSION / "background.js")], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.strip(), "[true,true,false,false,false]", done.stderr)
+
     def test_a_long_page_can_be_read_to_its_end(self):
         script = LOAD_EXTENSION + """
 const page = { url: "u", title: "t", text: "a".repeat(7000) + "b".repeat(7000) + "LAST HOTEL", elements: ["[1] link"] };

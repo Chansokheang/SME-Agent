@@ -42,24 +42,23 @@ import ModelPicker from "./ModelPill";
 import NeedsYou from "./NeedsYou";
 import TeamOrder from "./TeamOrder";
 import ServersList from "./ServersList";
+import ErpPanel from "./ErpPanel";
 import BotsHub, { BotDetail } from "./BotsHub";
 import ChiefChat, { ChiefTile } from "./ChiefChat";
 import MenuButton from "./MenuButton";
 import PhoneMenu from "./PhoneMenu";
 import { ChiefPanel } from "./ChiefDetails";
 import PanelCard from "./PanelCard";
+import { showSend } from "./SendAsks";
 import ProjectMemory from "./ProjectMemory";
 import { BotFace, MobileTabs, type Section } from "./Rail";
 import BrandMark from "@/components/BrandMark";
 import { LanguageToggle } from "@/components/LanguageSwitch";
-import { ActivityPage, ConnectionsPage, FilesPage, RoutinesPage, TeamFolder, TeamWorking, useActivityCount, WaitingPage } from "./HubPages";
+import { ActivityPage, ConnectionsPage, FilesPage, RoutinesPage, TeamFolder, TeamWorking, useActivityCount, useWaitingSends, sendLine, sendTo, WaitingPage } from "./HubPages";
 import WorkflowsHub from "./WorkflowsHub";
 import { ProjectHeader, ProjectHistory, ProjectMembers, type ProjectSettings } from "./ProjectPanel";
 import SettingsDialog from "./SettingsDialog";
-import { CHAT_ZOOM } from "@/lib/utils";
 
-// The chats in the middle (team chat and a bot's own chat) are drawn larger here than on the other
-// screens (CHAT_ZOOM). CSS zoom also carries into the bot's embedded page, whose layout then fits the frame.
 /** Where the right panel's shown or hidden choice is kept (this browser). */
 const DETAILS_KEY = "stackee.v2.details";
 
@@ -121,6 +120,8 @@ export interface V2Props {
     bots: { key: string; auto: boolean }[];
     setOne: (key: string, on: boolean) => void;
   };
+  /** A bot on the team may use the ERP ("Use the ERP"): the details show the project's ERP panel. */
+  erp?: boolean;
 }
 
 /** A bot's one-line status in the list, as a messenger shows a conversation's last line. */
@@ -309,6 +310,7 @@ export default function ProjectV2(props: V2Props) {
   };
   // A bot's work opened from the team chat (a checklist to finish, an output to review).
   const openWork = (key: string) => openBot(key, "work");
+  const sends = useWaitingSends();
   const openTeam = () => setPane({ kind: "team" });
   // Tasks and the team map open in the middle; clicking them again goes back to the chat you were in.
   const [lastChat, setLastChat] = useState<Pane>({ kind: "team" });
@@ -322,6 +324,8 @@ export default function ProjectV2(props: V2Props) {
   const leadAsks = lead?.state.status === "waiting_owner" && lead.state.question && !["approve", "ask"].includes(lead.state.question) ? lead.state.question : null;
   const waiting = agents.filter((a) => a.state === "your_turn" && a.connected);
   const waitCount = waiting.length + (leadAsks ? 1 : 0);
+  const teamSends = sends.filter((r) => r.project_id === projectId);
+  const panelCount = waitCount + teamSends.length;
   const working = agents.filter((a) => a.state === "working");
   // This project's face in the list: wide-eyed whenever it waits on the owner, as the other rows are
   // (the lead's question, a bot's work to approve, a website ready to go online, a pick to make).
@@ -526,6 +530,7 @@ export default function ProjectV2(props: V2Props) {
           // Bots run on their own: shown only while its own workspace is open ("Open its work" from the Chief).
           const bots = (soloChats ?? []).filter((b) => b.bot_id === solo && (!q || b.name.toLowerCase().includes(q)));
           const botWaits = (b: SoloChatSummary) => (b.bot_id === solo ? agents[0]?.state === "your_turn" : b.needs_you);
+          const waitingSends = sends.length;
           const waitingBots = (soloChats ?? []).filter(botWaits).length;
           const navItem = (key: Section, Mark: React.ComponentType<{ size?: number; weight?: "regular" | "bold" }>, label: string, badge = 0, tone = "bg-amber-500") => {
             const on = section === key;
@@ -573,7 +578,7 @@ export default function ProjectV2(props: V2Props) {
           const teamRow = (c: LeadChatSummary) => {
             const here = c.id === projectId;
             const busy = here ? busyNow : c.busy && !c.needs_you;
-            const waiting = waits(c);
+            const waiting = waits(c) || sends.some((r) => r.project_id === c.id);
             const selected = here && section === "chat" && pane.kind !== "chief" && pane.kind !== "none";
             const cls = `flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition ${
               selected ? "bg-[#e7e7e7] font-medium text-ink" : "text-[#404040] hover:bg-[#ececec] hover:text-ink"
@@ -615,6 +620,8 @@ export default function ProjectV2(props: V2Props) {
           };
           return (
             <>
+              {/* One of the owner's own bots, on its own page: the Chief stays a click away (and from it, everything else). */}
+              {solo && <ChiefTile selected={false} onOpen={() => router.push("/?chief")} />}
               {!solo && (
                 <>
                   <ChiefTile
@@ -625,7 +632,7 @@ export default function ProjectV2(props: V2Props) {
                     }}
                   />
                   <nav className="shrink-0 space-y-0.5 px-2" aria-label={t("Across your teams")}>
-                    {navItem("waiting", Bell, "Waiting for you", waitingTeams + waitingBots)}
+                    {navItem("waiting", Bell, "Waiting for you", waitingTeams + waitingBots + waitingSends)}
                     {navItem("routines", ArrowsClockwise, "Routines")}
                     {navItem("activity", Pulse, "Activity", activityCount, "bg-[#2266d4]")}
                     {navItem("files", FolderSimple, "Files")}
@@ -726,7 +733,14 @@ export default function ProjectV2(props: V2Props) {
           {section === "bots" ? (
             <BotsHub />
           ) : section === "waiting" ? (
-            <WaitingPage teams={projects} />
+            <WaitingPage
+              teams={projects}
+              onChief={() => {
+                if (solo) return router.push("/?chief");
+                setSection("chat");
+                setPane({ kind: "chief" });
+              }}
+            />
           ) : section === "routines" ? (
             <RoutinesPage />
           ) : section === "activity" ? (
@@ -912,7 +926,7 @@ export default function ProjectV2(props: V2Props) {
         <div className={`min-h-0 flex-1 flex-col ${pane.kind === "none" ? "hidden" : "flex"}`}>
           {pane.kind === "chief" && <ChiefChat onBack={() => setDrawer(true)} onDetails={() => setDetails((v) => !v)} detailsOpen={details} />}
           {pane.kind === "team" && (
-            <div className="flex min-h-0 flex-1 flex-col" style={{ zoom: CHAT_ZOOM }}>
+            <div className="flex min-h-0 flex-1 flex-col">
               {props.teamChat(openBot, openWork)}
             </div>
           )}
@@ -966,7 +980,6 @@ export default function ProjectV2(props: V2Props) {
                     src={`/projects/${projectId}/${bot.stage.key}?embed=1&view=${view === "work" ? "output" : "chat"}&box=pill`}
                     title={view === "work" ? t("{name}'s work", { name: bot.look.name }) : t("{name}'s chat", { name: bot.look.name })}
                     className={`min-h-0 w-full flex-1 border-0 ${view === "work" ? "bg-surface" : "bg-canvas"} ${view === botView ? "" : "hidden"}`}
-                    style={view === "chat" ? { zoom: CHAT_ZOOM } : undefined}
                   />
                 ))
             ))}
@@ -1108,16 +1121,33 @@ export default function ProjectV2(props: V2Props) {
             </section>
           )}
           {website.length > 0 && !bot && <ServersList key={projectId} projectId={projectId} />}
+          {!bot && !solo && (
+            <ErpPanel key={`erp-${projectId}`} projectId={projectId} wanted={!!props.erp} names={Object.fromEntries(agents.map((a) => [a.stage.key, a.look.name]))} />
+          )}
           {!solo && (
             <TeamOrder agents={agents.filter((a) => a.connected)} tasks={lead?.tasks ?? []} onMap={() => setPane({ kind: "map" })} />
           )}
 
           <section>
-            <p className="mb-2.5 text-[12px] font-medium text-faint">{waitCount > 0 ? t("Needs you ({n})", { n: waitCount }) : t("Needs you")}</p>
-            {waitCount === 0 ? (
+            <p className="mb-2.5 text-[12px] font-medium text-faint">{panelCount > 0 ? t("Needs you ({n})", { n: panelCount }) : t("Needs you")}</p>
+            {panelCount === 0 ? (
               <p className="text-[14px] text-muted-foreground">{t("Nothing right now.")}</p>
             ) : (
               <div className="space-y-2">
+                {teamSends.map((r) => (
+                  <button
+                    key={`send-${r.id}`}
+                    type="button"
+                    onClick={() => {
+                      showSend(r.id);
+                      if (!solo) openTeam();
+                    }}
+                    className="block w-full rounded-lg border border-line px-3 py-2 text-left transition hover:bg-surface-2"
+                  >
+                    <span className="line-clamp-2 break-words text-[14px] text-ink">{t("Message to {who}", { who: sendTo(r) })}</span>
+                    <span className="mt-0.5 block text-[12px] text-muted-foreground">{sendLine(t, r)}</span>
+                  </button>
+                ))}
                 {leadAsks && (
                   <button type="button" onClick={openTeam} className="block w-full rounded-lg border border-line px-3 py-2 text-left transition hover:bg-surface-2">
                     <span className="line-clamp-2 text-[14px] text-ink">{leadAsks}</span>

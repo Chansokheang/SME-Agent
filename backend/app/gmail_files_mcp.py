@@ -68,7 +68,7 @@ class Trouble(Exception):
 def _token() -> str:
     found = os.environ.get(PREFIX + "GOOGLE_GMAIL_TOKEN", "").strip()
     if not found:
-        raise Trouble("Gmail isn't signed in: the owner signs in to it on Stackee's Connectors page.")
+        raise Trouble("Gmail isn't signed in: the owner signs in to it on Stackee's Connections page.")
     return found
 
 
@@ -85,7 +85,7 @@ def _get(path: str) -> dict:
         if e.code == 404:
             raise _Missing from None
         if e.code == 401:
-            raise Trouble("Gmail's sign-in ran out: the owner signs in again on the Connectors page.") from None
+            raise Trouble("Gmail's sign-in ran out: the owner signs in again on the Connections page.") from None
         if e.code == 403:
             raise Trouble("Gmail refused this. The Gmail API may be off in the owner's Google app "
                           "(they switch it on in Google Cloud).") from None

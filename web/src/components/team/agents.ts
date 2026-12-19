@@ -10,6 +10,7 @@ import {
   Binoculars,
   Browser,
   Bug,
+  Calculator,
   Camera,
   Code,
   Database,
@@ -24,6 +25,7 @@ import {
   MagnifyingGlass,
   PaintBrush,
   PencilLine,
+  Receipt,
   RocketLaunch,
   SealCheck,
   ShieldCheck,
@@ -126,6 +128,8 @@ export const CUSTOM_TOOLS: Tool[] = [
   { id: "checks", name: "Use a computer", does: "run commands, installs, builds and tests on its own Linux computer", icon: TestTube, on: false },
   // Each command waits for the owner's OK (backend server_bot.py); the servers are in Settings, Your servers.
   { id: "server", name: "Use my server", does: "run commands on your own server, each one only after your OK", icon: HardDrives, on: false },
+  // Drafts only: each entry waits for the owner's Approve before it counts (backend erp_bot.py, erp.py).
+  { id: "erp", name: "Use the ERP", does: "find, add and draft entries in the project's ERP; you approve each entry", icon: Calculator, on: false },
 ];
 
 /** What each agent may use. Required tools mirror backend/app/stages.py; the rest are options. */
@@ -221,6 +225,7 @@ export const AGENT_ICONS: Record<string, Icon> = {
   verified: SealCheck,
   package: Package,
   server: HardDrives,
+  receipt: Receipt,
 };
 
 export const AGENT_COLORS = ["#7c5cf0", "#e0a21b", "#0c8a8a", "#e2533c", "#5b6cff", "#c2410c", "#0f766e", "#9333ea"];
@@ -442,7 +447,7 @@ export interface Prefs {
   checks?: Record<string, string[]>;
   /** Older teams: the MCP servers each bot kept itself. Moved to connectors (the server does it). */
   mcp: Record<string, McpServer[]>;
-  /** The connectors (ids, set up on the Connectors page) attached to each bot. */
+  /** The connectors (ids, set up on the Connections page) attached to each bot. */
   connectors?: Record<string, string[]>;
   /** Where each connector (by id) sits on the team map, once the owner moved it. Unset: placed beside the team. */
   servicePos?: Record<string, { x: number; y: number }>;

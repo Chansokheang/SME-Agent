@@ -126,6 +126,21 @@ class Dreaming(unittest.TestCase):
             dreaming.dream(NOW + timedelta(days=1))
         self.assertEqual(prompts, [])  # nothing new anywhere: no model call at all
 
+    def test_a_failed_night_is_read_again_the_next_night(self):
+        def broken(project, since, log):
+            raise RuntimeError("no account")
+
+        with mock.patch.object(dreaming, "tidy_project", side_effect=broken), \
+                mock.patch.object(dreaming, "tidy_chief", return_value=0):
+            dreaming.dream(NOW)
+        seen = []
+        with mock.patch.object(dreaming, "tidy_project", side_effect=lambda p, since, log: seen.append((p.id, since)) or 0), \
+                mock.patch.object(dreaming, "tidy_chief", return_value=0):
+            dreaming.dream(NOW + timedelta(days=1))
+        # Both projects read back from before the failed night, not only from it.
+        self.assertTrue(seen)
+        self.assertTrue(all(since <= NOW - dreaming.FIRST_SINCE + timedelta(seconds=1) for _, since in seen))
+
 
 if __name__ == "__main__":
     unittest.main()

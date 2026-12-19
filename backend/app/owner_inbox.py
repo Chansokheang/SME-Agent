@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from . import errors
-from .db import ChiefMessage, ChiefSettings, Deployment, LeadTask, Message, Project, engine, utcnow
+from .db import ChiefMessage, ChiefSettings, Deployment, ErpRequest, LeadTask, Message, Project, engine, utcnow
 
 router = APIRouter()
 
@@ -201,7 +201,35 @@ def waiting(session: Session) -> list[dict]:
                               "project_name": project.name, "bot": None, "bot_name": "", "text": text[:300]})
     items += _browser_asks({k: v for k, v in projects.items() if not v.solo_bot})
     items += _server_asks(projects)
+    items += _erp_asks(projects)
+    items += _send_asks(session)
     return items
+
+
+def _send_asks(session: Session) -> list[dict]:
+    """Messages a bot wants to send, waiting for the owner's OK (send_gate.py)."""
+    from . import send_gate
+
+    return [{"id": f"send:{a['id']}", "kind": "send", "project": a["project_id"], "project_name": a["project"] or a["bot_name"],
+             "bot": a["bot"], "bot_name": a["bot_name"] if a["project"] else "", "text": a["headline"][:300],
+             "why": a["why"], "send_id": a["id"], "since": a["asked_at"]} for a in send_gate.asking(session)]
+
+
+def _erp_asks(projects: dict[str, Project]) -> list[dict]:
+    """Drafts in a project's ERP that a bot asked the owner to make final (erp.py)."""
+    from . import erp
+
+    out = []
+    with Session(engine) as session:
+        asks = erp.asking(session)
+    for ask in asks:
+        project = projects.get(ask["project_id"])
+        name = (_names(project).get(ask["bot"]) if project else "") or "ERP bot"
+        out.append({"id": f"erp:{ask['id']}", "kind": "erp", "project": ask["project_id"],
+                    "project_name": project.name if project else "", "bot": ask["bot"], "bot_name": name,
+                    "text": ask["summary"][:300], "why": ask["why"], "request_id": ask["id"], "link": ask["link"],
+                    "since": ask["asked_at"]})
+    return out
 
 
 def _server_asks(projects: dict[str, Project]) -> list[dict]:
@@ -307,11 +335,10 @@ def _followed(session: Session) -> dict[str, list[tuple[datetime, datetime | Non
     from . import chief, lead
 
     out: dict[str, list[tuple[datetime, datetime | None]]] = {}
-    rows = session.exec(select(ChiefMessage).where(ChiefMessage.cards.contains('"type": "tell_lead"'),
-                                                   ChiefMessage.cards.contains('"thread"'))).all()
+    rows = session.exec(select(ChiefMessage).where(ChiefMessage.cards.contains('"thread"'))).all()
     for row in rows:
         for card in chief._cards_of(row):
-            if card.get("type") == "tell_lead" and isinstance(card.get("thread"), int):
+            if chief.follows(card):
                 window = lead.thread_window(session, str(card.get("project") or ""), card["thread"])
                 if window:
                     out.setdefault(str(card["project"]), []).append(window)
@@ -364,6 +391,13 @@ def progress(session: Session, since: datetime, told: set[str]) -> dict[str, lis
         if project:
             add(project, {"id": f"live:{d.id}", "kind": "live", "bot": None, "bot_name": "", "title": "",
                           "text": d.url or "", "full": "", "at": _iso(d.live_at)})
+    # Entries a bot made in the team's ERP and asked the owner about: the card shows each with its state now.
+    for r in session.exec(select(ErpRequest).where(ErpRequest.asked_at > since)).all():
+        project = projects.get(r.project_id)
+        if project:
+            add(project, {"id": f"erp:{r.id}", "kind": "erp", "bot": r.bot, "bot_name": _names(project).get(r.bot, r.bot),
+                          "title": f"{r.doctype} {r.docname}", "text": r.summary[:400], "full": "",
+                          "at": _iso(r.asked_at), "request_id": r.id})
     for items in out.values():
         items.sort(key=lambda i: i["at"])
     return out
@@ -447,8 +481,8 @@ def tick(now: datetime | None = None) -> None:
                 if i["id"] in data["pinged"]:
                     continue
                 age = now - (_parse(data["seen"][i["id"]]) or now)
-                if i["kind"] == "server":
-                    continue  # the phone got it with Allow and Deny buttons, and the bot's chat shows it
+                if i["kind"] in ("server", "send"):
+                    continue  # the phone got it with its buttons, and the Chief's chat shows it over the message box
                 if i["kind"] == "browser":
                     if age >= BROWSER_AFTER:
                         due.append(i)

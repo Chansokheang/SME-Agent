@@ -1,5 +1,5 @@
 """The services (MCP servers) a bot can reach: the connectors the owner attached to it in its
-settings (team view "connectors"; the connectors themselves are set up on the Connectors page, see
+settings (team view "connectors"; the connectors themselves are set up on the Connections page, see
 connectors.py), plus any server an older team still keeps on the bot (view "mcp").
 
 A server is either remote (HTTP or SSE, by its URL) or local (a command started on this computer).
@@ -12,6 +12,7 @@ ${NAME}, so no token is written to a file or shown in a prompt:
 """
 
 import dataclasses
+import hashlib
 import json
 import re
 import sys
@@ -71,6 +72,9 @@ BUILT_IN = {"stackee-telegram": Path(__file__).with_name("telegram_mcp.py"),
 # Built-in services that save or upload files: each gets its own setting names (two mailboxes on one bot
 # don't overwrite each other) and the bot's own folder for files.
 WITH_FILES = ("stackee-email",)
+# Built-in services that read their settings under a name of their own (--env-prefix): two Telegram bots or
+# two mailboxes on one bot (or on the Chief) each keep their own token.
+PREFIXED = ("stackee-email", "stackee-telegram")
 # Google's Drive service can't take a file from this computer: a bot with it signed in also gets this
 # bridge, which uploads files from the bot's own folder with the same sign-in.
 DRIVE_HOST = "drivemcp.googleapis.com"
@@ -101,9 +105,43 @@ def _split(command: str) -> list[str]:
     return parts
 
 
+@dataclasses.dataclass
+class Bare:
+    """The bit of a run's settings `direct` fills in, when there's no run (send_gate.py)."""
+
+    mcp_config: str = ""
+    allowed_tools: list[str] = dataclasses.field(default_factory=list)
+
+
 def apply(stage, project: Project | None, project_id: str, key: str):
-    """(the bot's run settings with its MCP servers added, the environment its tokens travel in,
-    a note for its message on servers it can't use). Unchanged when it has none."""
+    """(the bot's run settings with its services added, what to add to its environment, a note for its message on
+    services it can't use). Unchanged when it has none. Each service is reached through Stackee's gate
+    (send_gate.py), which keeps every message for the owner's OK. The gate looks the sign-ins up itself, so
+    none of them is in the run's environment, where the bot's own commands could read it."""
+    from . import send_gate
+
+    refs: dict[str, tuple[str, str]] = {}
+    stage, env, note = direct(stage, project, project_id, key, refs)
+    if not refs:
+        return stage, env, note
+    config = json.loads(stage.mcp_config)
+    for name, (ref, _label) in refs.items():
+        config["mcpServers"][name] = send_gate.mcp_entry(project_id, key, ref)
+    return dataclasses.replace(stage, mcp_config=json.dumps(config)), {}, note
+
+
+def _ref(server: dict) -> str:
+    """Which service this is, for the gate: its connector, or (an older team's own server) its address."""
+    if server.get("connector"):
+        return str(server["connector"])
+    address = "|".join((server["name"], server["transport"], server["url"], server["command"]))
+    return "own-" + hashlib.sha256(address.encode()).hexdigest()[:16]
+
+
+def direct(stage, project: Project | None, project_id: str, key: str, refs: dict[str, tuple[str, str]] | None = None):
+    """The same with the services themselves, and the environment their tokens travel in: for the gate only,
+    never for a run. `refs` is filled with each one's (ref, name for the owner), by its name in the config."""
+    refs = {} if refs is None else refs
     wanted = servers(project, key)
     if not wanted:
         return stage, {}, ""
@@ -116,6 +154,7 @@ def apply(stage, project: Project | None, project_id: str, key: str):
     config.setdefault("mcpServers", {})
     env: dict[str, str] = {}
     tools, missing, used = [], [], set(config["mcpServers"])
+    shared: dict[str, str] = {}  # the values other programs' servers read under their own setting names
     for server in wanted:
         values = {**saved, **held.get(server.get("connector") or "", {})}  # the connector's own first
         names = server["all_keys"]
@@ -130,14 +169,26 @@ def apply(stage, project: Project | None, project_id: str, key: str):
                 if not signed:
                     missing.append(f"{server['name']} (the owner hasn't signed in to it yet)")
                     continue
+            elif row and service_signin.needs_token(row):  # it turns callers away: no use without its token
+                missing.append(f"{server['name']} (needs a token)")
+                continue
         lacking = [k for k in names if not values.get(k)]
         if lacking:
             missing.append(f"{server['name']} (needs {', '.join(lacking)})")
+            continue
+        first_word = (_split_words(server["command"]) or [""])[0] if server["transport"] == "stdio" else ""
+        if server["transport"] == "stdio" and not kakao and first_word not in PREFIXED and any(
+                k in shared and shared[k] != values[k] for k in names):
+            # Another program on this bot reads a setting of the same name with another value: one run
+            # environment can't hold both, so this one waits rather than use the other's account.
+            missing.append(f"{server['name']} (uses the same setting names as another service on this bot, with "
+                           "other values: the owner attaches only one of them)")
             continue
         name = NAME.sub("-", server["name"].lower()).strip("-")[:40] or "server"
         while name in used:
             name += "-2"
         used.add(name)
+        refs[name] = (_ref(server), server["name"])
         if server["transport"] == "stdio":
             first = (_split_words(server["command"]) or [""])[0]
             parts = _split(server["command"])
@@ -151,42 +202,54 @@ def apply(stage, project: Project | None, project_id: str, key: str):
                 config["mcpServers"][name] = entry
                 tools.append(f"mcp__{name}")
                 continue
-            if first in WITH_FILES and project is not None:
+            if first in PREFIXED:
                 prefix = f"STACKEE_{len(used)}_"
-                absolute, shown = files_folder(project_id, key)
-                entry["args"] += ["--env-prefix", prefix, "--files", absolute, "--shown", shown]
-                entry["env"] = {prefix + k: "${" + prefix + k + "}" for k in names}
-                env.update({prefix + k: values[k] for k in names})
+                entry["args"] += ["--env-prefix", prefix]
+                if first in WITH_FILES and project is not None:
+                    absolute, shown = files_folder(project_id, key)
+                    entry["args"] += ["--files", absolute, "--shown", shown]
+                own = {k: values[k] for k in names}
+                if first == "stackee-telegram" and not values.get("TELEGRAM_CHAT_ID"):
+                    # The owner's phone bot: Stackee's gateway reads its messages, so "the chat that last wrote"
+                    # isn't there to find, and the owner's paired chat is where a message without a chat goes.
+                    # Only that bot's: another Telegram bot (a team's, for customers) never writes to the owner.
+                    from . import gateway
+
+                    with Session(engine) as session:
+                        phone = gateway._connector(session)
+                    paired = gateway.state().get("chat")
+                    if paired and phone is not None and phone.id == server.get("connector"):
+                        own["TELEGRAM_CHAT_ID"] = str(paired)
+                entry["env"] = {prefix + k: "${" + prefix + k + "}" for k in own}
+                env.update({prefix + k: v for k, v in own.items()})
                 config["mcpServers"][name] = entry
                 tools.append(f"mcp__{name}")
                 continue
-            if first == "stackee-telegram" and not values.get("TELEGRAM_CHAT_ID"):
-                # Stackee's gateway reads the bot's messages, so "the chat that last wrote" isn't there to
-                # find: the owner's paired chat is where a message without a chat goes.
-                from . import gateway
-
-                paired = gateway.state().get("chat")
-                if paired:
-                    entry["env"]["TELEGRAM_CHAT_ID"] = "${TELEGRAM_CHAT_ID}"
-                    env["TELEGRAM_CHAT_ID"] = str(paired)
         else:
             headers = {}
             for i, k in enumerate(names):
-                headers["Authorization" if i == 0 else k] = ("Bearer ${" + k + "}") if i == 0 else "${" + k + "}"
+                # Each service's own variable: two services with the same key name (two GitHub accounts) don't
+                # clash. It holds the whole header ("Bearer ..."), as Codex reads a header from a variable.
+                var = f"STACKEE_{len(used)}_{k}"
+                headers["Authorization" if i == 0 else k] = "${" + var + "}"
+                env[var] = f"Bearer {values[k]}" if i == 0 else values[k]
             if signed:
                 var = f"STACKEE_SIGNIN_{len(used)}"
-                headers["Authorization"] = "Bearer ${" + var + "}"
-                env[var] = signed
+                headers["Authorization"] = "${" + var + "}"
+                env[var] = f"Bearer {signed}"
             entry = {"type": server["transport"], "url": server["url"], **({"headers": headers} if headers else {})}
         config["mcpServers"][name] = entry
         tools.append(f"mcp__{name}")
-        env.update({k: values[k] for k in names})
+        if server["transport"] == "stdio":  # another program's own setting names (it reads them as they are)
+            env.update({k: values[k] for k in names})
+            shared.update({k: values[k] for k in names})
         if signed and project is not None and GMAIL_HOST in server["url"]:
             # One per mailbox, each with its own token (two Gmail accounts on one bot don't clash).
             bridge = f"{name}-files"[:48]
             while bridge in used:
                 bridge += "-2"
             used.add(bridge)
+            refs[bridge] = (_ref(server) + ":files", server["name"])
             absolute, shown = files_folder(project_id, key)
             prefix = f"STACKEE_GMAIL_{len(used)}_"
             var = prefix + "GOOGLE_GMAIL_TOKEN"
@@ -198,6 +261,7 @@ def apply(stage, project: Project | None, project_id: str, key: str):
             tools.append(f"mcp__{bridge}")
         if signed and project is not None and DRIVE_HOST in server["url"] and "drive-files" not in used:
             used.add("drive-files")
+            refs["drive-files"] = (_ref(server) + ":files", server["name"])
             absolute, shown = files_folder(project_id, key)
             var = "STACKEE_DRIVE_GOOGLE_DRIVE_TOKEN"
             config["mcpServers"]["drive-files"] = {
@@ -209,7 +273,7 @@ def apply(stage, project: Project | None, project_id: str, key: str):
     note = ""
     if missing:
         note = ("\n\n[Some of your MCP servers aren't connected yet: the owner hasn't set their keys or signed in "
-                "to them on the Services page: "
+                "to them under Connections in Stackee: "
                 + "; ".join(missing) + ". Work without them, and say so if your task needs them.]")
     if not tools:
         return stage, {}, note

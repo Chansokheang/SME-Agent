@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ClaudeAccounts, OPENAI_COMPUTER, type OpenAIAccounts, type OpenAIModel } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import ModelMenu from "./ModelMenu";
 
 type Engine = "claude" | "openai";
 type T = ReturnType<typeof useT>;
@@ -244,7 +245,7 @@ export default function ModelPicker({
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
           aria-expanded={open}
           aria-label={t("{name}: {model}. Change the model", { name, model: shown })}
           title={t("The model {name} works with", { name })}
@@ -253,7 +254,18 @@ export default function ModelPicker({
           <Mark />
           <span className="truncate whitespace-nowrap">{shown}</span>
         </button>
-        {open && menu("bottom-[calc(100%+8px)] right-0")}
+        {/* The same panel as the Chief's (ModelMenu), without reasoning: a bot's is set by Stackee. */}
+        {open && (
+          <ModelMenu
+            anchor={box}
+            provider={engine}
+            model={engine === "claude" ? claudeNow : (openaiNow ?? "")}
+            claude={CLAUDE.map((m) => ({ ...m, note: t(m.note) }))}
+            openai={!openaiAccount ? { signedIn: false, models: [] } : models === null ? null : { signedIn: true, models: openaiList.map((m) => ({ ...m, note: m.note ? t(m.note) : "" })) }}
+            onModel={(to, id) => choose(to, id)}
+            footer={t("Used from its next task. Bigger models take longer and use more of your plan.")}
+          />
+        )}
         {problem && <p className="absolute bottom-[calc(100%+8px)] right-0 w-56 rounded-lg bg-danger-soft px-2.5 py-1.5 text-[11.5px] text-danger">{problem}</p>}
       </div>
     );

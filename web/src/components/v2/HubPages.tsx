@@ -11,6 +11,7 @@ import {
   FileText,
   ImageSquare,
   MagnifyingGlass,
+  PaperPlaneRight,
   Robot,
   Warning,
   XCircle,
@@ -20,11 +21,13 @@ import { useEffect, useState } from "react";
 import AutomationsPanel from "@/components/automations/AutomationsPanel";
 import ConnectorsPanel from "@/components/connectors/ConnectorsPanel";
 import { PageHeader } from "@/components/shell/AppShell";
-import { chatTime, preview } from "@/components/shell/ChatList";
-import { leadColor } from "@/components/team/Orb";
-import { api, type ActivityItem, type HubFile, type LeadChatSummary } from "@/lib/api";
-import { useT } from "@/lib/i18n";
+import { chatTime, preview, useSoloChats } from "@/components/shell/ChatList";
+import { customLook } from "@/components/team/agents";
+import { leadColor, OrbFace } from "@/components/team/Orb";
+import { api, type ActivityItem, type HubFile, type LeadChatSummary, type SendRequest } from "@/lib/api";
+import { useT, useTText } from "@/lib/i18n";
 import { ChiefAvatar } from "./ChiefChat";
+import { showSend } from "./SendAsks";
 
 /** The pages the sidebar opens beside the Chief and the teams, in the middle of the screen. */
 
@@ -73,23 +76,95 @@ function Empty({ icon, text }: { icon: React.ReactNode; text: string }) {
   );
 }
 
-/** Every team waiting on the owner (a question, an approval), with what it asks. */
-export function WaitingPage({ teams }: { teams: LeadChatSummary[] | null }) {
+/** Messages bots want to send, waiting for the owner's OK (every team's and the Chief's), and ones that didn't go. */
+export function useWaitingSends(): SendRequest[] {
+  const [rows, setRows] = useState<SendRequest[]>([]);
+  useEffect(() => {
+    const load = () =>
+      api
+        .listSends({})
+        .then((all) => setRows(all.filter((r) => ["asking", "failed", "unsure"].includes(r.status))))
+        .catch(() => undefined);
+    load();
+    const timer = window.setInterval(() => document.visibilityState === "visible" && load(), 4000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return rows;
+}
+
+export const sendTo = (r: SendRequest) => r.fields.find((f) => f.label === "To")?.text || r.service;
+export const sendLine = (t: ReturnType<typeof useT>, r: SendRequest) =>
+  r.status === "asking" ? t("Read it and say if it may go out") : t("It didn't go out: see why");
+
+/** Every team waiting on the owner (a question, an approval), with what it asks, and the owner's own bots that
+ *  wait for them: the sidebar's count has both. */
+export function WaitingPage({ teams, onChief }: { teams: LeadChatSummary[] | null; onChief: () => void }) {
   const t = useT();
+  const tText = useTText();
   const waiting = (teams ?? []).filter((c) => c.needs_you);
+  const solo = useSoloChats();
+  const bots = (solo ?? []).filter((b) => b.needs_you);
+  const sends = useWaitingSends();
   return (
     <Page>
-      <PageHeader title={t("Waiting for you")} description={t("Teams with a question or something to approve.")} />
-      {teams === null ? (
+      <PageHeader title={t("Waiting for you")} description={t("Teams and bots with a question or something to approve.")} />
+      {teams === null || solo === null ? (
         <div className="mt-6 space-y-2" aria-hidden>
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-[68px] animate-pulse rounded-xl bg-surface-2" />
           ))}
         </div>
-      ) : waiting.length === 0 ? (
+      ) : waiting.length + bots.length + sends.length === 0 ? (
         <Empty icon={<Bell size={26} />} text={t("Nothing is waiting for you.")} />
       ) : (
         <ul className="mt-6 space-y-2">
+          {sends.map((r) => (
+            <li key={`send-${r.id}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  showSend(r.id);
+                  onChief();
+                }}
+                className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left transition hover:border-line-strong hover:bg-surface-2/50"
+              >
+                <span className="grid size-[26px] shrink-0 place-items-center text-[#b4690e]">
+                  <PaperPlaneRight size={20} weight="fill" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-semibold text-ink">
+                    {t("Message to {who}", { who: sendTo(r) })}
+                  </span>
+                  <span className="block truncate text-[12.5px] text-amber-700">
+                    {sendLine(t, r)} · {[r.project, tText(r.bot_name)].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[11px] text-faint">{chatTime(r.asked_at)}</span>
+              </button>
+            </li>
+          ))}
+          {bots.map((b) => {
+            const look = customLook({ id: b.bot_id, name: b.name, does: b.does, color: b.color, icon: b.icon, character: b.character ?? undefined, after: "" });
+            return (
+              <li key={b.bot_id}>
+                <Link
+                  href={`/v2/bot/${encodeURIComponent(b.bot_id)}`}
+                  className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition hover:border-line-strong hover:bg-surface-2/50"
+                >
+                  <span className="grid size-[26px] shrink-0 place-items-center">
+                    <OrbFace color={look.color} character={look.character} state="your_turn" size={24} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-semibold text-ink">{b.name}</span>
+                    <span className="block truncate text-[12.5px] text-amber-700">
+                      {b.last?.text ? t("Needs you: {text}", { text: tText(b.last.text) }) : t("Waiting for your reply")}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[11px] text-faint">{chatTime(b.last?.at ?? b.created_at)}</span>
+                </Link>
+              </li>
+            );
+          })}
           {waiting.map((c) => (
             <li key={c.id}>
               <Link
@@ -175,6 +250,7 @@ export function useActivityCount(): number {
  * Chief made and sent, and the owner's own bots: the routines it set up for them). */
 export function ActivityPage() {
   const t = useT();
+  const tText = useTText();
   const [all, setItems] = useState<ActivityItem[] | null>(null);
   const [side, setSide] = useState<ActivityItem["side"]>("team");
   const items = all && all.filter((i) => i.side === side);
@@ -239,11 +315,11 @@ export function ActivityPage() {
               <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
                 {list.map((i, n) => (
                   <li key={`${i.at}-${n}`}>
-                    <Link href={i.project_id ? `/${i.project_id}` : "/"} className="flex items-start gap-3 px-4 py-3 transition hover:bg-surface-2/60">
+                    <Link href={activityHref(i)} className="flex items-start gap-3 px-4 py-3 transition hover:bg-surface-2/60">
                       <span className="mt-0.5 shrink-0">{KIND[i.kind].icon}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-[13px] text-ink">
-                          <span className="font-medium">{i.kind === "run_failed" ? t(KIND[i.kind].label) : i.title}</span>
+                          <span className="font-medium">{i.kind === "run_failed" ? t(KIND[i.kind].label) : tText(i.title)}</span>
                         </span>
                         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
                           {!i.project_id ? (
@@ -253,10 +329,10 @@ export function ActivityPage() {
                           ) : (
                             <TeamFolder id={i.project_id} size={12} />
                           )}
-                          <span className="truncate">{i.project}</span>
+                          <span className="truncate">{i.project_id ? i.project : t("Chief")}</span>
                           {i.kind !== "run_failed" && <span className="shrink-0 text-faint">· {t(KIND[i.kind].label)}</span>}
                         </span>
-                        {i.detail && i.kind !== "task_done" && <span className="mt-1 block line-clamp-2 text-[12px] text-muted-foreground">{i.detail}</span>}
+                        {i.detail && i.kind !== "task_done" && <span className="mt-1 block line-clamp-2 text-[12px] text-muted-foreground">{tText(i.detail)}</span>}
                       </span>
                       <span className="shrink-0 text-[11px] tabular-nums text-faint">
                         {new Date(i.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
@@ -272,6 +348,10 @@ export function ActivityPage() {
     </Page>
   );
 }
+
+/** Where an Activity row opens: the team, the owner's own bot (its page, not its hidden workspace), or the Chief. */
+export const activityHref = (i: Pick<ActivityItem, "project_id" | "bot_id">) =>
+  i.bot_id ? `/v2/bot/${encodeURIComponent(i.bot_id)}` : i.project_id ? `/${i.project_id}` : "/?chief";
 
 const fileIcon = (f: HubFile) =>
   f.kind === "image" ? <ImageSquare size={20} /> : f.kind === "pdf" ? <FilePdf size={20} /> : f.kind === "word" ? <FileDoc size={20} /> : f.kind === "text" ? <FileText size={20} /> : <File size={20} />;
@@ -291,9 +371,15 @@ export function FilesPage() {
       .then((f) => setFiles(f.files))
       .catch((e) => setProblem(e instanceof Error ? e.message : t("Couldn't load it")));
   }, [t]);
-  const sources = [...new Map((files ?? []).map((f) => [f.project_id ?? "chief", f.project])).entries()];
+  // Every place a file is in, the teams the Chief passed one to included.
+  const sources = [
+    ...new Map(
+      (files ?? []).flatMap((f) => [[f.project_id ?? "chief", f.project] as const, ...(f.also ?? []).map((a) => [a.project_id, a.project] as const)]),
+    ).entries(),
+  ];
   const q = query.trim().toLowerCase();
-  const shown = (files ?? []).filter((f) => (from === "all" || (f.project_id ?? "chief") === from) && (!q || f.name.toLowerCase().includes(q)));
+  const inPlace = (f: HubFile) => from === "all" || (f.project_id ?? "chief") === from || Boolean(f.also?.some((a) => a.project_id === from));
+  const shown = (files ?? []).filter((f) => inPlace(f) && (!q || f.name.toLowerCase().includes(q)));
   const urlOf = (f: HubFile) => (f.source === "chief" ? api.chiefFileUrl(f.file) : api.chatFileUrl(f.project_id ?? "", f.file));
   return (
     <Page>
@@ -335,8 +421,11 @@ export function FilesPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium text-ink">{f.name}</span>
                   <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                    {f.project_id ? <TeamFolder id={f.project_id} size={12} /> : null}
-                    <span className="truncate">{f.source === "chief" ? t("Chief") : f.project}</span>
+                    {f.bot_id ? <Robot size={12} weight="bold" className="shrink-0" /> : f.project_id ? <TeamFolder id={f.project_id} size={12} /> : null}
+                    <span className="truncate">
+                      {f.source === "chief" ? t("Chief") : f.project}
+                      {f.also?.length ? ` · ${t("also in {names}", { names: f.also.map((a) => a.project).join(", ") })}` : ""}
+                    </span>
                     <span className="shrink-0 text-faint">· {sizeText(f.size)}</span>
                   </span>
                 </span>

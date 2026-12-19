@@ -7,6 +7,7 @@ import {
   File as FileIcon,
   FilePdf,
   FileText,
+  FileXls,
   Microphone,
   Paperclip,
   Sparkle,
@@ -26,11 +27,11 @@ import { describeTool, ReplyImages, splitReply, StepsFold } from "@/components/s
 import { mergeTasks, TaskList, threadItems } from "@/components/stage/TaskThread";
 import type { TeamTask } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
-import { CHAT_ZOOM, composerMax } from "@/lib/utils";
+import { composerMax } from "@/lib/utils";
 import { StoredModelPicker } from "@/components/v2/ModelPill";
 
-/** What can be attached to a message: images and screenshots, PDFs, text, Word and PowerPoint. */
-const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx";
+/** What can be attached to a message: images and screenshots, PDFs, text, Excel, Word and PowerPoint. */
+const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx,.xlsx,.xls";
 const MAX_FILES = 10;
 
 type Pending = {
@@ -320,7 +321,6 @@ export default function ChatColumn({
       {/* On /v2 (box=pill) the chat is drawn larger: the box keeps the Chief's size and width. */}
       <div
         className={pill ? "relative shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 lg:px-6 lg:pb-4" : "relative shrink-0 bg-canvas px-6 pb-4 pt-1"}
-        style={pill ? { zoom: 1 / CHAT_ZOOM } : undefined}
       >
         <div
           aria-hidden
@@ -649,6 +649,7 @@ export function LiveDot() {
 function KindIcon({ name }: { name: string }) {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
   if (ext === "pdf") return <FilePdf size={20} />;
+  if (ext === "xlsx" || ext === "xls") return <FileXls size={20} />;
   if (["txt", "md", "csv", "json", "log", "docx", "pptx"].includes(ext)) return <FileText size={20} />;
   return <FileIcon size={20} />;
 }
@@ -786,12 +787,12 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
             </p>
           )}
           {label && (
-            <div className={`prose-doc text-sm ${bubble}`}>
+            <div className={`chat-words ${bubble}`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{label}</ReactMarkdown>
             </div>
           )}
           {answer ? (
-            <div className={`prose-doc text-sm ${bubble}`}>
+            <div className={`chat-words ${bubble}`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
             </div>
           ) : (
@@ -816,13 +817,13 @@ function LiveReply({ steps, status, label: heading }: { steps: ReplyStep[]; stat
       </span>
       <div className="min-w-0 flex-1 space-y-2 pt-1" aria-live="polite">
         {label && (
-          <div className={`prose-doc text-sm ${bubble}`}>
+          <div className={`chat-words ${bubble}`}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{label}</ReactMarkdown>
           </div>
         )}
         <StepsFold steps={work} live status={answer ? t("Writing the answer...") : status} />
         {answer && (
-          <div className={`prose-doc text-sm ${bubble}`}>
+          <div className={`chat-words ${bubble}`}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
           </div>
         )}
@@ -931,27 +932,27 @@ function ChatMessage({
             </p>
           )}
           {reply.label && (
-            <div className={`prose-doc text-sm ${bubble}`}>
+            <div className={`chat-words ${bubble}`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{reply.label}</ReactMarkdown>
             </div>
           )}
           <StepsFold steps={reply.work} />
           {reply.answer && (
-            <div className={`prose-doc text-sm ${bubble}`} style={reply.label ? beat(1) : undefined}>
+            <div className={`chat-words ${bubble}`} style={reply.label ? beat(1) : undefined}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{reply.answer}</ReactMarkdown>
             </div>
           )}
           <ReplyImages steps={steps} projectId={projectId} style={beat(reply.label && reply.answer ? 2 : 1)} />
         </div>
       ) : (
-        <div className={`min-w-0 flex-1 ${face ? "" : "prose-doc pt-0.5 text-sm"}`}>
+        <div className={`min-w-0 flex-1 ${face ? "" : "chat-words pt-0.5"}`}>
           {face?.name && (
             <p className="not-prose mb-1 pl-3 text-[11px] font-semibold" style={{ color: face.color }}>
               {face.name}
             </p>
           )}
           {face ? (
-            <div className={`prose-doc text-sm ${bubble}`}>
+            <div className={`chat-words ${bubble}`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
             </div>
           ) : (

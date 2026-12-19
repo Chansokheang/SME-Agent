@@ -66,7 +66,7 @@ class Trouble(Exception):
 def _token() -> str:
     found = os.environ.get(PREFIX + "GOOGLE_DRIVE_TOKEN", "").strip()
     if not found:
-        raise Trouble("Google Drive isn't signed in: the owner signs in to it on Stackee's Connectors page.")
+        raise Trouble("Google Drive isn't signed in: the owner signs in to it on Stackee's Connections page.")
     return found
 
 
@@ -78,7 +78,7 @@ def _call(method: str, url: str, body: bytes | None = None, content_type: str = 
             return json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise Trouble("Google Drive's sign-in ran out: the owner signs in again on the Connectors page.") from None
+            raise Trouble("Google Drive's sign-in ran out: the owner signs in again on the Connections page.") from None
         if e.code == 403:
             raise Trouble("Google Drive refused this (no permission for that folder or file).") from None
         raise Trouble(f"Google Drive answered {e.code}.") from None

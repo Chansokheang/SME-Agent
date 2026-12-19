@@ -1,7 +1,7 @@
-"""Connectors: the services the owner sets up once, on the Connectors page, for every project.
+"""Connectors: the services the owner sets up once, on the Connections page, for every project.
 
 A connector is an MCP server: remote (HTTP or SSE, by its URL) or local (a command started on this
-computer). Its tokens are kept here, encrypted, and set only on the Connectors page. Bots don't hold
+computer). Its tokens are kept here, encrypted, and set only on the Connections page. Bots don't hold
 services any more: the owner attaches connectors to a bot in its settings, saved in the team view as
 "connectors" (bot key -> connector ids), and bot_mcp turns them into the run's MCP config.
 
@@ -151,6 +151,16 @@ def _used_by(session: Session) -> dict[str, list[dict]]:
     return used
 
 
+def _last_problem(c: Connector) -> str:
+    """The last check's trouble (connector_tools); empty when it worked, wasn't checked, or the connector
+    changed since (a new token, address or sign-in). Never starts a check: a local service only starts
+    when the owner asks."""
+    from . import connector_tools
+
+    cached = connector_tools.last_check(c)
+    return str(cached.get("error") or "") if cached and not cached.get("ok") else ""
+
+
 def _out(c: Connector, used: list[dict]) -> dict:
     held = values_of(c)
     keys = keys_of(c)
@@ -160,6 +170,8 @@ def _out(c: Connector, used: list[dict]) -> dict:
             "signin": service_signin.can_sign_in(c), **service_signin.status(c),
             # Turns callers away and has no sign-in Stackee can use (GitHub): it takes a pasted token.
             "token_only": service_signin.needs_token(c),
+            # What went wrong the last time Stackee checked it (its Connection and tools), if it did.
+            "problem": _last_problem(c),
             "updated_at": c.updated_at.isoformat()}
 
 
@@ -210,11 +222,14 @@ def _check(body: ConnectorBody) -> tuple[str, str, list[str]]:
         command = ""
     keys = []
     for k in body.keys:
-        k = k.strip().upper()
+        k = k.strip()
+        # Checked as typed: a token turned into capitals no longer looks like one (and would be shown back).
         if project_keys.looks_secret(k):
             raise HTTPException(400, "That looks like a token. Put the key's name here, and its value under the connector")
+        k = k.upper()
         if not project_keys.NAME.match(k):
-            raise HTTPException(400, f"{k or 'A key name'} isn't a key name. Use capitals, digits and _, like NOTION_TOKEN")
+            shown = k if len(k) <= 30 else "That"
+            raise HTTPException(400, f"{shown or 'A key name'} isn't a key name. Use capitals, digits and _, like NOTION_TOKEN")
         if k not in keys:
             keys.append(k)
     if project_keys.looks_secret(url) or project_keys.looks_secret(command):
@@ -236,6 +251,10 @@ def add_connector(body: ConnectorBody):
         again = next((c for c in session.exec(select(Connector).where(Connector.url == url)).all()
                       if _unfinished(c, used)), None) if url else None
         if again:
+            # Named and marked as this Connect asks (the earlier try may have used another name).
+            again.name, again.brand = body.name.strip(), body.brand
+            session.add(again)
+            session.commit()
             return {**_all(), "id": again.id, "reused": True}
         if len(session.exec(select(Connector)).all()) >= MAX_CONNECTORS:
             raise HTTPException(400, f"You can have up to {MAX_CONNECTORS} connectors")
@@ -307,9 +326,10 @@ class TokenBody(BaseModel):
 def set_token(connector_id: str, body: TokenBody):
     """Gives a connector a token, adding the key it travels in when the connector has none yet (a
     service that turned out to take a token rather than a sign-in, like GitHub)."""
-    key = body.key.strip().upper()
-    if project_keys.looks_secret(key) or not project_keys.NAME.match(key):
+    key = body.key.strip()
+    if project_keys.looks_secret(key) or not project_keys.NAME.match(key.upper()):
         raise HTTPException(400, "That isn't a key name. Use capitals, digits and _, like GITHUB_TOKEN")
+    key = key.upper()
     with Session(engine) as session:
         c = session.get(Connector, connector_id)
         if not c:

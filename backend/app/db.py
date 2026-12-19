@@ -403,7 +403,7 @@ class PlaybookSuggestion(SQLModel, table=True):
 
 
 class Connector(SQLModel, table=True):
-    """A service the owner set up once on the Connectors page (an MCP server: remote by URL, or a
+    """A service the owner set up once on the Connections page (an MCP server: remote by URL, or a
     command run on this computer). Bots don't hold services: the owner attaches a connector to a bot
     in its settings (team view "connectors": bot key -> connector ids)."""
 
@@ -522,6 +522,77 @@ class ServerCommand(SQLModel, table=True):
     exit_code: int | None = None
     output: str = ""  # the end of its output, secrets removed
     answered_via: str = ""  # stackee | telegram
+    asked_at: datetime = Field(default_factory=utcnow)
+    answered_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class ErpSystem(SQLModel, table=True):
+    """A project's ERP (erp.py): an ERPNext that Stackee runs for it in Docker on this PC ("local"), or the
+    owner's own ERPNext that they connected ("own"). Passwords and API keys are kept encrypted."""
+
+    project_id: str = Field(primary_key=True)
+    kind: str = "local"  # local | own
+    url: str = ""  # where the owner opens it (and Stackee talks to it)
+    # starting | ready | failed | stopped (local only: Stackee stopped its containers)
+    status: str = Field(default="starting", index=True)
+    step: str = ""  # what it's doing now, in plain words
+    error: str = ""
+    company: str = ""
+    country: str = ""
+    currency: str = ""
+    fy_start: str = ""  # the financial year's first day (YYYY-MM-DD), for the first-run setup
+    port: int | None = None  # local: the port on this PC
+    encrypted_admin_password: str = ""  # local: the Administrator's password (the owner's own login)
+    encrypted_db_password: str = ""  # local: the database's root password
+    bot_user: str = ""  # the ERPNext user the bots work as (they can never submit)
+    encrypted_bot_key: str = ""  # "key:secret" of bot_user
+    encrypted_owner_key: str = ""  # "key:secret" Stackee submits with, only after the owner approves
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ErpRequest(SQLModel, table=True):
+    """A draft in the project's ERP that a bot asked the owner to approve (erp.py). Stackee submits it
+    only when the owner approves: no bot can make an entry final."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: str = Field(index=True)
+    bot: str = ""
+    doctype: str
+    docname: str
+    summary: str = ""  # read from the draft itself, not written by the bot
+    why: str = ""  # the bot's note, in plain words
+    party: str = ""
+    amount: float | None = None
+    currency: str = ""
+    # asking | submitting | done | failed | declined | gone (the draft was changed or deleted meanwhile)
+    status: str = Field(default="asking", index=True)
+    result: str = ""
+    modified: str = ""  # the draft's "modified" when asked: a draft changed after that is asked again
+    asked_at: datetime = Field(default_factory=utcnow)
+    answered_at: datetime | None = None
+
+
+class SendRequest(SQLModel, table=True):
+    """A message a bot wants to send for the owner (send_gate.py): the exact call to the service. Stackee makes
+    it only when the owner approves, once: no bot can send anything itself."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: str = Field(index=True)  # the bot's project ("chief" for the Chief)
+    bot: str = ""
+    ref: str  # which of the bot's services (a connector's id)
+    service: str = ""  # its name, as the owner gave it
+    account: str = ""  # which account it was signed in with then (a fingerprint): another one never sends it
+    tool: str
+    args: str = "{}"  # JSON: everything in the message, as it will go out
+    why: str = ""  # the bot's sentence for the owner
+    # asking | sending | sent | failed | declined | unsure (it may have gone out: never repeated on its own)
+    status: str = Field(default="asking", index=True)
+    result: str = ""
+    can_retry: bool = False  # it certainly never left: the owner may approve it again
+    closed: bool = False  # the owner read how it went
+    answered_via: str = ""  # stackee | words | telegram
     asked_at: datetime = Field(default_factory=utcnow)
     answered_at: datetime | None = None
     finished_at: datetime | None = None

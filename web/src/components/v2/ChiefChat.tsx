@@ -29,7 +29,7 @@ import {
 } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -47,9 +47,9 @@ import { CHATS_EVENT, WORKING_RING } from "@/components/shell/ChatList";
 import { MessageFiles } from "@/components/stage/ChatColumn";
 import AutomationCard from "@/components/v2/AutomationCard";
 import EmailCard from "@/components/v2/EmailCard";
-import BriefCard from "@/components/v2/BriefCard";
+import BriefCard, { briefShows } from "@/components/v2/BriefCard";
 import ChiefModelPicker from "@/components/v2/ChiefModelPicker";
-import LeadWorkCard from "@/components/v2/LeadWorkCard";
+import LeadWorkCard, { ATTACH_EVENT, NEEDS_SLOT } from "@/components/v2/LeadWorkCard";
 import TeamUpdateCard from "@/components/v2/TeamUpdateCard";
 import ResultCard, { ConnectChromeCard } from "@/components/v2/ResultCard";
 import { LeadOrb, OrbFace, leadColor } from "@/components/team/Orb";
@@ -61,6 +61,7 @@ import { CallBar, useCall } from "@/components/chat/call";
 import { loadLibrary } from "@/components/team/library";
 import { openSolo } from "@/components/v2/bots";
 import ServerAsks from "@/components/server/ServerAsks";
+import SendAsks from "./SendAsks";
 import MenuButton from "@/components/v2/MenuButton";
 import { useT, useTText } from "@/lib/i18n";
 import { composerMax } from "@/lib/utils";
@@ -239,7 +240,7 @@ const GO: Record<string, string> = {
 const PHONE = "(max-width: 639px)";
 
 /** Files on the Chief's box: the kinds its Read tool opens (as in the team chat). */
-const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx";
+const ATTACH_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.xlsx,.xls,.json,.log,.docx,.pptx";
 const MAX_FILES = 10;
 /** What a message with files and no words says (the files show instead). */
 const FILES_ONLY = "Please look at the attached files.";
@@ -296,6 +297,11 @@ export default function ChiefChat({
   const fileInput = useRef<HTMLInputElement>(null);
   const ready = pending.filter((p) => p.state === "ready" && p.file).map((p) => p.file as ChatFile);
   const uploading = pending.some((p) => p.state === "uploading");
+  useEffect(() => {
+    const open = () => fileInput.current?.click();
+    window.addEventListener(ATTACH_EVENT, open);
+    return () => window.removeEventListener(ATTACH_EVENT, open);
+  }, []);
   function attach(list: File[]) {
     for (const file of list.slice(0, Math.max(0, MAX_FILES - pending.length))) {
       const key = `${Date.now()}-${Math.random()}`;
@@ -480,8 +486,18 @@ export default function ChiefChat({
   for (const m of chat?.messages ?? [])
     for (const c of m.cards) if (c.type === "brief" && c.mode !== "checkin") for (const x of c.items) newestWith.set(x.id, m.id);
 
+  // The newest card following each team: only it shows what that team needs from the owner (over the box).
+  const needsAt = new Map<string, string>();
+  for (const m of chat?.messages ?? [])
+    m.cards.forEach((c, i) => {
+      if ((c.type === "tell_lead" || c.type === "handover") && c.status === "done" && c.thread && c.project)
+        needsAt.set(c.project, `${m.id}:${i}`);
+    });
   const latest = chat?.messages[chat.messages.length - 1];
-  const shown = foldWork(visible);
+  // An update whose cards have nothing left to show (everything in it is answered or shown elsewhere) is left
+  // out, so no empty turn with only the Chief's face stays in the chat.
+  const shown = foldWork(visible.filter((m) => m.content.trim() || !m.cards.length || m.cards.some((c) =>
+    c.type !== "brief" || briefShows(c, { waiting: stillWaiting, covered, mine: (id) => newestWith.get(id) === m.id }))));
   // The newest lead answer of each project shows the website itself under it; older answers would only repeat it.
   const siteAt = new Map<string, number>();
   for (const m of chat?.messages ?? [])
@@ -561,7 +577,7 @@ export default function ChiefChat({
                   {m.content.trim() && (
                     <div
                       title={time}
-                      className={`chief-words ${THEIRS} bg-surface-2 text-ink [&_li]:my-0.5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_strong]:font-semibold [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_table]:my-1.5 [&_table]:block [&_table]:overflow-x-auto [&_table]:text-[12.5px] [&_td]:border-t [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-semibold ${
+                      className={`chief-words chat-words ${THEIRS} bg-surface-2 text-ink ${
                         first ? "" : "rounded-tl-[6px]"
                       }`}
                     >
@@ -599,7 +615,22 @@ export default function ChiefChat({
                             name={chiefName}
                           />
                         ) : card.type === "handover" ? (
-                          <HandoverCard key={i} card={card} onPress={(go, choice) => press(m, i, go, choice)} />
+                          <Fragment key={i}>
+                            <HandoverCard card={card} onPress={(go, choice) => press(m, i, go, choice)} />
+                            {card.status === "done" && card.thread && card.project && (
+                              <LeadWorkCard
+                                messageId={m.id}
+                                index={i}
+                                project={card.project}
+                                projectName={card.project_name ?? card.name}
+                                message={card.brief}
+                                chiefName={chiefName}
+                                chiefFace={(size) => <ChiefAvatar size={size} />}
+                                onAsks={asksFor(`${m.id}:${i}`, card.project)}
+                                showsNeeds={needsAt.get(card.project) === `${m.id}:${i}`}
+                              />
+                            )}
+                          </Fragment>
                         ) : isTalk(card) ? (
                           <AskBotCard key={i} card={card} chiefName={chiefName} onPress={(go) => press(m, i, go)} />
                         ) : card.type === "automation" ? (
@@ -637,6 +668,7 @@ export default function ChiefChat({
                             chiefName={chiefName}
                             chiefFace={(size) => <ChiefAvatar size={size} />}
                             onAsks={asksFor(`${m.id}:${i}`, card.project)}
+                            showsNeeds={needsAt.get(card.project) === `${m.id}:${i}`}
                           />
                         ) : card.type === "bot_reply" ? null : (
                           <ActionCard key={i} card={card} passed={list.slice(n + 1).some((x) => x.role === "user")} onPress={(go) => press(m, i, go)} />
@@ -677,9 +709,16 @@ export default function ChiefChat({
         <div className="mx-auto max-w-[820px]">
           {error && <p className="mb-1.5 px-4 text-[12px] text-danger">{tText(error)}</p>}
           <CallBar call={call} who="The Chief" />
+          {/* What each team needs from the owner now (LeadWorkCard puts it here): always in sight, answered in
+              the box below. */}
+          <div id={NEEDS_SLOT} className="mb-2 max-h-[40vh] space-y-2 overflow-y-auto overscroll-contain empty:hidden" />
           {/* A Server bot waiting to run a command on the owner's server: answered right here. */}
           <div className="mb-2 empty:hidden">
             <ServerAsks />
+          </div>
+          {/* Messages a bot wants to send: nothing goes out before the owner's OK. */}
+          <div className="mb-2 empty:hidden">
+            <SendAsks />
           </div>
           <form
             onSubmit={(e) => {
@@ -755,7 +794,7 @@ export default function ChiefChat({
                 onClick={() => fileInput.current?.click()}
                 disabled={pending.length >= MAX_FILES}
                 aria-label={t("Attach files")}
-                title={t("Attach a photo, screenshot, PDF, Word, PowerPoint or text file (you can also paste or drop them here)")}
+                title={t("Attach a photo, screenshot, PDF, spreadsheet, Word, PowerPoint or text file (you can also paste or drop them here)")}
                 className="grid size-10 place-items-center rounded-full text-muted-foreground transition [grid-area:attach] hover:bg-surface-2 hover:text-ink disabled:opacity-40"
               >
                 <Paperclip size={19} />

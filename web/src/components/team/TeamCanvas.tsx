@@ -142,7 +142,7 @@ export default function TeamCanvas(props: {
   /** Each bot's engine, from the account it runs on (a bot not listed runs on Claude). */
   engines?: Record<string, Engine>;
   /**
-   * Services (the connectors set up on the Connectors page), shown on the map as things a bot or the
+   * Services (the connectors set up on the Connections page), shown on the map as things a bot or the
    * lead uses: a round node per service in use, joined by a dashed line to each card that uses it (drawn
    * while either is selected or pointed at). Dragging one from the Services tray onto a card attaches it.
    */
@@ -1112,7 +1112,7 @@ function ServicePanel({
 }
 
 /**
- * Every service: the ones set up on the Connectors page, to drag onto a bot (or the lead) or to pick
+ * Every service: the ones set up on the Connections page, to drag onto a bot (or the lead) or to pick
  * and then tap a card (on a phone, where nothing drags), then the rest of the catalog, to connect in
  * one click.
  */
@@ -1135,7 +1135,7 @@ function ServiceTray({
   const t = useT();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // One click each; a service that needs a folder (Obsidian's vault) is set up on the Connectors page.
+  // One click each; a service that needs a folder (Obsidian's vault) is set up on the Connections page.
   const more = CATALOG.filter((item) => !item.folder && !services.some((c) => (c.brand ?? catalogFor(c)?.brand) === item.brand));
   const connect = async (brand: string) => {
     const item = CATALOG.find((i) => i.brand === brand);

@@ -234,7 +234,7 @@ export default function BotSettings({
         <FileAccess projectId={projectId} bot={key} color={look.color} />
       </Section>
 
-      <Section title="Connectors" description="Services it may use. Set them up in Settings, Connectors." hint={t("{n} on", { n: onConnectors.length })}>
+      <Section title="Connections" description="Services it may use. Set them up in Connections." hint={t("{n} on", { n: onConnectors.length })}>
         <AttachConnectors
           connectors={connectors}
           value={onConnectors}
@@ -243,7 +243,7 @@ export default function BotSettings({
         />
       </Section>
 
-      <Section title="Automations" description="Work it does on a schedule.">
+      <Section title="Routines" description="Work it does on a schedule.">
         <BotAutomations projectId={projectId} bot={key} />
       </Section>
 

@@ -68,6 +68,8 @@ def activity(session: Session) -> list[dict]:
     projects = list(session.exec(select(Project)))
     names = {p.id: p.name for p in projects}
     side = {p.id: "assistant" if p.solo_bot else "team" for p in projects}
+    # One of the owner's own bots runs in a hidden project of its own: its page is /v2/bot/<bot id>, not the project.
+    bots = {p.id: p.solo_bot for p in projects if p.solo_bot}
     items: list[dict] = _chief(session, since)
     tasks = session.exec(select(LeadTask).where(LeadTask.finished_at != None, LeadTask.finished_at >= since)  # noqa: E711
                          .where(LeadTask.status.in_(("done", "failed")))).all()
@@ -91,7 +93,8 @@ def activity(session: Session) -> list[dict]:
             if not at or at < cutoff:
                 continue
             status = str(h.get("status") or "")
-            items.append({"kind": "routine_failed" if status in ("failed", "missed") else "routine", "title": a.name,
+            # "skipped": its bot was still busy, so it didn't run (not "Routine ran").
+            items.append({"kind": "routine_failed" if status in ("failed", "missed", "skipped") else "routine", "title": a.name,
                           "detail": str(h.get("note") or "")[:200], "status": status,
                           "project_id": a.project_id, "project": names[a.project_id], "side": side[a.project_id],
                       "at": at.isoformat()})
@@ -102,6 +105,9 @@ def activity(session: Session) -> list[dict]:
         items.append({"kind": "run_failed", "title": run.stage_key, "detail": (run.error or "")[:200],
                       "project_id": run.project_id, "project": names[run.project_id], "side": side[run.project_id],
                       "at": _iso(run.finished_at)})
+    for item in items:
+        if item.get("project_id") in bots:
+            item["bot_id"] = bots[item["project_id"]]
     items.sort(key=lambda i: i["at"], reverse=True)
     return items[:MAX_ITEMS]
 
@@ -131,12 +137,24 @@ def files(session: Session) -> list[dict]:
     from . import chief
 
     found = _listing(chief.FILES, {"source": "chief", "project_id": None, "project": "Chief"})
+    # A file the owner gave the Chief that it passed on to a team is copied there under the same stored name:
+    # one row for it ("also in" that team), not the same file twice.
+    given = {(f["file"], f["size"]): f for f in found}
     for p in session.exec(select(Project)):
         try:
             where = workspace.workspace_path(p.id) / chat_files.DIR
         except Exception:  # a team whose folder is gone
             continue
-        found += _listing(where, {"source": "team", "project_id": p.id, "project": p.name})
+        source = {"source": "team", "project_id": p.id, "project": p.name}
+        if p.solo_bot:  # one of the owner's own bots: its page is the bot's, not the hidden project's
+            source["bot_id"] = p.solo_bot
+        for f in _listing(where, source):
+            same = given.get((f["file"], f["size"]))
+            if same:
+                same.setdefault("also", []).append({"project_id": p.id, "project": p.name})
+                same["at"] = max(same["at"], f["at"])  # passed on lately: it sorts as recent
+            else:
+                found.append(f)
     found.sort(key=lambda f: f["at"], reverse=True)
     return found[:MAX_FILES]
 

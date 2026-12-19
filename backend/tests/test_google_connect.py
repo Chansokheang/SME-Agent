@@ -198,7 +198,7 @@ class TwoGmailAccounts(unittest.TestCase):
                 mock.patch.object(bot_mcp, "Session", FakeSession), \
                 mock.patch.object(bot_mcp.service_signin, "can_sign_in", return_value=True), \
                 mock.patch.object(bot_mcp.service_signin, "token", side_effect=lambda c: f"token-{c.id}"):
-            stage, env, _ = bot_mcp.apply(Stage(), Project(id="p1", name="x"), "p1", "agent-solo")
+            stage, env, _ = bot_mcp.direct(Stage(), Project(id="p1", name="x"), "p1", "agent-solo")
         config = json.loads(stage.mcp_config)["mcpServers"]
         bridges = {k: v for k, v in config.items() if v.get("command") and v["args"][0].endswith("gmail_files_mcp.py")}
         self.assertEqual(len(bridges), 2)

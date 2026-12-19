@@ -399,7 +399,7 @@ def _codex_image(account_key: str, prompt: str, size: str, folder: Path) -> Path
     ask = ("Make exactly one image with your image generation tool, and nothing else: no files, no commands. "
            f"Make {SHAPES.get(size, SHAPES['auto'])} of this:\n\n{prompt}\n\n"
            "Then answer in one short sentence. If the image tool refuses the prompt, say why.")
-    command = [openai_accounts.codex_binary(), "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
+    command = [openai_accounts.codex_binary(), "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", *codex_runner.CLOSED,
                "--sandbox", "read-only", "-C", str(folder), *codex_runner.sandbox_options(), "-"]
     started = time.time()
     try:

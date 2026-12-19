@@ -104,6 +104,33 @@ function when(iso: string | null, t: T): string {
 
 const RUN_TONE: Record<AutomationRun["status"], Tone> = { sent: "green", skipped: "amber", missed: "gray", failed: "red" };
 const RUN_LABEL: Record<AutomationRun["status"], string> = { sent: "Ran", skipped: "Skipped", missed: "Missed", failed: "Failed" };
+type Outcome = NonNullable<AutomationRun["result"]>["state"];
+const OUTCOME_TONE: Record<Outcome, Tone> = { working: "blue", waiting: "amber", done: "green", failed: "red", stopped: "gray" };
+const OUTCOME_LABEL: Record<Outcome, string> = { working: "Working", waiting: "Waits for you", done: "Done", failed: "Failed", stopped: "Stopped" };
+
+/** One run in plain words: its badge (how it ended, when known) and what to say after the time. */
+function runView(run: AutomationRun): { tone: Tone; label: string; note: string } {
+  if (run.status === "sent" && run.result) {
+    return { tone: OUTCOME_TONE[run.result.state], label: OUTCOME_LABEL[run.result.state], note: run.result.note };
+  }
+  return { tone: RUN_TONE[run.status], label: RUN_LABEL[run.status], note: run.status === "sent" ? "" : run.note };
+}
+
+/** A run on one line: badge, when, and the note (why it was skipped or failed). */
+function RunLine({ run }: { run: AutomationRun }) {
+  const t = useT();
+  const tText = useTText();
+  const v = runView(run);
+  return (
+    <span className="flex min-w-0 items-center gap-1.5" title={v.note ? tText(v.note) : undefined}>
+      <Badge tone={v.tone}>{t(v.label)}</Badge>
+      <span className="truncate">
+        {when(run.at, t)}
+        {v.note && `: ${tText(v.note)}`}
+      </span>
+    </span>
+  );
+}
 
 /** Loads every automation (or one project's), and keeps them fresh as runs happen. */
 export function useAutomations(projectId?: string) {
@@ -169,7 +196,7 @@ const detailsOf = (a: Automation): AutomationDetails => ({
  * reaches the bot through its project's lead chat, so the bot works as it does for the owner, and its
  * reply is in that chat.
  */
-export default function AutomationsPanel({ title = "Automations" }: { title?: string } = {}) {
+export default function AutomationsPanel({ title = "Routines" }: { title?: string } = {}) {
   const t = useT();
   const tText = useTText();
   const { data, setData, error, setError } = useAutomations();
@@ -184,7 +211,7 @@ export default function AutomationsPanel({ title = "Automations" }: { title?: st
         actions={
           data && targets.length > 0 ? (
             <button type="button" className={btn.primary} onClick={() => setEditing({ draft: blank(targets) })}>
-              <Plus size={14} /> {t("New automation")}
+              <Plus size={14} /> {t("New routine")}
             </button>
           ) : undefined
         }
@@ -236,8 +263,8 @@ function Ideas({ onPick }: { onPick: (idea: (typeof IDEAS)[number]) => void }) {
   const t = useT();
   return (
     <div className="rounded-xl border border-line px-5 py-5">
-      <p className="text-sm font-medium">{t("No automations yet")}</p>
-      <p className="mt-0.5 text-[11.5px] text-muted-foreground">{t("Start from an idea, or press New automation.")}</p>
+      <p className="text-sm font-medium">{t("No routines yet")}</p>
+      <p className="mt-0.5 text-[11.5px] text-muted-foreground">{t("Start from an idea, press New routine, or ask the Chief in your own words.")}</p>
       <ul className="mt-4 grid gap-2 md:grid-cols-3">
         {IDEAS.map((idea) => (
           <li key={idea.name}>
@@ -313,7 +340,7 @@ export function AutomationList({
                   )}
                 </p>
                 <p className="mt-1 line-clamp-2 text-xs text-faint">{a.instruction}</p>
-                {a.trigger_problem && <p className="mt-1 text-xs text-danger">{a.trigger_problem}</p>}
+                {a.trigger_problem && <p className="mt-1 text-xs text-danger">{tText(a.trigger_problem)}</p>}
               </div>
               <Toggle
                 on={a.enabled}
@@ -325,21 +352,36 @@ export function AutomationList({
                 label={t("More for {name}", { name: a.name })}
                 items={[
                   { label: t("Edit"), icon: PencilSimple, onClick: () => onEdit(a) },
-                  { label: t("Delete"), icon: Trash, danger: true, onClick: () => act(a.id, () => api.removeAutomation(a.id)) },
+                  {
+                    label: t("Delete"),
+                    icon: Trash,
+                    danger: true,
+                    onClick: () =>
+                      window.confirm(t("Delete the routine \"{name}\"? It stops running; what it already did stays in its chat.", { name: a.name })) &&
+                      act(a.id, () => api.removeAutomation(a.id)),
+                  },
                 ]}
               />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-2.5 text-xs text-muted-foreground">
-              <span>{a.enabled && a.next_at ? <>{t("Next:")} <span className="text-ink">{when(a.next_at, t)}</span></> : a.enabled ? t("Nothing planned") : t("Paused")}</span>
-              {last && (
-                <span className="flex min-w-0 items-center gap-1.5" title={tText(last.note)}>
-                  <Badge tone={RUN_TONE[last.status]}>{t(RUN_LABEL[last.status])}</Badge>
-                  <span className="truncate">
-                    {when(last.at, t)}
-                    {last.status !== "sent" && `: ${tText(last.note)}`}
-                  </span>
-                </span>
-              )}
+              <span>
+                {a.enabled && a.next_at ? (
+                  <>
+                    {t("Next:")} <span className="text-ink">{when(a.next_at, t)}</span>
+                  </>
+                ) : a.enabled && a.repeat === "when" ? (
+                  t("Watching for it")
+                ) : a.enabled ? (
+                  t("Nothing planned")
+                ) : a.repeat === "once" && last?.status === "sent" ? (
+                  t("Ran once, finished")
+                ) : a.repeat === "once" && last ? (
+                  t("Its time has passed")
+                ) : (
+                  t("Paused")
+                )}
+              </span>
+              {last ? <RunLine run={last} /> : <span>{t("Not run yet")}</span>}
               <span className="ml-auto flex items-center gap-1">
                 <Link href={`/${a.project_id}`} className={`${btn.ghost} h-7 px-2 text-xs`}>
                   {t("Open chat")} <ArrowSquareOut size={12} />
@@ -351,6 +393,18 @@ export function AutomationList({
               </span>
             </div>
             {notice?.id === a.id && <p className="mt-2 text-xs text-muted-foreground">{tText(notice.text)}.</p>}
+            {a.history.length > 1 && (
+              <details className="mt-2 text-xs text-muted-foreground">
+                <summary className="w-fit cursor-pointer select-none hover:text-ink">{t("Past runs ({n})", { n: a.history.length })}</summary>
+                <ul className="mt-1.5 space-y-1 border-l-2 border-line pl-2.5">
+                  {a.history.map((run) => (
+                    <li key={run.at}>
+                      <RunLine run={run} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </li>
         );
       })}
@@ -529,7 +583,7 @@ export function Editor({
         if (!missing && !busy) save();
       }}
     >
-      <DialogTitle>{editing.id ? t("Edit automation") : t("New automation")}</DialogTitle>
+      <DialogTitle>{editing.id ? t("Edit routine") : t("New routine")}</DialogTitle>
       <DialogDescription className="mt-0.5 text-[11.5px]">
         {fixed && botName ? t("{name} gets this instruction at each time.", { name: botName }) : t("A bot gets this instruction at each time, in its team's chat.")}
       </DialogDescription>
@@ -675,7 +729,7 @@ export function Editor({
         <p className="text-[10px] text-faint">
           {d.repeat === "when"
             ? t("Gmail and Calendar are checked every minute; a Telegram message starts it at once. Stackee must be running. Only what arrives after you save it counts, and if the bot is busy it runs as soon as it's free.")
-            : t("{schedule}, {zone} time. Stackee must be running at that time; a time missed while it was off is skipped. If the bot is still busy with earlier work, that time is skipped too.", {
+            : t("{schedule}, {zone} time. Stackee must be running then (up to an hour late is fine); a time missed for longer is skipped. If the bot is still busy with earlier work, that time is skipped too (a one-time routine tries again for up to an hour).", {
             schedule: scheduleText(d, t),
             zone: d.tz.replace(/_/g, " "),
           })}
@@ -686,7 +740,7 @@ export function Editor({
         {missing && <span className="mr-auto text-xs text-faint">{t(missing)}</span>}
         <button type="submit" disabled={Boolean(missing) || busy} className={btn.primary}>
           {busy && <CircleNotch size={13} className="animate-spin" />}
-          {editing.id ? t("Save") : t("Create automation")}
+          {editing.id ? t("Save") : t("Create routine")}
         </button>
       </div>
     </form>
@@ -720,12 +774,17 @@ export function BotAutomations({ projectId, bot }: { projectId: string; bot: str
       <div className="flex flex-wrap items-center gap-3">
         {known && (
           <button type="button" className={btn.line} onClick={() => setEditing({ draft: blank(data.targets, { projectId, bot }) })}>
-            <Plus size={13} /> {t("Add automation")}
+            <Plus size={13} /> {t("Add routine")}
           </button>
         )}
-        <Link href="/settings/automations" className="inline-flex items-center gap-1 text-xs font-medium text-accent-foreground hover:underline">
-          {t("All automations")}
-        </Link>
+        {/* A full load: the start page reads its section from the address when it opens. */}
+        <button
+          type="button"
+          onClick={() => window.location.assign("/?view=routines")}
+          className="inline-flex items-center gap-1 text-xs font-medium text-accent-foreground hover:underline"
+        >
+          {t("All routines")}
+        </button>
       </div>
       {editing && (
         <Dialog open onOpenChange={(o) => !o && setEditing(null)}>

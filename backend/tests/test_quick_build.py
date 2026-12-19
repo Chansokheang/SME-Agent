@@ -173,3 +173,29 @@ class NotDone(Folder):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettledSetup(Folder):
+    """When nobody picked how the website is built, the owner hears the pick in plain words (no "API")."""
+
+    def settle(self, scope: dict) -> tuple[str | None, str]:
+        self.write("p1", main.SCOPE_JSON, json.dumps(scope))
+        said: list[str] = []
+        with mock.patch.object(lead, "say", lambda pid, text, **k: said.append(text)), \
+                mock.patch.object(main, "read_start", lambda pid: {}):
+            pick = main.settle_setup(mock.MagicMock(), "p1")
+        return pick, " ".join(said)
+
+    def test_a_plain_website_is_said_plainly(self):
+        pick, said = self.settle({"program_access": {"needed": False}})
+        self.assertEqual(pick, "all_in_one")
+        self.assertNotIn("API", said)
+        self.assertNotIn("Nobody picked", said)
+        self.assertIn("one website", said)
+
+    def test_a_downgraded_pick_says_why(self):
+        with mock.patch.object(main, "get_stage_state", lambda s, pid, key: mock.MagicMock(status="pending")):
+            pick, said = self.settle({"program_access": {"needed": True}})
+        self.assertEqual(pick, "all_in_one")
+        self.assertNotIn("API", said)
+        self.assertIn("other programs", said)

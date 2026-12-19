@@ -14,7 +14,7 @@ phone). Alerts, as the owner picked them: what can't wait, the daily brief, each
 optionally every task. Quiet hours and a limit an hour hold alerts back; held ones come together in one
 message later.
 
-The bot's token is the Telegram connector's (Settings > Connectors), kept encrypted; it is never
+The bot's token is the Telegram connector's (Connections), kept encrypted; it is never
 logged or shown, and errors never carry it.
 """
 
@@ -103,11 +103,20 @@ def change(fn) -> dict:
 
 # ---------- Telegram ----------
 
-def _connector(session: Session) -> Connector | None:
-    for c in session.exec(select(Connector)).all():
-        if c.command == "stackee-telegram" or c.brand == "telegram":
+def _connector(session: Session, pairing: bool = False) -> Connector | None:
+    """The owner's own Telegram bot: the one their chat was paired with. Another Telegram connector (a bot a
+    team uses with customers) never takes over the owner's phone: when the paired one is removed, the phone
+    waits to be paired again. Pairing (or a pairing from before this was kept) takes the first with a token."""
+    found = [c for c in session.exec(select(Connector).order_by(Connector.id)).all()
+             if c.command.strip() == "stackee-telegram" or c.brand == "telegram"]
+    paired = state().get("connector")
+    for c in found:
+        if c.id == paired:
             return c
-    return None
+    if paired and not pairing:
+        return None
+    ready = [c for c in found if connectors.values_of(c).get("TELEGRAM_BOT_TOKEN", "").strip()]
+    return (ready or found or [None])[0]
 
 
 def hub() -> tuple[str, str] | None:
@@ -140,7 +149,7 @@ def call(method: str, params: dict | None = None, wait: int = 0) -> object:
     if not key:
         raise Trouble("Stackee's shared bot needs this PC connected to your account: Settings, Use from anywhere."
                       if state().get("via") == "hub" else
-                      "Telegram isn't connected: add your bot's token under Connectors.")
+                      "Telegram isn't connected: add your bot's token under Connections.")
     data = urllib.parse.urlencode(params or {}).encode()
     if shared:
         request = urllib.request.Request(f"{shared[0]}/hub/telegram/bot/{method}", data=data, method="POST",
@@ -279,13 +288,14 @@ def take(update: dict) -> tuple[str, InboxEvent | None]:
 def tapped(query: dict) -> None:
     """A button under one of Stackee's messages (Allow / Deny on a Server bot's command). Only the paired chat's
     taps count; anyone else's get nothing but the end of the spinner."""
-    from . import server_bot
+    from . import send_gate, server_bot
 
     chat = str(((query.get("message") or {}).get("chat") or {}).get("id") or "")
     paired = state().get("chat")
     said = ""
     if paired and chat == paired and str((query.get("from") or {}).get("id") or "") == paired:
-        said = server_bot.tap(str(query.get("data") or ""), chat)
+        data = str(query.get("data") or "")
+        said = send_gate.tap(data) if data.startswith("snd:") else server_bot.tap(data, chat)
     with Session(engine) as session:
         _record(session, chat, _name(query), "(button) " + str(query.get("data") or "")[:40],
                 "routed" if said else "ignored")
@@ -932,6 +942,13 @@ def pair() -> dict:
             given = call("stackeePairCode") or {}
             code, me = str(given.get("code") or ""), {"username": given.get("username") or ""}
         else:
+            with Session(engine) as session:  # the bot this chat pairs with stays the phone's bot
+                own = _connector(session, pairing=True)
+            before = state().get("connector")
+            if own and own.id != before:
+                change(lambda d: d.update(connector=own.id))
+                if before:  # another bot than before: its chat pairs anew, its messages counted from the start
+                    change(lambda d: d.update(chat=None, chat_name="", offset=None, held=[]))
             me = call("getMe") or {}
             code = f"{secrets.randbelow(10**6):06d}"
     except Trouble as e:

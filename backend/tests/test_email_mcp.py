@@ -140,7 +140,7 @@ class Protocol(unittest.TestCase):
             reply = email_mcp._answer({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                        "params": {"name": "search_mail", "arguments": {}}})
         self.assertTrue(reply["result"]["isError"])
-        self.assertIn("EMAIL_ADDRESS", reply["result"]["content"][0]["text"])
+        self.assertIn("address isn't set", reply["result"]["content"][0]["text"])
 
     def test_search_through_a_mailbox(self):
         conn = mock.MagicMock()

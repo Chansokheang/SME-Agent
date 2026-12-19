@@ -136,7 +136,7 @@ def _get(c: Connector, url: str, params: dict) -> dict:
 
     token = service_signin.token(c)
     if not token:
-        raise Problem(f"{c.name} isn't signed in (Settings, Connectors)")
+        raise Problem(f"{c.name} isn't signed in (Connections)")
     request = urllib.request.Request(url + "?" + urllib.parse.urlencode(params, doseq=True),
                                      headers={"Authorization": "Bearer " + token})
     try:
@@ -144,7 +144,7 @@ def _get(c: Connector, url: str, params: dict) -> dict:
             return json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
-            raise Problem(f"Google refused {c.name}: sign in to it again (Settings, Connectors)") from exc
+            raise Problem(f"Google refused {c.name}: sign in to it again (Connections)") from exc
         raise Problem(f"Google didn't answer for {c.name} ({exc.code})") from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise Problem(f"Couldn't reach Google for {c.name}") from exc
@@ -157,20 +157,28 @@ def _header(message: dict, name: str) -> str:
     return ""
 
 
-def _gmail(c: Connector, t: dict, seen: set[str], primed: bool) -> list[str]:
-    """New emails matching the search in this account: one line each (who, subject, the message id)."""
+def _gmail(c: Connector, t: dict, seen: set[str], primed: bool, room: int = MAX_PENDING) -> list[str]:
+    """New emails matching the search in this account: one line each (who, subject, the message id). At most
+    `room` (what the routine can still hold): the rest stay unseen and come on a later look."""
     found = _get(c, f"{GMAIL}/messages", {"q": f"{t['match']} newer_than:2d", "maxResults": 25})
     ids = [str(m.get("id")) for m in found.get("messages") or [] if m.get("id")]
     fresh = [i for i in reversed(ids) if f"{c.id}:{i}" not in seen]  # oldest first
-    seen.update(f"{c.id}:{i}" for i in ids)
     if not primed:
+        seen.update(f"{c.id}:{i}" for i in ids)
         return []
     account = _account(c)
     lines = []
     for mid in fresh:
-        m = _get(c, f"{GMAIL}/messages/{mid}", {"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})
+        if len(lines) >= room:
+            break
+        try:
+            m = _get(c, f"{GMAIL}/messages/{mid}", {"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})
+        except Problem as exc:  # what was read so far still goes; the rest is looked at again next time
+            exc.lines = lines
+            raise
         lines.append(f'Email in {account} (Gmail service id {c.id}): from {_header(m, "From")}, subject '
                      f'"{_header(m, "Subject")}", {_header(m, "Date")}. Gmail message id {mid}.')
+        seen.add(f"{c.id}:{mid}")  # only once it's handed on: a failed look doesn't lose the email
     return lines
 
 
@@ -178,7 +186,9 @@ def _when_text(start: dict) -> str:
     return str(start.get("dateTime") or start.get("date") or "")
 
 
-def _calendar(c: Connector, t: dict, seen: set[str], since: datetime, now: datetime) -> list[str]:
+def _calendar(c: Connector, t: dict, seen: set[str], since: datetime, now: datetime,
+              room: int = MAX_PENDING) -> list[str]:
+    """Events to start the routine (at most `room`; the rest stay unseen for a later look)."""
     account = _account(c)
     words = (t.get("match") or "").lower()
     lines = []
@@ -191,6 +201,8 @@ def _calendar(c: Connector, t: dict, seen: set[str], since: datetime, now: datet
             key = f"{c.id}:{e.get('id')}:{start}"
             if not start or key in seen or (words and words not in str(e.get("summary") or "").lower()):
                 continue
+            if len(lines) >= room:
+                break
             seen.add(key)
             lines.append(f'Event in {account} (Calendar service id {c.id}) starts at {start}: "{e.get("summary") or "(no title)"}"'
                          f'{", at " + str(e["location"])[:120] if e.get("location") else ""}. Event id {e.get("id")}.')
@@ -208,6 +220,8 @@ def _calendar(c: Connector, t: dict, seen: set[str], since: datetime, now: datet
             continue
         if words and words not in str(e.get("summary") or "").lower():
             continue
+        if len(lines) >= room:
+            break
         seen.add(key)
         organizer = (e.get("organizer") or {}).get("email") or ""
         lines.append(f'New event in {account} (Calendar service id {c.id}): "{e.get("summary") or "(no title)"}" at '
@@ -236,27 +250,45 @@ def check(session: Session, a: Automation, now: datetime | None = None) -> None:
     now = now or utcnow()
     t, st = config(a), state(a)
     seen = set(st.get("seen") or [])
-    primed = bool(st.get("primed"))
+    # The accounts whose first look went through (it only notes what's there). Each account counts on its
+    # own: one that wasn't signed in yet starts fresh once it is, rather than handing over its last two days.
+    # (Older routines kept one mark for all their accounts.)
+    if isinstance(st.get("primed_ids"), list):
+        primed_ids = {str(i) for i in st["primed_ids"]}
+    else:
+        primed_ids = set(t.get("connectors") or []) if st.get("primed") else set()
     since = _parse(st.get("since")) or now
     found: list[str] = []
     problem = ""
     for cid in t.get("connectors") or []:
         c = session.get(Connector, cid)
         if not c:
-            problem = "One of its accounts was removed from Connectors"
+            problem = "One of its accounts was removed from Connections"
             continue
+        primed = cid in primed_ids
+        # What the routine can still hold: more than that stays unseen and comes on a later look, never dropped.
+        room = max(0, MAX_PENDING - len(st.get("pending") or []) - len(found))
         try:
             if t["source"] == "gmail":
-                found += _gmail(c, t, seen, primed)
-            elif primed or t.get("event") == "before":
-                found += _calendar(c, t, seen, since, now)
+                found += _gmail(c, t, seen, primed, room)
+            else:  # a first look at new events only checks the account answers (and notes what's there)
+                counts = primed or t.get("event") == "before"
+                got = _calendar(c, t, seen, since, now, room if counts else 10**6)
+                if counts:
+                    found += got
+            primed_ids.add(cid)
         except Problem as exc:
+            found += getattr(exc, "lines", [])
             problem = str(exc)
     if problem and problem != st.get("problem"):
         from . import automations
 
         automations._note(a, "failed", problem)
-    st.update(seen=list(seen), primed=True, since=(now - timedelta(seconds=5)).isoformat(), problem=problem,
+    # After a failed look (or one that filled the routine up), new events are looked for from the last
+    # complete one, so none made meanwhile is skipped.
+    full = len(st.get("pending") or []) + len(found) >= MAX_PENDING
+    st.update(seen=list(seen), primed=True, primed_ids=sorted(primed_ids),
+              since=(now - timedelta(seconds=5) if not problem and not full else since).isoformat(), problem=problem,
               checked=time.time(), pending=[*(st.get("pending") or []), *found])
     _save(session, a, st)
 

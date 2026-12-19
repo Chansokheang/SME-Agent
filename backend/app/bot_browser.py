@@ -29,6 +29,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote
 from urllib.parse import urlparse
 
 from .config import settings
@@ -731,13 +732,76 @@ def fill_login(port: int, site: str, username: str, password: str) -> dict:
     return done
 
 
+# Pressing Send in a website: the same rule as a connected service (send_gate.py), kept here because every step
+# of the bot's browser passes through this process. Scripts are off for bots (BLOCKED), so a click or a key is the
+# only way to press anything.
+SEND = re.compile(r"\b(send|resend|tweet|publish|invite)\b|보내기|보내요|전송|발송|초대하기", re.I)
+SEND_IF_WRITTEN = re.compile(r"^(post|reply|reply all|comment|submit|share|add comment|답장|답글|답글 달기|댓글|공유|등록|게시|제출|완료)$", re.I)
+SEND_HINT = re.compile(r"send|submit|paper-?plane", re.I)
+REF = re.compile(r"^(f\d+)?e\d+$")
+SNAP_LINE = re.compile(r"""^\s*- '?([a-z]+)(?: "((?:[^"\\]|\\.)*)")?[^\n]*?\[ref=((?:f\d+)?e\d+)\]""", re.M)
+
+# What's written in the page's message boxes now, and where the cursor is. Search boxes aren't message boxes.
+WRITTEN = r"""(() => {
+  const hints = el => [el.getAttribute('aria-label'), el.getAttribute('placeholder'), el.title, el.name, el.id].join(' ');
+  const text = el => ((el.isContentEditable ? el.innerText : el.value) || '').trim();
+  const box = el => {
+    if (!el || !el.tagName || /search|find|filter|검색|찾기/i.test(hints(el)) || /combobox|searchbox/.test(el.getAttribute('role') || '') ||
+        el.name === 'q' || el.type === 'search') return false;
+    if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+    return el.tagName === 'INPUT' && /message|chat|reply|comment|메시지|채팅|답글|댓글/i.test(hints(el));
+  };
+  const roots = [document], boxes = [], all = [location.href.split('#')[0]];
+  for (const root of roots) {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+      if (el.tagName === 'IFRAME') { try { if (el.contentDocument) roots.push(el.contentDocument); } catch {} }
+      if ((/^(TEXTAREA|INPUT|SELECT)$/.test(el.tagName) || el.hasAttribute('contenteditable')) && el.getClientRects().length) {
+        if (el.type !== 'password') all.push(/checkbox|radio/.test(el.type || '') ? String(el.checked) : (el.isContentEditable ? el.innerText : el.value) || '');
+        if (box(el) && text(el)) boxes.push(text(el));
+      }
+    }
+  }
+  let at = document.activeElement;
+  for (let i = 0; i < 9 && at; i++) {
+    let inner = at.shadowRoot && at.shadowRoot.activeElement;
+    try { inner = inner || (at.tagName === 'IFRAME' && at.contentDocument && at.contentDocument.activeElement); } catch {}
+    if (!inner) break;
+    at = inner;
+  }
+  const button = at && at.closest && at.closest('button,a,[role=button],[role=menuitem],input[type=submit],input[type=button]');
+  const inForm = at && at.form && [...at.form.elements].some(el => box(el) && text(el));
+  return { host: location.hostname, written: boxes.join('\n'), all: all.join('\u0001'),
+    in_box: !!at && (box(at) ? !!text(at) : !!inForm || at.tagName === 'IFRAME'),
+    button: button ? (button.getAttribute('aria-label') || button.innerText || button.value || button.title || '').trim().slice(0, 120) : '' };
+})()"""
+
+# One element the bot is about to click: its name, and what the page calls it when it's only an icon.
+ELEMENT = r"""(el) => {
+  const b = el.closest('button,a,[role=button],[role=menuitem],input') || el;
+  const name = (b.getAttribute('aria-label') || b.innerText || b.value || b.title || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const marks = [b, ...b.querySelectorAll('*')].map(e => [e.id, e.getAttribute('class'), e.getAttribute('name'), e.getAttribute('data-testid'),
+    e.getAttribute('data-icon')].join(' ')).join(' ').slice(0, 600);
+  return 'STACKEE<' + encodeURIComponent(name) + '|' + encodeURIComponent(marks) + '>';
+}"""
+
+
+def sending(name: str, marks: str, written: str) -> bool:
+    """Whether pressing this sends something to people. `marks`: what the page calls an icon without a name."""
+    name = re.sub(r"\s+", " ", re.sub("[\u200b-\u200f\u202a-\u202e]", "", name)).strip()
+    if len(name) <= 60 and SEND.search(name):
+        return True
+    return bool(written) and bool(SEND_IF_WRITTEN.match(name) or (not name and SEND_HINT.search(marks)))
+
+
 ASK_SPEC = {
     "name": ASK_TOOL,
     "description": (
         "Hand the browser to the owner and wait for them (up to 15 minutes). Use kind \"take_over\" when a person "
         "must act in the browser: signing in, a CAPTCHA, a code sent to their phone, a payment; tell them exactly "
-        "what to do. Use kind \"approve\" before any step that can't be undone (submitting, sending, posting, "
-        "buying, deleting, changing an account): say exactly what you are about to do. Returns what the owner "
+        "what to do. Use kind \"approve\" before any step that can't be undone (submitting, "
+        "buying, deleting, changing an account): say exactly what you are about to do. Not before sending a message: "
+        "write it, then click its Send button, and the owner is asked by itself, with the words you wrote. Returns what the owner "
         "answered; continue only when they say done or approved."),
     "inputSchema": {
         "type": "object",
@@ -857,6 +921,133 @@ def serve(argv: list[str]) -> None:
         finally:
             internal.pop(request_id, None)
 
+    names: dict = {}  # ref -> (role, name) from the pages the bot was shown: what each of its clicks presses
+
+    def look() -> dict:
+        import asyncio
+
+        got = asyncio.run(_cdp(port, [("Runtime.evaluate", {"expression": WRITTEN, "returnByValue": True})]))
+        found = ((got or [{}])[0].get("result") or {}).get("value")
+        return found if isinstance(found, dict) else {}
+
+    def forward(msg: dict, name: str, args: dict) -> None:
+        calls.add(msg.get("id"))
+        try:
+            _log_step(project_id, key, step_text(name, args))
+            touch(project_id, key)
+        except OSError:
+            pass
+        assert child and child.stdin
+        with input_lock:
+            child.stdin.write((json.dumps(msg) + "\n").encode())
+            child.stdin.flush()
+
+    def pressing(name: str, args: dict) -> tuple[str, dict] | None:
+        """(the button, the page as it stands) when this step sends something, else None."""
+        page = look()
+        written = str(page.get("written") or "")
+        if name == "browser_press_key":
+            *held, last = re.split(r"\+(?=.)", str(args.get("key") or ""))
+            button = str(page.get("button") or "")
+            if button and last in ("Enter", "NumpadEnter", "Return", "Space", " ", "\n", "\r"):
+                return (button, page) if sending(button, "", written) else None
+            if last not in ("Enter", "NumpadEnter", "Return", "\n", "\r") or "Shift" in held:
+                return None
+            return ("Enter", page) if page.get("in_box") or (held and written) else None
+        target = str(args.get("target") or args.get("ref") or "")
+        role, label = names.get(target, ("", ""))
+        marks = ""
+        if role in ("textbox", "searchbox", "combobox", "checkbox", "radio"):
+            return None
+        if not label:  # an icon, or an element it was never shown
+            try:
+                found = child_call("browser_evaluate", {"element": "element", "target": target, "function": ELEMENT})
+                text = " ".join(str(p.get("text") or "") for p in found.get("content") or [] if isinstance(p, dict))
+                match = re.search(r"STACKEE<([^|>]*)\|([^>]*)>", text)
+                label, marks = (unquote(match.group(1)), unquote(match.group(2))) if match else ("", "")
+            except RuntimeError:  # gone, or a page that allows no scripts
+                if not REF.match(target):
+                    raise ValueError("Use an element's ref from browser_snapshot, so it's clear what you click.") from None
+                label = str(args.get("element") or "")
+        return (label or "a button without a name", page) if sending(label, marks, written) else None
+
+    # One step at a time around a click: `stepping` from when it's taken up until it's passed on (the next step
+    # waits), `asking` while the owner reads what it would do (the next step is refused, since that can take minutes).
+    stepping, asking = threading.Event(), threading.Event()
+
+    def alone(work, *args) -> None:
+        try:
+            work(*args)
+        finally:
+            asking.clear()
+            stepping.clear()
+
+    def settled() -> bool:
+        """The steps sent before this one are over, so the page is what the owner will be shown."""
+        before, end = set(calls), time.time() + 30
+        while before & calls:
+            if time.time() > end:  # it could still change the page: no click until it's over
+                return False
+            time.sleep(0.03)
+        return True
+
+    def guarded(msg: dict, name: str, args: dict) -> None:
+        """A click or a key: one that sends something waits for the owner first."""
+        msg_id = msg.get("id")
+        if not settled():
+            reply_text(msg_id, "Not pressed: an earlier step is still running. Wait for it, then try again; if it never ends, say so in your reply.", error=True)
+            return
+        try:
+            if name == "browser_type" and args.get("submit"):  # type first, then Enter, which may send it
+                try:
+                    child_call("browser_type", {k: v for k, v in args.items() if k != "submit"})
+                except RuntimeError:
+                    reply_text(msg_id, "Couldn't type there. Take a browser_snapshot and use the field's ref.", error=True)
+                    return
+                name, args = "browser_press_key", {"key": "Enter"}
+                msg = {**msg, "params": {"name": name, "arguments": args}}
+            found = pressing(name, args)
+        except ValueError as exc:
+            reply_text(msg_id, str(exc), error=True)
+            return
+        except Exception as exc:  # noqa: BLE001 - not knowing what it presses isn't a yes
+            _log_step(project_id, key, "Couldn't check a step: " + str(exc)[:120])
+            reply_text(msg_id, "Couldn't check what that presses, so it wasn't pressed. Take a browser_snapshot and try again.", error=True)
+            return
+        if found:
+            button, page = found
+            host, written = str(page.get("host") or "this page"), re.sub(r"\s+", " ", str(page.get("written") or ""))
+            if unanswered:
+                reply_text(msg_id, "NOT sent: the owner didn't answer the last time, so they're away. Say in your reply what is waiting for them.")
+                return
+            from . import owner_lang
+
+            korean = owner_lang.get() == "ko"
+            message = (f'{host}에서 "{button}"을(를) 눌러 보내도 될까요?' if korean else f'Press "{button}" on {host}? This sends it.')
+            if written:
+                message += (" 내용: " if korean else " It says: ") + written[:1500]
+                if len(written) > 1500:
+                    message += " ... (나머지는 화면에서 확인해 주세요)" if korean else " ... (read the rest in the browser picture)"
+            asking.set()
+            try:
+                got = ask_owner("approve", message)
+            except Exception as exc:  # noqa: BLE001
+                clear_ask(project_id, key)
+                _log_step(project_id, key, "The question stopped: " + str(exc)[:120])
+                got = {"answer": "stopped"}
+            if not got:
+                unanswered.append(message)
+            if not got or got.get("answer") != "approved":
+                note = str((got or {}).get("note") or "").strip()
+                reply_text(msg_id, "NOT sent: the owner " + ("said no." if got else "didn't answer within 15 minutes.")
+                           + " Don't press it and don't try another way; say so in your reply." + (f' They added: "{note}"' if note else ""))
+                return
+            if {k: look().get(k) for k in ("host", "all")} != {k: page.get(k) for k in ("host", "all")}:
+                reply_text(msg_id, "NOT sent: the words on the page changed while the owner was reading them. Check the page, then press it again "
+                                   "so they're asked about what it says now.")
+                return
+        forward(msg, name, args)
+
     def snap_soon() -> None:
         if later[0]:
             later[0].cancel()
@@ -879,6 +1070,9 @@ def serve(argv: list[str]) -> None:
                 continue
             if msg.get("id") in calls:
                 calls.discard(msg["id"])
+                for part in (msg.get("result") or {}).get("content") or []:
+                    for role, label, ref in SNAP_LINE.findall(str(part.get("text") or "") if isinstance(part, dict) else ""):
+                        names[ref] = (role, label)
                 snap_soon()
             if msg.get("id") in lists and isinstance(msg.get("result"), dict):
                 lists.discard(msg["id"])
@@ -1101,8 +1295,15 @@ def serve(argv: list[str]) -> None:
             if switching.is_set():
                 reply_text(msg_id, "The browser is switching windows; wait for that tool to finish.", error=True)
                 continue
+            while stepping.is_set() and not asking.is_set():
+                time.sleep(0.03)
+            if asking.is_set():
+                reply_text(msg_id, "Not done: the owner may be reading what your last step would do. Wait for that step's answer first.", error=True)
+                continue
             if name == FILL_TOOL:
-                threading.Thread(target=use_saved_login, args=(msg_id, args if isinstance(args, dict) else {}),
+                stepping.set()
+                asking.set()
+                threading.Thread(target=alone, args=(use_saved_login, msg_id, args if isinstance(args, dict) else {}),
                                  daemon=True).start()
                 continue
             if name == READ_TOOL:
@@ -1118,12 +1319,18 @@ def serve(argv: list[str]) -> None:
                 reply_text(msg_id, "The owner only lets you use these sites: " + ", ".join(sites)
                            + ". Don't open others; say in your report if the task needs one.", error=True)
                 continue
-            calls.add(msg_id)
+            args = args if isinstance(args, dict) else {}
+            if name == "browser_type" and args.get("slowly"):  # key by key, a line break would be an Enter
+                args = {k: v for k, v in args.items() if k != "slowly"}
+            if name in ("browser_click", "browser_press_key") or (name == "browser_type" and args.get("submit")):
+                stepping.set()
+                threading.Thread(target=alone, args=(guarded, msg, name, args), daemon=True).start()
+                continue
             try:
-                _log_step(project_id, key, step_text(name, args if isinstance(args, dict) else {}))
-                touch(project_id, key)
+                forward({**msg, "params": {**params, "arguments": args}}, name, args)
             except OSError:
-                pass
+                break
+            continue
         assert child and child.stdin
         try:
             with input_lock:

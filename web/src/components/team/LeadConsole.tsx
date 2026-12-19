@@ -31,6 +31,7 @@ import remarkGfm from "remark-gfm";
 import { QUICK } from "@/components/ui/motion";
 import { ReplyImages } from "@/components/stage/ReplySteps";
 import ScaledFrame from "@/components/design/ScaledFrame";
+import SendAsks from "@/components/v2/SendAsks";
 import StageLayout from "@/components/stage/StageLayout";
 import {
   api,
@@ -47,7 +48,7 @@ import {
   type PullRequestView,
 } from "@/lib/api";
 import { translate, translateText, useT, useTText } from "@/lib/i18n";
-import { CHAT_ZOOM, composerMax } from "@/lib/utils";
+import { composerMax } from "@/lib/utils";
 import BranchChip from "./BranchChip";
 import RepoChip from "./RepoChip";
 import { AGENTS, type AgentView, joinNames, localNames, STATE_LABEL } from "./agents";
@@ -166,9 +167,9 @@ const stamp = (at: number) =>
     minute: "2-digit",
   });
 
-/** What can be attached: images and screenshots, PDFs, text, Word and PowerPoint (as in a bot's chat). */
+/** What can be attached: images and screenshots, PDFs, text, Excel, Word and PowerPoint (as in a bot's chat). */
 const ATTACH_ACCEPT =
-  "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx";
+  "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json,.log,.docx,.pptx,.xlsx,.xls";
 const MAX_FILES = 10;
 
 type Pending = {
@@ -1227,7 +1228,6 @@ export function LeadChat({
       {/* The composer, as in every bot's chat. In the /v2 team chat (drawn larger) it keeps the Chief's size. */}
       <div
         className="relative shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 lg:px-6 lg:pb-4"
-        style={pill ? { zoom: 1 / CHAT_ZOOM } : undefined}
       >
         <div
           aria-hidden
@@ -1252,6 +1252,10 @@ export function LeadChat({
         </AnimatePresence>
         <div className="mx-auto max-w-[820px]">
           {pill && <CallBar call={call} who="The lead" />}
+          {/* Messages this team's bots want to send: nothing goes out before the owner's OK. */}
+          <div className="mb-2 empty:hidden">
+            <SendAsks project_id={projectId} />
+          </div>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -2531,7 +2535,6 @@ function LeadText({ text, people }: { text: string; people: AgentView[] }) {
       { name: "Stackee lead", color: leadTint },
       { name: "Lead", color: leadTint },
     ];
-    const heading = ({ children }: { children?: React.ReactNode }) => <p className="!mb-1 !mt-3 font-semibold first:!mt-0">{children}</p>;
     return {
       a: ({ href, children }) => {
         const tag = href?.startsWith("#mention:") ? tags.find((t) => t.name === decodeURIComponent(href.slice(9))) : undefined;
@@ -2547,16 +2550,6 @@ function LeadText({ text, people }: { text: string; people: AgentView[] }) {
           </a>
         );
       },
-      h1: heading,
-      h2: heading,
-      h3: heading,
-      h4: heading,
-      // Wide tables scroll sideways inside the message instead of stretching the chat (phones).
-      table: ({ children }) => (
-        <div className="my-2 max-w-full overflow-x-auto">
-          <table className="!my-0 min-w-full text-[11.5px]">{children}</table>
-        </div>
-      ),
     };
   }, [people, leadTint]);
   if (!STRUCTURED.test(text)) return <WithMentions text={text} people={people} />;
@@ -2566,7 +2559,7 @@ function LeadText({ text, people }: { text: string; people: AgentView[] }) {
   const pattern = new RegExp(`@(${names.map(escape).join("|")})(?![\\w])`, "g");
   const marked = text.replace(pattern, (_, name: string) => `[@${name}](#mention:${encodeURIComponent(name)})`);
   return (
-    <div className="prose-doc whitespace-normal text-[13.5px] [&_li]:my-0.5 [&_ol]:my-1.5 [&_ul]:my-1.5">
+    <div className="chat-words whitespace-normal">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {marked}
       </ReactMarkdown>

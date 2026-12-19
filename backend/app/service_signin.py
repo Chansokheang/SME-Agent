@@ -136,13 +136,15 @@ def _saved(c: Connector) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def _save(connector_id: str, data: dict) -> None:
+def _save(connector_id: str, data: dict, changed: bool = True) -> None:
+    """Keeps the sign-in. `changed` False: only renewed, which isn't a change the screens check again for."""
     with Session(engine) as session:
         c = session.get(Connector, connector_id)
         if not c:
             return
         c.encrypted_oauth = secrets_store.encrypt(json.dumps(data)) if data else ""
-        c.updated_at = utcnow()
+        if changed:
+            c.updated_at = utcnow()
         session.add(c)
         session.commit()
 
@@ -150,7 +152,11 @@ def _save(connector_id: str, data: dict) -> None:
 def status(c: Connector) -> dict:
     """What the Services screens show: signed in or not, and which account (never the token)."""
     data = _saved(c)
-    return {"signed_in": bool(data.get("access_token") or data.get("refresh_token")),
+    # Signed in when a run can get a token: one that can be renewed, or one that hasn't run out yet.
+    expires = data.get("expires_at")
+    usable = bool(data.get("refresh_token")) or bool(
+        data.get("access_token") and (not isinstance(expires, (int, float)) or expires > time.time()))
+    return {"signed_in": usable,
             "since": data.get("signed_in_at"), "account": data.get("account") or ""}
 
 
@@ -425,7 +431,7 @@ def token(c: Connector) -> str | None:
         return data["access_token"]
     client = data.get("client") or {}
     if not data.get("refresh_token") or not client.get("token_endpoint"):
-        return None
+        return data["access_token"] if expires > time.time() else None  # can't renew: used while it lasts
     form = {"grant_type": "refresh_token", "refresh_token": data["refresh_token"], "client_id": client.get("id", "")}
     if data.get("resource"):
         form["resource"] = data["resource"]
@@ -437,10 +443,13 @@ def token(c: Connector) -> str | None:
         return data["access_token"] if expires > time.time() else None
     if code != 200 or not answer.get("access_token"):
         errors.log.warning("Renewing the sign-in to %s failed (%s)", c.name, answer.get("error") or code)
-        _save(c.id, {k: v for k, v in data.items() if k in ("client", "account")})  # signed out: sign in again
-        return None
+        if code in (400, 401) or answer.get("error") in ("invalid_grant", "invalid_client", "unauthorized_client"):
+            _save(c.id, {k: v for k, v in data.items() if k in ("client", "account")})  # signed out: sign in again
+            return None
+        # The service had a passing trouble (busy, down): the sign-in stays, and is renewed next time.
+        return data["access_token"] if expires > time.time() else None
     data = _tokens(answer, data)
-    _save(c.id, data)
+    _save(c.id, data, changed=False)
     return data["access_token"]
 
 

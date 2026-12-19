@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowRight, CheckCircle, Globe, HandPointing, HardDrives, Heartbeat, HourglassMedium, PauseCircle, Question, SealCheck, Sun, WarningCircle, WifiSlash } from "@phosphor-icons/react";
+import { ArrowRight, Calculator, CheckCircle, Globe, HandPointing, HardDrives, Heartbeat, HourglassMedium, PaperPlaneRight, PauseCircle, Question, SealCheck, Sun, WarningCircle, WifiSlash } from "@phosphor-icons/react";
 import Link from "next/link";
 import type { BriefCard as Brief, BriefItem } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
 import NeedsYouAction from "./NeedsYouAction";
 
-const WAITING = new Set(["question", "review", "lead", "browser", "server"]);
+const WAITING = new Set(["question", "review", "lead", "browser", "server", "erp", "send"]);
 
 /**
  * What reached the owner without them asking (owner_inbox.py): "Needs you now" (a question that held a
@@ -26,15 +26,30 @@ export default function BriefCard({ card, view }: { card: Brief; view?: BriefVie
   return <InboxCard card={card} view={view} />;
 }
 
+/** Whether the card has anything to show (else it draws nothing, and the chat leaves its message out). */
+export function briefShows(card: Brief, view?: BriefView): boolean {
+  if (card.mode === "checkin") return true;
+  const state = (i: BriefItem) => (WAITING.has(i.kind) ? waitState(i, view) : "act");
+  const waiting = card.items.filter((i) => WAITING.has(i.kind) && state(i) !== "hidden");
+  const failed = card.items.filter((i) => i.kind === "failed").length;
+  const done = card.items.filter((i) => i.kind === "done" || i.kind === "live").length;
+  if (card.items.length > 0 && waiting.length === 0 && failed === 0 && done === 0) return false;
+  // Settled only once the waiting list has loaded: until then a "Needs you now" card stays.
+  const settled = card.mode === "now" && view?.waiting != null && waiting.length > 0 && waiting.every((i) => state(i) !== "act");
+  return !(settled && failed === 0 && done === 0);
+}
+
 /** An item waiting on the owner, as this card shows it: with what to do about it, folded to one faded line
  *  (it doesn't wait any more), or left out (the team's card or a newer one shows it). */
 function waitState(item: BriefItem, view?: BriefView): "act" | "over" | "hidden" {
   if (!view) return "over";
   if (!view.mine(item.id)) return "hidden"; // a newer card shows it
   if (view.waiting && !view.waiting.has(item.id)) return "over";
-  // The Chief's chat shows every waiting server command in its own box over the message box (ServerAsks).
-  if (item.kind === "server") return "hidden";
-  if (item.kind !== "browser" && view.covered.has(item.project)) return "hidden";
+  // The Chief's chat shows every waiting server command and message to send in its own box over the message
+  // box (ServerAsks, SendAsks).
+  if (item.kind === "server" || item.kind === "send") return "hidden";
+  // The team's card shows its questions and reviews, not its bots' browsers or ERP drafts: those stay here.
+  if (item.kind !== "browser" && item.kind !== "erp" && view.covered.has(item.project)) return "hidden";
   return view.waiting ? "act" : "over";
 }
 
@@ -80,7 +95,9 @@ function InboxCard({ card, view }: { card: Brief; view?: BriefView }) {
   // Everything it held is shown elsewhere (the team's card, a newer card): nothing to show here.
   if (card.items.length > 0 && waiting.length === 0 && failed.length === 0 && done.length === 0) return null;
   const open = waiting.filter((i) => state(i) === "act");
-  const settled = now && waiting.length > 0 && open.length === 0;
+  const settled = now && view?.waiting != null && waiting.length > 0 && open.length === 0;
+  // "Needs you now" with everything answered: nothing left to say (the team's card shows how it ended).
+  if (settled && failed.length === 0 && done.length === 0) return null;
   const groups: [string, BriefItem[]][] = [
     ["Waiting on you", waiting],
     ["Stopped", failed],
@@ -138,6 +155,8 @@ const ICON: Record<BriefItem["kind"], React.ReactNode> = {
   lead: <Question size={15} weight="fill" className="text-[#b4690e]" />,
   browser: <HandPointing size={15} weight="fill" className="text-[#b4690e]" />,
   server: <HardDrives size={15} weight="fill" className="text-[#b4690e]" />,
+  erp: <Calculator size={15} weight="fill" className="text-[#b4690e]" />,
+  send: <PaperPlaneRight size={15} weight="fill" className="text-[#b4690e]" />,
   failed: <WarningCircle size={15} weight="fill" className="text-danger" />,
   done: <CheckCircle size={15} weight="fill" className="text-[#16714a]" />,
   live: <Globe size={15} weight="fill" className="text-[#16714a]" />,
@@ -173,6 +192,10 @@ function Row({ item, state }: { item: BriefItem; state?: "act" | "over" | "hidde
             : t("handed you its browser")
           : item.kind === "server"
             ? t("asks to run a command on your server")
+            : item.kind === "send"
+            ? t("has a message for you to approve")
+            : item.kind === "erp"
+            ? t("asks you to approve an ERP entry")
             : item.kind === "done"
             ? t("finished {n}", { n: item.count ?? 1 })
             : item.kind === "live"

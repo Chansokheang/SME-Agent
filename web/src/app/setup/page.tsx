@@ -28,7 +28,7 @@ import { api, type ClaudeAccounts, type Connector, type GitHubAccount, type Open
 import { gsap, MOTION_OK, useGSAP } from "@/lib/gsap";
 import { useT } from "@/lib/i18n";
 
-/** The services this page offers, from the Connectors page's own list. */
+/** The services this page offers, from the Connections page's own list. */
 const item = (brand: string) => CATALOG.find((c) => c.brand === brand) as CatalogItem;
 
 /** The plan name as the CLI gives it ("max", "pro"), as people write it. */

@@ -104,7 +104,7 @@ Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 22, Docker (only for 
 dedicated-API "this computer" option) and Claude Code signed in (`claude`).
 
 ```bash
-cd backend && uv sync && uv run uvicorn app.main:app --port 8001
+cd backend && uv sync && uv run uvicorn app.main:app --port 8001 --no-proxy-headers
 ```
 ```bash
 cd web && npm install && npm run dev

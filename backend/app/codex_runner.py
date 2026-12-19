@@ -135,6 +135,9 @@ def mcp_options(mcp_config: str) -> list[str]:
                 options += ["-c", f"{base}.args={_toml(server['args'])}"]
             if server.get("env"):
                 options += ["-c", f"{base}.env_vars={_toml(list(server['env']))}"]
+        if any(str(a).endswith("send_mcp.py") for a in server.get("args") or []):
+            # A connected service, behind Stackee's gate: it may download its program first (npx).
+            options += ["-c", f"{base}.tool_timeout_sec=330", "-c", f"{base}.startup_timeout_sec=90"]
         if name in SLOW_SERVERS:  # a call can take minutes (Codex waits 60 seconds by default)
             options += ["-c", f"{base}.tool_timeout_sec={SLOW_SERVERS[name]}", "-c", f"{base}.startup_timeout_sec=30"]
     return options
@@ -167,9 +170,16 @@ def sandbox_options() -> list[str]:
     return ["-c", f'windows.sandbox="{_windows_mode}"']
 
 
+# The ChatGPT account's own connected apps and plugins (Gmail, Slack...), which Codex adds to every run by
+# itself, and control of the computer's screen: a bot reaches services only through the ones the owner
+# connected in Stackee, where every message waits for their OK (send_gate.py).
+CLOSED = ["-c", "features.apps=false", "-c", "features.plugins=false", "-c", "features.remote_plugin=false",
+          "-c", "features.computer_use=false"]
+
+
 def build_command(stage: Stage, workspace: Path, thread_id: str | None) -> list[str]:
     options = [
-        "--json", "--skip-git-repo-check", "--ignore-user-config",
+        "--json", "--skip-git-repo-check", "--ignore-user-config", *CLOSED,
         # A read-only chat (local_access): Codex may read but change nothing.
         "--sandbox", "read-only" if stage.read_only else "workspace-write", "-C", str(workspace), *sandbox_options(),
     ]
@@ -474,7 +484,7 @@ def ask(prompt: str, key: str, timeout: int = 180, files: dict[str, str] | None 
     env = {k: v for k, v in os.environ.items()}
     openai_accounts.run_env(env, key)
     env["NO_COLOR"] = "1"
-    command = [openai_accounts.codex_binary(), "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
+    command = [openai_accounts.codex_binary(), "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", *CLOSED,
                "--ephemeral", "--sandbox", "read-only", "-C", folder, *sandbox_options()]
     if model or settings.codex_model:
         command += ["-m", model or settings.codex_model]

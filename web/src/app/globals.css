@@ -133,6 +133,31 @@
   transform-origin: bottom left;
 }
 .bubble-in-mine { transform-origin: bottom right; }
+/* A chat message's words, the same in the Chief's chat, a team's chat and a bot's chat: plain lines, lists,
+   bold labels and small headings, at the chat's size. */
+.chat-words { font-size: 13.5px; line-height: 1.625; }
+.chat-words > * { margin: 0; }
+.chat-words > * + * { margin-top: 0.5rem; }
+.chat-words ul { list-style: disc; padding-left: 1.25rem; }
+.chat-words ol { list-style: decimal; padding-left: 1.25rem; }
+.chat-words li { margin: 0.125rem 0; }
+.chat-words li > p { margin: 0; }
+.chat-words li::marker { color: var(--color-faint); }
+.chat-words strong { font-weight: 600; }
+.chat-words :is(h1, h2, h3, h4) { font-size: inherit; font-weight: 600; margin: 0.75rem 0 0; }
+.chat-words > :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+.chat-words :is(h1, h2, h3, h4) + * { margin-top: 0.25rem; }
+.chat-words table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 12.5px; }
+.chat-words th, .chat-words td { border-top: 1px solid var(--color-line); padding: 0.25rem 0.5rem; text-align: left; }
+.chat-words th { font-weight: 600; border-top: 0; }
+.chat-words code { background: color-mix(in srgb, var(--color-ink) 6%, transparent); padding: 0.05rem 0.3rem; border-radius: 5px; font-size: 0.88em; }
+
+/* A long line of code scrolls inside its bubble instead of spilling past the chat's width. */
+.chat-words pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bubble-in, .bubble-in-mine { animation: appear 160ms both; animation-delay: calc(var(--beat, 0) * 160ms); }
 }

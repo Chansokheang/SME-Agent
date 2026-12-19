@@ -14,7 +14,7 @@ import { ConnectorTile, missingKeys, stillNeeds } from "./ConnectorsPanel";
 /** Sent when a connector's keys change outside its own page (the chat, the map): lists read it again. */
 export const CONNECTORS_CHANGED = "stackee:connectors";
 
-/** Every connector set up on the Connectors page (null while loading). */
+/** Every connector set up on the Connections page (null while loading). */
 export function useConnectors(): Connector[] | null {
   const [list, setList] = useState<Connector[] | null>(null);
   useEffect(() => {
@@ -53,7 +53,7 @@ export function attachedServers(connectors: Connector[] | null, attached: Record
 
 /**
  * A bot's connectors: switch on the ones it may use. They're set up, with their tokens, on the
- * Connectors page; nothing is added or configured here.
+ * Connections page; nothing is added or configured here.
  */
 export default function AttachConnectors({
   connectors,
@@ -92,7 +92,7 @@ export default function AttachConnectors({
                 <span className={`block truncate text-sm font-medium transition-colors duration-200 ${on ? "" : "text-muted-foreground"}`}>{c.name}</span>
                 {lacking.length > 0 ? (
                   <span className="flex items-center gap-1 text-xs text-[#94570f]">
-                    <Warning size={11} weight="bold" /> {t("Needs {keys} on the Connectors page", { keys: lacking.join(", ") })}
+                    <Warning size={11} weight="bold" /> {t("Needs {keys} on the Connections page", { keys: lacking.join(", ") })}
                   </span>
                 ) : (
                   <span className="block truncate font-mono text-[10px] text-faint">{c.url || c.command}</span>

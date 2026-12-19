@@ -6,7 +6,10 @@ would, so the bot works as it does for any request (its connectors, skills, brow
 and its reply lands in that chat for the owner to read.
 
 - A bot still busy with earlier work is skipped that time rather than handed a pile of the same
-  task; the next time comes as planned.
+  task; the next time comes as planned. A one-time routine tries again every few minutes instead (until
+  GRACE has passed), so a busy bot doesn't lose it.
+- Each run's outcome (working, done, waiting for the owner, failed) is read from the task the lead made
+  for it, so the Routines page shows how a run ended, not only that it started.
 - A time missed while Stackee was off (more than GRACE late) is skipped, not run late.
 - Times are kept in the owner's time zone ("every weekday at 09:00" stays 09:00 across a summer
   time change) and stored as the next UTC moment.
@@ -33,6 +36,7 @@ MAX_AUTOMATIONS = 100
 MAX_HISTORY = 12
 TICK = 20  # seconds between looks at what's due
 GRACE = timedelta(hours=1)  # later than this (Stackee was off): skipped, not run late
+RETRY = timedelta(minutes=5)  # a one-time routine whose bot was busy: tried again after this
 TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 OPEN = ("todo", "doing", "waiting")
@@ -119,8 +123,15 @@ def _note(a: Automation, status: str, note: str) -> None:
         past = json.loads(a.history or "[]")
     except ValueError:
         past = []
-    past.insert(0, {"at": utcnow().isoformat(), "status": status, "note": note})
+    entry = {"at": utcnow().isoformat(), "status": status, "note": note}
+    if status == "sent":  # who it asked, with which words: how its outcome finds its own task later (_outcomes)
+        entry.update(asked=_words(a.instruction), project_id=a.project_id, bot=a.bot)
+    past.insert(0, entry)
     a.history = json.dumps(past[:MAX_HISTORY])
+
+
+def _words(text: str) -> str:
+    return " ".join((text or "").split())[:40]
 
 
 def _run(session: Session, a: Automation, happened: str = "") -> tuple[str, str]:
@@ -136,14 +147,44 @@ def _run(session: Session, a: Automation, happened: str = "") -> tuple[str, str]
     open_task = session.exec(select(LeadTask).where(LeadTask.project_id == a.project_id, LeadTask.bot == a.bot,
                                                     LeadTask.status.in_(OPEN))).first()
     if open_task:
+        if open_task.status == "waiting":
+            return "skipped", f"{bot.get('name') or a.bot} was waiting for your answer on earlier work"
         return "skipped", f"{bot.get('name') or a.bot} was still on earlier work"
     name = bot.get("name") or a.bot
-    lead.say(a.project_id, f"Automation \"{a.name}\": asking {name}.", kind="note")
+    lead.say(a.project_id, f"Routine \"{a.name}\": asking {name}.", kind="note")
     lead.start(a.project_id, f"@{name} {a.instruction}{happened}")
     return "sent", f"Asked {name}"
 
 
+def _retrying_since(a: Automation) -> datetime | None:
+    """A one-time routine trying again after a busy bot: the time it was planned for. Kept in trigger_state,
+    which a clock routine doesn't otherwise use (saving the routine clears it)."""
+    if a.repeat != "once":
+        return None
+    try:
+        found = json.loads(a.trigger_state or "{}").get("retry_from")
+        return _aware(datetime.fromisoformat(found)) if found else None
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def _settle(session: Session, a: Automation, status: str, note: str, now: datetime) -> None:
+    if a.repeat == "once" and status == "skipped":
+        planned = _retrying_since(a) or _aware(a.next_at)
+        if planned and now + RETRY - planned <= GRACE:
+            # A one-time job must not be lost to a busy bot: it tries again in a few minutes (noted once).
+            if not _retrying_since(a):
+                _note(a, status, note + f"; trying again every {int(RETRY.total_seconds() // 60)} minutes")
+                a.trigger_state = json.dumps({"retry_from": planned.isoformat()})
+            a.next_at = _utc(now + RETRY)
+            a.updated_at = utcnow()
+            session.add(a)
+            session.commit()
+            return
+    if a.repeat == "once":
+        if status == "skipped" and _retrying_since(a):
+            note += " for an hour, so it didn't run"
+        a.trigger_state = "{}"
     _note(a, status, note)
     upcoming = next_time(a, now)
     a.next_at = _utc(upcoming) if upcoming else None
@@ -167,9 +208,10 @@ def _tick() -> None:
                 session.delete(a)  # its project is gone
                 session.commit()
                 continue
-            late = now - _aware(a.next_at)
+            # A one-time routine trying again after a busy bot counts from the time it was planned for.
+            late = now - (_retrying_since(a) or _aware(a.next_at))
             if late > GRACE:
-                planned = _aware(a.next_at).astimezone(_zone(a.tz)).strftime("%b %d, %H:%M")
+                planned = (_retrying_since(a) or _aware(a.next_at)).astimezone(_zone(a.tz)).strftime("%b %d, %H:%M")
                 _settle(session, a, "missed", f"Stackee was off at {planned}", now)
                 continue
             try:
@@ -199,12 +241,56 @@ def _names(session: Session) -> dict[str, tuple[Project, dict[str, str]]]:
     return out
 
 
-def _out(a: Automation, names: dict, accounts: dict | None = None) -> dict:
+OUTCOME = {"todo": "working", "doing": "working", "waiting": "waiting", "done": "done", "failed": "failed",
+           "cancelled": "stopped"}
+
+
+def _outcomes(session: Session, a: Automation, history: list[dict]) -> None:
+    """How each run that reached the bot ended, from the task the lead made for it: {state, note} on the run
+    (state: working, waiting for the owner, done, failed or stopped). A run's task is the task of the bot it
+    asked (kept on the run: the routine may have moved to another bot since), made after it and before the
+    next run, with the words it asked."""
+    sent = []
+    for h in history:
+        try:
+            at = _aware(datetime.fromisoformat(str(h.get("at"))))
+        except (ValueError, TypeError):
+            continue
+        if isinstance(h, dict) and h.get("status") == "sent":
+            sent.append((at, h))
+    if not sent:
+        return
+    sent.sort(key=lambda x: x[0])
+    asked = {(str(h.get("project_id") or a.project_id), str(h.get("bot") or a.bot)) for _, h in sent}
+    tasks = [t for pid, bot in asked
+             for t in session.exec(select(LeadTask).where(LeadTask.project_id == pid, LeadTask.bot == bot,
+                                                          LeadTask.created_at >= _utc(sent[0][0] - timedelta(seconds=1)))
+                                   .order_by(LeadTask.created_at)).all()]
+    tasks.sort(key=lambda t: _aware(t.created_at))
+    for i, (at, h) in enumerate(sent):
+        until = sent[i + 1][0] if i + 1 < len(sent) else None
+        who = (str(h.get("project_id") or a.project_id), str(h.get("bot") or a.bot))
+        between = [t for t in tasks if (t.project_id, t.bot) == who and _aware(t.created_at) >= at - timedelta(seconds=1)
+                   and (until is None or _aware(t.created_at) < until)]
+        words = str(h.get("asked") or "")
+        if words:  # the task asked with the words this run used (the owner may have given it other work too)
+            task = next((t for t in between if words in " ".join((t.request or "").split())), None)
+        else:  # runs noted before the words were kept: the bot's first task after it
+            task = between[0] if between else None
+        if task:
+            h["result"] = {"state": OUTCOME.get(task.status, "working"),
+                           "note": (task.note or "")[:200] if task.status in ("failed", "cancelled") else ""}
+
+
+def _out(a: Automation, names: dict, accounts: dict | None = None, session: Session | None = None) -> dict:
     project, bots = names.get(a.project_id, (None, {}))
     try:
         history = json.loads(a.history or "[]")
     except ValueError:
         history = []
+    history = [h for h in history if isinstance(h, dict)]
+    if session is not None:
+        _outcomes(session, a, history)
     return {
         "id": a.id, "project_id": a.project_id, "project": project.name if project else None,
         "solo": bool(project and project.solo_bot), "bot": a.bot, "bot_name": bots.get(a.bot),
@@ -225,7 +311,7 @@ def _all(session: Session, project_id: str | None = None) -> dict:
     if project_id:
         query = query.where(Automation.project_id == project_id)
     accounts = triggers.account_names(session)
-    automations = [_out(a, names, accounts) for a in session.exec(query).all() if a.project_id in names]
+    automations = [_out(a, names, accounts, session) for a in session.exec(query).all() if a.project_id in names]
     targets = [{"project_id": pid, "project": project.name, "solo": bool(project.solo_bot),
                 "bots": [{"key": k, "name": n} for k, n in bots.items()]}
                for pid, (project, bots) in names.items() if bots]
@@ -249,11 +335,17 @@ class AutomationBody(BaseModel):
     trigger: dict | None = None  # repeat "when": what starts it (triggers.clean)
 
 
-def _check(session: Session, body: AutomationBody) -> None:
+def _check(session: Session, body: AutomationBody, current: Automation | None = None) -> None:
     project = session.get(Project, body.project_id)
     if not project:
         raise HTTPException(404, "Team not found")
-    if body.bot not in {b["key"] for b in _team(project)}:
+    if not body.name.strip():
+        raise HTTPException(400, "Give it a name")
+    if not body.instruction.strip():
+        raise HTTPException(400, "Say what the bot should do")
+    # A routine whose bot left the team can still be paused (its switch), just not turned on or moved to it.
+    same_bot = current is not None and (current.project_id, current.bot) == (body.project_id, body.bot)
+    if body.bot not in {b["key"] for b in _team(project)} and not (same_bot and not body.enabled):
         raise HTTPException(400, "Pick a bot on that team (wired to the lead)")
     if body.repeat not in REPEATS:
         raise HTTPException(400, "Pick how often it runs")
@@ -271,11 +363,13 @@ def _check(session: Session, body: AutomationBody) -> None:
         try:
             body.trigger = triggers.clean(session, body.trigger)
         except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
+            if not (current is not None and current.repeat == "when" and not body.enabled):
+                raise HTTPException(400, str(exc)) from exc
+            body.trigger = triggers.config(current)  # an account it watched was removed: it can still be paused
     _zone(body.tz)
     if project_keys.looks_secret(body.instruction) or project_keys.looks_secret(body.name):
         raise HTTPException(400, "This looks like it contains a secret key, so it wasn't saved. Keep keys under "
-                                 "Keys or on the Connectors page: Stackee keeps them encrypted.")
+                                 "Keys or on the Connections page: Stackee keeps them encrypted.")
 
 
 def _apply(a: Automation, body: AutomationBody) -> None:
@@ -303,7 +397,7 @@ def _apply(a: Automation, body: AutomationBody) -> None:
 def _get(session: Session, automation_id: str) -> Automation:
     a = session.get(Automation, automation_id)
     if not a:
-        raise HTTPException(404, "Automation not found")
+        raise HTTPException(404, "Routine not found")
     return a
 
 
@@ -316,7 +410,7 @@ def list_automations(project_id: str | None = None, session: Session = Depends(g
 @router.post("/api/automations")
 def add_automation(body: AutomationBody, session: Session = Depends(get_session)):
     if len(session.exec(select(Automation.id)).all()) >= MAX_AUTOMATIONS:
-        raise HTTPException(400, f"You can have up to {MAX_AUTOMATIONS} automations")
+        raise HTTPException(400, f"You can have up to {MAX_AUTOMATIONS} routines")
     _check(session, body)
     a = Automation(project_id=body.project_id, bot=body.bot, name="", instruction="")
     _apply(a, body)
@@ -328,7 +422,7 @@ def add_automation(body: AutomationBody, session: Session = Depends(get_session)
 @router.put("/api/automations/{automation_id}")
 def change_automation(automation_id: str, body: AutomationBody, session: Session = Depends(get_session)):
     a = _get(session, automation_id)
-    _check(session, body)
+    _check(session, body, a)
     _apply(a, body)
     session.add(a)
     session.commit()
@@ -347,10 +441,11 @@ async def run_automation(automation_id: str, session: Session = Depends(get_sess
     """Run it now, once (its schedule doesn't change)."""
     a = _get(session, automation_id)
     status, note = _run(session, a)
-    _note(a, status, ("Run by hand. " if status == "sent" else "") + note)
-    a.updated_at = utcnow()
-    session.add(a)
-    session.commit()
+    if status != "skipped":  # a busy bot: the owner is told now; the routine's last result stays as it was
+        _note(a, status, ("Run by hand. " if status == "sent" else "") + note)
+        a.updated_at = utcnow()
+        session.add(a)
+        session.commit()
     if status == "failed":
         raise HTTPException(409, note)
     return {**_all(session), "status": status, "note": note}

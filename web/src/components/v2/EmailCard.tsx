@@ -133,12 +133,12 @@ export default function EmailCard({
         <p className="mt-2 text-[12px] text-muted-foreground">
           {t("Connect Gmail or another mailbox to save this as a draft.")}{" "}
           <Link href="/settings/connectors" className="font-medium text-ink underline underline-offset-2">
-            {t("Open Connectors")}
+            {t("Open Connections")}
           </Link>
         </p>
       )}
       {waiting && card.accounts.length > 0 && ready.length === 0 && (
-        <p className="mt-2 text-[12px] text-muted-foreground">{t("Your mailbox needs a sign-in first, under Connectors.")}</p>
+        <p className="mt-2 text-[12px] text-muted-foreground">{t("Your mailbox needs a sign-in first, under Connections.")}</p>
       )}
 
       {card.problem && waiting && (

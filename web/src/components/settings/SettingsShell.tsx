@@ -9,9 +9,9 @@ import { useT } from "@/lib/i18n";
 /** Settings' sections, each at its own address. */
 export const SETTINGS_SECTIONS: { href: string; label: string; icon: Icon }[] = [
   { href: "/settings", label: "AI accounts", icon: UserCircle },
-  { href: "/settings/connectors", label: "Connectors", icon: Plugs },
+  { href: "/settings/connectors", label: "Connections", icon: Plugs },
   { href: "/settings/skills", label: "Skills", icon: BookOpenText },
-  { href: "/settings/automations", label: "Automations", icon: Clock },
+  { href: "/settings/automations", label: "Routines", icon: Clock },
   { href: "/settings/keys", label: "Keys", icon: Key },
   { href: "/settings/sign-ins", label: "Saved sign-ins", icon: LockKey },
   { href: "/settings/chrome", label: "Your Chrome", icon: GoogleChromeLogo },

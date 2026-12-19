@@ -1,16 +1,17 @@
 "use client";
 
-import { Browser, Check, CircleNotch, PaperPlaneRight, Sparkle, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, Browser, Check, CircleNotch, PaperPlaneRight, Sparkle, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import LiveBrowser, { useBotBrowser } from "@/components/bots/LiveBrowser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { api, type BriefItem } from "@/lib/api";
+import { api, type BriefItem, type ErpRequest } from "@/lib/api";
 import { useT, useTText } from "@/lib/i18n";
 
 /**
  * What the owner does about something waiting on them, right from the Chief's card, so no team needs opening:
  * the bot's own browser, big in a popup, to sign in or approve in (a browser handed over), a reply to the lead (a question),
- * Approve or changes (work to review), Allow or not (a command for their server). The card is a snapshot,
+ * Approve or changes (work to review), Allow or not (a command for their server), Approve or Decline (a draft
+ * entry in the project's ERP). The card is a snapshot,
  * so each one says when it went through, and a browser that's no longer waiting says so itself.
  */
 export default function NeedsYouAction({ item, children }: { item: BriefItem; children: React.ReactNode }) {
@@ -20,6 +21,8 @@ export default function NeedsYouAction({ item, children }: { item: BriefItem; ch
       {children}
       {item.kind === "server" ? (
         <ServerTurn item={item} />
+      ) : item.kind === "erp" ? (
+        <ErpAnswer id={item.request_id ?? null} why={item.why} link={item.link} />
       ) : item.kind === "review" ? (
         <ReviewTurn item={item} />
       ) : item.kind === "question" || item.kind === "lead" ? (
@@ -246,6 +249,65 @@ function ServerTurn({ item }: { item: BriefItem }) {
           <X size={13} weight="bold" /> {t("Don't allow")}
         </button>
       </div>
+      <Problem text={error} />
+    </div>
+  );
+}
+
+/** What became of an ERP draft the owner answered, in their words. */
+function erpOutcome(row: ErpRequest, t: (text: string) => string, tText: (text: string) => string): { ok: boolean; text: string } {
+  if (row.status === "done") return { ok: true, text: t("Approved and submitted.") };
+  if (row.status === "submitting") return { ok: true, text: t("Approved. Submitting it now.") };
+  if (row.status === "declined") return { ok: true, text: t("Declined.") };
+  return { ok: false, text: row.result ? tText(row.result) : t("It didn't go through") };
+}
+
+/**
+ * A draft entry a bot made in the project's ERP, waiting for the owner's OK (backend erp.py): the bot's why,
+ * the draft in ERPNext, and Approve (Stackee makes it final) or Decline. Once answered it says what happened.
+ * Used by the Chief's cards and the team's ERP panel.
+ */
+export function ErpAnswer({ id, why, link, onAnswered }: { id: number | null; why?: string; link?: string; onAnswered?: (row: ErpRequest) => void }) {
+  const t = useT();
+  const tText = useTText();
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const answer = async (approve: boolean) => {
+    if (id == null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const row = await api.answerErpRequest(id, approve);
+      setDone(erpOutcome(row, t, tText));
+      onAnswered?.(row);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("It didn't go through"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-2">
+      {why && <p className="mb-1.5 text-[12px] leading-relaxed text-muted-foreground">{why}</p>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {!done && (
+          <>
+            <button type="button" disabled={busy || id == null} onClick={() => answer(true)} className={`${small} bg-ink text-white hover:bg-ink/85`}>
+              {busy ? <CircleNotch size={13} className="animate-spin" /> : <Check size={13} weight="bold" />} {t("Approve entry")}
+            </button>
+            <button type="button" disabled={busy || id == null} onClick={() => answer(false)} className={`${small} border border-line bg-surface text-ink hover:bg-surface-2`}>
+              <X size={13} weight="bold" /> {t("Decline")}
+            </button>
+          </>
+        )}
+        {link && (
+          <a href={link} target="_blank" rel="noreferrer" className={`${small} px-1.5 text-muted-foreground hover:text-ink`}>
+            <ArrowSquareOut size={13} weight="bold" /> {t("Open in ERP")}
+          </a>
+        )}
+      </div>
+      {done && (done.ok ? <Done text={done.text} /> : <Problem text={done.text} />)}
       <Problem text={error} />
     </div>
   );

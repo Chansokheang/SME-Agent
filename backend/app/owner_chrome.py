@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -121,8 +122,19 @@ def _drop() -> None:
             pass
 
 
+SAFE_SINCE = (0, 2, 0)  # the first version that asks before a click sends something, and stays off Stackee's pages
+
+
+def outdated() -> bool:
+    """The extension in the owner's Chrome is an older copy: Chrome loads its files again only when they say so."""
+    if not connected():
+        return False
+    parts = [int(p) for p in re.findall(r"\d+", _conn["version"])[:3]]
+    return tuple(parts + [0] * (3 - len(parts))) < SAFE_SINCE
+
+
 def status() -> dict:
-    return {"paired": paired(), "connected": connected(), "version": _conn["version"] or None,
+    return {"paired": paired(), "connected": connected(), "version": _conn["version"] or None, "outdated": outdated(),
             "since": _conn["since"] or None, "extension_folder": str(EXTENSION), "steps": _steps[-20:]}
 
 
@@ -179,6 +191,41 @@ def remove_pairing() -> dict:
     return status()
 
 
+OLD = ("The Stackee Chief extension in the owner's Chrome is an older copy that can't ask them before a message is sent, "
+       "so it may only open and read pages. Ask them to open chrome://extensions and press the reload arrow on Stackee "
+       "Chief (once), then try again.")
+OWNERS_PAGE = "That's Stackee itself, where only the owner presses buttons. Tell them what you need instead."
+
+
+def _stackee_itself(url: str) -> bool:
+    """Stackee's own pages: in the owner's Chrome the Chief would be pressing the owner's buttons (send this
+    message, approve this work)."""
+    from urllib.parse import urlsplit
+
+    try:
+        at = urlsplit(url if "://" in url else "http://" + url)
+        host, port = (at.hostname or "").rstrip("."), at.port or (443 if at.scheme == "https" else 80)
+    except ValueError:
+        return True  # an address nobody can read isn't opened
+    if port == PORT and (host == "localhost" or host.endswith(".localhost") or host.startswith("127.") or host in ("::1", "0.0.0.0")):
+        return True
+    for own in (*settings.cors_origins, "http://localhost:3000"):
+        mine = urlsplit(own)
+        if port == (mine.port or (443 if mine.scheme == "https" else 80)) and (
+                host == mine.hostname or (mine.hostname == "localhost" and (host.startswith("127.") or host in ("::1", "0.0.0.0")))):
+            return True
+    return False
+
+
+def _on_stackee(result: dict) -> bool:
+    """Whether a step's answer shows the Chief's tab on one of Stackee's own pages."""
+    for part in result.get("content") or []:
+        found = re.match(r"Address: (\S+)", str(part.get("text") or "")) if isinstance(part, dict) else None
+        if found:
+            return _stackee_itself(found.group(1))
+    return False
+
+
 class Step(BaseModel):
     name: str
     args: dict = {}
@@ -191,8 +238,15 @@ async def step(body: Step, request: Request) -> dict:
         raise HTTPException(403, "Not allowed.")
     if body.name not in STEPS:
         raise HTTPException(400, "Unknown step.")
+    if body.name == "chrome_open" and _stackee_itself(str(body.args.get("url") or "")):
+        return {"error": OWNERS_PAGE}
+    if outdated() and body.name in ("chrome_click", "chrome_type", "chrome_screenshot"):
+        return {"error": OLD}
+    # The extension itself does nothing on Stackee's pages; a link or a redirect that ends there isn't read either.
     try:
         result = await call(body.name, body.args)
+        if _on_stackee(result):
+            return {"error": OWNERS_PAGE}
     except RuntimeError as exc:
         _log(f"{body.name}: {exc}")
         return {"error": str(exc)}
@@ -220,7 +274,7 @@ async def extension_socket(ws: WebSocket) -> None:
     if _conn["ws"] is not None and _conn["ws"] is not ws:
         _drop()  # a newer connection (Chrome restarted) replaces the old one
     _conn.update(ws=ws, since=time.time(), version=str(hello.get("version") or "")[:20])
-    await ws.send_text(json.dumps({"type": "welcome"}))
+    await ws.send_text(json.dumps({"type": "welcome", "own": [*settings.cors_origins, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"]}))
     try:
         while True:
             msg = json.loads(await ws.receive_text())

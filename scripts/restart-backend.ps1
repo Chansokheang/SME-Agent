@@ -62,4 +62,4 @@ for ($i = 0; $i -lt 40; $i++) {
 }
 Write-Host "Starting the backend on port $Port..."
 Set-Location $root
-uv run --project backend uvicorn app.main:app --app-dir backend --port $Port
+uv run --project backend uvicorn app.main:app --app-dir backend --port $Port --no-proxy-headers

@@ -36,8 +36,8 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN playwright install --with-deps chromium && chmod -R a+rX /ms-playwright
 
 COPY backend/app ./app
-# What a bot's run starts for its image and browser tools (MCP servers).
-COPY backend/image_mcp.py backend/browser_mcp.py ./
+# What a run starts beside the bot (MCP servers): its tools, and the gate that keeps every message for your OK.
+COPY backend/*_mcp.py ./
 COPY pipeline /pipeline
 
 # Claude Code refuses some modes as root, and the agent shouldn't run as root anyway.
@@ -57,4 +57,4 @@ ENV PIPELINE_DIR=/pipeline \
 
 EXPOSE 8001
 # One process: runs, previews and deploys are tracked in memory.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host \"$BIND_HOST\" --port \"$BACKEND_PORT\""]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host \"$BIND_HOST\" --port \"$BACKEND_PORT\" --no-proxy-headers"]

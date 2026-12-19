@@ -388,7 +388,7 @@ export const ko: Record<string, string> = {
   "It reports to the lead either way.": "어느 쪽이든 리드에게 보고해요.",
   "What it may do with files.": "파일로 할 수 있는 일.",
   Connectors: "커넥터",
-  "Services it may use. Set them up in Settings, Connectors.": "쓸 수 있는 서비스. 설정의 커넥터에서 준비하세요.",
+  "Services it may use. Set them up in Connections.": "쓸 수 있는 서비스. 연결에서 준비하세요.",
   Automations: "자동화",
   "Work it does on a schedule.": "일정에 맞춰 하는 작업.",
   Tools: "도구",

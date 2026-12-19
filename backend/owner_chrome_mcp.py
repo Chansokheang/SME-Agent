@@ -25,7 +25,7 @@ TOOLS = [
          "part": {"type": "integer", "description": "Which part of a long page, from 1 (its top). Default 1."}},
          "additionalProperties": False}},
     {"name": "chrome_click",
-     "description": "Click element [ref] from chrome_read. A click that books, pays, orders or confirms waits for "
+     "description": "Click element [ref] from chrome_read. A click that sends, books, pays, orders or confirms waits for "
                     "the owner to approve it in Chrome first (up to 15 minutes); say what it does in `why`.",
      "inputSchema": {"type": "object", "properties": {**REF, "why": {"type": "string"}},
                      "required": ["ref"], "additionalProperties": False}},

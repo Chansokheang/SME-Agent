@@ -99,17 +99,18 @@ function names(t: Template): string {
 /** One template as a card. `action` is the card's own button (Add to team), or none when the card itself picks. */
 function TemplateCard({ t, selected, onPick, action }: { t: Template; selected?: boolean; onPick?: () => void; action?: React.ReactNode }) {
   const tl = useT();
+  const tText = useTText();
   const body = (
     <>
       <div className="flex items-start justify-between gap-3">
-        <span className="text-[14px] font-semibold text-ink">{t.name}</span>
+        <span className="text-[14px] font-semibold text-ink">{tText(t.name)}</span>
         {selected && (
           <span className="grid size-5 shrink-0 place-items-center rounded-full bg-ink text-white">
             <Check size={11} weight="bold" />
           </span>
         )}
       </div>
-      <p className="mt-1 line-clamp-3 text-[11.5px] leading-snug text-muted-foreground">{t.description || tl("Saved from one of your teams.")}</p>
+      <p className="mt-1 line-clamp-3 text-[11.5px] leading-snug text-muted-foreground">{t.description ? tText(t.description) : tl("Saved from one of your teams.")}</p>
       <div className="mt-auto pt-3">
         <Chain t={t} />
         <p className="mt-1.5 truncate text-[11px] text-faint" title={names(t)}>

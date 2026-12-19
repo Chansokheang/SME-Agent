@@ -84,9 +84,9 @@ class Cards(unittest.TestCase):
         chief_automations.remember_tools("drive1", ["search_files", "create_file"])
         with Session(self.engine) as s:
             text = chief_automations.services_text(s)
-        self.assertIn("mail1: Work mail (needs EMAIL_ADDRESS, EMAIL_PASSWORD on the Connectors page)", text)
+        self.assertIn("mail1: Work mail (needs its email address and its app password on the Connections page)", text)
         self.assertIn("save_attachments", text)  # Stackee's own email service, known without connecting
-        self.assertIn("drive1: Google Drive (not signed in yet (Connectors page))", text)
+        self.assertIn("drive1: Google Drive (not signed in yet (Connections page))", text)
         self.assertIn("upload_file (Stackee's Drive bridge", text)
 
     def test_card_for_a_new_bot(self):
@@ -125,7 +125,7 @@ class Cards(unittest.TestCase):
     def test_ok_waits_while_a_service_isnt_ready(self):
         card, _ = self._press(self._card({**RECEIPTS, "services": ["mail1"]}))
         self.assertEqual(card["status"], "waiting")
-        self.assertIn("Work mail needs EMAIL_ADDRESS", card["problem"])
+        self.assertIn("Work mail needs its email address", card["problem"])
         with Session(self.engine) as s:
             self.assertEqual(s.exec(select(Automation)).all(), [])
 
@@ -184,7 +184,7 @@ class Cards(unittest.TestCase):
         with mock.patch.object(automations, "MAX_AUTOMATIONS", 0):
             card, _ = self._press(self._card(RECEIPTS))
         self.assertEqual(card["status"], "waiting")
-        self.assertIn("automations already", card["problem"])
+        self.assertIn("routines already", card["problem"])
         with Session(self.engine) as s:
             self.assertEqual(s.exec(select(Project)).all(), [])
 
@@ -199,9 +199,21 @@ class Cards(unittest.TestCase):
         self.assertEqual(card["status"], "done")
         self.assertIn("first run couldn't start: The lead can't start", card["result"])
 
+    def test_a_test_run_with_a_busy_bot_says_so(self):
+        with mock.patch.object(automations, "_run", return_value=("skipped", "Receipt saver was still on earlier work")):
+            with Session(self.engine) as s:
+                row = ChiefMessage(role="chief", content="", cards=json.dumps([self._card(RECEIPTS)]))
+                s.add(row)
+                s.commit()
+                s.refresh(row)
+            card = asyncio.run(chief.act(row.id, 0, True, "now"))["cards"][0]
+        self.assertEqual(card["status"], "done")
+        self.assertIn("Its test run didn't start: Receipt saver was still on earlier work.", card["result"])
+        self.assertNotIn("has started", card["result"])
+
     def test_a_missing_service_shows_and_waits(self):
         card = self._card({**RECEIPTS, "services": ["gone"]})
-        self.assertEqual(card["services"][0]["state"], "isn't connected (Connectors page)")
+        self.assertEqual(card["services"][0]["state"], "isn't connected (Connections page)")
         pressed, _ = self._press(card)
         self.assertEqual(pressed["status"], "waiting")
         self.assertIn("isn't connected", pressed["problem"])
@@ -276,7 +288,7 @@ class Bridges(unittest.TestCase):
                 mock.patch.object(bot_mcp, "Session", FakeSession), \
                 mock.patch.object(bot_mcp.service_signin, "can_sign_in", side_effect=lambda c: c.transport == "http"), \
                 mock.patch.object(bot_mcp.service_signin, "token", return_value="drive-token"):
-            stage, env, note = bot_mcp.apply(Stage(), project, "p1", "agent-solo")
+            stage, env, note = bot_mcp.direct(Stage(), project, "p1", "agent-solo")
         config = json.loads(stage.mcp_config)["mcpServers"]
         a, b = config["mail-a"], config["mail-b"]
         self.assertNotEqual(a["env"], b["env"])

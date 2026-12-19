@@ -23,6 +23,7 @@ import json
 import os
 import re
 import smtplib
+import socket
 import ssl
 import sys
 import time
@@ -163,6 +164,11 @@ TOOLS = [
 ]
 
 
+# Tools that only read: the Connections page marks them, so the owner sees which ones can send.
+for _tool in TOOLS:
+    if _tool["name"] in ('search_mail', 'read_mail', 'list_folders'):
+        _tool["annotations"] = {"readOnlyHint": True}
+
 class Trouble(Exception):
     pass
 
@@ -173,9 +179,9 @@ def _account() -> tuple[str, str]:
     address = _env("EMAIL_ADDRESS").strip()
     password = _env("EMAIL_PASSWORD").strip()
     if not address or "@" not in address:
-        raise Trouble("EMAIL_ADDRESS isn't set: add the mailbox's address on Stackee's Connectors page.")
+        raise Trouble("The mailbox's address isn't set: the owner adds it on the Email connector, under Connections in Stackee.")
     if not password:
-        raise Trouble("EMAIL_PASSWORD isn't set: add an app password from the mail service on Stackee's Connectors page.")
+        raise Trouble("The mailbox's app password isn't set: the owner adds one from their mail service on the Email connector, under Connections in Stackee.")
     return address, password
 
 
@@ -206,14 +212,26 @@ def _plain(error: Exception) -> str:
     return text.strip("b'\" ")[:300]
 
 
+def _unreachable(error: Exception) -> str:
+    """Why a mail server couldn't be reached, in plain words."""
+    if isinstance(error, socket.gaierror):
+        return "there's no server by that name (check the address's spelling)"
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        return "it didn't answer in time"
+    if isinstance(error, ConnectionRefusedError):
+        return "it turned the connection away"
+    return _plain(error)
+
+
 def _imap() -> imaplib.IMAP4_SSL:
     address, password = _account()
     (host, port), _ = servers(address)
     try:
         conn = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT)
     except (OSError, imaplib.IMAP4.error) as e:
-        raise Trouble(f"Couldn't reach the mail server {host}: {_plain(e)}. If your mail service uses another "
-                      "server, set EMAIL_IMAP_HOST on the connector.") from None
+        raise Trouble(f"Couldn't reach the mail server {host}: {_unreachable(e)}. If your mail service uses another "
+                      "server, add a key named EMAIL_IMAP_HOST to the Email connector (Edit details) with the "
+                      "server's name.") from None
     try:
         conn.login(address, password)
     except imaplib.IMAP4.error as e:
@@ -521,8 +539,9 @@ def send(args: dict) -> str:
         raise Trouble("The mail server didn't accept the address and password for sending. Use an app password "
                       "made for Stackee.") from None
     except (smtplib.SMTPException, OSError) as e:
-        raise Trouble(f"The email wasn't sent: {_plain(e)}. If your mail service sends from another server, set "
-                      "EMAIL_SMTP_HOST on the connector.") from None
+        why = _unreachable(e) if isinstance(e, OSError) else _plain(e)
+        raise Trouble(f"The email wasn't sent: {why}. If your mail service sends from another server, add a key "
+                      "named EMAIL_SMTP_HOST to the Email connector (Edit details) with the server's name.") from None
     sent_to = [a for a in _addresses(message["To"], "to") + _addresses(message.get("Cc", ""), "cc") if a not in refused]
     return f"Sent to {', '.join(sent_to)}." + (f" Refused: {', '.join(refused)}." if refused else "")
 

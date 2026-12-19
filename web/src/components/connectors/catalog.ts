@@ -132,7 +132,7 @@ export const keyList = (text: string) =>
 /**
  * Reads an MCP config as providers publish it ({"mcpServers": {...}}, VS Code's {"servers": {...}},
  * one named server, or a bare server). Token values in env or headers are dropped: only their names
- * are kept, as the keys the connector needs (set on the Connectors page).
+ * are kept, as the keys the connector needs (set on the Connections page).
  */
 export function parseMcpConfig(text: string): { servers: ConnectorDetails[]; dropped: number; error?: string } {
   let data: unknown;

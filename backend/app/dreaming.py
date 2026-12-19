@@ -242,28 +242,41 @@ def dream(now: datetime | None = None) -> dict:
     except (KeyError, TypeError, ValueError):
         since = _utc(now) - FIRST_SINCE
     log, changed = [], {}
+    # A project (or the Chief) whose tidy-up failed last time reads back from where that one started, so a
+    # failed night doesn't lose what was said in it.
+    before = state.get("behind") if isinstance(state.get("behind"), dict) else {}
+    behind: dict[str, str] = {}
+
+    def start(key: str) -> datetime:
+        try:
+            return min(since, _utc(datetime.fromisoformat(before[key])))
+        except (KeyError, TypeError, ValueError):
+            return since
+
     skip = set(state.get("skip") or [])  # projects the owner keeps out of the tidy-up
     for project in projects:
         if project.id in skip:
             continue
         try:
-            n = tidy_project(project, since, log)
+            n = tidy_project(project, start(project.id), log)
         except Exception:
             errors.log.exception("Nightly tidy-up: project %s failed", project.id)
+            behind[project.id] = start(project.id).isoformat()
             continue
         if n:
             changed[project.id] = n
     try:
-        n = tidy_chief(since, log)
+        n = tidy_chief(start("chief"), log)
         if n:
             changed["chief"] = n
     except Exception:
         errors.log.exception("Nightly tidy-up: the Chief's notes failed")
+        behind["chief"] = start("chief").isoformat()
     with Session(engine) as session:
         state = _state(session)
         stamp = [{**entry, "at": _utc(now).isoformat()} for entry in log]
         state.update(day=_local(now).date().isoformat(), at=_utc(now).isoformat(), changed=changed,
-                     log=(state.get("log") or []) + stamp)
+                     behind=behind, log=(state.get("log") or []) + stamp)
         _save(session, state)
     return {"day": state["day"], "at": state["at"], "changed": changed}
 

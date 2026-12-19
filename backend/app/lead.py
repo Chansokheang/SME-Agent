@@ -616,23 +616,40 @@ def asks(project_id: str) -> list[dict]:
             questions: list[str] = []
             settled: list[str] = []
             if not review:
+                # Only this task's ask: an older one for the same bot is a question already answered.
                 asked = session.exec(select(Message).where(
                     Message.project_id == project_id, Message.stage_key == LEAD,
                     Message.steps.contains(f'"kind": "ask", "bot": "{t.bot}"'),
+                    Message.created_at >= t.created_at,
                 ).order_by(Message.id.desc())).first()
                 if asked:
                     questions, settled = _parse_ask(asked.content)
                 if not questions:  # the lead hasn't passed them on: the bot's own numbered questions
                     said = session.exec(select(Message).where(
                         Message.project_id == project_id, Message.stage_key == t.bot, Message.role == "assistant",
+                        Message.created_at >= t.created_at,
                     ).order_by(Message.id.desc())).first()
                     if said:
                         questions = [m.group(1).strip() for m in re.finditer(r"(?m)^\s*\d+[.)]\s+(.*\?.*)$", said.content)][:5]
+                if not questions and asked:  # the lead asked in its own words, not as a list: those words
+                    questions = [gist(asked.content, 320)]
             items = []
             for q in questions:
                 text, options, more = _choices(q)
                 items.append({"text": text, "options": options, "more": more[:240]})
-            out[t.bot] = {"bot": t.bot, "task": t.id, "title": t.title, "review": review,
+            # What the work to review actually is: the bot's latest report on this task (the task's title
+            # can be its first job, when later work for the owner went on inside the same task).
+            done = ""
+            if review:
+                report = session.exec(select(Message).where(
+                    Message.project_id == project_id, Message.stage_key == LEAD,
+                    Message.steps.contains(f'"kind": "from_bot", "bot": "{t.bot}"'),
+                    Message.created_at >= t.created_at,
+                ).order_by(Message.id.desc())).first()
+                if report:
+                    step = (json.loads(report.steps or "[]") or [{}])[0]
+                    done = str(step.get("brief") or gist(report.content) or "")[:300]
+            out[t.bot] = {"bot": t.bot, "task": t.id, "title": t.title, "review": review, "done": done,
                           "questions": items, "settled": settled}
     return sorted(out.values(), key=lambda a: order.get(a["bot"], (99, 99)))
 
@@ -921,6 +938,13 @@ STOPPED = "\0stopped"
 # How long (seconds) a task waits for a bot busy with the owner's own message before giving up.
 BUSY_WAIT = 3600
 
+
+
+def _owner_answers(answer: str) -> str:
+    """'The owner answers: …' for a bot, once: the lead's planner sometimes starts its answer with those
+    words already ("The owner answers 'Add these 6 records?': Yes"), and they shouldn't show twice."""
+    text = re.sub(r"^\s*the owner answers\b\s*(you)?\s*:?\s*", "", str(answer or ""), flags=re.I).strip()
+    return f"The owner answers: {text or answer}"
 
 async def _run_bot(project_id: str, bot: dict, text: str, files: list[str] | None = None,
                    refs: list[str] | None = None, fresh: bool = False) -> tuple[str, bool, str]:
@@ -1418,14 +1442,37 @@ def save_roster(project_id: str, team: list[dict]) -> str:
 def _team_text(project_id: str, team: list[dict]) -> str:
     """Where each bot is right now (what each can do is in the lead's CLAUDE.md, the roster)."""
     doing = {r.bot: r.title for r in _open_rows(project_id) if r.status == "doing"}
-    return "\n".join(
+    return "\n".join([
         f"- {b['key']}: {b.get('name')}. Status: "
         + {"approved": "done (a new task reopens it)",
            "active": "open" + (" — work ready to approve" if _ready(project_id, b['key']) else ""),
            "locked": "not started yet"}.get(b["status"], b["status"])
         + (f'. Working right now on: "{doing[b["key"]]}"' if b["key"] in doing else "")
         + f". Approval: {b.get('approval') or 'ask'}." + _waits_text(b, team)
-        for b in team) or "(no bots wired yet)"
+        for b in team] + _erp_line(project_id, team)) or "(no bots wired yet)"
+
+
+def _erp_line(project_id: str, team: list[dict]) -> list[str]:
+    """For a team with ERP bots: where its ERPNext stands, and that Stackee starts it, not the owner."""
+    from . import custom_bots, erp
+    from .config import settings
+
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+    if not project or not any(custom_bots.tools(project, b["key"]).get("erp") for b in team):
+        return []
+    row = erp.get_system(project_id)
+    if settings.hosted and not row:
+        return ["- ERP: none yet. This Stackee is online, so the owner connects the ERPNext they have on the team "
+                "page (ERP)."]
+    where = ("not started yet" if not row
+             else f"starting ({row.step or 'getting ready'})" if row.status == "starting"
+             else f'running at {row.url} for "{row.company}"' if row.status == "ready"
+             else f"didn't start: {row.error or 'its setup failed'}. The owner can press Try again on the team page (ERP)"
+             if row.status == "failed" else row.status)
+    return [f"- ERP: {where}. Stackee starts this team's ERPNext itself when an ERP bot's task comes up (a few "
+            "minutes; the task waits for it, and its company, country and year come from the owner's words). So "
+            "hand the bots their tasks as usual, and never ask the owner to add, choose or start the ERP."]
 
 
 # ---------- cards: what the owner can act on right in the chat ----------
@@ -2110,6 +2157,31 @@ def _waits_on(rows: list[LeadTask], task_id: int) -> set[int]:
     return found
 
 
+ERP_STARTING = "Waits for the ERP to start"
+
+
+def _erp_wait(project_id: str, project: Project | None, bot: str) -> str:
+    """Why an ERP bot's task waits: the project's ERPNext is still starting. With none yet, this starts it
+    (the owner asked for this team, so its ERP comes with it), and the task waits for that."""
+    from . import custom_bots, erp
+
+    if not project or not custom_bots.tools(project, bot).get("erp"):
+        return ""
+    row = erp.get_system(project_id)
+    if not row:
+        with Session(engine) as session:
+            said = session.exec(select(Message).where(Message.project_id == project_id, Message.stage_key == LEAD,
+                                                      Message.role == "user").order_by(Message.id)).first()
+        try:
+            row = erp.start_for_team(project_id, said.content if said else "")
+        except Exception:  # noqa: BLE001 - the bot then says what's missing
+            errors.log.exception("ERP %s: couldn't start it for the team", project_id)
+            return ""
+    if row and row.status == "starting":
+        return f"{ERP_STARTING} ({row.step})" if row.step else ERP_STARTING
+    return ""
+
+
 def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[list[LeadTask], dict[int, str]]:
     """The to-do tasks that can start now (at most one per bot), and why each of the others waits.
     A task waits for the unfinished tasks of the bots wired into its bot, and for those bots' work to
@@ -2141,6 +2213,10 @@ def _schedule(project_id: str, team: list[dict], running: set[str]) -> tuple[lis
             continue
         if t.bot not in names:
             waits[t.id] = "Its bot isn't connected to the lead on the canvas"
+            continue
+        erp_wait = _erp_wait(project_id, project, t.bot)
+        if erp_wait:
+            waits[t.id] = erp_wait
             continue
         if t.bot in busy:
             waits[t.id] = f"After {names[t.bot]}'s current task"
@@ -2418,6 +2494,9 @@ def work_since(project_id: str, message_id: int) -> dict:
         if after:
             tq = tq.where(LeadTask.created_at < after.created_at)
         board = session.exec(tq.order_by(LeadTask.id)).all()
+        # Who is at work in the team now (an older task can carry this request on): named while it works.
+        doing = [t.bot for t in session.exec(select(LeadTask).where(
+            LeadTask.project_id == project_id, LeadTask.status == "doing")).all()]
         now = state(project)
     names = _names(_team(project_id, project))
     lines: list[dict] = []
@@ -2442,22 +2521,33 @@ def work_since(project_id: str, message_id: int) -> dict:
     finished = any(x["kind"] == "done" for x in lines)
     open_tasks = [t for t in board if t.status in ("todo", "doing", "waiting")]
     asking = next((x for x in reversed(lines) if x["who"] not in ("chief", "owner")), None)
-    waiting = now["status"] == "waiting_owner" or bool(asking and asking["kind"] in ("ask", "permit", "approve"))
-    if not finished and board and not open_tasks and now["status"] == "idle":
-        finished = True  # every task settled and the lead is idle: done, even without a closing note
     # Bots' work waiting for the owner's review in this team (from any request): approved from the card.
     waiting_on = asks(project_id)
-    reviews = [{"bot": a["bot"], "bot_name": names.get(a["bot"], a["bot"]), "title": a["title"]}
+    # A bot's question or work to approve stops counting once its task no longer waits (the owner approved
+    # it, and the lead is still writing up the result): else the card says the team waits on the owner.
+    stale = bool(asking and asking["kind"] in ("ask", "approve") and asking.get("bot")
+                 and asking["bot"] not in {a["bot"] for a in waiting_on})
+    waiting = now["status"] == "waiting_owner" or bool(
+        asking and asking["kind"] in ("ask", "permit", "approve") and not stale)
+    if not finished and board and not open_tasks and now["status"] == "idle":
+        finished = True  # every task settled and the lead is idle: done, even without a closing note
+    reviews = [{"bot": a["bot"], "bot_name": names.get(a["bot"], a["bot"]), "title": a["title"],
+                "done": a.get("done") or ""}
                for a in waiting_on if a["review"]]
     # Bots' questions only the owner can answer, with their answers to tap: answered from the card too.
     questions = [{"bot": a["bot"], "bot_name": names.get(a["bot"], a["bot"]), "text": q["text"],
                   "options": q["options"][:4]}
                  for a in waiting_on if not a["review"] for q in a["questions"][:3]]
+    # A bot waiting on the owner whose questions couldn't be read: named by its task, so it isn't left out.
+    questions += [{"bot": a["bot"], "bot_name": names.get(a["bot"], a["bot"]),
+                   "text": f"It's waiting for you in the team chat ({a['title']}).", "options": []}
+                  for a in waiting_on if not a["review"] and not a["questions"]]
     return {
         "project": project_id, "project_name": project.name, "status": now["status"],
         "finished": finished and not open_tasks,
         "waiting": (waiting or bool(reviews) or bool(questions)) and not finished,
         "reviews": reviews, "questions": questions,
+        "working": list(dict.fromkeys(names.get(b, b) for b in doing)) if not finished else [],
         "tasks": [{"id": t.id, "title": t.title, "bot": t.bot, "bot_name": names.get(t.bot, t.bot),
                    "status": t.status} for t in board],
         "lines": lines[:1] + lines[1:][-WORK_MOST:],
@@ -2587,6 +2677,13 @@ async def _loop(project_id: str) -> None:
                 bot = next(b for b in team if b["key"] == task.bot)
                 running[task.id] = (task.bot, asyncio.create_task(_work_on(project_id, bot, task.id)))
             _sync_state(project_id)
+            if not running and any(w.startswith(ERP_STARTING) for w in waits.values()):
+                # ERPNext is starting (a few minutes): look again shortly, or sooner when the owner writes.
+                try:
+                    await asyncio.wait_for(kick.wait(), timeout=10)
+                except asyncio.TimeoutError:
+                    pass
+                continue
             if not running:
                 if _inbox.get(project_id) or _next_up.get(project_id):
                     continue
@@ -2751,10 +2848,10 @@ async def _intake(project_id: str, owner_text: str, files: list[str]) -> None:
     for extra in thought["also"]:  # other waiting bots this message answers too
         other = _task_for(project_id, extra["bot"], "waiting")
         if other:
-            _answer(project_id, other, owner_text, f"The owner answers: {extra['answer']}", files)
+            _answer(project_id, other, owner_text, _owner_answers(extra["answer"]), files)
             planned = [t for t in planned if t["bot"] != extra["bot"]]
     if held and thought["answer"]:  # the owner answered the bot's questions: passed on, in full
-        reply = f"The owner answers: {thought['answer']}"
+        reply = _owner_answers(thought["answer"])
         if note:
             say(project_id, note, kind="note", bot=waiting_bot)
             note = ""
@@ -3455,7 +3552,7 @@ is being built or coming soon), never tell the owner to open the website as if i
 the reports name that do work, by their full address. When it wasn't opened, don't claim it works. Plain
 words: no file names, code, frameworks or commands. No thanks, no praise, no "great news". Every item short.
 What the chat shows under this answer, for the steps (name only these, as written; never invent a button or a
-view): the bot's work card, with "See it" (opens the work in the chat) and "Its chat"; for a website, a website
+view): the bot's work card, with "See it" (opens the work in the chat) only when named above, and "Its chat"; for a website, a website
 card with "Start it" (when the website is stopped; it then runs on this computer), "Open the website" (opens
 it in a new browser tab, once running) and "Full size" (the bot's work full screen). The side panel's Details
 tab also lists what runs on this computer, with start and stop buttons. There is no phone view in the chat:
@@ -3500,7 +3597,29 @@ def _sign_ins(project_id: str) -> str:
             head = text.splitlines()[:60]
             found += [ln.strip(" */#") for ln in head if ln.strip().startswith(("*", "//", "#")) and _EMAIL.search(ln)]
             break
-    return "\n".join(dict.fromkeys(x for x in found if x))[:2000] or "(none written down)"
+    found = "\n".join(dict.fromkeys(x for x in found if x))[:2000] or "(none written down)"
+    return found + _erp_sign_in(project_id)
+
+
+def _erp_sign_in(project_id: str) -> str:
+    """How the owner signs in to the project's ERP: Stackee keeps it, so the team never writes it down (and the
+    answer would wrongly say there's no login). Never the password itself: the panel shows it on request."""
+    from . import erp
+
+    row = erp.get_system(project_id)
+    if not row:
+        return ""
+    if row.kind != "local":
+        return "\nThe ERP is the owner's own ERPNext: they sign in with their own account there."
+    if row.status != "ready":  # the panel's buttons to open it show only once it runs
+        button = {"stopped": '"Start again"', "failed": '"Try again"'}.get(row.status)
+        return ("\nThe ERP (ERPNext) on this PC isn't running right now (" + (
+            f"the side panel's Details tab, under ERP, has {button}" if button
+            else "it is stopping" if row.status == "stopping" else "it is still starting")
+            + "), so it can't be opened yet; Stackee keeps its sign-in. Never write a password.")
+    return ("\nThe ERP (ERPNext) runs on this PC and Stackee keeps its sign-in: in the side panel's Details tab, "
+            'under ERP, "Open ERPNext" opens it already signed in, and "Show sign-in" shows the user name and '
+            "password. Point the owner there; never write a password.")
 
 
 def _front_page(project_id: str) -> str:
@@ -3722,13 +3841,28 @@ async def _final_answer(project_id: str, within_hours: float = 2) -> None:
             save_state(project_id, status="idle", detail=None)
 
 
+def _work_shown(project: Project, key: str, name: str) -> str:
+    """The card under the final answer, as the chat draws it (ChatCards' work card), for the answer's steps. A bot
+    the owner made has no work view, so its card has no "See it", unless a reply of its own shows pictures (the
+    card's `inline`: the same test, its replies' "images" steps)."""
+    if key == "04-build":
+        return "the website's preview, with a Start it button when it isn't running, and Full size"
+    if _made(project, key):
+        with Session(engine) as session:
+            pictures = session.exec(select(Message.id).where(
+                Message.project_id == project.id, Message.stage_key == key, Message.role == "assistant",
+                Message.steps.contains('"t": "images"')).limit(1)).first()
+        if not pictures:
+            return f'{name}\'s work card, with only an "Its chat" button (no "See it": its work is in its chat)'
+    return f"{name}'s work, with a See it button"
+
+
 async def _compose_final(project_id: str, project: Project, rows: list[LeadTask]) -> tuple[str, dict]:
     """The final answer's words and its chat step (the work under it, the next steps to tap)."""
     names = _names(_team(project_id, project))
     done = [r.bot for r in rows if r.status == "done"]
     main_bot = "04-build" if "04-build" in done else done[-1]
-    shown = ("the website's preview, with a Start it button when it isn't running, and Full size"
-             if main_bot == "04-build" else f"{names.get(main_bot, main_bot)}'s work, with a See it button")
+    shown = _work_shown(project, main_bot, names.get(main_bot, main_bot))
     request, reports = _final_reports(project_id, rows)
     answer: dict = {}
     try:

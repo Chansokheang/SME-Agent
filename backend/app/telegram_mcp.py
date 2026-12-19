@@ -52,14 +52,22 @@ TOOLS = [
 ]
 
 
+# Tools that only read: the Connections page marks them, so the owner sees which ones can send.
+for _tool in TOOLS:
+    if _tool["name"] in ('recent_messages', 'bot_info'):
+        _tool["annotations"] = {"readOnlyHint": True}
+
 class Trouble(Exception):
     pass
 
 
+PREFIX = ""  # --env-prefix: Stackee names the settings per connection, so two bots never clash
+
+
 def _token() -> str:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    token = os.environ.get(PREFIX + "TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
-        raise Trouble("TELEGRAM_BOT_TOKEN isn't set: add the bot's token on Stackee's Connectors page.")
+        raise Trouble("The bot's token isn't set: the owner adds it on the Telegram connector, under Connections in Stackee.")
     return token
 
 
@@ -108,7 +116,7 @@ def _send(text: str, chat_id: str | None) -> str:
     text = text.strip()
     if not text:
         raise Trouble("There's no text to send.")
-    target = (chat_id or "").strip() or os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    target = (chat_id or "").strip() or os.environ.get(PREFIX + "TELEGRAM_CHAT_ID", "").strip()
     if not target:
         latest = _messages(50)
         if not latest:
@@ -162,6 +170,9 @@ def _answer(request: dict) -> dict | None:
 
 
 def main() -> None:
+    global PREFIX
+    if "--env-prefix" in sys.argv[1:-1]:
+        PREFIX = sys.argv[sys.argv.index("--env-prefix") + 1]
     sys.stdin.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     for line in sys.stdin:

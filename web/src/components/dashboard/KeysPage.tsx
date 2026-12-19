@@ -68,7 +68,7 @@ export default function KeysPage() {
       <div>
         <PageHeader
           title={t("Keys")}
-          description={t("The API keys and settings your teams' websites use. Change one here and every team that uses it gets the new value. Tokens for services your bots reach are kept on Connectors.")}
+          description={t("The API keys and settings your teams' websites use. Change one here and every team that uses it gets the new value. Tokens for services your bots reach are kept on Connections.")}
           actions={
             <button type="button" onClick={() => setAdding({})} disabled={!data?.projects.length} className={btn.primary}>
               <Plus size={14} weight="bold" /> {t("New key")}

@@ -4,7 +4,8 @@
 // Chief's steps there. What it holds to, whatever the Chief asks:
 // - It works only in tabs the Chief opened (the tab group "Chief"), never the owner's other tabs.
 // - It never types into password, card or one-time-code fields: the owner types those.
-// - A click that books, pays, orders or confirms waits for the owner's Approve in this extension's window.
+// - A click that sends, books, pays, orders or confirms waits for the owner's Approve in this extension's window.
+// - It does nothing on Stackee's own pages: the owner's buttons there are the owner's.
 // - Nothing runs while the owner has paused it (toolbar button).
 
 const DEFAULT_SERVER = "ws://127.0.0.1:8001/api/owner-chrome/ws";
@@ -13,6 +14,9 @@ const ASK_WAIT = 15 * 60 * 1000;
 
 let ws = null;
 let retry = 0;
+let line = Promise.resolve(); // the step before: one at a time
+let asking = false; // the owner is reading what a click would do: nothing else happens on the page meanwhile
+let own = ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8001", "http://127.0.0.1:8001"]; // Stackee's pages (its welcome says)
 const answers = new Map(); // ask id -> resolve
 
 // ---------- connection ----------
@@ -54,6 +58,7 @@ async function connect() {
     }
     if (msg.type === "welcome") {
       retry = 0;
+      if (Array.isArray(msg.own)) own = [...own, ...msg.own.map(String)];
       setState(true, "");
     } else if (msg.type === "unpaired") {
       setState(false, "The pairing code isn't right. Make a new one in Stackee, Settings, Your Chrome.");
@@ -97,21 +102,43 @@ async function runStep(socket, msg) {
   if (paused) return reply({ ok: false, error: "The owner paused the Chief in Chrome." });
   const step = STEPS[msg.do];
   if (!step) return reply({ ok: false, error: "Unknown step." });
+  if (asking) return reply({ ok: false, error: "The owner is reading what your last click would do. Wait for that step's answer first." });
+  const before = line;
+  let over;
+  line = new Promise((done) => (over = done));
   try {
+    // A step that hasn't ended could still change the page: nothing runs beside it.
+    const free = await Promise.race([before.then(() => true), new Promise((r) => setTimeout(r, 60000, false))]);
+    if (!free) throw new Error("The last step is still running: the page may be showing a box only the owner can close. Tell them to look at the Chief's tab, and try again after.");
+    if (asking) throw new Error("The owner is reading what your last click would do. Wait for that step's answer first.");
     reply({ ok: true, result: await step(msg.args || {}) });
   } catch (err) {
     reply({ ok: false, error: String((err && err.message) || err) });
+  } finally {
+    before.then(over);
+  }
+}
+
+function ownPage(url, pages = own) {
+  try {
+    return pages.includes(new URL(url).origin);
+  } catch {
+    return false;
   }
 }
 
 async function chiefTab() {
   const { tabId } = await chrome.storage.session.get({ tabId: null });
   if (tabId == null) throw new Error("No Chief tab is open: use chrome_open first.");
+  let tab;
   try {
-    return await chrome.tabs.get(tabId);
+    tab = await chrome.tabs.get(tabId);
   } catch {
     throw new Error("The owner closed the Chief tab: use chrome_open again.");
   }
+  // A link or a redirect can land there too.
+  if (ownPage(tab.url)) throw new Error("That's Stackee itself, where only the owner presses buttons. Open another page with chrome_open.");
+  return tab;
 }
 
 async function intoGroup(tabId) {
@@ -164,6 +191,7 @@ function pagePart(page, part) {
 }
 
 async function readTab(tabId, part) {
+  await chiefTab(); // where the step ended up
   return words(pagePart(await inPage(tabId, "read"), part));
 }
 
@@ -216,17 +244,27 @@ const STEPS = {
   async chrome_click({ ref, why }) {
     const tab = await chiefTab();
     const el = await inPage(tab.id, "inspect", { ref });
-    if (el.commit) {
+    let approved = {};
+    if (el.commit || el.sends) {
       const host = new URL(tab.url).hostname;
+      const rest = el.written.length > 600 ? "... (read the rest on the page)" : "";
+      const written = el.sends && el.written ? `\n\nThis sends:\n${el.written.slice(0, 600)}${rest}` : "";
+      asking = true;
       const answer = await askOwner(
         "approve",
-        `The Chief wants to click "${el.label}" on ${host}.${why ? "\n\n" + String(why).slice(0, 400) : ""}`,
+        `The Chief wants to click "${el.label || "a button without a name"}" on ${host}.${written}${why ? "\n\n" + String(why).slice(0, 400) : ""}`,
         tab.id,
-      );
+      ).finally(() => (asking = false));
       if (answer !== "approved") return words("The owner didn't approve this click. Don't click it, and don't try again.");
+      await chiefTab(); // still open, and still not Stackee's page
+      approved = { label: el.label, all: el.all };
     }
     try {
-      await inPage(tab.id, "click", { ref });
+      // The page is compared and clicked in one go, so nothing gets in between.
+      const did = await inPage(tab.id, "click", { ref, ...approved });
+      if (did && did.changed) {
+        return words("Not clicked: the page changed before the click. Read it again, then click again so the owner is asked about what it says now.");
+      }
     } catch (err) {
       if (!/frame|navigat|removed|closed/i.test(String(err && err.message))) throw err; // the click left the page: fine
     }
@@ -261,6 +299,7 @@ const STEPS = {
     const tab = await chiefTab();
     if (!tab.active) throw new Error("The Chief tab isn't the one showing in its window, so there's no picture of it.");
     const url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+    await chiefTab(); // still not Stackee's page
     return { content: [{ type: "image", data: url.split(",")[1], mimeType: "image/jpeg" }] };
   },
   async chrome_ask_owner({ message }) {
@@ -279,6 +318,29 @@ const STEPS = {
 function pageStep(kind, args) {
   const COMMIT = /\b(book|booking|reserve|pay|purchase|buy|place order|order now|check ?out|confirm|complete|subscribe|submit order)\b|결제|예약|구매|주문|확정|신청/i;
   const SECRET = /pass ?word|passcode|card ?number|credit ?card|debit|\bcard\b|cvc|cvv|security code|expir|\botp\b|one.time|verification code|인증 ?번호|비밀 ?번호|카드/i;
+  // Sending a message: the button's words, or (an icon) what the page calls it. The same rules as the bots' own
+  // browser (backend/app/bot_browser.py, sending).
+  const SEND = /\b(send|resend|tweet|publish|invite)\b|보내기|보내요|전송|발송|초대하기/i;
+  const SEND_IF_WRITTEN = /^(post|reply|reply all|comment|submit|share|add comment|답장|답글|답글 달기|댓글|공유|등록|게시|제출|완료)$/i;
+  const SEND_HINT = /send|submit|paper-?plane/i;
+  const FINDS = /search|find|filter|검색|찾기/i;
+  const textIn = (el) => (el.isContentEditable ? el.innerText : el.value) || "";
+  const hintsOf = (el) => [el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.title, el.name, el.id, el.getAttribute("role")].join(" ");
+  const messageBox = (el) => {
+    if (!el || FINDS.test(hintsOf(el)) || /combobox|searchbox/.test(el.getAttribute("role") || "") || el.name === "q" || el.type === "search") return false;
+    if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+    return el.tagName === "INPUT" && /message|chat|reply|comment|메시지|채팅|답글|댓글/i.test(hintsOf(el));
+  };
+  const written = () =>
+    [...document.querySelectorAll('textarea,input,[contenteditable=""],[contenteditable="true"]')]
+      .filter((el) => messageBox(el) && textIn(el).trim() && visible(el))
+      .map((el) => textIn(el).trim())
+      .join("\n");
+  // Everything filled in on the page, to see that it's still what the owner read.
+  const filledIn = () =>
+    [location.href.split("#")[0], ...[...document.querySelectorAll('textarea,input,select,[contenteditable=""],[contenteditable="true"]')]
+      .filter((el) => el.type !== "password" && visible(el))
+      .map((el) => (/checkbox|radio/.test(el.type) ? String(el.checked) : textIn(el)))].join("\u0001");
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -333,15 +395,24 @@ function pageStep(kind, args) {
       const text = ((document.body && document.body.innerText) || "").replace(/\n{3,}/g, "\n\n");
       return { url: location.href, title: document.title, text, elements: items };
     }
-    if (kind === "inspect") {
-      const el = find();
+    // What pressing it does: its name, whether it sends or commits to something, and what's filled in now.
+    const pressing = (el) => {
       const label = labelOf(el);
       const form = el.closest("form");
+      const pressed = el.closest("button,a,[role=button],[role=menuitem]") || el;
+      const named = label || labelOf(pressed);
+      const words = written();
+      const marks = [pressed, ...pressed.querySelectorAll("*")].map((e) => [e.id, e.getAttribute("class"), e.getAttribute("name"), e.getAttribute("data-testid"), e.getAttribute("data-icon")].join(" ")).join(" ");
+      const field = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !["button", "submit", "image"].includes(el.type) || el.isContentEditable;
+      const sends = !field && ((named.length <= 60 && SEND.test(named)) || (Boolean(words) && (SEND_IF_WRITTEN.test(named) || (!named && SEND_HINT.test(marks)))));
       const submits = el.type === "submit" || (el.tagName === "BUTTON" && form && (el.type || "submit") === "submit");
-      return { label, commit: COMMIT.test(label) || (submits && form && [...form.elements].some((f) => f.tagName === "INPUT" && secretField(f) && f.type !== "password")) };
-    }
+      return { label: named, sends, written: words, all: filledIn(), commit: COMMIT.test(label) || (submits && form && [...form.elements].some((f) => f.tagName === "INPUT" && secretField(f) && f.type !== "password")) };
+    };
+    if (kind === "inspect") return pressing(find());
     if (kind === "click") {
       const el = find();
+      const now = pressing(el);
+      if (args.all === undefined ? now.sends || now.commit : now.all !== args.all || now.label !== args.label) return { changed: true };
       el.scrollIntoView({ block: "center" });
       el.click();
       return { ok: true };
@@ -366,7 +437,10 @@ function pageStep(kind, args) {
       if (args.submit) {
         const form = el.form;
         const button = form && form.querySelector('button[type=submit],input[type=submit],button:not([type])');
-        if (button && COMMIT.test(labelOf(button))) {
+        if (messageBox(el)) {
+          throw new Error("Typed, but Enter wasn't pressed: here it sends the message. Click the page's Send button instead, so the owner approves it; with no such button, use chrome_ask_owner so the owner presses Enter.");
+        }
+        if (button && (COMMIT.test(labelOf(button)) || SEND.test(labelOf(button)) || (written() && SEND_IF_WRITTEN.test(labelOf(button))))) {
           throw new Error(`Submitting this form presses "${labelOf(button)}": click that button instead, so the owner approves it.`);
         }
         for (const type of ["keydown", "keypress", "keyup"]) {
@@ -397,4 +471,4 @@ function pageStep(kind, args) {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { pageStep, pagePart }; // for the tests (node)
+if (typeof module !== "undefined") module.exports = { pageStep, pagePart, ownPage }; // for the tests (node)

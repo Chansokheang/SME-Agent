@@ -1152,7 +1152,7 @@ function RepoCard({ ctx }: { ctx: CardContext }) {
   );
 }
 
-/** A service from the Connectors page: its keys set right here (never typed into the chat). */
+/** A service from the Connections page: its keys set right here (never typed into the chat). */
 export function ServiceCard({ id, bot, ctx, bare = false }: { id: string; bot: string | null; ctx: CardContext; bare?: boolean }) {
   const t = useT();
   const [service, setService] = useState<Connector | null | undefined>(undefined);
@@ -1313,7 +1313,7 @@ function NewServiceCard({ brand, bot, ctx }: { brand: string; bot: string | null
       <span className="block text-[11.5px] text-muted-foreground">
         {t(item.does)}.{" "}
         {item.folder
-          ? t("It needs a folder on this computer, so it's set up on the Connectors page.")
+          ? t("It needs a folder on this computer, so it's set up on the Connections page.")
           : on
             ? item.signin
               ? t("Add it here and sign in on {service}'s own page. {name} gets it switched on.", { service: item.name, name: t(on.look.name) })
@@ -1328,7 +1328,7 @@ function NewServiceCard({ brand, bot, ctx }: { brand: string; bot: string | null
             href="/settings/connectors"
             className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[11.5px] font-medium text-white transition hover:bg-ink/85"
           >
-            {t("Open Connectors")}
+            {t("Open Connections")}
           </Link>
         ) : (
           <button

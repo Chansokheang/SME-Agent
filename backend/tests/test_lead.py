@@ -257,6 +257,82 @@ class FinalAnswer(LeadCase):
         self.done(3, "04-build")  # a later request
         self.assertEqual([r.id for r in lead._unanswered(P)], [3])
 
+    def test_the_card_named_under_the_answer_matches_the_chat(self):
+        # The chat draws a bot the owner made (an ERP bot, say) with only "Its chat": the answer must not tell
+        # the owner to press a "See it" that isn't there. Stackee's own bots and image bots do have it.
+        view = {"custom": [{"id": "agent-erp-bookkeeper"}, {"id": "agent-imager"}],
+                "tools": {"agent-erp-bookkeeper": {"erp": True}, "agent-imager": {"images": True}}}
+        project = Project(id=P, name="Test", team_config=json.dumps({"mode": "both", "bots": [], "view": view}))
+        made = lead._work_shown(project, "agent-erp-bookkeeper", "Bookkeeper")
+        self.assertNotIn("See it button", made)
+        self.assertIn("Its chat", made)
+        # An image bot's card has "See it" only once a reply of its shows pictures (as the chat decides).
+        self.assertNotIn("See it button", lead._work_shown(project, "agent-imager", "Image maker"))
+        self.say("agent-imager", "assistant", "Made 2 photos.", [{"t": "images", "bot": "agent-imager", "files": []}])
+        self.assertIn("See it button", lead._work_shown(project, "agent-imager", "Image maker"))
+        self.assertIn("See it", lead._work_shown(project, "01-scope", "Scope analyst"))
+        self.assertIn("Start it", lead._work_shown(project, "04-build", "Build team"))
+
+    def test_the_erp_sign_in_is_pointed_to_not_denied(self):
+        # Stackee keeps a local ERP's sign-in, so the team never writes one down: the answer must point to the
+        # panel's buttons instead of saying there's no login, and never carry the password itself.
+        import app.erp as erp
+        from app.db import ErpSystem
+
+        real = erp.engine
+        erp.engine = self.engine
+        self.addCleanup(setattr, erp, "engine", real)
+        self.assertEqual(lead._erp_sign_in(P), "")  # no ERP: nothing added
+        with Session(self.engine) as s:
+            s.add(ErpSystem(project_id=P, kind="local", url="http://127.0.0.1:18301", status="ready",
+                            encrypted_admin_password="secret-blob"))
+            s.commit()
+        said = lead._sign_ins(P)
+        self.assertIn("Show sign-in", said)
+        self.assertIn("Open ERPNext", said)
+        self.assertNotIn("secret-blob", said)
+        with Session(self.engine) as s:  # stopped: those buttons aren't there, "Start again" is
+            row = s.get(ErpSystem, P)
+            row.status = "stopped"
+            s.add(row)
+            s.commit()
+        said = lead._sign_ins(P)
+        self.assertNotIn("Open ERPNext", said)
+        self.assertIn("Start again", said)
+
+    def test_an_approved_step_stops_waiting_while_the_lead_writes_up(self):
+        # The owner approves the Build team's work from the Chief's card; for the seconds the lead writes its
+        # final answer, the card must not say "waiting for you in the team chat".
+        self.team([bot("04-build", 1, [])], {"04-build": "active"})
+        self.say(lead.LEAD, "user", "Build my coffee site")
+        with Session(self.engine) as s:
+            first = s.exec(select(Message)).first().id
+        self.task(1, "04-build", "waiting", note="Ready for your review")
+        self.say(lead.LEAD, "assistant", "Build team finished. Approve it if it looks right.",
+                 [{"t": "lead", "kind": "approve", "bot": "04-build"}])
+        lead.save_state(P, status="waiting_owner", bot="04-build", question="approve")
+        self.assertTrue(lead.work_since(P, first)["waiting"])
+        with Session(self.engine) as s:
+            row = s.get(LeadTask, 1)
+            row.status, row.finished_at = "done", lead.utcnow()
+            s.add(row)
+            s.commit()
+        lead.save_state(P, status="thinking", detail="Writing up what's ready")
+        work = lead.work_since(P, first)
+        self.assertFalse(work["waiting"])
+        self.assertEqual(work["reviews"], [])
+
+    def test_a_question_still_open_keeps_waiting(self):
+        self.team([bot("01-scope", 1, [])], {"01-scope": "active"})
+        self.say(lead.LEAD, "user", "Build my coffee site")
+        with Session(self.engine) as s:
+            first = s.exec(select(Message)).first().id
+        self.task(1, "01-scope", "waiting", note="Needs your answer")
+        self.say(lead.LEAD, "assistant", "Scope analyst asks: what are your hours?",
+                 [{"t": "lead", "kind": "ask", "bot": "01-scope"}])
+        lead.save_state(P, status="thinking")  # even while the lead is busy with something else
+        self.assertTrue(lead.work_since(P, first)["waiting"])
+
     def test_old_or_failed_work_gets_no_answer(self):
         self.done(1, "04-build", hours_ago=30)  # finished long ago: not answered out of the blue
         self.assertEqual(lead._unanswered(P), [])
@@ -311,6 +387,21 @@ class Questions(LeadCase):
         self.assertEqual([a["bot"] for a in got], ["01-scope", "03-design"])
         self.assertTrue(got[0]["review"])
         self.assertEqual(got[1]["questions"][0]["options"], ["Warm", "Cool"])
+
+    def test_an_old_ask_doesnt_stand_in_for_a_new_tasks_question(self):
+        """The card shows the question this task asked, not one the same bot asked (and got answered) before."""
+        self.team(CHAIN, {"01-scope": "active", "02-database": "approved", "03-design": "active"})
+        self.say(lead.LEAD, "assistant", f"UI designer is waiting.\n\n{lead.OWNER_ONLY}\n1. Which colours? A) warm, B) cool\n",
+                 [{"t": "lead", "kind": "ask", "bot": "03-design"}])
+        with Session(self.engine) as s:  # the old ask is from before this task began
+            old = s.exec(select(Message)).all()[-1]
+            old.created_at = old.created_at.replace(year=old.created_at.year - 1)
+            s.add(old)
+            s.commit()
+        self.task(1, "03-design", "waiting", note="Needs your answer")
+        self.say("03-design", "assistant", "I haven't changed anything yet.\n\n1. Can I add a dark mode? A) Yes, B) No\n")
+        got = lead.asks(P)
+        self.assertEqual(got[0]["questions"][0]["text"], "Can I add a dark mode?")
 
 
 class LeadDecides(LeadCase):
